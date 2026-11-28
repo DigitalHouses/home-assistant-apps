@@ -1,4 +1,5 @@
 import json
+import hashlib
 import os
 from pathlib import Path
 import socket
@@ -13,6 +14,7 @@ import urllib.request
 
 from core import Engine,Store,ContractError,GLOBAL,PRODUCT
 from gates import HAResult,ha_probe
+from dh_lib_ha import CoreAPI, HATimezone, VERSION as HA_VERSION
 from discovery import (discovery,translate,projections,FIELD,LEASE,PROBE,LOOP,AVAIL,
                        DISCOVERY,SYNC,GATE_EVENT,CTRL,state_topic,PREFIX)
 from lifecycle import Lifecycle
@@ -22,6 +24,16 @@ from dh_lib_journal import Journal
 from journal_events import LOCALES
 
 NOW=datetime(2026,11,26,12,tzinfo=timezone.utc)
+
+def local_core(server):
+    # Exercise the actual library transport against an isolated native-API fixture.
+    def opener(req, *, timeout):
+        path=req.full_url.removeprefix("http://supervisor/core/api")
+        return urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{server.server_port}"+path,
+            headers=dict(req.header_items())),timeout=timeout)
+    return CoreAPI("test", timeout=3, opener=opener)
+
 
 class ContractTests(unittest.TestCase):
     def test_discovery_and_independent_colors(self):
@@ -86,24 +98,78 @@ class ContractTests(unittest.TestCase):
         self.assertIsNone(l.values(NOW)["ha_stopped_at"])
         self.assertIsNone(l.values(NOW)["ha_uptime_seconds"])
 
+    def test_pinned_ha_library(self):
+        app=Path(__file__).resolve().parents[1]
+        lock=json.loads((app/"dh-lib-ha.lock.json").read_text())
+        self.assertEqual(lock["version"],HA_VERSION)
+        self.assertEqual(lock["tag"],"dh-lib-ha-v1.0.0")
+        self.assertEqual(lock["commit"],"443c245f6c78bef7651d8d07eaefcbc3c5a72da3")
+        library=app/"rootfs/app/dh_lib_ha"
+        self.assertEqual(set(lock["files"]),{str(p.relative_to(library)) for p in library.rglob("*.py")})
+        for name,digest in lock["files"].items():
+            self.assertEqual(hashlib.sha256((library/name).read_bytes()).hexdigest(),digest)
+
+    def test_restart_preserves_timezone_not_readiness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            cache=root/"ha_timezone"
+            cache.write_text("Asia/Almaty\n")
+            svc=Service(Engine(Store(root/"state.json")),"0.1.18",{"require_z2m":False},
+                        ha_timezone=HATimezone(cache))
+            self.addCleanup(svc.executor.shutdown)
+            self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
+            self.assertFalse(svc.view()["gates"]["system_ready"])
+            self.assertEqual(svc._ha_wait("fresh"),HAResult(None,False,False))
+            self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
+            svc.ha_timezone.update("UTC")
+            svc.update_view()
+            self.assertEqual(svc.view()["ha_timezone"],"UTC")
+
     def test_ha_probe_actual_http_result(self):
-        current={"value":"old"}
+        current={"value":"old","state":"RUNNING","online":True,"entity":"sensor.probe"}
+        requests=[]
         class H(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.headers.get("Authorization")!="Bearer test":
                     self.send_error(401);return
-                data={"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"} if self.path=="/config" else {"state":current["value"]}
+                requests.append(self.path)
+                if not current["online"]:
+                    self.send_error(503);return
+                data={"state":current["state"],"time_zone":"Asia/Almaty","language":"ru"} if self.path=="/config" else {"state":current["value"],"entity_id":current["entity"]}
                 b=json.dumps(data).encode();self.send_response(200);self.end_headers();self.wfile.write(b)
             def log_message(self,*a):pass
         h=ThreadingHTTPServer(("127.0.0.1",0),H)
         threading.Thread(target=h.serve_forever,daemon=True).start()
         self.addCleanup(h.server_close);self.addCleanup(h.shutdown)
-        url=f"http://127.0.0.1:{h.server_port}"
-        self.assertFalse(ha_probe(url,"test","fresh","sensor.probe").nonce_seen)
+        core=local_core(h)
+        self.assertFalse(ha_probe(core,"fresh","sensor.probe").nonce_seen)
+        self.assertEqual(requests,["/config","/states/sensor.probe"])
         current["value"]="fresh"
-        self.assertTrue(ha_probe(url,"test","fresh","sensor.probe").nonce_seen)
-        self.assertEqual(ha_probe(url,"test","fresh","sensor.probe").time_zone,"Asia/Almaty")
-        self.assertEqual(ha_probe(url,"test","fresh","sensor.probe").language,"ru")
+        result=ha_probe(core,"fresh","sensor.probe")
+        self.assertTrue(result.nonce_seen)
+        self.assertTrue(result.reachable)
+        self.assertEqual(result.time_zone,"Asia/Almaty")
+        self.assertEqual(result.language,"ru")
+        current["entity"]="sensor.other"
+        result=ha_probe(core,"fresh","sensor.probe")
+        self.assertFalse(result.nonce_seen)
+        self.assertTrue(result.reachable)
+        current["state"]="STOPPING"
+        requests.clear()
+        result=ha_probe(core,"fresh","sensor.probe")
+        self.assertEqual(result.state,"STOPPING")
+        self.assertFalse(result.nonce_seen)
+        self.assertEqual(requests,["/config"])
+        current["online"]=False
+        self.assertEqual(ha_probe(core,"fresh","sensor.probe"),HAResult(None,False,False))
+        with tempfile.TemporaryDirectory() as tmp:
+            cache=Path(tmp)/"ha_timezone"
+            zone=HATimezone(cache)
+            zone.update("Asia/Almaty")
+            zone.update(ha_probe(core,"fresh","sensor.probe").time_zone)
+            self.assertEqual(HATimezone(cache).snapshot(),("Asia/Almaty",False))
+            current.update(online=True,state="RUNNING",entity="sensor.probe")
+            self.assertTrue(ha_probe(core,"fresh","sensor.probe").nonce_seen)
 
 
 @unittest.skipUnless(os.environ.get("DH_TEST_MOSQUITTO"),"isolated broker binary not configured")
@@ -158,7 +224,7 @@ class LiveService(unittest.TestCase):
                 def do_GET(self):
                     if not observed["ha"]:
                         self.send_error(503);return
-                    v={"state":"RUNNING"} if self.path=="/config" else {"state":observed["nonce"]}
+                    v={"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"} if self.path=="/config" else {"state":observed["nonce"],"entity_id":self.path.rsplit("/",1)[-1]}
                     self.send_response(200);self.end_headers();self.wfile.write(json.dumps(v).encode())
                 def log_message(self,*a):pass
             h=ThreadingHTTPServer(("127.0.0.1",0),H)
@@ -167,7 +233,7 @@ class LiveService(unittest.TestCase):
             journal=Journal(root/"journal.sqlite3",product="digitalhouses_system_globals_app",locales=LOCALES)
             journal.start("0.1.0")
             self.addCleanup(journal.close)
-            svc=Service(Engine(Store(root/"state.json")),"0.1.0",{"require_z2m":True,"ha_url":f"http://127.0.0.1:{h.server_port}","ha_token":"test"},release_fn=lambda:"0.2.0",journal=journal)
+            svc=Service(Engine(Store(root/"state.json")),"0.1.0",{"require_z2m":True},release_fn=lambda:"0.2.0",journal=journal,ha_api=local_core(h),ha_timezone=HATimezone(root/"ha_timezone"))
             stop=threading.Event()
             errors=[]
             def run():
@@ -189,6 +255,8 @@ class LiveService(unittest.TestCase):
             self.assertFalse(svc.view()["gates"]["ha_ready"])
             observed["healthy"]=True;observed["accept_nonce"]=True
             self.wait(lambda:svc.view()["gates"]["system_ready"])
+            self.assertEqual(svc.view()["ha_language"],"ru")
+            self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
             self.assertEqual(set(svc.view()["zigbee_bridges"]),{"zigbee2mqtt","floor/second/zigbee"})
             self.assertTrue(any(t==SYNC for t,v in received))
             self.assertTrue(any(t==DISCOVERY for t,v in received))
@@ -208,6 +276,8 @@ class LiveService(unittest.TestCase):
             pub("homeassistant/status","offline",True)
             self.wait(lambda:not svc.view()["gates"]["ha_ready"])
             self.assertFalse(svc.view()["gates"]["system_ready"])
+            self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
+            self.assertEqual(HATimezone(root/"ha_timezone").snapshot(),("Asia/Almaty",False))
             observed["ha"]=True
             pub("homeassistant/status","online",True)
             self.wait(lambda:svc.view()["gates"]["system_ready"])

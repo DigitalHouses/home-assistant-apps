@@ -1,8 +1,7 @@
 """Readiness is fresh, positive evidence, not elapsed startup time."""
 from dataclasses import dataclass
 import json
-import urllib.request
-import urllib.error
+from dh_lib_ha import HAError
 
 GATE_KEYS = ("mqtt_ready", "ha_ready", "zigbee_ready")
 
@@ -192,29 +191,22 @@ class HAResult:
     language: str | None = None
 
 
-def ha_get(base, token, path):
-    request = urllib.request.Request(base.rstrip("/") + path,
-                                     headers={"Authorization": "Bearer " + token})
-    with urllib.request.urlopen(request, timeout=3) as response:
-        return json.load(response)
-
-
-def ha_probe(base, token, nonce, entity):
-    """Only read HA API; do not write device state or call services."""
-    if not base or not token:
+def ha_probe(core, nonce, entity):
+    """Only read HA API; successful config alone does not prove readiness."""
+    if core is None:
         return HAResult(None, False, False)
     try:
-        cfg = ha_get(base, token, "/config")
-        state = cfg.get("state") if isinstance(cfg, dict) else None
-        zone = cfg.get("time_zone") if isinstance(cfg, dict) else None
-        language = cfg.get("language") if isinstance(cfg, dict) else None
-        language = language if isinstance(language, str) else None
-        if state != "RUNNING":
-            return HAResult(state, False, True, zone, language)
-        try:
-            obj = ha_get(base, token, "/states/" + entity)
-        except (OSError, ValueError, TypeError):
-            return HAResult(state, False, True, zone, language)
-        return HAResult(state, isinstance(obj, dict) and obj.get("state") == nonce, True, zone, language)
-    except (OSError, ValueError, TypeError, urllib.error.URLError):
+        cfg = core.config()
+    except HAError:
         return HAResult(None, False, False)
+    state = cfg.get("state")
+    zone = cfg.get("time_zone")
+    language = cfg.get("language")
+    language = language if isinstance(language, str) else None
+    if state != "RUNNING":
+        return HAResult(state, False, True, zone, language)
+    try:
+        obj = core.state(entity)
+    except (HAError, ValueError):
+        return HAResult(state, False, True, zone, language)
+    return HAResult(state, obj.get("state") == nonce, True, zone, language)
