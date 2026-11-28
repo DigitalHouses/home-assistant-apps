@@ -19,13 +19,13 @@ from event_journal import EventJournal
 from dashboard_runtime import DashboardPublisher
 from ha_core import CoreAPI
 from ha_timezone import HATimezone, HAFormatter
-from telemetry import TelemetryClient, TelemetryRunner
+from telemetry import TelemetryRunner
 
 PRODUCT_ID = "digitalhouses_sync_app"
 BASE = "DigitalHouses/Global/" + PRODUCT_ID
 DISCOVERY = "homeassistant/device/" + PRODUCT_ID + "/config"
 STARTED_AT = datetime.now(timezone.utc).isoformat()
-VERSION = os.environ.get("APP_VERSION", "0.6.10-local")
+VERSION = os.environ.get("APP_VERSION", "0.6.11-local")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("dh_sync")
 
@@ -113,14 +113,13 @@ def on_connect(client, userdata, flags, reason_code, properties=None):
 
 
 def main() -> None:
-    # Policy v2: Home Assistant App requires explicit consent before activation.
+    # Policy v3: Home Assistant App requires explicit consent before activation.
     if os.environ.get("TELEMETRY_ENABLED", "false").strip().lower() != "true":
         LOG.error("Telemetry/privacy terms not accepted; DH Sync cannot activate. "
                   "Enable telemetry_enabled in the App configuration.")
         raise SystemExit(1)
 
-    telemetry = TelemetryClient(enabled=True, version=VERSION)
-    telemetry_runner = TelemetryRunner(telemetry)
+    telemetry_runner = TelemetryRunner(enabled=True, version=VERSION)
     sources = ProductSources()  # In-memory only; MQTT is the registry.
     # Publish YAML files and register the DigitalHouses panel over HA API.
     # No direct .storage edits, HA restart, or operator interaction.

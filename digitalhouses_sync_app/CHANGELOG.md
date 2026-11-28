@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.11
+
+- Pin DH Lib Telemetry 1.0.0; adopt Protocol 2 and Policy 3. Preserve product ID, consent option and existing identity file.
+- Remove legacy delete/reset implementation; verify canonical releases before sending. No MQTT, dashboard, package or sync changes.
+
 ## 0.6.10
 
 - Preserve existing dashboards when Git resource discovery is incomplete. Never treat a transport or resource error as an intentional View removal. Retry on the existing sync cycle; valid removals still apply after a successful complete scan.

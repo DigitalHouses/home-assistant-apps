@@ -1,7 +1,7 @@
 configuration:
-  sync_interval_hours:
-    name: Интервал синхронизации (часы)
-    description: Интервал будущей автосинхронизации. В 0.0.1 YAML не изменяются.
+  telemetry_enabled:
+    name: Принять условия телеметрии
+    description: "Политика 3.0: для статистики DigitalHouses отправляются название приложения, версия, воспроизводимый псевдонимный идентификатор установки, прежний ID при наличии и метаданные протокола. Machine ID HAOS не передаётся. Страна определяется сервером. Отправка при запуске и ежедневно. Перед включением прочитайте и примите политику: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
   log_level:
     name: Уровень журнала
     description: Подробность журналирования.

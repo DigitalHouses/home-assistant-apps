@@ -1,5 +1,5 @@
 name: DigitalHouses Sync App
-version: "0.6.10"
+version: "0.6.11"
 slug: digitalhouses_sync_app
 description: Automatic DigitalHouses dashboards and Home Assistant package sync.
 url: https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_sync_app
@@ -14,6 +14,8 @@ startup: application
 boot: auto
 init: false
 homeassistant_api: true
+hassio_api: true
+hassio_role: default
 stage: experimental
 services:
   - mqtt:need
