@@ -14,6 +14,7 @@ UI_ASSETS={
     "/dh-lib-ui.js": ("dh_lib_ui/dh-lib-ui.js","application/javascript"),
     "/globals-ui.css": ("globals-ui.css","text/css"),
     "/globals-ui.js": ("globals-ui.js","application/javascript"),
+    "/globals-locales.js": ("globals-locales.js","application/javascript"),
 }
 ALLOWED={"internal/import",GLOBAL+"/set",PRODUCT+"/config/set",PRODUCT+"/profiles/set"}|{CTRL+o for o in OPS}
 
