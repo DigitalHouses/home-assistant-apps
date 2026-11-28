@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.16
+- Pilot DH Lib Telemetry 1.0.0 (Protocol 2 / Policy 3). Reuse the existing identity file, consent option, worker and status UI; remove the v1 client and deletion/reset code. Only canonical releases report. No changes to MQTT, schedules, packages or runtime readiness.
+
 ## 0.1.15
 - Pin DH Lib UI 0.1.3 and DH Lib Journal 2.0.3. Central header theme and language controls per Library Standard 1.3.0; managed LOG inherits preferences; active Toast follows semantic palette. Migrate previous browser theme preference, default Auto follows OS when HA theme is unavailable. No changes to scheduling, MQTT or stored product configuration.
 
