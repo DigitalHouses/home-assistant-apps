@@ -2,6 +2,7 @@
 import json
 import re
 from core import GLOBAL, PRODUCT, PROFILE_FIELDS, Publication, ContractError
+from dh_lib_sync import build_announcement
 
 ID = "digitalhouses_system_globals_app"
 PREFIX = "dh_system_globals_app"
@@ -83,7 +84,11 @@ def discovery(version):
 
 
 def sync(version):
-    return Publication(SYNC, {"schema":1,"product_id":ID,"product_path":ID,"repository":"https://github.com/DigitalHouses/home-assistant-apps","type":"app","version":version})
+    topic, payload = build_announcement(
+        product_id=ID, version=version, repository="https://github.com/DigitalHouses/home-assistant-apps",
+        product_path=ID,
+    )
+    return Publication(topic, payload, retain=True, qos=1)
 
 
 def scalar(value):
