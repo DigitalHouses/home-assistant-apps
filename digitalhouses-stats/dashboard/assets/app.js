@@ -49,19 +49,12 @@ function compareVersions(a,b) {
 let distributionMode = "version";
 let distributionVersions = [], distributionCountries = [];
 
-function countryLabel(code) {
-  const name = countryName(code);
-  const normalized = String(code || "").toUpperCase();
-  if (name === "Unknown" || !/^[A-Z]{2}$/.test(normalized)) return name;
-  const flag = String.fromCodePoint(...Array.from(normalized, c => 0x1F1E6 + c.charCodeAt(0) - 65));
-  return flag + " " + name;
-}
-
 function renderDistribution() {
   const byCountry = distributionMode === "country";
   $("distribution-title").textContent = byCountry ? "Countries" : "Versions";
   $("distribution-description").textContent = "Latest reported " + (byCountry ? "country" : "version") + " per installation";
   $("distribution-column").textContent = byCountry ? "Country" : "Version";
+  $("distribution-column").className = byCountry ? "distribution-country" : "";
   $("show-versions").setAttribute("aria-pressed", String(!byCountry));
   $("show-countries").setAttribute("aria-pressed", String(byCountry));
 
@@ -94,7 +87,7 @@ function renderDistribution() {
   tableRows("versions", Array.from(grouped.values()).flatMap(group =>
     group.sort(byCountry ? compareCountries : compareVersions).map((r,i) => ({...r, first:i===0}))), r =>
     '<tr><td class="product">' + (r.first ? escapeHtml(r.name || r.product) : "") +
-    '</td><td>' + escapeHtml(byCountry ? countryLabel(r.country) : r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
+     (byCountry ? '</td><td class="distribution-country">' : '</td><td>') + escapeHtml(byCountry ? countryName(r.country) : r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
     '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
 }
 

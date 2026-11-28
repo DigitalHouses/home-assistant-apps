@@ -154,3 +154,8 @@ The Versions panel switches between Version and Country, keeping Product,
 Known and 7d. Country mode uses the existing latest-heartbeat country/product
 breakdown; it sorts countries by Known within each product and retains the
 selected mode during live data refresh. No API or database changes.
+
+### Country column layout (0.4.13)
+
+Country mode displays full country names without flag glyphs, left-aligned.
+Version mode and numeric columns retain their previous layout.
