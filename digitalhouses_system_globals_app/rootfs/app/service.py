@@ -7,12 +7,10 @@ import logging
 import os
 from pathlib import Path
 from queue import Queue, Empty, Full
-import re
 import secrets
 import signal
 import threading
 import time
-import urllib.request
 import uuid
 
 from core import Engine, Store, Publication, GLOBAL, PRODUCT, ContractError
@@ -21,6 +19,7 @@ from discovery import (ID, PREFIX, AVAIL, LEASE, PROBE, LOOP, DISCOVERY, HA_STAT
                        CTRL, FIELD, OPS, GATES, state_topic, discovery, retired_discovery, RETIRED_ENTITIES, sync, projections, translate, scalar)
 from gates import Gates, Z2MRegistry, ha_probe
 from dh_lib_ha import CoreAPI, HAError, HATimezone
+from dh_lib_runtime import Operations, latest_release, stable_version, version_status
 from ha_timezone import timezone_value
 from lifecycle import Lifecycle
 from ingress import serve
@@ -31,51 +30,14 @@ LOG = logging.getLogger(ID)
 PERIOD = 5
 TTL = 20
 PROBE_TIMEOUT = 10
-SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def utcnow():
     return datetime.now(timezone.utc)
 
 
-def version_tuple(s):
-    if not isinstance(s,str) or not SEMVER.fullmatch(s):
-        raise ValueError("Invalid stable version")
-    return tuple(map(int,s.split(".")))
-
-
-def latest_release():
-    prefix=ID+"-v"
-    best=None
-    for page in range(1,11):
-        req=urllib.request.Request("https://api.github.com/repos/DigitalHouses/home-assistant-apps/releases?per_page=100&page="+str(page),
-                                   headers={"Accept":"application/vnd.github+json","User-Agent":ID})
-        with urllib.request.urlopen(req,timeout=5) as res:
-            items=json.load(res)
-        if not isinstance(items,list):
-            raise ValueError("Invalid release response")
-        for item in items:
-            tag=item.get("tag_name","")
-            if tag.startswith(prefix) and not item.get("draft") and not item.get("prerelease"):
-                v=tag[len(prefix):]
-                if SEMVER.fullmatch(v) and (best is None or version_tuple(v)>version_tuple(best)):
-                    best=v
-        if len(items)<100:
-            break
-        if best:
-            # Repository releases sorted newest first; include all matches on this page.
-            break
-    if best is None:
-        raise ValueError("Stable release not found")
-    return best
-
-
-def empty_operation(state="idle"):
-    return {"state":state,"started_at":None,"finished_at":None,"duration_seconds":None,"error":None}
-
-
 class Service:
-    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, release_fn=latest_release, journal=None, ha_timezone=None, ha_api=None):
+    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, release_fn=None, journal=None, ha_timezone=None, ha_api=None):
         self.journal=journal
         self.ha_timezone=ha_timezone
         self.ha_language=opts.get("ha_language")
@@ -84,13 +46,13 @@ class Service:
         self.mqtt_failure_logged=False
         self.engine=engine
         self.version=version
-        version_tuple(version)
+        stable_version(version)
         self.started_at=utcnow().isoformat()
         self.opts=opts
         self.clock=clock
         self.ha_fn=ha_fn
         self.ha_api=ha_api
-        self.release_fn=release_fn
+        self.release_fn=release_fn if release_fn is not None else lambda: latest_release(ID)
         self.gates=Gates(require_z2m=opts["require_z2m"],ttl=TTL)
         self.z=Z2MRegistry(TTL,PROBE_TIMEOUT)
         self.life=Lifecycle()
@@ -109,15 +71,11 @@ class Service:
         self.commands=Queue(maxsize=32)
         self.view_lock=threading.Lock()
         self._view={}
-        self.card=dict(empty_operation(),operation=None)
-        self.refresh_state=empty_operation()
-        self.check_state=empty_operation()
-        self.operation=None
-        self.op_start=None
+        self.operations=Operations(clock=clock)
+        self.work_started=None  # Existing readiness evidence / worker timeout, not UI state.
         self.release_future=None
         self.last_refresh=None
         self.latest=None
-        self.clear_success=None
         self.last_life=None
         self.update_view()
 
@@ -132,7 +90,7 @@ class Service:
         with self.view_lock:
             self._view={"state":self.engine.state,"gates":self.gates.states(self.clock()),
                         "diagnostics":self.gates.diagnostics(self.clock()),"zigbee_bridges":self.z.diagnostics(self.clock()),"lifecycle":self.life.values(utcnow()),
-                        "card":deepcopy(self.card),"version":self.version,"latest_version":self.latest,
+                        "card":self.operations.snapshot()["card"],"version":self.version,"latest_version":self.latest,
                         "mqtt_connected":self.session is not None,
                         "ha_language":self.ha_language,
                         "ha_timezone":timezone_value(self.ha_timezone),
@@ -237,7 +195,7 @@ class Service:
         self.send([Publication(state_topic(k),"") for k,_ in RETIRED_ENTITIES])
         self.send(self.engine.snapshot()+projections(self.engine.state))
         self.send([self.entity("version",self.version),self.entity("started_at",self.started_at),
-                   self.entity("latest_version",self.latest),self.entity("update_available",None if self.latest is None else version_tuple(self.latest)>version_tuple(self.version)),
+                   self.entity("latest_version",self.latest),self.entity("update_available",version_status(self.version,self.latest)["update_available"]),
                    self.entity("last_refresh",self.last_refresh)])
         self.publish_operation()
         self.publish_lifecycle(force=True)
@@ -364,71 +322,73 @@ class Service:
                 return r
             time.sleep(.3)
 
+    @property
+    def active_operation(self):
+        card=self.operations.snapshot()["card"]
+        return card["operation"] if card["state"]=="running" else None
+
     def publish_operation(self):
-        self.send([Publication(state_topic("card"),self.card),
-                   Publication(state_topic("refresh_state"),self.refresh_state),
-                   Publication(state_topic("check_state"),self.check_state)])
+        snapshot=self.operations.snapshot()
+        self.send([Publication(state_topic("card"),snapshot["card"]),
+                   Publication(state_topic("refresh_state"),snapshot["operations"]["refresh"]),
+                   Publication(state_topic("check_state"),snapshot["operations"]["check"])])
 
     def start_operation(self,op):
-        if self.operation or (op=="check_updates" and self.release_future and not self.release_future.done()):
+        name="check" if op=="check_updates" else op
+        # A timed-out/disconnected release worker may still be running.
+        if self.active_operation or (name=="check" and self.release_future and not self.release_future.done()):
             return
         if not self.session:
             raise ContractError("MQTT unavailable")
-        self.operation=op
-        self.op_start=self.clock()
-        self.clear_success=None
-        record={"state":"updating","started_at":utcnow().isoformat(),"finished_at":None,"duration_seconds":None,"error":None}
-        if op=="refresh":
-            self.refresh_state=record
-        else:
-            self.check_state=record
-        self.card=dict(record,state="running",operation="refresh" if op=="refresh" else "check")
+        if not self.operations.begin(name):
+            return
+        self.work_started=self.clock()
         self.publish_operation()
-        if op=="refresh":
+        if name=="refresh":
             self.next_probe=0
         else:
-            self.release_future=self.executor.submit(self.release_fn)
+            try:
+                self.release_future=self.executor.submit(self.release_fn)
+            except RuntimeError:
+                self.finish_operation("Stable release check failed")
 
     def finish_operation(self,error=None):
-        record={"state":"error" if error else "idle","started_at":self.card["started_at"],"finished_at":utcnow().isoformat(),"duration_seconds":round(self.clock()-self.op_start,3),"error":error}
-        if self.operation=="refresh":
-            self.refresh_state=record
-            if not error:
-                self.last_refresh=record["finished_at"]
-                self.send([self.entity("last_refresh",self.last_refresh)])
-        else:
-            self.check_state=record
-        self.card=dict(record,state="error" if error else "success",operation=self.card["operation"])
-        self.operation=None
-        self.clear_success=None if error else self.clock()+5
-        self.publish_operation()
+        name=self.active_operation
+        if name is None:
+            return
+        if name=="refresh" and error is None:
+            # A required publication must succeed before reporting completion.
+            self.last_refresh=utcnow().isoformat()
+            self.send([self.entity("last_refresh",self.last_refresh)])
+        if self.operations.finish(name,error=error):
+            self.work_started=None
+            self.publish_operation()
 
     def poll_operation(self):
-        if self.operation=="refresh":
+        name=self.active_operation
+        if name=="refresh":
             t=self.clock()
-            fresh=all(self.gates.evidence.get(k,-1)>=self.op_start and self.gates.states(t)[k] for k in self.gates.required)
+            fresh=all(self.gates.evidence.get(k,-1)>=self.work_started and self.gates.states(t)[k] for k in self.gates.required)
             if fresh:
                 self.publish_gates(force=True,events=False)
                 self.send(self.engine.snapshot()+projections(self.engine.state))
                 self.publish_lifecycle(force=True)
                 self.finish_operation()
-            elif t-self.op_start>25:
+            elif t-self.work_started>25:
                 self.finish_operation("Required readiness probes did not complete")
-        elif self.operation=="check_updates" and self.release_future and self.release_future.done():
+        elif name=="check" and self.release_future and self.release_future.done():
+            future,self.release_future=self.release_future,None
             try:
-                self.latest=self.release_future.result()
+                latest=future.result()
+                stable_version(latest)
             except Exception:
                 self.finish_operation("Stable release check failed")
             else:
-                self.send([self.entity("latest_version",self.latest),self.entity("update_available",version_tuple(self.latest)>version_tuple(self.version))])
+                self.latest=latest
+                self.send([self.entity("latest_version",self.latest),self.entity("update_available",version_status(self.version,self.latest)["update_available"])])
                 self.finish_operation()
-            self.release_future=None
-        elif self.operation=="check_updates" and self.clock()-self.op_start>65:
+        elif name=="check" and self.clock()-self.work_started>65:
             self.finish_operation("Stable release check timed out")
-        elif self.clear_success and self.clock()>=self.clear_success:
-            self.card=dict(empty_operation(),operation=None)
-            self.clear_success=None
-            self.publish_operation()
 
     def step(self):
         self.drain()
@@ -444,6 +404,8 @@ class Service:
             self.probe()
             self.publish_gates()
             self.poll_operation()
+        if self.operations.tick():
+            self.publish_operation()
         self.update_view()
 
     def run(self,host,port,user,password,stop):
@@ -459,7 +421,7 @@ class Service:
                         self.journal.warning("mqtt_unavailable",notify=True)
                     self.mqtt_failure_logged=True
                     self.disconnect()
-                    if self.operation:
+                    if self.active_operation:
                         # No successful operation may survive a failed required publication.
                         self.finish_operation("Connection lost")
                     end=self.clock()+3

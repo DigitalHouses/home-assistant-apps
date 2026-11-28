@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.20
+- Pilot DH Lib Runtime 1.0.0: shared stable release selection and foreground operation state, existing owner loop and worker. Preserve MQTT, Ingress, Dashboard and native Supervisor actions.
+
 ## 0.1.19
 - Remove the raw HA lifecycle JSON panel from Ingress Status. Keep lifecycle tracking, API, MQTT entities and readiness behavior unchanged.
 
