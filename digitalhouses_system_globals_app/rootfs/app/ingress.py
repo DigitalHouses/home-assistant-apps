@@ -7,6 +7,7 @@ from dh_lib_journal import StorageUnavailable
 import threading
 from core import ContractError, GLOBAL, PRODUCT
 from discovery import CTRL, OPS
+from ha_timezone import timezone_value
 
 HTML=Path(__file__).with_name("index.html")
 UI_ASSETS={
@@ -53,7 +54,7 @@ def serve(service,*,host,port,allowed):
                 self.output(200,service.view())
             elif getattr(service,"journal",None) is not None:
                 try:
-                    result=journal_get(service.journal,self.path,service.ha_timezone.snapshot() if getattr(service,"ha_timezone",None) is not None else None)
+                    result=journal_get(service.journal,self.path,timezone_value(getattr(service,"ha_timezone",None)))
                     if result is None:
                         self.send_error(404)
                     else:

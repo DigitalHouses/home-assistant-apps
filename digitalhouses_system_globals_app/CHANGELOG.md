@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.18
+- Pilot DH Lib HA 1.0.0. Use native Core API and shared HA timezone cache with existing language, lifecycle and nonce readiness checks. Preserve Journal fallback representation, MQTT contracts, scheduling and persisted data.
+
 ## 0.1.17
 - Pilot DH Lib Sync 1.0.0. Use the existing MQTT session and canonical retained schema-1 announcement on successful connect/reconnect. Isolate announcement failures; preserve all six fields, product identity and offline retention.
 

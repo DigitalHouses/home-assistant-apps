@@ -19,8 +19,9 @@ from core import Engine, Store, Publication, GLOBAL, PRODUCT, ContractError
 from runtime import Session, TransportError, COMMANDS
 from discovery import (ID, PREFIX, AVAIL, LEASE, PROBE, LOOP, DISCOVERY, HA_STATUS, GATE_EVENT,
                        CTRL, FIELD, OPS, GATES, state_topic, discovery, retired_discovery, RETIRED_ENTITIES, sync, projections, translate, scalar)
-from gates import Gates, Z2MRegistry, ha_probe, ha_get
-from ha_timezone import HATimezone
+from gates import Gates, Z2MRegistry, ha_probe
+from dh_lib_ha import CoreAPI, HAError, HATimezone
+from ha_timezone import timezone_value
 from lifecycle import Lifecycle
 from ingress import serve
 from journal_events import GlobalsJournal, LOCALES, PRODUCT_NAME, VALUE_LOCALES, ICONS
@@ -74,7 +75,7 @@ def empty_operation(state="idle"):
 
 
 class Service:
-    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, release_fn=latest_release, journal=None, ha_timezone=None):
+    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, release_fn=latest_release, journal=None, ha_timezone=None, ha_api=None):
         self.journal=journal
         self.ha_timezone=ha_timezone
         self.ha_language=opts.get("ha_language")
@@ -88,6 +89,7 @@ class Service:
         self.opts=opts
         self.clock=clock
         self.ha_fn=ha_fn
+        self.ha_api=ha_api
         self.release_fn=release_fn
         self.gates=Gates(require_z2m=opts["require_z2m"],ttl=TTL)
         self.z=Z2MRegistry(TTL,PROBE_TIMEOUT)
@@ -133,7 +135,7 @@ class Service:
                         "card":deepcopy(self.card),"version":self.version,"latest_version":self.latest,
                         "mqtt_connected":self.session is not None,
                         "ha_language":self.ha_language,
-                        "ha_timezone":self.ha_timezone.snapshot() if self.ha_timezone is not None else None,
+                        "ha_timezone":timezone_value(self.ha_timezone),
                         "telemetry_status":self.telemetry_client.delivery_status if self.telemetry_client else ("unknown" if self.opts.get("telemetry_enabled") else "disabled"),
                         "journal_debug":bool(self.opts.get("journal_debug",False))}
             view=self._view if self.journal_observer else None
@@ -355,8 +357,8 @@ class Service:
         # HA discovery and state delivery are asynchronous; bounded retries.
         until=time.monotonic()+5
         while True:
-            r=self.ha_fn(self.opts.get("ha_url"),self.opts.get("ha_token"),nonce,"sensor."+PREFIX+"_ha_probe")
-            if r.nonce_seen or time.monotonic()>=until or not self.opts.get("ha_url"):
+            r=self.ha_fn(self.ha_api,nonce,"sensor."+PREFIX+"_ha_probe")
+            if r.nonce_seen or time.monotonic()>=until or self.ha_api is None:
                 return r
             if r.reachable and r.state!="RUNNING":
                 return r
@@ -478,7 +480,10 @@ def main():
     if opts["telemetry_enabled"] is not True:
         LOG.error("Telemetry terms have not been accepted; official App activation is disabled")
         return
-    opts.update(ha_url="http://supervisor/core/api",ha_token=os.environ.get("SUPERVISOR_TOKEN"))
+    try:
+        ha_api=CoreAPI(timeout=3)
+    except HAError:
+        ha_api=None
     engine=Engine(Store("/data/state.json"))
     if engine.state["config"]["timezone"] is None and os.environ.get("TZ"):
         engine.command(PRODUCT+"/config/set",{"timezone":os.environ["TZ"]},utcnow())
@@ -488,17 +493,16 @@ def main():
         journal.start(os.environ["APP_VERSION"])
     except Exception:
         LOG.warning("DH Journal initialization failed; application continues")
-    ha_timezone=HATimezone()
-    if opts["ha_token"]:
+    ha_timezone=HATimezone("/data/ha_timezone")
+    if ha_api is not None:
         try:
-            cfg=ha_get(opts["ha_url"],opts["ha_token"],"/config")
-            if isinstance(cfg,dict):
-                ha_timezone.update(cfg.get("time_zone"))
-                if isinstance(cfg.get("language"),str):
-                    opts["ha_language"]=cfg["language"]
-        except (OSError,ValueError,TypeError):
+            cfg=ha_api.config()
+            ha_timezone.update(cfg.get("time_zone"))
+            if isinstance(cfg.get("language"),str):
+                opts["ha_language"]=cfg["language"]
+        except HAError:
             pass
-    svc=Service(engine,os.environ["APP_VERSION"],opts,journal=journal,ha_timezone=ha_timezone)
+    svc=Service(engine,os.environ["APP_VERSION"],opts,journal=journal,ha_timezone=ha_timezone,ha_api=ha_api)
     stop=threading.Event()
     signal.signal(signal.SIGTERM,lambda *_:stop.set())
     signal.signal(signal.SIGINT,lambda *_:stop.set())

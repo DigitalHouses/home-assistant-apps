@@ -55,7 +55,7 @@ class TestJournalIntegration(unittest.TestCase):
 
     def test_ingress_assets_export_clear(self):
         class Service:
-            ha_timezone=SimpleNamespace(snapshot=lambda: "Asia/Almaty")
+            ha_timezone=SimpleNamespace(snapshot=lambda: ("Asia/Almaty", False))
             journal=self.j
             def view(self):
                 return {"state":{"config":{"timezone":"Asia/Almaty"}}}
@@ -158,7 +158,7 @@ class TestJournalIntegration(unittest.TestCase):
         self.j.db.close()
         self.j.info("night_mode_off")
         class Service:
-            ha_timezone=SimpleNamespace(snapshot=lambda: "Asia/Almaty")
+            ha_timezone=SimpleNamespace(snapshot=lambda: ("Asia/Almaty", False))
             journal=self.j
             def view(self):
                 return {"state":{"config":{"timezone":"Asia/Almaty"}}}
@@ -178,7 +178,7 @@ class TestJournalIntegration(unittest.TestCase):
 
     def test_unauthorized_ingress(self):
         class Service:
-            ha_timezone=SimpleNamespace(snapshot=lambda: "Asia/Almaty")
+            ha_timezone=SimpleNamespace(snapshot=lambda: ("Asia/Almaty", False))
             journal=self.j
         server=serve(Service(),host="127.0.0.1",port=0,allowed={"172.30.32.2"})
         self.addCleanup(server.server_close)
@@ -205,7 +205,7 @@ class TestJournalIntegration(unittest.TestCase):
                 j.close()
 
     def test_authoritative_timezone_and_toasts_http(self):
-        from ha_timezone import HATimezone
+        from dh_lib_ha import HATimezone
         with tempfile.TemporaryDirectory() as tmp:
             tz=HATimezone(Path(tmp)/"ha_timezone")
             class Service:
@@ -235,6 +235,6 @@ class TestJournalIntegration(unittest.TestCase):
             tz.update("Europe/Berlin")
             self.assertEqual(read("/api/log")["timezone"],"Europe/Berlin")
             tz.update("invalid/zone")
-            self.assertEqual(HATimezone(Path(tmp)/"ha_timezone").snapshot(),"Europe/Berlin")
+            self.assertEqual(HATimezone(Path(tmp)/"ha_timezone").snapshot(),("Europe/Berlin", False))
             with urlopen(base+"/dh-lib-journal-toast.js") as res:
                 self.assertIn(b"DHLibJournalToast",res.read())

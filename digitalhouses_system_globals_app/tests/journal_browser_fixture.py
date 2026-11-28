@@ -20,7 +20,7 @@ def main():
         facts={"ha_language":"ru","mqtt_connected":True,"gates":{"ha_ready":True,"mqtt_ready":True},"diagnostics":{},"ha_timezone":"Asia/Almaty","telemetry_status":"ok","journal_debug":False}
         state={"night_mode":"off","config":{"night_start":"22:00"},"profiles":{"day":{},"night":{}}}
         class Service:
-            ha_timezone=SimpleNamespace(snapshot=lambda: "Asia/Almaty")
+            ha_timezone=SimpleNamespace(snapshot=lambda: ("Asia/Almaty", False))
             def __init__(self,journal):
                 self.journal=journal
             def submit(self,topic,payload):
