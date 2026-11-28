@@ -1,4 +1,4 @@
-# DigitalHouses Sync App — 0.6.4
+# DigitalHouses Sync App — 0.6.11
 
 **Single standard:** [DH Sync Developer Standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
 
@@ -17,27 +17,21 @@ DH Sync publishes GitHub-owned Home Assistant panels and packages, using retaine
 
 Tests: `PYTHONPATH=digitalhouses_sync_app/rootfs/app:digitalhouses_sync_app/tests python -m unittest discover -s digitalhouses_sync_app/tests -p 'test_*.py'`
 
-## Telemetry (0.6.2)
+## Telemetry (0.6.11)
 
-DH Sync uses the common [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md)
-and [Telemetry Protocol v1](../docs/standards/TELEMETRY_PROTOCOL_V1.md).
+DH Sync uses DH Lib Telemetry 1.0.0, [Product Telemetry Policy 3.0](../docs/standards/PRODUCT_TELEMETRY_POLICY.md)
+and [Telemetry Protocol v2](../docs/standards/TELEMETRY_PROTOCOL_V2.md).
+Only product, released version, reproducible pseudonymous installation ID, previous ID
+when present, and protocol metadata are sent. HAOS Supervisor Machine ID stays local.
+The server derives country and keeps heartbeat history; see the policy for retention and rights.
+The existing /data/telemetry.json is replaced only after HTTP 204. No deletion or reset
+operation is available; privacy requests remain separate.
 
-For statistics DigitalHouses receives the product name/identifier, released version and a
-random persistent installation identifier. The server determines country from network
-metadata. No home address, username, MQTT settings, hardware inventory, monitored data,
-credentials, or IP address is included in the heartbeat payload.
-
-**Explicit acceptance is required:** Home Assistant App option `telemetry_enabled: false`
-remains false for fresh installations. Setting it true confirms the current telemetry/privacy
-terms and permits normal runtime. When false, supported policy-v2 operation does not activate.
-The client sends at most one normal heartbeat daily (±30-minute jitter), and telemetry
-network failures never stop activated synchronization. Authenticated deletion removes
-server history and rotates the local installation identity, but continued use reports again.
-
-**Upgrade warning:** Existing installations previously had no telemetry option, so an
-unplanned automatic upgrade stops DH Sync until the operator explicitly sets
-`telemetry_enabled: true` and restarts the App. Jurisdiction-specific legal/privacy
-review of mandatory public rollout remains a separate responsibility.
+Explicit acceptance remains required: fresh installations default to telemetry_enabled=false.
+Existing operators must review and accept Policy 3 before v2 transmission.
+Only verified canonical releases report. One best-effort heartbeat at startup, then every
+24 hours after success; retry after one hour on failure. Transport failure does not block
+activated synchronization. Public rollout remains subject to the repository legal gate.
 
 ### Operational journal
 

@@ -16,4 +16,4 @@ Implementation: `rootfs/app/panel_config.py`, `auto_sync.py`, `dashboard_runtime
 
 - Admin Ingress offers «Проверить и обновить»: a manual, authenticated, fresh-GitHub synchronization using the same automatic apply pipeline.
 
-- Optional compilation of a policy-v2 telemetry client; activation requires explicit `telemetry_enabled: true` before runtime. Public rollout is legally gated.
+- DH Lib Telemetry 1.0.0 (Protocol 2 / Policy 3); activation requires explicit `telemetry_enabled: true` before runtime. Public rollout is legally gated.

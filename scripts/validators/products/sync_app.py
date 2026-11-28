@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
+import json
 
-from validators.common import fail, require_files
+from validators.common import fail, require_files, load_yaml
 
 
 def validate_sync_app(root: Path, app: Path, context: dict) -> None:
@@ -46,13 +48,15 @@ def validate_sync_app(root: Path, app: Path, context: dict) -> None:
         app / "rootfs/app/inventory.py",
         app / "rootfs/app/app.py",
         app / "rootfs/app/telemetry.py",
+        app / "rootfs/app/dh_lib_telemetry/__init__.py",
+        app / "dh-lib-telemetry.lock.json",
+        app / "tests/test_telemetry.py",
         app / "tests/test_inventory.py",
         app / "icon.png",
         app / "logo.png",
     ])
     config = context["config"]
     registry_path = root / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
-    import json
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
     product = next((entry for entry in registry.get("products", [])
                     if entry.get("id") == "digitalhouses_sync_app"), None)
@@ -85,3 +89,14 @@ def validate_sync_app(root: Path, app: Path, context: dict) -> None:
         fail("DH Sync: telemetry_enabled boolean option is required")
     if "allow_changes" in config.get("options", {}) or "allow_changes" in config.get("schema", {}):
         fail("DH Sync does not use confirmation or change-permission toggles")
+    if config.get("hassio_api") is not True or config.get("hassio_role") != "default":
+        fail("DH Sync requires native Supervisor machine identity access")
+    lock = json.loads((app / "dh-lib-telemetry.lock.json").read_text())
+    if lock.get("tag") != "dh-lib-telemetry-v" + lock.get("version", ""):
+        fail("DH Sync telemetry library tag/version mismatch")
+    for filename, digest in lock["files"].items():
+        if hashlib.sha256((app / "rootfs/app/dh_lib_telemetry" / filename).read_bytes()).hexdigest() != digest:
+            fail("DH Sync telemetry library hash mismatch: " + filename)
+    for language in ("en", "ru"):
+        if set(load_yaml(app / f"translations/{language}.yaml", root)["configuration"]) != set(config["schema"]):
+            fail("DH Sync configuration translations mismatch")

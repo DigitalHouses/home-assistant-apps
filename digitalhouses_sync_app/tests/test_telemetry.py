@@ -1,143 +1,94 @@
-"""Candidate DH Sync policy-v2 telemetry client contract tests (no network)."""
-from __future__ import annotations
-
+"""Offline integration checks. Never contact production telemetry."""
 import json
+import logging
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import Mock, patch
-
+from unittest.mock import patch, Mock
 import app
-from telemetry import (
-    ContractDataError,
-    FAILURE_BACKOFF_SECONDS,
-    NORMAL_INTERVAL_SECONDS,
-    PRODUCT,
-    TELEMETRY_POLICY_VERSION,
-    TelemetryClient,
-)
-
-
-class FakeTransport:
-    def __init__(self, *, status=204, error=None):
-        self.status, self.error, self.calls = status, error, []
-
-    def request(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.error is not None:
-            raise self.error
-        return self.status
-
+from telemetry import TelemetryRunner, canonical_release, PRODUCT
+from dh_lib_telemetry import TelemetryClient, derive_identity, VERSION
 
 class TelemetryTests(unittest.TestCase):
-    def make_client(self, directory, *, version="0.6.2", enabled=True,
-                    clock=None, transport=None):
-        return TelemetryClient(
-            enabled=enabled, version=version,
-            state_file=Path(directory) / "telemetry.json",
-            now_epoch=clock or (lambda: 100_000.0),
-            transport=transport or FakeTransport(),
-        )
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "telemetry.json"
+        self.machine = "12" * 16
+        self.old_id = str(uuid.uuid4())
+        self.old_token = "ab" * 32
+        self.old = json.dumps({"schema_version":1,"installation_id":self.old_id,"installation_token":self.old_token,"telemetry_enabled":True})
+        self.path.write_text(self.old)
+        self.transport = Mock(return_value=204)
 
-    def test_identity_is_persistent_and_secret_never_in_payload(self):
-        with tempfile.TemporaryDirectory() as directory:
-            one = self.make_client(directory)
-            two = self.make_client(directory)
-            self.assertEqual(one.installation_id, two.installation_id)
-            self.assertEqual(one.installation_token, two.installation_token)
-            self.assertEqual(uuid.UUID(one.installation_id).version, 4)
-            self.assertGreaterEqual(len(bytes.fromhex(one.installation_token)), 32)
-            self.assertEqual(set(one.payload()), {
-                "schema", "telemetry_policy_version", "installation_id",
-                "product", "version",
-            })
-            self.assertEqual(one.payload()["product"], PRODUCT)
-            self.assertEqual(one.payload()["telemetry_policy_version"], 2)
-            self.assertNotIn(one.installation_token, json.dumps(one.payload()))
-            self.assertEqual((Path(directory) / "telemetry.json").stat().st_mode & 0o777, 0o600)
+    def client(self, **kwargs):
+        return TelemetryClient(**dict(dict(product=PRODUCT, version="0.6.11", enabled=True, released=True,
+            state_file=self.path, machine_id=lambda:self.machine, transport=self.transport), **kwargs))
 
-    def test_disabled_sends_nothing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            transport = FakeTransport()
-            client = self.make_client(directory, enabled=False, transport=transport)
-            self.assertFalse(client.tick())
-            self.assertEqual(transport.calls, [])
+    def test_pinned_protocol_and_existing_state(self):
+        self.assertEqual(VERSION,"1.0.0")
+        self.assertEqual(PRODUCT,"digitalhouses_sync_app")
+        self.assertFalse(hasattr(TelemetryClient,"delete"))
+        c=self.client()
+        self.assertTrue(c.tick())
+        generated, token=derive_identity(self.machine, PRODUCT)
+        self.transport.assert_called_once_with({"schema":2,"telemetry_policy_version":3,"product":PRODUCT,
+            "version":"0.6.11","generated_id":generated,"file_id":self.old_id},token,self.old_token)
+        self.assertEqual(json.loads(self.path.read_text())["installation_id"],generated)
+        self.assertEqual(c.delivery_status,"ok")
 
-    def test_first_heartbeat_daily_and_upgrade(self):
-        with tempfile.TemporaryDirectory() as directory:
-            now = [100_000.0]
-            transport = FakeTransport()
-            new = self.make_client(directory, clock=lambda: now[0], transport=transport)
-            self.assertTrue(new.tick())
-            req = transport.calls[0]
-            self.assertEqual(req["path"], "/v1/heartbeat")
-            self.assertEqual(req["method"], "POST")
-            self.assertEqual(req["payload"]["version"], "0.6.2")
-            self.assertEqual(req["payload"]["schema"], 1)
-            self.assertEqual(req["payload"]["telemetry_policy_version"], 2)
-            self.assertEqual(req["timeout_seconds"], 5)
-            self.assertFalse(new.tick())
-            now[0] += NORMAL_INTERVAL_SECONDS + 1801
-            self.assertTrue(new.tick())
-            changed = self.make_client(directory, version="0.6.3",
-                                       clock=lambda: now[0], transport=transport)
-            self.assertEqual(new.installation_id, changed.installation_id)
-            self.assertTrue(changed.tick())
+    def test_failure_preserves_existing_file(self):
+        self.transport.return_value=503
+        c=self.client()
+        self.assertFalse(c.tick())
+        self.assertEqual(c.delivery_status,"warning")
+        self.assertEqual(self.path.read_text(),self.old)
 
-    def test_network_error_does_not_interrupt_and_retries_later(self):
-        with tempfile.TemporaryDirectory() as directory:
-            now = [100_000.0]
-            transport = FakeTransport(error=TimeoutError("network down"))
-            client = self.make_client(directory, clock=lambda: now[0], transport=transport)
-            self.assertFalse(client.tick())
-            self.assertEqual(len(transport.calls), 1)
-            now[0] += FAILURE_BACKOFF_SECONDS - 1
-            self.assertFalse(client.tick())
-            self.assertEqual(len(transport.calls), 1)
-            now[0] += 2
-            transport.error = None
-            self.assertTrue(client.tick())
-            self.assertEqual(len(transport.calls), 2)
+    def test_reproducible_after_restart_upgrade_and_missing_file(self):
+        self.assertTrue(self.client().tick())
+        saved=json.loads(self.path.read_text())
+        self.assertTrue(self.client(version="0.6.12").tick())
+        updated=json.loads(self.path.read_text())
+        self.path.unlink()
+        self.assertTrue(self.client().tick())
+        restored=json.loads(self.path.read_text())
+        for key in ("installation_id","installation_token"):
+            self.assertEqual(saved[key],updated[key])
+            self.assertEqual(saved[key],restored[key])
+        self.assertNotEqual(derive_identity(self.machine, PRODUCT),derive_identity("34"*16,PRODUCT))
 
-    def test_authenticated_deletion_rotates_identity(self):
-        with tempfile.TemporaryDirectory() as directory:
-            transport = FakeTransport()
-            client = self.make_client(directory, transport=transport)
-            self.assertTrue(client.tick())
-            previous_id, previous_token = client.installation_id, client.installation_token
-            self.assertTrue(client.delete())
-            request = transport.calls[-1]
-            self.assertEqual(request["method"], "DELETE")
-            self.assertEqual(request["path"], "/v1/installation")
-            self.assertEqual(request["payload"]["installation_id"], previous_id)
-            self.assertEqual(request["token"], previous_token)
-            self.assertNotEqual(client.installation_id, previous_id)
-            self.assertNotEqual(client.installation_token, previous_token)
-            restored = self.make_client(directory)
-            self.assertEqual(restored.installation_id, client.installation_id)
-            self.assertTrue(restored.tick())
+    def test_consent_and_release_gate_do_not_send(self):
+        for kwargs in ({"enabled":False},{"released":False}):
+            self.assertFalse(self.client(**kwargs).tick())
+        self.transport.assert_not_called()
+        self.assertEqual(self.path.read_text(),self.old)
 
-    def test_development_version_never_reports(self):
-        with tempfile.TemporaryDirectory() as directory:
-            transport = FakeTransport()
-            client = self.make_client(directory, version="0.6.2-local",
-                                      transport=transport)
-            self.assertFalse(client.tick())
-            self.assertEqual(transport.calls, [])
+    def test_worker_owns_no_protocol_and_checks_release(self):
+        with patch("telemetry.TelemetryClient", return_value=self.client(released=False)) as factory:
+            runner=TelemetryRunner(enabled=True,version="0.6.11",release_check=lambda v:True)
+            factory.assert_called_once_with(product=PRODUCT,version="0.6.11",enabled=True,released=False)
+            with patch.object(runner.client,"tick",side_effect=runner._stop.set) as tick:
+                runner._run()
+            tick.assert_called_once()
+            self.assertTrue(runner.client.released)
 
-    def test_corrupted_existing_state_not_silently_replaced(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "telemetry.json"
-            path.write_text("{broken", encoding="utf-8")
-            with self.assertRaises(ContractDataError):
-                self.make_client(directory)
-            self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
+    def test_release_gate_checks_exact_published_tag(self):
+        response=Mock()
+        response.__enter__=Mock(return_value=response)
+        response.__exit__=Mock(return_value=False)
+        response.read.return_value=json.dumps({"tag_name":PRODUCT+"-v0.6.11","draft":False,"prerelease":False})
+        with patch("telemetry.urllib.request.urlopen",return_value=response) as call:
+            self.assertTrue(canonical_release("0.6.11"))
+            self.assertTrue(call.call_args.args[0].full_url.endswith("/releases/tags/"+PRODUCT+"-v0.6.11"))
+            self.assertFalse(canonical_release("0.6.11-local"))
+            response.read.return_value=json.dumps({"tag_name":PRODUCT+"-v0.6.11","draft":True,"prerelease":False})
+            self.assertFalse(canonical_release("0.6.11"))
 
     def test_no_consent_blocks_start_without_mqtt_or_telemetry(self):
         with patch.dict(app.os.environ, {"TELEMETRY_ENABLED": "false"}):
             with patch.object(app, "create_mqtt_client") as mqtt_client:
-                with patch.object(app, "TelemetryClient") as telemetry_client:
+                with patch.object(app, "TelemetryRunner") as telemetry_client:
                     with self.assertRaises(SystemExit) as error:
                         app.main()
                     self.assertEqual(error.exception.code, 1)
@@ -145,11 +96,15 @@ class TelemetryTests(unittest.TestCase):
                     telemetry_client.assert_not_called()
 
     def test_consent_starts_runtime_and_runner(self):
+        for handler in logging.getLogger().handlers:
+            self.addCleanup(handler.setFormatter, handler.formatter)
         with patch.dict(app.os.environ, {
             "TELEMETRY_ENABLED": "true", "MQTT_HOST": "127.0.0.1",
         }):
-            with patch.object(app, "TelemetryClient") as telemetry_cls, \
-                 patch.object(app, "TelemetryRunner") as runner_cls, \
+            with patch.object(app, "TelemetryRunner") as runner_cls, \
+                 patch.object(app, "HATimezone"), \
+                 patch.object(app, "HAFormatter", return_value=logging.Formatter()), \
+                 patch.object(app, "EventJournal"), \
                  patch.object(app, "AutoSync") as sync_cls, \
                  patch.object(app, "make_server") as server_func, \
                  patch.object(app, "DashboardPublisher"), \
@@ -159,8 +114,7 @@ class TelemetryTests(unittest.TestCase):
                 sync_cls.return_value.data = Path("/tmp")
                 client_factory.return_value = Mock()
                 app.main()
-                telemetry_cls.assert_called_once_with(enabled=True, version=app.VERSION)
-                runner_cls.assert_called_once_with(telemetry_cls.return_value)
+                runner_cls.assert_called_once_with(enabled=True, version=app.VERSION)
                 runner_cls.return_value.start.assert_called_once()
                 runner_cls.return_value.stop.assert_called_once()
 
