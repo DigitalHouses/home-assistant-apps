@@ -46,6 +46,63 @@ function compareVersions(a,b) {
   return versionOrder.compare(String(b.version), String(a.version));
 }
 
+let distributionMode = "version";
+let distributionVersions = [], distributionCountries = [];
+
+function countryLabel(code) {
+  const name = countryName(code);
+  const normalized = String(code || "").toUpperCase();
+  if (name === "Unknown" || !/^[A-Z]{2}$/.test(normalized)) return name;
+  const flag = String.fromCodePoint(...Array.from(normalized, c => 0x1F1E6 + c.charCodeAt(0) - 65));
+  return flag + " " + name;
+}
+
+function renderDistribution() {
+  const byCountry = distributionMode === "country";
+  $("distribution-title").textContent = byCountry ? "Countries" : "Versions";
+  $("distribution-description").textContent = "Latest reported " + (byCountry ? "country" : "version") + " per installation";
+  $("distribution-column").textContent = byCountry ? "Country" : "Version";
+  $("show-versions").setAttribute("aria-pressed", String(!byCountry));
+  $("show-countries").setAttribute("aria-pressed", String(byCountry));
+
+  const grouped = new Map();
+  // Seed product order from the existing version table.
+  for (const r of distributionVersions) {
+    const key = r.product || r.name;
+    if (!grouped.has(key)) grouped.set(key, []);
+    if (!byCountry) grouped.get(key).push(r);
+  }
+  if (byCountry) {
+    for (const c of distributionCountries) {
+      for (const r of c.products || []) {
+        const key = r.product || r.name;
+        if (!grouped.has(key)) grouped.set(key, []);
+        const group = grouped.get(key);
+        const country = countryName(c.country) === "Unknown" ? "XX" : c.country;
+        const existing = group.find(row => row.country === country);
+        if (existing) {
+          existing.observed_installations += Number(r.observed_installations) || 0;
+          existing.active_7d += Number(r.active_7d) || 0;
+        } else {
+          group.push({...r, country, observed_installations:Number(r.observed_installations) || 0, active_7d:Number(r.active_7d) || 0});
+        }
+      }
+    }
+  }
+  const compareCountries = (a,b) => b.observed_installations - a.observed_installations ||
+    countryName(a.country).localeCompare(countryName(b.country), "en");
+  tableRows("versions", Array.from(grouped.values()).flatMap(group =>
+    group.sort(byCountry ? compareCountries : compareVersions).map((r,i) => ({...r, first:i===0}))), r =>
+    '<tr><td class="product">' + (r.first ? escapeHtml(r.name || r.product) : "") +
+    '</td><td>' + escapeHtml(byCountry ? countryLabel(r.country) : r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
+    '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
+}
+
+function setDistributionMode(mode) {
+  distributionMode = mode;
+  renderDistribution();
+}
+
 const expandedCountries = new Set();
 let siteTimezone = "UTC", timezoneFallback = true;
 
@@ -290,17 +347,9 @@ async function loadData() {
     $("last-heartbeat").textContent = lastHeartbeat.relative;
     $("last-heartbeat-exact").textContent = lastHeartbeat.exact;
 
-    const grouped = new Map();
-    for (const r of versions) {
-      const key = r.product || r.name;
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(r);
-    }
-    tableRows("versions", Array.from(grouped.values()).flatMap(group =>
-      group.sort(compareVersions).map((r,i) => ({...r, first:i===0}))), r =>
-      '<tr><td class="product">' + (r.first ? escapeHtml(r.name || r.product) : "") +
-      '</td><td>' + escapeHtml(r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
-      '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
+    distributionVersions = versions;
+    distributionCountries = countries;
+    renderDistribution();
 
     renderCountries(countries);
     renderCountryChart(countries);
@@ -320,5 +369,7 @@ async function loadData() {
   }
 }
 
+$("show-versions").addEventListener("click", () => setDistributionMode("version"));
+$("show-countries").addEventListener("click", () => setDistributionMode("country"));
 $("refresh").addEventListener("click", load);
 load();

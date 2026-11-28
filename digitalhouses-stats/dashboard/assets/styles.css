@@ -188,3 +188,9 @@ footer { padding-top:8px; }
 .notification-panel .dh-toast-settings { flex-direction:column; align-items:flex-start; }
 .notification-panel input[type=number] { background:#283747; border:1px solid #516277; color:#e9f0f7; border-radius:4px; padding:4px; }
 .dh-toast .dh-toast-close { padding:3px; border:0; background:transparent; }
+
+.distribution-toggle { display:flex; flex-shrink:0; gap:0; }
+.distribution-toggle button { padding:5px 10px; font-size:12px; border-radius:0; }
+.distribution-toggle button:first-child { border-radius:7px 0 0 7px; }
+.distribution-toggle button:last-child { border-radius:0 7px 7px 0; margin-left:-1px; }
+.distribution-toggle button[aria-pressed="true"] { background:#385b80; color:#fff; border-color:#699bd4; position:relative; }

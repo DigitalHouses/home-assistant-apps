@@ -147,3 +147,10 @@ The LAN dashboard serves a deep-blue analytics favicon at /favicon.ico (16 and 3
 ### Telemetry Protocol 2.0 (0.4.11)
 
 Accept v2/Policy 3 alongside unchanged v1. Reconcile file ID to the generated UUIDv8 only with valid credentials; retain all heartbeat observations and earliest registration date in one transaction. No schema migration, MQTT identity or reset endpoint. Existing v1 Apps and Linux Agents continue normally.
+
+### Product distribution toggle (0.4.12)
+
+The Versions panel switches between Version and Country, keeping Product,
+Known and 7d. Country mode uses the existing latest-heartbeat country/product
+breakdown; it sorts countries by Known within each product and retains the
+selected mode during live data refresh. No API or database changes.
