@@ -84,10 +84,29 @@ function renderDistribution() {
   }
   const compareCountries = (a,b) => b.observed_installations - a.observed_installations ||
     countryName(a.country).localeCompare(countryName(b.country), "en");
+  if (byCountry) {
+    const rows = Array.from(grouped.values()).flatMap(group => {
+      if (!group.length) return [];
+      const totals = group.reduce((sum, r) => ({
+        observed_installations: sum.observed_installations + r.observed_installations,
+        active_7d: sum.active_7d + r.active_7d
+      }), {observed_installations:0, active_7d:0});
+      return [
+        {...totals, name:group[0].name || group[0].product, total:true},
+        ...group.sort(compareCountries)
+      ];
+    });
+    tableRows("versions", rows, r => r.total
+      ? '<tr class="distribution-product-total"><td class="product">' + escapeHtml(r.name) +
+        '</td><td></td><td>' + escapeHtml(r.observed_installations) + '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>'
+      : '<tr><td></td><td class="distribution-country">' + escapeHtml(countryName(r.country)) +
+        '</td><td>' + escapeHtml(r.observed_installations) + '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
+    return;
+  }
   tableRows("versions", Array.from(grouped.values()).flatMap(group =>
-    group.sort(byCountry ? compareCountries : compareVersions).map((r,i) => ({...r, first:i===0}))), r =>
+    group.sort(compareVersions).map((r,i) => ({...r, first:i===0}))), r =>
     '<tr><td class="product">' + (r.first ? escapeHtml(r.name || r.product) : "") +
-     (byCountry ? '</td><td class="distribution-country">' : '</td><td>') + escapeHtml(byCountry ? countryName(r.country) : r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
+    '</td><td>' + escapeHtml(r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
     '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
 }
 
