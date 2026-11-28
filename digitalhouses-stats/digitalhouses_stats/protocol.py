@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 import re
 import uuid
 
@@ -89,4 +91,37 @@ class DeletePayload(StrictPayload):
     def validate_product(cls, value: str) -> str:
         if value not in ALLOWED_PRODUCTS:
             raise ValueError("unsupported product")
+        return value
+
+
+class HeartbeatV2Payload(StrictPayload):
+    schema: Literal[2]
+    telemetry_policy_version: Literal[3]
+    product: str
+    version: str
+    generated_id: uuid.UUID
+    file_id: uuid.UUID | None
+
+    @field_validator("product")
+    @classmethod
+    def validate_product(cls, value: str) -> str:
+        return HeartbeatPayload.validate_product(value)
+
+    @field_validator("version")
+    @classmethod
+    def validate_version(cls, value: str) -> str:
+        return HeartbeatPayload.validate_version(value)
+
+    @field_validator("generated_id")
+    @classmethod
+    def validate_generated_id(cls, value: uuid.UUID) -> uuid.UUID:
+        if value.version != 8:
+            raise ValueError("generated_id must be UUIDv8")
+        return value
+
+    @field_validator("file_id")
+    @classmethod
+    def validate_file_id(cls, value: uuid.UUID | None) -> uuid.UUID | None:
+        if value is not None and value.version not in (4, 8):
+            raise ValueError("file_id must be UUIDv4 or UUIDv8")
         return value

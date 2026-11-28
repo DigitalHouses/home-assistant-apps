@@ -5,13 +5,15 @@ Backend for DigitalHouses product telemetry and LAN-only statistics.
 The wire contract is defined by:
 
 - `docs/standards/TELEMETRY_PROTOCOL_V1.md`
+- `docs/standards/TELEMETRY_PROTOCOL_V2.md`
 - `docs/standards/PRODUCT_TELEMETRY_POLICY.md`
 
-The canonical product catalog is `digitalhouses_stats/product_registry.json`. The telemetry allowlist, dashboard product names, zero-count product rows, and repository release tooling derive from this registry. A registry entry may exist before the product telemetry client completes rollout. The ingestion service accepts legacy telemetry policy v1 and current mandatory telemetry policy v2 during migration.
+The canonical product catalog is `digitalhouses_stats/product_registry.json`. The telemetry allowlist, dashboard product names, zero-count product rows, and repository release tooling derive from this registry. A registry entry may exist before the product telemetry client completes rollout. The ingestion service accepts policy 1/2 over v1 and policy 3 over v2 in parallel.
 
 ## MVP scope
 
 - `POST /v1/heartbeat`
+- `POST /v2/heartbeat`
 - `DELETE /v1/installation`
 - `GET /healthz`
 - local dashboard API on `127.0.0.1:8081`
@@ -26,9 +28,9 @@ The canonical product catalog is `digitalhouses_stats/product_registry.json`. Th
 ## Storage model
 
 `installations` stores the installation identity and only a SHA-256 hash of the
-256-bit random installation token.
+installation token (random in v1, reproducible in v2).
 
-`heartbeats` stores every accepted heartbeat as an immutable observation:
+`heartbeats` stores every accepted heartbeat as an observation (v2 can reconcile its installation association):
 
 - server receive timestamp;
 - product;
@@ -141,3 +143,7 @@ timestamps and UTC aggregate boundaries remain UTC.
 ### Browser favicon (0.4.10)
 
 The LAN dashboard serves a deep-blue analytics favicon at /favicon.ico (16 and 32 px). The main page declares it explicitly; the shared LOG page uses the browser's standard root favicon lookup. No shared library changes.
+
+### Telemetry Protocol 2.0 (0.4.11)
+
+Accept v2/Policy 3 alongside unchanged v1. Reconcile file ID to the generated UUIDv8 only with valid credentials; retain all heartbeat observations and earliest registration date in one transaction. No schema migration, MQTT identity or reset endpoint. Existing v1 Apps and Linux Agents continue normally.

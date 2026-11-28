@@ -1,5 +1,8 @@
 # DigitalHouses Immutable Delivery, Compact Backup and Telemetry Standard
 
+**Protocol 2 / Policy 3:** New HAOS Apps integrating DH Lib Telemetry use [Protocol v2](TELEMETRY_PROTOCOL_V2.md) and [Policy 3](PRODUCT_TELEMETRY_POLICY.md). The v1-specific rules below continue unchanged for existing v1 clients, including Linux Agents; they do not prescribe random IDs or deletion/reset for v2.
+
+
 Status: normative implementation standard.
 
 Repository:
