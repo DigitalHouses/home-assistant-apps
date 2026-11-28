@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.19
+- Remove the raw HA lifecycle JSON panel from Ingress Status. Keep lifecycle tracking, API, MQTT entities and readiness behavior unchanged.
+
 ## 0.1.18
 - Pilot DH Lib HA 1.0.0. Use native Core API and shared HA timezone cache with existing language, lifecycle and nonce readiness checks. Preserve Journal fallback representation, MQTT contracts, scheduling and persisted data.
 

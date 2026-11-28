@@ -77,7 +77,7 @@ async function main(){
   await home.waitForFunction(()=>document.querySelector("#mode").textContent==="День");
   assert.equal(await home.locator("#day").getAttribute("aria-pressed"),"true");
   assert.equal(await home.locator("#gates").isVisible(),false);
-  assert.equal(await home.locator("#lifecycle").isVisible(),false);
+  assert.equal(await home.locator("#lifecycle").count(),0);
   assert.equal(await home.locator("#feedback").isVisible(),false);
   const sent=[];
   home.on("request",r=>{if(r.method()==="POST"&&r.url().endsWith("/api/command"))sent.push(r.postDataJSON())});
@@ -108,7 +108,7 @@ async function main(){
   await home.evaluate(()=>{window.originalShell=document.querySelector("#chrome header");window.originalForm=document.querySelector("#config");window.originalToast=document.querySelector("#toast-settings")});
   await home.getByRole("button",{name:/Статус/}).click();
   assert.equal(await home.locator("#gates").isVisible(),true);
-  assert.equal(await home.locator("#lifecycle").isVisible(),true);
+  assert.equal(await home.locator("#lifecycle").count(),0);
   assert.match(await home.locator("#status-page").innerText(),/Home Assistant\s*OK/);
   assert.match(await home.locator("#status-page").innerText(),/MQTT\s*OK/);
   assert.match(await home.locator("#status-page").innerText(),/DH Sync\s*Неизвестно/);
