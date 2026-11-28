@@ -196,3 +196,5 @@ footer { padding-top:8px; }
 .distribution-toggle button[aria-pressed="true"] { background:#385b80; color:#fff; border-color:#699bd4; position:relative; }
 
 th.distribution-country, td.distribution-country { text-align:left; }
+
+.distribution-product-total td { font-weight:700; }

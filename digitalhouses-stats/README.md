@@ -159,3 +159,7 @@ selected mode during live data refresh. No API or database changes.
 
 Country mode displays full country names without flag glyphs, left-aligned.
 Version mode and numeric columns retain their previous layout.
+
+### Per-product country totals (0.4.14)
+
+Country mode shows a bold product subtotal row (Known and 7d) followed by its country breakdown. Subtotals are derived from the displayed country rows and update with live data. Version mode, API and database remain unchanged.

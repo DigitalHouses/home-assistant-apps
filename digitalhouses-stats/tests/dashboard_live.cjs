@@ -48,15 +48,18 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("distribution-column").textContent,"Version");
   assert.equal(get("distribution-column").className,"");
   assert.match(get("versions").rows[0], /1\.0\.0/);
+  assert.equal(get("versions").rows.length,1);
   const beforeSwitch=calls.length;
   get("show-countries").events.click();
   assert.equal(calls.length,beforeSwitch);
   assert.equal(get("distribution-column").textContent,"Country");
   assert.equal(get("distribution-column").className,"distribution-country");
   assert.equal(get("show-countries").attrs["aria-pressed"],"true");
-  assert.match(get("versions").rows[0], /class="distribution-country">Kazakhstan<\/td><td>47<\/td><td>47/);
-  assert.match(get("versions").rows[1], /class="distribution-country">Unknown<\/td><td>2<\/td><td>1/);
-  assert.match(get("versions").rows[2], /class="distribution-country">Germany<\/td><td>1<\/td><td>0/);
+  assert.match(get("versions").rows[1], /class="distribution-country">Kazakhstan<\/td><td>47<\/td><td>47/);
+  assert.match(get("versions").rows[2], /class="distribution-country">Unknown<\/td><td>2<\/td><td>1/);
+  assert.match(get("versions").rows[3], /class="distribution-country">Germany<\/td><td>1<\/td><td>0/);
+  assert.equal(get("versions").rows[0], '<tr class="distribution-product-total"><td class="product">PVE</td><td></td><td>50</td><td>48</td></tr>');
+  assert.equal(get("versions").rows.length,4);
   const stack=body.children[0];assert.equal(stack.children.length,0);
   get("countries").children[0].children[0].children[0].events.click();
   assert.equal(get("countries").children[1].hidden,false);
@@ -66,7 +69,8 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("known").textContent,52);
   assert.equal(get("distribution-column").textContent,"Country");
   assert.equal(get("distribution-column").className,"distribution-country");
-  assert.match(get("versions").rows[0], /class="distribution-country">Kazakhstan<\/td><td>49<\/td><td>49/);
+  assert.match(get("versions").rows[1], /class="distribution-country">Kazakhstan<\/td><td>49<\/td><td>49/);
+  assert.equal(get("versions").rows[0], '<tr class="distribution-product-total"><td class="product">PVE</td><td></td><td>52</td><td>50</td></tr>');
   get("show-versions").events.click();
   assert.equal(get("distribution-column").textContent,"Version");
   assert.equal(get("distribution-column").className,"");
@@ -98,4 +102,21 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await intervals[0]();await flush();
   assert.equal(get("timezone").textContent,zone);
   assert.match(get("last-heartbeat-exact").textContent,/17:00:00/);
+  vm.runInContext(`
+    distributionVersions = [{product:"a",name:"App A",version:"1.0.0"},{product:"b",name:"App B",version:"2.0.0"}];
+    distributionCountries = [
+      {country:"DE",products:[{product:"a",name:"App A",observed_installations:2,active_7d:1},{product:"b",name:"App B",observed_installations:3,active_7d:3}]},
+      {country:"KZ",products:[{product:"a",name:"App A",observed_installations:5,active_7d:4}]}
+    ];
+    setDistributionMode("country");
+  `,context);
+  assert.deepEqual(get("versions").rows,[
+    '<tr class="distribution-product-total"><td class="product">App A</td><td></td><td>7</td><td>5</td></tr>',
+    '<tr><td></td><td class="distribution-country">Kazakhstan</td><td>5</td><td>4</td></tr>',
+    '<tr><td></td><td class="distribution-country">Germany</td><td>2</td><td>1</td></tr>',
+    '<tr class="distribution-product-total"><td class="product">App B</td><td></td><td>3</td><td>3</td></tr>',
+    '<tr><td></td><td class="distribution-country">Germany</td><td>3</td><td>3</td></tr>'
+  ]);
+  vm.runInContext('distributionVersions=[]; distributionCountries=[]; renderDistribution()',context);
+  assert.match(get("versions").rows[0], /No data/);
 });
