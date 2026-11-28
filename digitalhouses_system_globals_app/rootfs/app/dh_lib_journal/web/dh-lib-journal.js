@@ -7,7 +7,14 @@ const labels={
 const levels=["debug","info","success","pending","warning","error","lifecycle"];
 let lang="ru",generation=null,cursor=0,epoch=0,busy=false,entries=new Map(),status="",storage="sqlite",product="";
 try{lang=localStorage.getItem("dh-journal-language")==="en"?"en":"ru"}catch{}
-const requestedLanguage=new URLSearchParams(location.search).get("lang");
+const pageParams=new URLSearchParams(location.search);
+const requestedLanguage=pageParams.get("lang");
+const managed=pageParams.get("ui")==="1";
+const requestedTheme=pageParams.get("theme");
+const theme=["auto","light","dark"].includes(requestedTheme)?requestedTheme:"dark";
+document.documentElement.setAttribute("data-dh-lib-ui-theme",theme);
+$("language").hidden=managed;
+$("language").disabled=managed;
 const sharedLanguage=requestedLanguage==="ru"||requestedLanguage==="en";
 let languageChanged=false,productId="";
 if(requestedLanguage!==null)lang=requestedLanguage==="ru"?"ru":"en";
@@ -61,7 +68,7 @@ async function poll(){
  if(changed)filter();if(storage!=="sqlite")$("footer").textContent=tr().unavailable;if(follow&&changed){rows.scrollTop=rows.scrollHeight;$("follow").checked=true}
  }catch{$("status").textContent=tr().lost}finally{busy=false;if(current!==epoch)poll()}
 }
-$("language").onchange=()=>{lang=$("language").value;languageChanged=true;persistLanguage();epoch++;localize();reset();poll()};
+if(!managed)$("language").onchange=()=>{lang=$("language").value;languageChanged=true;persistLanguage();epoch++;localize();reset();poll()};
 $("search").oninput=filter;$("level").onchange=filter;
 $("follow").onchange=()=>{if($("follow").checked)rows.scrollTop=rows.scrollHeight};
 rows.addEventListener("scroll",()=>{if(rows.scrollHeight-rows.scrollTop-rows.clientHeight>40)$("follow").checked=false});

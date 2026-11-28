@@ -82,3 +82,12 @@ settings, LOG and Toast; the initial fallback is HA Core language, then English.
 Language and theme are browser-local preferences. Active toasts retain their
 original messages; changing language never resets their expiry or form drafts.
 The MQTT and storage contracts are unchanged. Real HAOS acceptance is pending.
+
+## DH Lib UI 0.1.3 / Journal 2.0.3 (App 0.1.15)
+
+One product-scoped locale and theme controller in the header; no Settings or
+managed LOG selectors. Existing browser theme preference migrates to the common
+key. HA has no reliable theme mode in the current App API snapshot: Auto uses
+CSS prefers-color-scheme, no new HA requests. LOG inherits selected language
+and effective theme via its relative link; Toast consumes semantic CSS variables.
+No runtime or MQTT changes. Real HAOS pilot acceptance remains pending.

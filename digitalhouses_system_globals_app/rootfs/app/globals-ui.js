@@ -6,10 +6,19 @@ const dirty=new Set(), edits=new Map();
 async function initialize(){
 let initial=null;
 try{const response=await fetch("./api/state",{cache:"no-store"});if(response.ok)initial=await response.json()}catch{}
-const locale=DHLibUI.createLocale({product:"digitalhouses_system_globals_app",haLanguage:initial?.ha_language,languages:["en","ru"]});
-const words={"День / Ночь": "Day / Night", "День": "Day", "Ночь": "Night", "Не задано": "Not set", "Автоматическое переключение": "Automatic switching", "Вкл.": "On", "Выкл.": "Off", "Начало ночи": "Night starts", "Конец ночи": "Night ends", "Часовой пояс расписания": "Schedule timezone", "Сохранить расписание": "Save schedule", "Профили": "Profiles", "Готовность системы": "System readiness", "Жизненный цикл HA": "HA lifecycle", "Дневной профиль": "Day profile", "Ночной профиль": "Night profile", "Яркость света, %": "Brightness, %", "Громкость, %": "Volume, %", "Плавный переход, с": "Transition, s", "Голосовые уведомления": "Voice notifications", "Некритические звуки": "Noncritical sounds", "Температура, K": "Temperature, K", "RGB — выбрать цвет": "RGB — choose color", "Сбросить RGB": "Clear RGB", "Очистить RGB профиля": "Clear profile RGB", "Выбрать цвет RGB": "Choose RGB color", "RGB не задан": "RGB not set", "Сохранить": "Save", "Связь с App потеряна": "App connection lost", "Неизвестно": "Unknown", "Команда принята": "Command accepted", "Файл слишком большой": "File too large", "Некорректный файл": "Invalid file", "Тема": "Theme", "Системная": "System", "Светлая": "Light", "Тёмная": "Dark", "UTC (временно)": "UTC (temporary)", "OK · отправлено": "OK · delivered", "Ошибка последней отправки": "Last delivery failed", "Отключено": "Disabled", "Есть несохранённые изменения. Открыть журнал без сохранения?": "Unsaved changes. Open LOG without saving?", "Журнал недоступен": "Journal unavailable", "Причина": "Reason", "Подключение": "Connection", "Последняя отправка": "Last delivery", "Подтверждение": "Acknowledgement", "Нет подтверждения приёма": "No receipt acknowledgement", "Подключено": "Connected", "Нет соединения": "Disconnected", " (необязательный)": " (optional)", "Ожидание проверки": "Awaiting probe", "Проверка пройдена": "Ready", "Проверка устарела": "Probe expired", "HA не подтвердил MQTT": "HA did not confirm MQTT", "Тайм-аут проверки HA": "HA probe timed out", "Тайм-аут MQTT": "MQTT round-trip timed out"};
-Object.assign(words,{"Текущий режим":"Current mode","Подтверждение переключения":"Confirm mode change","Отмена":"Cancel","Подтвердить":"Confirm","Переключить систему в дневной режим?":"Switch the system to Day mode?","Переключить систему в ночной режим?":"Switch the system to Night mode?"});
-const tr=ru=>locale.language==="ru"?ru:(words[ru]??ru);
+const locale=DHLibUI.createLocale({product:"digitalhouses_system_globals_app",haLanguage:initial?.ha_language,languages:["en","ru"].filter(id=>Object.hasOwn(DHGlobalsCatalogs,id))});
+const theme=DHLibUI.createTheme({product:"digitalhouses_system_globals_app"});
+// Migrate the previous product preference once, without overriding the common key.
+try{
+  const key="dh-lib-ui-theme:digitalhouses_system_globals_app";
+  const old=localStorage.getItem("dh-system-globals-ui-theme");
+  if(localStorage.getItem(key)===null&&["auto","light","dark"].includes(old))theme.setMode(old);
+  if(localStorage.getItem(key)!==null||old==="auto")localStorage.removeItem("dh-system-globals-ui-theme");
+}catch{}
+
+const catalogs=DHGlobalsCatalogs;
+const words=catalogs.en;
+const tr=key=>catalogs[locale.language]?.[key]??catalogs.en[key]??key;
 
 function markDirty(id){dirty.add(id);edits.set(id,(edits.get(id)||0)+1)}
 const numeric={brightness:"Яркость света, %",volume:"Громкость, %",transition_seconds:"Плавный переход, с"};
@@ -68,22 +77,15 @@ $("file").onchange=async()=>{try{const f=$("file").files[0];if(!f)return;if(f.si
 
 // The shell and common settings mount once. Navigation hides, never rebuilds, the forms.
 const unknownStatuses={ha:"unknown",mqtt:"unknown",sync:"unknown",telemetry:"unknown"};
-const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Globals",locale,statusTarget:$("service-status"),
+const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Globals",locale,theme,statusTarget:$("service-status"),
   items:[{id:"home"},{id:"settings"},{id:"log",href:"./log"}],
   active:"home",statuses:unknownStatuses,onRefresh:()=>send(PRODUCT+"/control/refresh","PRESS"),
   onNavigate:id=>{$("overview").hidden=id!=="home";$("settings-page").hidden=id!=="settings";$("status-page").hidden=id!=="status";shell.setActive(id)}
 });
-const theme=document.createElement("select");theme.setAttribute("aria-label","Тема");
-for(const [v,t] of [["auto","Системная"],["light","Светлая"],["dark","Тёмная"]])theme.append(option(v,t));
-const themeKey="dh-system-globals-ui-theme";
-try{theme.value=localStorage.getItem(themeKey)||"auto"}catch{theme.value="auto"}
-if(!theme.value)theme.value="auto";
-DHLibUI.setTheme(theme.value);
-theme.addEventListener("change",()=>{DHLibUI.setTheme(theme.value);try{localStorage.setItem(themeKey,theme.value)}catch{}});
 const toastTarget=$("toast-settings");toastTarget.hidden=false;
 const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
   {id:"app",rows:[{id:"version"},{id:"latest"},{id:"timezone"}],actions:[{id:"check",onClick:()=>send(PRODUCT+"/control/check_updates","PRESS")}]},
-  {id:"interface",rows:[{id:"theme",control:theme},{id:"toast",control:toastTarget}]},
+  {id:"interface",rows:[{id:"toast",control:toastTarget}]},
   {id:"config",actions:[{id:"import",onClick:()=>$("file").click()},{id:"export",onClick:exportConfig}]},
   {id:"diagnostics",rows:[{id:"telemetry"},{id:"debug"}]}
 ]});
@@ -124,19 +126,18 @@ document.querySelector(".dh-lib-ui-nav-log").addEventListener("click",e=>{
   if(dirty.size&&!confirm(tr("Есть несохранённые изменения. Открыть журнал без сохранения?")))e.preventDefault();
 });
 const textNodes=[];
-for(const target of [$("overview"),$("system-diagnostics"),modeDialog,theme]){
+for(const target of [$("overview"),$("system-diagnostics"),modeDialog]){
   const walk=document.createTreeWalker(target,NodeFilter.SHOW_TEXT);
   while(walk.nextNode()){const node=walk.currentNode;if(Object.hasOwn(words,node.nodeValue))textNodes.push([node,node.nodeValue])}
 }
 let toast;
 function relabel(){
   for(const [node,ru] of textNodes)node.nodeValue=tr(ru);
-  theme.setAttribute("aria-label",tr("Тема"));
   if(modeDialog.open)renderConfirmation();
   for(const mode of ["day","night"])$(mode+"Form").colorStatus();
   if(!toast)toastTarget.textContent=tr("Журнал недоступен");
   if(latest){renderChrome(latest);renderMode(latest.state.night_mode)}
-  const reverse=Object.fromEntries(Object.entries(words).map(([ru,en])=>[en,ru]));
+  const reverse=Object.fromEntries(Object.values(catalogs).flatMap(c=>Object.entries(c).map(([key,value])=>[value,key])));
   for(const id of ["result","card"]){const node=$(id);const ru=reverse[node.textContent]||node.textContent;if(Object.hasOwn(words,ru))node.textContent=tr(ru)}
 }
 if(globalThis.DHLibJournalToast)toast=DHLibJournalToast.mount({product:"digitalhouses_system_globals_app",language:()=>locale.language,settingsTarget:$("toast-settings"),onEvents:()=>poll()});

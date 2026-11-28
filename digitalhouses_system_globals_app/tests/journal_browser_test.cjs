@@ -63,7 +63,15 @@ async function main(){
   assert.match(await page.locator(".entry").first().innerText(),/TEST-0001/);
   await page.locator("#language").selectOption("ru");
   await page.waitForFunction(()=>document.querySelectorAll(".entry").length===3000&&document.querySelector(".entry").textContent.includes("ожидание проверки"));
-  const home=await browser.newPage();
+  const migration=await browser.newPage();
+  await migration.addInitScript(()=>{if(!localStorage.getItem("dh-lib-ui-theme:digitalhouses_system_globals_app"))localStorage.setItem("dh-system-globals-ui-theme","light")});
+  await migration.goto("http://127.0.0.1:"+port+"/");
+  await migration.waitForFunction(()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="light");
+  assert.equal(await migration.evaluate(()=>localStorage.getItem("dh-lib-ui-theme:digitalhouses_system_globals_app")),"light");
+  assert.equal(await migration.evaluate(()=>localStorage.getItem("dh-system-globals-ui-theme")),null);
+  await migration.close();
+  const homeContext=await browser.newContext();
+  const home=await homeContext.newPage();
   const homeErrors=[];home.on("pageerror",e=>homeErrors.push(e.message));
   await home.goto("http://127.0.0.1:"+port+"/");
   await home.waitForFunction(()=>document.querySelector("#mode").textContent==="День");
@@ -111,12 +119,50 @@ async function main(){
   assert.equal(await home.locator('input[name="night_start"]').inputValue(),"21:30");
   await home.getByLabel("Language",{exact:true}).selectOption("ru");
   await home.getByRole("button",{name:"Настройки",exact:true}).click();
-  await home.getByLabel("Тема",{exact:true}).selectOption("dark");
+  await home.locator(".dh-lib-ui-theme-select").selectOption("dark");
   assert.equal(await home.locator("html").getAttribute("data-dh-lib-ui-theme"),"dark");
   const dark=await home.locator("body").evaluate(e=>getComputedStyle(e).backgroundColor);
-  await home.getByLabel("Тема",{exact:true}).selectOption("light");
+  await home.locator(".dh-lib-ui-theme-select").selectOption("light");
   const light=await home.locator("body").evaluate(e=>getComputedStyle(e).backgroundColor);
   assert.notEqual(dark,light);
+  assert.equal(await home.locator("#app-settings").locator("select").count(),0);
+  assert.equal(await home.locator(".dh-lib-ui-theme-picker + .dh-lib-ui-language-picker").count(),1);
+  const logLink=home.locator(".dh-lib-ui-nav-log");
+  const logPage=await home.context().newPage();
+  logPage.on("pageerror",e=>homeErrors.push(e.message));
+  for(const mode of ["light","dark","auto"]){
+    await home.locator(".dh-lib-ui-theme-select").selectOption(mode);
+    const href=await logLink.getAttribute("href");
+    const url=new URL(href,home.url());
+    assert.equal(url.searchParams.get("ui"),"1");
+    assert.equal(url.searchParams.get("lang"),"ru");
+    assert.equal(url.searchParams.get("theme"),mode);
+    for(const colorScheme of (mode==="auto"?["light","dark"]:["light"])){
+      await home.emulateMedia({colorScheme});
+      await logPage.emulateMedia({colorScheme});
+      await logPage.goto(url.href);
+      await logPage.waitForFunction(()=>document.querySelectorAll(".entry").length>0);
+      assert.equal(await logPage.locator("#language").isVisible(),false);
+      assert.equal(await logPage.locator("html").getAttribute("lang"),"ru");
+      assert.equal(await logPage.locator("html").getAttribute("data-dh-lib-ui-theme"),mode);
+      assert.equal(await logPage.locator("body").evaluate(e=>getComputedStyle(e).backgroundColor),await home.locator("body").evaluate(e=>getComputedStyle(e).backgroundColor));
+    }
+  }
+  await home.locator(".dh-lib-ui-theme-select").selectOption("dark");
+  await home.getByLabel("Язык",{exact:true}).selectOption("en");
+  await logPage.goto(new URL(await logLink.getAttribute("href"),home.url()).href);
+  await logPage.waitForFunction(()=>document.querySelector("html").lang==="en");
+  assert.equal(await logPage.locator("#language").isVisible(),false);
+  await logPage.locator("#dh-lib-journal-close").click();
+  await logPage.waitForFunction(()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="dark");
+  assert.equal(await logPage.locator("html").getAttribute("lang"),"en");
+  await logPage.reload();
+  await logPage.waitForFunction(()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="dark");
+  assert.equal(await logPage.locator("html").getAttribute("lang"),"en");
+  await logPage.close();
+  await home.getByLabel("Language",{exact:true}).selectOption("ru");
+  await home.locator(".dh-lib-ui-theme-select").selectOption("light");
+
   assert.match(await home.locator("#app-settings").innerText(),/Asia\/Almaty/);
   await home.getByRole("button",{name:"Главная",exact:true}).click();
   assert.equal(await home.locator('input[name="night_start"]').inputValue(),"21:30");
@@ -136,6 +182,20 @@ async function main(){
   assert.match(await home.locator(".dh-toast-stack").innerText(),/Ночной режим включён/);
   const toastNode=await home.locator(".dh-toast-stack").evaluate(e=>{window.originalNotification=e.firstElementChild;return !!window.originalNotification});
   assert.equal(toastNode,true);
+  const notification=home.locator(".dh-lib-journal-toast").first();
+  const toastLight=await notification.evaluate(e=>getComputedStyle(e).backgroundColor);
+  await home.locator(".dh-lib-ui-theme-select").selectOption("dark");
+  const toastDark=await notification.evaluate(e=>getComputedStyle(e).backgroundColor);
+  assert.notEqual(toastLight,toastDark);
+  assert.equal(await notification.evaluate(e=>e===window.originalNotification),true);
+  assert.equal(toastDark,await home.locator("#overview section").first().evaluate(e=>getComputedStyle(e).backgroundColor));
+  await home.locator(".dh-lib-ui-theme-select").selectOption("auto");
+  await home.emulateMedia({colorScheme:"light"});
+  assert.equal(await notification.evaluate(e=>getComputedStyle(e).backgroundColor),toastLight);
+  await home.emulateMedia({colorScheme:"dark"});
+  assert.equal(await notification.evaluate(e=>getComputedStyle(e).backgroundColor),toastDark);
+  assert.equal(await notification.evaluate(e=>e===window.originalNotification),true);
+
   await home.getByLabel("Язык",{exact:true}).selectOption("en");
   assert.equal(await home.locator(".dh-toast-stack").evaluate(e=>e.firstElementChild===window.originalNotification),true);
   assert.match(await home.locator(".dh-toast-stack").innerText(),/Ночной режим включён/);

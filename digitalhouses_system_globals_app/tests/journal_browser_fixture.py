@@ -30,7 +30,7 @@ def main():
                 return self.view()
             def view(self):
                 return {"state":state,"version":"0.1.10","latest_version":None,"card":{"state":"idle"},"zigbee_bridges":{},"lifecycle":{},**facts}
-        server=serve(Service(journal),host="127.0.0.1",port=0,allowed={"127.0.0.1"})
+        server=serve(Service(journal),host="127.0.0.1",port=int(sys.argv[1]) if len(sys.argv)>1 else 0,allowed={"127.0.0.1"})
         print(server.server_address[1],flush=True)
         try:
             for line in sys.stdin:

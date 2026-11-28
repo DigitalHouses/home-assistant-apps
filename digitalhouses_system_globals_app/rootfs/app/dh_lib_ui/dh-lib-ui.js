@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const VERSION = "0.1.2";
+  const VERSION = "0.1.3";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
   const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная"}};
@@ -64,7 +64,37 @@
     if (!themes.has(theme)) throw new TypeError("Invalid DH Lib UI theme");
     root.setAttribute("data-dh-lib-ui-theme", theme);
   }
-  function mount({target, title, version, availableVersion, iconHref, items, active, language = "en", locale, onNavigate, statuses = {}, statusTarget, onRefresh}) {
+  function createTheme({product, haTheme, storage, root=document.documentElement}={}) {
+    if(typeof product!=="string" || !product.trim())throw new TypeError("Theme product is required");
+    const key="dh-lib-ui-theme:"+product;
+    let saved;
+    try{storage=storage??globalThis.localStorage;saved=storage?.getItem(key)}catch{}
+    let mode=themes.has(saved)?saved:"auto";
+    let ha=haTheme==="light"||haTheme==="dark"?haTheme:null;
+    const listeners=new Set();
+    const effective=()=>mode==="auto"?(ha??"auto"):mode;
+    function apply(){setTheme(effective(),root)}
+    function notify(){for(const cb of [...listeners]){try{cb(mode,effective())}catch(error){globalThis.console?.error("DH Lib UI theme callback",error)}}}
+    apply();
+    return Object.freeze({
+      get mode(){return mode},
+      get effective(){return effective()},
+      setMode(value){
+        if(!themes.has(value))throw new TypeError("Invalid DH Lib UI theme");
+        if(value===mode)return;
+        mode=value;apply();
+        try{storage?.setItem(key,mode)}catch{}
+        notify();
+      },
+      setHATheme(value){
+        if(value!=null&&value!=="light"&&value!=="dark")throw new TypeError("Invalid HA theme");
+        if(ha===value)return;
+        ha=value;apply();notify();
+      },
+      subscribe(callback){listeners.add(callback);return ()=>listeners.delete(callback)}
+    });
+  }
+  function mount({target, title, version, availableVersion, iconHref, items, active, language = "en", locale, theme, onNavigate, statuses = {}, statusTarget, onRefresh}) {
     if (!target || typeof target.replaceChildren !== "function" || !Array.isArray(items) ||
         typeof title !== "string" || !title.trim()) throw new TypeError("Invalid shell options");
     const doc = target.ownerDocument;
@@ -121,6 +151,19 @@
       updateNode.hidden = !updateNode.textContent;
     }
     setVersion(version, availableVersion);
+    let themeSelect,themeIcon;
+    const themeOptions=[["light","light","☀"],["dark","dark","☾"],["auto","system","▣"]];
+    if(theme){
+      const picker=create("span","dh-lib-ui-theme-picker");
+      themeIcon=create("span","dh-lib-ui-theme-icon");
+      themeIcon.setAttribute("aria-hidden","true");
+      themeSelect=create("select","dh-lib-ui-theme-select");
+      for(const [id,key] of themeOptions){
+        const option=create("option","",t(key));option.value=id;themeSelect.append(option);
+      }
+      themeSelect.addEventListener("change",()=>theme.setMode(themeSelect.value));
+      picker.append(themeIcon,themeSelect);heading.append(picker);
+    }
     let languageSelect,languageCode;
     if(locale){
       const picker=create("span","dh-lib-ui-language-picker");
@@ -195,19 +238,35 @@
       empty.hidden=Object.keys(values).length!==0;empty.textContent=t("noServices");
       if(statusEntry.hidden&&!statusTarget){panel.hidden=true;statusEntry.setAttribute("aria-expanded","false")}
     }
-    function localize(){
-      nav.setAttribute("aria-label",t("nav"));
+    function updateLogLinks(){
       for(const item of items){
         const node=entries.get(item.id);
-        node.children[0].textContent=itemLabel(item,t);
-        if(locale && item.id==="log" && item.href!==undefined){
+        if((locale||theme) && item.id==="log" && item.href!==undefined){
           const [before,hash]=item.href.split("#",2), separator=before.indexOf("?");
           const path=separator<0?before:before.slice(0,separator);
           const params=new URLSearchParams(separator<0?"":before.slice(separator+1));
-          params.set("lang",locale.language);
+          if(locale)params.set("lang",locale.language);
+          if(theme)params.set("theme",theme.effective);
+          if(locale&&theme)params.set("ui","1");
           node.setAttribute("href",path+"?"+params.toString()+(hash===undefined?"":"#"+hash));
         }
       }
+    }
+    function localizeTheme(){
+      if(themeSelect){
+        const current=themeOptions.find(option=>option[0]===theme.mode);
+        themeIcon.textContent=current[2];themeIcon.setAttribute("data-dh-lib-ui-mode",theme.mode);
+        themeSelect.value=theme.mode;
+        themeSelect.setAttribute("aria-label",t("theme")+": "+t(current[1]));
+        themeSelect.title=t("theme")+": "+t(current[1]);
+        for(let i=0;i<themeOptions.length;i++)themeSelect.children[i].textContent=t(themeOptions[i][1]);
+      }
+      updateLogLinks();
+    }
+    function localize(){
+      nav.setAttribute("aria-label",t("nav"));
+      for(const item of items)entries.get(item.id).children[0].textContent=itemLabel(item,t);
+      localizeTheme();
       if(languageSelect){
         languageSelect.value=locale.language;
         const entry=locale.languages.find(item=>item.id===locale.language);
@@ -222,6 +281,7 @@
     setStatuses(statuses);localize();
     if(statusTarget)statusTarget.replaceChildren(panel);
     const unsubscribe=locale?.subscribe(localize);
+    const unsubscribeTheme=theme?.subscribe(localizeTheme);
     const setActive = id => {
       if (id != null && !entries.has(id)) throw new TypeError("Unknown active menu item");
       if(!statusTarget){panel.hidden=true;statusEntry.setAttribute("aria-expanded","false")}
@@ -236,7 +296,7 @@
       setActive,
       setVersion, setStatuses,
       setRefreshDisabled(value) { if (refresh) refresh.disabled = Boolean(value); },
-      destroy() { unsubscribe?.();panel.remove();header.remove(); }
+      destroy() { unsubscribe?.();unsubscribeTheme?.();panel.remove();header.remove(); }
     });
   }
   // Build common settings sections once. The App owns all supplied controls,
@@ -308,5 +368,5 @@
       destroy() { unsubscribe?.();layout.remove(); }
     });
   }
-  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale});
+  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme});
 })();

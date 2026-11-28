@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.15
+- Pin DH Lib UI 0.1.3 and DH Lib Journal 2.0.3. Central header theme and language controls per Library Standard 1.3.0; managed LOG inherits preferences; active Toast follows semantic palette. Migrate previous browser theme preference, default Auto follows OS when HA theme is unavailable. No changes to scheduling, MQTT or stored product configuration.
+
 ## 0.1.14
 - Compact two-column mode/schedule layout with responsive stacking, active Day/Night indication and localized confirmation before manual mode commands. Move readiness and HA lifecycle to Status, suppress idle feedback. Existing profile, scheduling and MQTT contracts are unchanged.
 
