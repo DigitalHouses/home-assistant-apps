@@ -59,14 +59,19 @@ Review the [product telemetry policy](../docs/standards/PRODUCT_TELEMETRY_POLICY
 and [legal review](../docs/standards/TELEMETRY_PRIVACY_LEGAL_REVIEW.md). Explicit
 acceptance is required by the repository activation model. No telemetry is sent
 before acceptance; transport failure does not block core runtime after acceptance.
-The payload is the product name, version and random installation identity
-plus protocol metadata; no profile, household, device or MQTT data.
+Policy 3.0 / Protocol 2 sends product, version, generated_id, nullable file_id
+and protocol metadata; no profile, household, device or MQTT data. DH Lib
+Telemetry derives the product-scoped pseudonymous identity from Supervisor Machine
+ID locally, and replaces the existing /data/telemetry.json only after HTTP 204.
+The server derives country and stores history; see the policy for retention and rights.
+No user-facing deletion or reset is provided; privacy requests remain separate.
+Existing operators must review and accept Policy 3 before v2 transmission.
 Public rollout of mandatory telemetry remains subject to the repository legal gate.
 
 One immediate best-effort heartbeat is attempted at each activated App startup.
 The same running process retries after one hour on failure, or sends its next
-periodic heartbeat 24h ± 30 min after success. Restarts preserve identity and
-credentials, but do not suppress the single startup attempt.
+periodic heartbeat 24h after success. Restarts preserve identity and credentials on the same HAOS Machine ID, but do not
+suppress the single startup attempt. Only verified canonical releases report.
 
 ## LOG (0.1.6)
 

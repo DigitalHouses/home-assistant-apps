@@ -1,174 +1,85 @@
-"""Local-only protocol and lifecycle tests. No actual telemetry is sent."""
+"""Offline integration checks. Never contact production telemetry."""
 import json
-import stat
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
-from urllib.error import HTTPError
-
-from telemetry import (
-    TelemetryClient, UrllibTelemetryTransport, ContractDataError,
-    PRODUCT, NORMAL_INTERVAL_SECONDS, JITTER_SECONDS, FAILURE_BACKOFF_SECONDS,
-)
-
-
-class Transport:
-    def __init__(self, status=204):
-        self.status = status
-        self.calls = []
-        self.error = None
-
-    def request(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.error:
-            raise self.error
-        return self.status
-
+from unittest.mock import patch, Mock
+from telemetry import TelemetryRunner, canonical_release, PRODUCT
+from dh_lib_telemetry import TelemetryClient, derive_identity, VERSION
 
 class TelemetryTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "telemetry.json"
-        self.now = 100000.0
-        self.transport = Transport()
+        self.machine = "12" * 16
+        self.old_id = str(uuid.uuid4())
+        self.old_token = "ab" * 32
+        self.old = json.dumps({"schema_version":1,"installation_id":self.old_id,"installation_token":self.old_token,"telemetry_enabled":True})
+        self.path.write_text(self.old)
+        self.transport = Mock(return_value=204)
 
-    def client(self, enabled=True, version="0.1.0"):
-        return TelemetryClient(enabled=enabled, version=version,
-                               state_file=self.path, transport=self.transport,
-                               now_epoch=lambda: self.now)
+    def client(self, **kwargs):
+        return TelemetryClient(**dict(dict(product=PRODUCT, version="0.1.16", enabled=True, released=True,
+            state_file=self.path, machine_id=lambda:self.machine, transport=self.transport), **kwargs))
 
-    def test_protocol_and_credentials(self):
-        c = self.client()
-        self.assertTrue(c.tick())
-        self.assertEqual(uuid.UUID(c.installation_id).version, 4)
-        self.assertEqual(len(bytes.fromhex(c.installation_token)), 32)
-        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        self.assertEqual(self.transport.calls, [{
-            "method": "POST", "path": "/v1/heartbeat",
-            "payload": {"schema": 1, "telemetry_policy_version": 2,
-                        "installation_id": c.installation_id, "product": PRODUCT,
-                        "version": "0.1.0"},
-            "token": c.installation_token, "timeout_seconds": 5.0,
-        }])
-
-    def test_delivery_status_tracks_completed_attempts(self):
+    def test_pinned_protocol_and_existing_state(self):
+        self.assertEqual(VERSION,"1.0.0")
         c=self.client()
-        self.assertEqual(c.delivery_status,"unknown")
-        self.transport.status=503
+        self.assertTrue(c.tick())
+        generated, token=derive_identity(self.machine, PRODUCT)
+        self.transport.assert_called_once_with({"schema":2,"telemetry_policy_version":3,"product":PRODUCT,
+            "version":"0.1.16","generated_id":generated,"file_id":self.old_id},token,self.old_token)
+        self.assertEqual(json.loads(self.path.read_text())["installation_id"],generated)
+        self.assertEqual(c.delivery_status,"ok")
+
+    def test_failure_preserves_existing_file(self):
+        self.transport.return_value=503
+        c=self.client()
         self.assertFalse(c.tick())
         self.assertEqual(c.delivery_status,"warning")
-        self.transport.status=204
-        self.now+=FAILURE_BACKOFF_SECONDS+1
-        self.assertTrue(c.tick())
-        self.assertEqual(c.delivery_status,"ok")
-        self.assertEqual(self.client(enabled=False).delivery_status,"disabled")
+        self.assertEqual(self.path.read_text(),self.old)
 
-    def test_restart_upgrade_and_cadence(self):
-        c = self.client()
-        self.assertTrue(c.tick())
-        interval = c._normal_interval()
-        self.assertGreaterEqual(interval, NORMAL_INTERVAL_SECONDS-JITTER_SECONDS)
-        self.assertLessEqual(interval, NORMAL_INTERVAL_SECONDS+JITTER_SECONDS)
-        self.now += 1
-        r = self.client()
-        self.assertEqual((r.installation_id, r.installation_token),
-                         (c.installation_id, c.installation_token))
-        self.assertTrue(r.tick())
-        self.assertFalse(r.tick())
-        self.now += interval-1
-        self.assertFalse(r.tick())
-        self.now += 1
-        self.assertTrue(r.tick())
-        self.now += 1
-        upgraded = self.client(version="0.1.3")
-        self.assertEqual(upgraded.installation_id, c.installation_id)
-        self.assertTrue(upgraded.tick())
-        self.assertFalse(upgraded.tick())
-
-    def test_disabled_and_local_build_do_not_send(self):
-        self.assertFalse(self.client(enabled=False).tick())
-        self.assertFalse(self.client(version="0.1.0-local").tick())
-        self.assertEqual(self.transport.calls, [])
-
-    def test_transport_failure_retries_hourly_in_same_process(self):
-        c = self.client()
-        self.transport.error = OSError("offline")
-        self.assertFalse(c.tick())
-        self.now += FAILURE_BACKOFF_SECONDS-1
-        self.assertFalse(c.tick())
-        self.assertEqual(len(self.transport.calls), 1)
-        self.transport.error = None
-        self.now += 1
-        self.assertTrue(c.tick())
-        self.assertFalse(c.tick())
-
-    def test_restart_after_failed_422_tries_immediately(self):
-        c = self.client()
-        self.transport.status = 422
-        self.assertFalse(c.tick())
-        self.assertFalse(c.tick())
-        self.now += 60
-        self.transport.status = 204
-        r = self.client()
-        self.assertEqual(r.installation_id, c.installation_id)
-        self.assertEqual(r.installation_token, c.installation_token)
-        self.assertTrue(r.tick())
-        self.assertFalse(r.tick())
-        self.assertEqual(len(self.transport.calls), 2)
-
-    def test_failed_restart_after_success_still_backs_off(self):
-        c = self.client()
-        self.assertTrue(c.tick())
-        r = self.client()
-        self.transport.status = 503
-        self.assertFalse(r.tick())
-        self.assertFalse(r.tick())
-        self.now += FAILURE_BACKOFF_SECONDS-1
-        self.assertFalse(r.tick())
-        self.now += 1
-        self.transport.status = 204
-        self.assertTrue(r.tick())
-        self.assertEqual(len(self.transport.calls), 3)
-
-    def test_delete_rotates_identity_and_retains_consent(self):
-        c = self.client()
-        self.assertTrue(c.tick())
-        old = c.installation_id, c.installation_token
-        self.assertTrue(c.delete())
-        call = self.transport.calls[-1]
-        self.assertEqual(call["method"], "DELETE")
-        self.assertEqual(call["path"], "/v1/installation")
-        self.assertEqual(call["token"], old[1])
-        self.assertEqual(call["payload"]["installation_id"], old[0])
-        self.assertNotEqual(c.installation_id, old[0])
-        self.assertNotEqual(c.installation_token, old[1])
-        self.assertTrue(json.loads(self.path.read_text())["telemetry_enabled"])
+    def test_reproducible_after_restart_upgrade_and_missing_file(self):
         self.assertTrue(self.client().tick())
+        saved=json.loads(self.path.read_text())
+        self.assertTrue(self.client(version="0.1.17").tick())
+        updated=json.loads(self.path.read_text())
+        self.path.unlink()
+        self.assertTrue(self.client().tick())
+        restored=json.loads(self.path.read_text())
+        for key in ("installation_id","installation_token"):
+            self.assertEqual(saved[key],updated[key])
+            self.assertEqual(saved[key],restored[key])
+        self.assertNotEqual(derive_identity(self.machine, PRODUCT),derive_identity("34"*16,PRODUCT))
 
-    def test_failed_delete_preserves_identity(self):
-        c = self.client()
-        old = c.installation_id, c.installation_token
-        self.transport.status = 403
-        self.assertFalse(c.delete())
-        self.assertEqual((c.installation_id, c.installation_token), old)
+    def test_consent_and_release_gate_do_not_send(self):
+        for kwargs in ({"enabled":False},{"released":False}):
+            self.assertFalse(self.client(**kwargs).tick())
+        self.transport.assert_not_called()
+        self.assertEqual(self.path.read_text(),self.old)
 
-    def test_http_404_delete_is_idempotent(self):
-        c = TelemetryClient(enabled=True, version="0.1.0", state_file=self.path,
-                            transport=UrllibTelemetryTransport(), now_epoch=lambda: self.now)
-        old = c.installation_id
-        with patch("telemetry.urllib.request.urlopen", side_effect=HTTPError(
-                "https://telemetry.digitalhouses.vip/v1/installation",404,"Not found",{},None)):
-            self.assertTrue(c.delete())
-        self.assertNotEqual(c.installation_id, old)
+    def test_worker_owns_no_protocol_and_checks_release(self):
+        with patch("telemetry.TelemetryClient", return_value=self.client(released=False)) as factory:
+            runner=TelemetryRunner(enabled=True,version="0.1.16",release_check=lambda v:True)
+            factory.assert_called_once_with(product=PRODUCT,version="0.1.16",enabled=True,released=False)
+            with patch.object(runner.client,"tick",side_effect=runner._stop.set) as tick:
+                runner._run()
+            tick.assert_called_once()
+            self.assertTrue(runner.client.released)
 
-    def test_corrupt_identity_is_not_overwritten(self):
-        self.path.write_text("{}")
-        with self.assertRaises(ContractDataError):
-            self.client()
-        self.assertEqual(self.path.read_text(), "{}")
+    def test_release_gate_checks_exact_published_tag(self):
+        response=Mock()
+        response.__enter__=Mock(return_value=response)
+        response.__exit__=Mock(return_value=False)
+        response.read.return_value=json.dumps({"tag_name":PRODUCT+"-v0.1.16","draft":False,"prerelease":False})
+        with patch("telemetry.urllib.request.urlopen",return_value=response) as call:
+            self.assertTrue(canonical_release("0.1.16"))
+            self.assertTrue(call.call_args.args[0].full_url.endswith("/releases/tags/"+PRODUCT+"-v0.1.16"))
+            self.assertFalse(canonical_release("0.1.16-local"))
+            response.read.return_value=json.dumps({"tag_name":PRODUCT+"-v0.1.16","draft":True,"prerelease":False})
+            self.assertFalse(canonical_release("0.1.16"))
 
     def test_service_denied_consent_does_not_initialize_runtime(self):
         import service
@@ -178,7 +89,3 @@ class TelemetryTests(unittest.TestCase):
             service.main()
             engine.assert_not_called()
             serve.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,7 +1,7 @@
 configuration:
   telemetry_enabled:
     name: Принять условия телеметрии
-    description: "Для статистики DigitalHouses отправляются название приложения, версия и случайный идентификатор установки. Политика: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
+    description: "Политика 3.0: для статистики DigitalHouses отправляются название приложения, версия, воспроизводимый псевдонимный идентификатор установки, прежний ID при наличии и метаданные протокола. Machine ID HAOS не передаётся. Страна определяется сервером. Отправка при запуске и ежедневно. Перед включением прочитайте и примите политику: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
   require_z2m:
     name: Учитывать Zigbee2MQTT
     description: Требовать подтвержденную готовность всех автоматически обнаруженных экземпляров Zigbee2MQTT.

@@ -501,8 +501,8 @@ def main():
     server=serve(svc,host="0.0.0.0",port=8099,allowed={"172.30.32.2"})
     telemetry=None
     if opts["telemetry_enabled"]:
-        from telemetry import TelemetryClient, TelemetryRunner
-        telemetry=TelemetryRunner(TelemetryClient(enabled=True,version=svc.version))
+        from telemetry import TelemetryRunner
+        telemetry=TelemetryRunner(enabled=opts["telemetry_enabled"],version=svc.version)
         svc.telemetry_client=telemetry.client
         telemetry.start()
     try:
