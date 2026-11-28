@@ -13,8 +13,8 @@ class Element {
   insertCell(){const e=new Element();this.append(e);return e}
   setAttribute(k,v){this.attrs[k]=v}
   addEventListener(k,cb){this.events[k]=cb}
-  insertAdjacentHTML(){}
-  set innerHTML(v){this.children=[];if(this.onRender)this.onRender()}
+  insertAdjacentHTML(position,html){this.rows.push(html)}
+  set innerHTML(v){this.children=[];this.rows=v?[v]:[];if(this.onRender)this.onRender()}
   remove(){if(this.parent){this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null}}
 }
 
@@ -31,7 +31,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
     else {
       if(hold)await hold;
       if(p==="/api/summary")data={observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300,timezone:zone,timezone_fallback:false,last_heartbeat:"2026-07-01T12:00:00Z"};
-      else if(p==="/api/countries")data=[{country:"KZ",observed_installations:count,products:[{name:"PVE",observed_installations:count}]}];
+      else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
     }
@@ -45,13 +45,28 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   responses.push({cursor:10,rows:[]});
   run("assets/app.js");run("toast.js");run("assets/toast-init.js");
   await flush();assert.equal(get("known").textContent,50);assert.equal(get("timezone").textContent,"Europe/Berlin");assert.match(get("last-heartbeat-exact").textContent,/14:00:00/);assert.equal(intervals.length,1);
+  assert.equal(get("distribution-column").textContent,"Version");
+  assert.match(get("versions").rows[0], /1\.0\.0/);
+  const beforeSwitch=calls.length;
+  get("show-countries").events.click();
+  assert.equal(calls.length,beforeSwitch);
+  assert.equal(get("distribution-column").textContent,"Country");
+  assert.equal(get("show-countries").attrs["aria-pressed"],"true");
+  assert.match(get("versions").rows[0], /Kazakhstan<\/td><td>47<\/td><td>47/);
+  assert.match(get("versions").rows[1], /Unknown<\/td><td>2<\/td><td>1/);
+  assert.match(get("versions").rows[2], /Germany<\/td><td>1<\/td><td>0/);
   const stack=body.children[0];assert.equal(stack.children.length,0);
   get("countries").children[0].children[0].children[0].events.click();
   assert.equal(get("countries").children[1].hidden,false);
   get("countries").onRender=()=>{window.scrollY=0};
   count=52;responses.push({cursor:12,rows:[row(11),row(12)]});
   await intervals[0]();await flush();
-  assert.equal(get("known").textContent,52);assert.equal(get("country-total").textContent,52);
+  assert.equal(get("known").textContent,52);
+  assert.equal(get("distribution-column").textContent,"Country");
+  assert.match(get("versions").rows[0], /Kazakhstan<\/td><td>49<\/td><td>49/);
+  get("show-versions").events.click();
+  assert.equal(get("distribution-column").textContent,"Version");
+  assert.match(get("versions").rows[0], /1\.0\.0<\/td><td>52<\/td><td>52/);assert.equal(get("country-total").textContent,52);
   assert.equal(get("countries").children[1].hidden,false);assert.equal(window.scrollY,240);
   assert.equal(stack.children.length,2);assert.equal(calls.filter(p=>p==="/api/summary").length,2);
   const nodes=[...stack.children], expiry=[...timers.keys()];
