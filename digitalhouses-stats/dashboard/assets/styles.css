@@ -194,3 +194,5 @@ footer { padding-top:8px; }
 .distribution-toggle button:first-child { border-radius:7px 0 0 7px; }
 .distribution-toggle button:last-child { border-radius:0 7px 7px 0; margin-left:-1px; }
 .distribution-toggle button[aria-pressed="true"] { background:#385b80; color:#fff; border-color:#699bd4; position:relative; }
+
+th.distribution-country, td.distribution-country { text-align:left; }
