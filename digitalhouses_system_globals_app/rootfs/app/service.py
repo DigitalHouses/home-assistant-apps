@@ -227,7 +227,11 @@ class Service:
 
     def publish_snapshot(self):
         self.send([Publication(DISCOVERY,retired_discovery(self.version)),
-                   Publication(DISCOVERY,discovery(self.version)),sync(self.version)])
+                   Publication(DISCOVERY,discovery(self.version))])
+        try:
+            self.send([sync(self.version)])
+        except Exception:
+            LOG.warning("DH Sync announcement failed; application continues")
         self.send([Publication(state_topic(k),"") for k,_ in RETIRED_ENTITIES])
         self.send(self.engine.snapshot()+projections(self.engine.state))
         self.send([self.entity("version",self.version),self.entity("started_at",self.started_at),

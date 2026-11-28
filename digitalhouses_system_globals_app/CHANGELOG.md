@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.17
+- Pilot DH Lib Sync 1.0.0. Use the existing MQTT session and canonical retained schema-1 announcement on successful connect/reconnect. Isolate announcement failures; preserve all six fields, product identity and offline retention.
+
 ## 0.1.16
 - Pilot DH Lib Telemetry 1.0.0 (Protocol 2 / Policy 3). Reuse the existing identity file, consent option, worker and status UI; remove the v1 client and deletion/reset code. Only canonical releases report. No changes to MQTT, schedules, packages or runtime readiness.
 
