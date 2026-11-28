@@ -27,7 +27,7 @@ from .products import product_name
 from .local_timezone import local_zone
 
 LOG = logging.getLogger(__name__)
-APP_VERSION = "0.4.10"
+APP_VERSION = "0.4.11"
 RETURN_AFTER = timedelta(days=7)
 LOCALES = {
     "ru": {
@@ -55,7 +55,7 @@ LOCALES = {
 }
 ICONS = {"country_new": "🌍", "country_new_installation": "🌍", "installation_new": "🆕", "version_changed": "🔃", "country_changed": "🌍", "version_upgraded": "⬆️", "version_downgraded": "⬇️",
          "installation_returned": "🟢"}
-SAFE_FIELDS = {"schema", "telemetry_policy_version", "installation_id", "product", "version"}
+SAFE_FIELDS = {"schema", "telemetry_policy_version", "installation_id", "generated_id", "file_id", "product", "version"}
 try:
     COUNTRY_NAMES = dict(line.split("\t", 1) for line in
                          Path("/usr/share/zoneinfo/iso3166.tab").read_text(encoding="utf-8").splitlines()

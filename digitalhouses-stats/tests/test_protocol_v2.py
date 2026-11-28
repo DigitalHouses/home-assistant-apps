@@ -1,0 +1,168 @@
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4, UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from digitalhouses_stats.main import app
+from digitalhouses_stats.db import engine
+
+PRODUCT = "digitalhouses_system_globals_app"
+OLD_TOKEN = "ab" * 32
+NEW_TOKEN = "cd" * 32
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM heartbeats"))
+        conn.execute(text("DELETE FROM installations"))
+
+
+def uuid8():
+    raw = bytearray(uuid4().bytes)
+    raw[6] = (raw[6] & 15) | 128
+    return UUID(bytes=bytes(raw))
+
+
+def v1(old, token=OLD_TOKEN, version="0.1.34", country="KZ"):
+    return TestClient(app).post("/v1/heartbeat", json={
+        "schema": 1, "telemetry_policy_version": 2, "product": PRODUCT,
+        "version": version, "installation_id": str(old),
+    }, headers={"Authorization": "Bearer " + token, "CF-IPCountry": country})
+
+
+def v2(new, old=None, token=NEW_TOKEN, old_token=None, country="DE", **changes):
+    payload = dict(schema=2, telemetry_policy_version=3, product=PRODUCT,
+                   version="0.1.35", generated_id=str(new),
+                   file_id=str(old) if old is not None else None)
+    payload.update(changes)
+    headers = {"Authorization": "Bearer " + token, "CF-IPCountry": country}
+    if old_token is not None:
+        headers["X-DH-File-Token"] = old_token
+    return TestClient(app).post("/v2/heartbeat", json=payload, headers=headers)
+
+
+def rows():
+    with engine.begin() as conn:
+        installs = conn.execute(text("SELECT installation_id, created_at, installation_token_hash FROM installations ORDER BY created_at")).all()
+        beats = conn.execute(text("SELECT id, installation_id, received_at, version, country, telemetry_policy_version FROM heartbeats ORDER BY id")).all()
+    return installs, beats
+
+
+def test_move_history_repeat_reinstall_and_v1():
+    old, new, unrelated = uuid4(), uuid8(), uuid4()
+    assert v1(old).status_code == 204
+    assert v1(old, version="0.1.33", country="FR").status_code == 204
+    assert v1(unrelated).status_code == 204
+    before, beats_before = rows()
+    assert v2(new, old, old_token=OLD_TOKEN).status_code == 204
+    after, beats = rows()
+    assert len(after) == 2
+    assert next(r for r in after if r[0] == new)[1] == next(r for r in before if r[0] == old)[1]
+    assert [tuple(r) for r in beats[:3]] == [
+        (r[0], new if r[1] == old else r[1], *r[2:]) for r in beats_before
+    ]
+    assert v2(new, old, old_token=OLD_TOKEN).status_code == 204
+    assert v2(new, new).status_code == 204
+    assert v2(new).status_code == 204
+    assert v1(unrelated).status_code == 204
+    assert len(rows()[0]) == 2
+    assert len(rows()[1]) == 8
+
+
+@pytest.mark.parametrize("bad_old_token", [None, "xx", "ef"*32, "a"*65])
+def test_bad_old_token_preserves_source(bad_old_token):
+    old, new = uuid4(), uuid8()
+    assert v1(old).status_code == 204
+    previous, beats = rows()
+    assert v2(new, old, old_token=bad_old_token).status_code == 204
+    after, new_beats = rows()
+    assert len(after) == 2
+    assert previous[0] in after
+    assert beats[0] == new_beats[0]
+
+
+def test_existing_target_and_merge():
+    old, new = uuid4(), uuid8()
+    assert v1(old).status_code == 204
+    assert v2(new).status_code == 204
+    before = rows()
+    assert v2(new, old, token="ef"*32, old_token=OLD_TOKEN).status_code == 401
+    assert rows() == before
+    assert v2(new, old, old_token=OLD_TOKEN).status_code == 204
+    after, beats = rows()
+    assert len(after) == 1 and after[0][0] == new
+    assert after[0][1] == min(r[1] for r in before[0])
+    assert all(r[1] == new for r in beats)
+    assert len(beats) == 3
+
+
+def test_uuid8_source_and_missing_source():
+    old, new, missing = uuid8(), uuid8(), uuid4()
+    assert v2(old, missing, token=OLD_TOKEN, old_token=OLD_TOKEN).status_code == 204
+    assert v2(new, old, old_token=OLD_TOKEN).status_code == 204
+    assert len(rows()[0]) == 1
+
+
+def test_concurrent_v2_requests():
+    old, new = uuid4(), uuid8()
+    assert v1(old).status_code == 204
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        results = list(executor.map(lambda _: v2(new, old, old_token=OLD_TOKEN).status_code, range(8)))
+    assert results == [204] * 8
+    assert len(rows()[0]) == 1
+    assert len(rows()[1]) == 9
+
+
+def test_v2_validation():
+    new = uuid8()
+    for changes in [dict(schema=1), dict(telemetry_policy_version=2),
+                    dict(generated_id=str(uuid4())), dict(file_id=str(UUID(int=0))),
+                    dict(machine_id="not allowed")]:
+        assert v2(new, **changes).status_code == 422
+    assert v2(new, token="wrong").status_code == 401
+    assert rows() == ([], [])
+
+
+def test_migration_does_not_emit_registration_toast(tmp_path, monkeypatch):
+    from digitalhouses_stats.main import settings
+    monkeypatch.setattr(settings, "journal_path", str(tmp_path / "journal.sqlite3"))
+    old, new = uuid4(), uuid8()
+    with TestClient(app):
+        assert v1(old).status_code == 204
+        journal = app.state.journal
+        assert v2(new, old, old_token=OLD_TOKEN, country="KZ").status_code == 204
+        events = journal.snapshot()["rows"]
+        assert [r["code"] for r in events].count("installation_new") == 1
+        assert [r["code"] for r in events].count("version_upgraded") == 1
+        serialized = str(events)
+        assert OLD_TOKEN not in serialized and NEW_TOKEN not in serialized
+        assert str(old) not in serialized and str(new) not in serialized
+
+
+def test_failed_transaction_preserves_old_record(monkeypatch):
+    from digitalhouses_stats import main
+    old, new = uuid4(), uuid8()
+    assert v1(old).status_code == 204
+    before = rows()
+    def fail(*args, **kwargs):
+        raise RuntimeError("simulated failure before commit")
+    monkeypatch.setattr(main, "_record_heartbeat", fail)
+    with pytest.raises(RuntimeError, match="simulated failure"):
+        v2(new, old, old_token=OLD_TOKEN)
+    assert rows() == before
+
+
+def test_product_scope():
+    old, new = uuid4(), uuid8()
+    assert v1(old).status_code == 204
+    assert v2(new, old, old_token=OLD_TOKEN, product="digitalhouses_internet_app").status_code == 204
+    assert {r[0] for r in rows()[0]} == {old, new}
+
+
+def test_public_body_limit_and_no_delete():
+    client = TestClient(app)
+    assert client.post("/v2/heartbeat", content=b"x"*2049,
+                       headers={"Content-Type": "application/json"}).status_code == 413
+    assert client.delete("/v2/installation").status_code == 404

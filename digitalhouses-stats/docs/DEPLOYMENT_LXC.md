@@ -106,7 +106,7 @@ Cloudflare values `T1`, missing values, and malformed values are stored as `XX`.
 Configure the Cloudflare endpoint to:
 
 - allow HTTPS only;
-- rate-limit `/v1/heartbeat` and `/v1/installation`;
+- rate-limit `/v1/heartbeat`, `/v1/installation` and `/v2/heartbeat`;
 - apply a small request-body limit at the edge;
 - pass `CF-IPCountry`;
 - avoid application or proxy logging that persists visitor source IP addresses.

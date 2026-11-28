@@ -2,6 +2,9 @@
 
 Status: normative protocol contract.
 
+**Protocol 2 / Policy 3:** New HAOS Apps integrating DH Lib Telemetry use [Protocol v2](TELEMETRY_PROTOCOL_V2.md) and [Policy 3](PRODUCT_TELEMETRY_POLICY.md). The v1-specific rules below continue unchanged for existing v1 clients, including Linux Agents; they do not prescribe random IDs or deletion/reset for v2.
+
+
 This document defines one telemetry protocol for DigitalHouses products in `DigitalHouses/home-assistant-apps`.
 
 Privacy, participation, transparency and deletion requirements are defined by [DigitalHouses Product Telemetry Policy](PRODUCT_TELEMETRY_POLICY.md).
