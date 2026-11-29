@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=version-country-20261129-v3">
+  <link rel="stylesheet" href="/assets/styles.css?v=product-chart-20261129-v1">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -71,6 +71,18 @@
       </div>
       <div id="chart" class="chart chart-stacked" aria-label="Seven-day history of total and inactive registered installations"></div>
     </article>
+    <article class="panel product-chart-panel">
+      <div class="panel-head">
+        <div><h2>Installations by product</h2><p>Share of known installations</p></div>
+        <div class="country-metric"><span>Products</span><strong id="product-count">—</strong></div>
+      </div>
+      <div class="country-chart-layout">
+        <div id="product-donut" class="donut" role="img" aria-label="No product data">
+          <div class="donut-center"><strong id="product-donut-total">—</strong><small>installations</small></div>
+        </div>
+        <div id="product-legend" class="country-legend" aria-label="Product chart legend"></div>
+      </div>
+    </article>
     <article class="panel country-chart-panel">
       <div class="panel-head">
         <div><h2>Installations by country</h2><p>Share of known installations</p></div>
@@ -134,7 +146,7 @@
       <button id="refresh" type="button">Refresh</button>
     </footer>
   </main>
-  <script src="/assets/app.js?v=version-country-20261129-v3"></script>
+  <script src="/assets/app.js?v=product-chart-20261129-v1"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>

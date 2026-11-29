@@ -49,6 +49,9 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("distribution-column").className,"");
   assert.match(get("versions").rows[0], /1\.0\.0/);
   assert.equal(get("versions").rows.length,1);
+  assert.equal(get("product-count").textContent,1);
+  assert.equal(get("product-donut-total").textContent,50);
+  assert.equal(get("product-legend").children[0].children[1].textContent,"PVE");
   const beforeSwitch=calls.length;
   get("show-countries").events.click();
   assert.equal(calls.length,beforeSwitch);
@@ -67,6 +70,8 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   count=52;responses.push({cursor:12,rows:[row(11),row(12)]});
   await intervals[0]();await flush();
   assert.equal(get("known").textContent,52);
+  assert.equal(get("product-donut-total").textContent,52);
+  assert.equal(get("donut-total").textContent,52);
   assert.equal(get("distribution-column").textContent,"Country");
   assert.equal(get("distribution-column").className,"distribution-country");
   assert.match(get("versions").rows[1], /class="distribution-country">Kazakhstan<\/td><td>49<\/td><td>49/);
@@ -117,6 +122,28 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
     '<tr class="distribution-product-total"><td class="product">App B</td><td></td><td>3</td><td>3</td></tr>',
     '<tr><td></td><td class="distribution-country">Germany</td><td>3</td><td>3</td></tr>'
   ]);
+  vm.runInContext(`
+    renderProductChart([
+      {product:"a",name:"App A",version:"1",observed_installations:3},
+      {product:"a",name:"App A",version:"2",observed_installations:4},
+      {product:"b",name:"Agent B",version:"1",observed_installations:3},
+      {product:"c",name:"App C",version:"1",observed_installations:0}
+    ]);
+  `,context);
+  assert.equal(get("product-count").textContent,2);
+  assert.equal(get("product-donut-total").textContent,10);
+  assert.deepEqual(get("product-legend").children.map(r=>r.children.slice(1).map(c=>c.textContent)),[
+    ["App A",7,"70.0%"],["Agent B",3,"30.0%"]
+  ]);
+  vm.runInContext('renderProductChart(Array.from({length:12},(_,i)=>({product:"p"+i,name:"P"+i,observed_installations:1})))',context);
+  assert.equal(get("product-count").textContent,12);
+  assert.equal(get("product-legend").children.length,12);
+  assert.equal(get("product-donut-total").textContent,12);
+  assert.ok(get("product-legend").children.every(r=>r.children[0].style.background));
+  vm.runInContext('renderProductChart([])',context);
+  assert.equal(get("product-count").textContent,0);
+  assert.equal(get("product-donut-total").textContent,0);
+  assert.equal(get("product-legend").textContent,"No data");
   vm.runInContext('distributionVersions=[]; distributionCountries=[]; renderDistribution()',context);
   assert.match(get("versions").rows[0], /No data/);
 });
