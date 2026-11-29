@@ -27,13 +27,13 @@ The [original DigitalHouses Speedtest project](https://community.home-assistant.
 | Traffic | Optional router counters, current transfer rates and WAN status; monthly traffic history. |
 | Reliability | Current-month outage history, duration and availability; the last 20 successful speed tests. |
 | Recovery | Optional automatic ONT or router reboot using existing Home Assistant buttons or switches. |
-| Events & Automations | Nine structured Home Assistant events with ready-made English and Russian notification packages and customizable actions. |
+| Events & Automations | Nine events covered by ready-made English and Russian notification packages, plus a successful-test event for custom automations. |
 
 A failed Speedtest is not an internet outage. Failed tests preserve the last successful measurement and its timestamp and do not send technical error notifications. Measurements represent the last successful test, not necessarily current speed.
 
 ## Dashboard
 
-![DigitalHouses Internet App dashboard](images/internet_dashboard.png)
+![DigitalHouses Internet App dashboard](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_internet_app/images/internet_dashboard.png)
 
 *Home Assistant dashboard running Internet App 0.1.28 (public IP address hidden).*
 
@@ -44,13 +44,121 @@ The view combines live reachability, recent measurements, monthly availability, 
 
 Install Mushroom and Button Card (5.0 or newer) through HACS to use the supplied dashboard. Import one language as a view under `views:` in your dashboard YAML. The view has the same path and entities in both languages.
 
+## Ookla Speedtest
+
+Internet App includes the **official Ookla Speedtest CLI 1.2.0** for AMD64 and ARM64. No separate CLI installation is needed. It measures Download and Upload (Mbit/s), Ping and Jitter (ms), and Packet Loss (%) when supplied by Ookla. The latest successful result also exposes the ISP, public IP, selected server, server ID, test timestamp and original Ookla result URL as attributes of `sensor.dh_internet_app_speedtest_status`.
+
+### Preferred server selection
+
+Automatic server selection can choose a server that is unsuitable for your connection. You can specify several preferred servers in priority order to make tests more comparable.
+
+Use the Dashboard's **Refresh servers** control (or `button.dh_internet_app_refresh_servers`) to retrieve the available servers on demand. The supplied Dashboard lists their provider, ID and location.
+
+**Available Speedtest Servers** — illustrative data; use the IDs actually returned for your connection.
+
+| № | Provider | ID | Location |
+| ---: | --- | ---: | --- |
+| 1 | Provider A | 68000 | Almaty, Kazakhstan |
+| 2 | Provider B | 38516 | Almaty, Kazakhstan |
+| 3 | Provider C | 56519 | Almaty, Kazakhstan |
+
+Configure the preferred IDs in the App's Configuration tab (Edit in YAML if needed):
+
+```yaml
+speedtest:
+  periodic_enabled: true
+  interval_minutes: 30
+  timeout_seconds: 240
+  server_ids:
+    - 68000
+    - 38516
+  automatic_server_fallback: true
+```
+
+The app tries the first server, then the second if execution fails, then automatic Ookla selection if fallback is enabled. The first successful result ends the sequence; low measured speed alone does not trigger fallback. An empty list uses automatic selection. With a nonempty list and fallback disabled, only the configured servers are tried. Even one server ID must be entered as a YAML list.
+
+### Manual and scheduled tests
+
+- Run a test manually from the Dashboard or with `button.dh_internet_app_run_speedtest`.
+- Configure automatic tests every 5–720 minutes (default 30), or disable periodic testing.
+- Both use the same execution logic and check Internet connectivity before starting Ookla.
+- Failed or skipped tests retain the last successful result and timestamp; they do not create a misleading zero-speed reading or a new history row.
+
+Use a conservative test schedule and review [Ookla CLI limits and terms](#ookla-cli-limits-and-terms) before enabling testing.
+
+## Internet quality monitoring
+
+Set your own acceptable performance limits directly in Home Assistant using the three MQTT Number entities. The app evaluates the latest successful measurement and publishes individual problem flags and an aggregate performance problem.
+
+| Threshold | Default | Problem condition |
+| --- | ---: | --- |
+| Minimum download speed | 10 Mbit/s | Download below minimum |
+| Minimum upload speed | 10 Mbit/s | Upload below minimum |
+| Maximum ping | 200 ms | Ping above maximum |
+
+Equality with a threshold is normal. Changing a threshold immediately reevaluates the last successful result without running another test. Jitter and packet loss are measurements, not configurable quality thresholds. Check the last test timestamp in time-sensitive automations; a successful result does not expire automatically.
+
+### Recent Speedtests
+
+The app retains the last 20 successful tests across restarts. Each record contains the measurements, ISP, server, original result URL, thresholds and problem flags at the time of testing. Later threshold changes do not rewrite historical results. The reference Dashboard displays the latest 10 rows.
+
+Example (illustrative values; minimum Download and Upload 50 Mbit/s, maximum Ping 50 ms):
+
+| Date | ⬇️ Mbps | ⬆️ Mbps | 📶 ms | Server | Status |
+| --- | ---: | ---: | ---: | --- | --- |
+| 29.11 18:30 | 197 | 195 | 3.1 | Server A | ✅ OK |
+| 29.11 18:00 | 192 | 198 | 2.8 | Server A | ✅ OK |
+| 29.11 17:30 | 24 | 193 | 4.2 | Server A | ❌ DL |
+| 29.11 17:00 | 185 | 18 | 6.4 | Server B | ❌ UL |
+| 29.11 16:30 | 178 | 190 | 125.3 | Server B | ❌ Ping |
+| 29.11 16:00 | 196 | 194 | 3.2 | Server A | ✅ OK |
+
+Performance problem events are generated when a problem begins, changes or clears, so Home Assistant automations need not implement their own threshold logic.
+
+## Internet availability & outage statistics
+
+Internet connectivity is checked independently of Speedtest. The app probes Google (8.8.8.8), Cloudflare (1.1.1.1) and the local router using ICMP. Either external target responding is sufficient for Internet reachability. An outage is confirmed only after the configured number of consecutive failed Internet checks (default 3); a probe execution error is not an observed outage.
+
+The app keeps the complete outage history of the current local calendar month, including any ongoing outage, and calculates the number of outages, total downtime and Internet availability (uptime percentage).
+
+**Monthly Statistics — November** (illustrative snapshot at the end of November 29):
+
+| Metric | Value |
+| --- | ---: |
+| Internet availability | **99.97%** |
+| Total outages | **3** |
+| Total downtime | **00:11:27** |
+
+**Internet Outage History**
+
+| № | From | To | Outage duration |
+| ---: | --- | --- | ---: |
+| 1 | 29.11 14:32:10 | 29.11 14:35:22 | 00:03:12 |
+| 2 | 27.11 08:15:00 | 27.11 08:21:45 | 00:06:45 |
+| 3 | 23.11 02:10:00 | 23.11 02:11:30 | 00:01:30 |
+| | | **Total** | **00:11:27** |
+
+Availability is calculated using elapsed time since the beginning of the local calendar month, not the full future month:
+
+`Availability (%) = (elapsed time − total downtime) / elapsed time × 100`
+
+An ongoing outage contributes to downtime and is shown with `now` instead of an end time. The outage records and active incident survive App restarts; a continuing outage at a month boundary is counted from the new month's start. The reference Dashboard shows up to 10 recent outages while the monthly totals use the full retained history.
+
+The MQTT entities `sensor.dh_internet_app_availability_month` and `sensor.dh_internet_app_outages_month` expose these statistics. The percentage describes observed Internet reachability, not an ISP contractual SLA or Home Assistant host uptime.
+
+## Traffic accounting
+
+Optionally map existing Home Assistant router sensors for cumulative Download and Upload counters. The app maintains monthly traffic totals for the current month and up to 11 previous observed months. It handles counter resets without subtracting traffic, persists accounting across restarts, and samples the configured sources every minute; steady-state cumulative MQTT totals are published at most every 15 minutes.
+
+Live Download/Upload rates and WAN status can be mapped independently. They are router telemetry, not Ookla speed measurements. Basic Internet monitoring, Speedtest and outage statistics do not require these router integrations.
+
 ## Events, notifications & automations
 
 **Internet App detects incidents and meaningful changes; Home Assistant decides how to respond.** In addition to monitoring entities, the app publishes structured MQTT events through the Home Assistant event entity `event.dh_internet_app_event`. You can react to an event directly instead of building templates to detect outages, calculate their duration or compare speed measurements against thresholds.
 
 ### Nine ready-to-use events
 
-The supplied notification packages handle all nine events using Home Assistant's event triggers.
+The supplied notification packages handle the following nine incident, recovery and performance events using Home Assistant's event triggers.
 
 | Event type | Notification | Information included in the notification |
 | --- | --- | --- |
@@ -65,6 +173,8 @@ The supplied notification packages handle all nine events using Home Assistant's
 | `performance_problem_recovered` | 📈✅ Internet performance restored | Resolved problem reasons, measured speeds and ping |
 
 Performance events describe changes in the detected problem, not every Speedtest measurement. A technical Speedtest failure is logged, not treated as an outage or a user notification event.
+
+An additional event, `speedtest_completed`, is published after each successful test and includes Download, Upload, Ping, Jitter and Packet Loss. It is not handled by the supplied notification packages, but you can use it to trigger your own automations.
 
 ### Ready-made notification packages
 
