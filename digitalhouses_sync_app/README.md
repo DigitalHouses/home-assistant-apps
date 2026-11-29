@@ -1,4 +1,4 @@
-# DigitalHouses Sync App — 0.6.13
+# DigitalHouses Sync App — 0.6.14
 
 **Single standard:** [DH Sync Developer Standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
 

@@ -14,6 +14,7 @@
     return node;
   };
   const productName = id => "DH " + id.replace(/^digitalhouses_/, "").replace(/_app$/, "").split("_").map(v => v === "pve" || v === "pbs" ? v.toUpperCase() : v.charAt(0).toUpperCase() + v.slice(1)).join(" ");
+  const changedResource = r => r.status === "Updated" || r.status === "Removed";
   const tone = r => /^(Skipped|Error)/.test(r.status || "") ? "error" : /^(Current|Updated|Removed)$/.test(r.status || "") ? "ok" : "unknown";
   const formatDate = value => {
     if (value === null || value === undefined || value === "") return "—";
@@ -51,18 +52,29 @@
     const grouped=new Map();
     function group(id) { if(!grouped.has(id)) grouped.set(id,{records:[],resources:[],pending:[],issues:[]}); return grouped.get(id); }
     for(const [identity,record] of Object.entries(products)) group(record.product_id).records.push([identity,record]);
+    const panelResources=[];
     for(const r of resources) {
       const id=r.product || (r.name || "").split(" / ")[0];
-      if(grouped.has(id)) group(id).resources.push(r);
+      if(r.kind==="Dashboard" || (r.kind==="View" && r.status==="Removed" && !r.product)) panelResources.push(r);
+      else if(grouped.has(id)) group(id).resources.push(r);
     }
     for(const item of pending) group(item.product).pending.push(item);
     for(const issue of issues) for(const [id,g] of grouped) if(issue.startsWith(id+"/")||issue.startsWith(id+" ")||issue.startsWith(id+":")) g.issues.push(issue);
     const nodes=[]; details=new Map();
-    function node(id,label,icon,status,rows,children=[],metadata=null) {
-      const entry={id,label,icon,children,status:{tone:status,label:t(status==="warning"?"pending":status)}};
-      details.set(id,{title:label,tone:status,status:entry.status.label,rows,metadata});
+    function node(id,label,icon,status,rows,children=[],metadata=null,ownChanged=0) {
+      const count=ownChanged+children.reduce((sum,child)=>sum+Number(child.value||0),0);
+      const effective=count>0 && status==="ok"?"success":status;
+      const statusLabel=t(effective==="warning"?"pending":effective==="success"?"updated_status":effective);
+      const entry={id,label,icon,children,status:{tone:effective,label:statusLabel},...(count>0?{value:String(count)}:{})};
+      details.set(id,{title:label,tone:status,status:entry.status.label,rows:count?[...rows,["updated",count]]:rows,metadata});
       return entry;
     }
+    const panelsNode=()=>{
+      const leaves=panelResources.map(r=>node(idFor("panel",r.kind,r.name),r.name,"▦",tone(r),
+        [["status",statusText(r.status)],["storage_dashboard",r.name.split("/")[0]]],[],null,Number(changedResource(r))));
+      return node(idFor("panels"),t("dashboards"),"▦",leaves.some(l=>l.status.tone==="error")?"error":"ok",
+        [["status",leaves.length]],leaves);
+    };
     for(const [pid,g] of [...grouped].sort(([a],[b])=>a.localeCompare(b))) {
       const bad=g.issues.length||g.resources.some(r=>tone(r)==="error");
       const state=bad?"error":g.pending.length?"warning":!g.records.length?"unknown":!report.last_run?"unknown":"ok";
@@ -90,14 +102,16 @@
           if(r.storage_confirmed) rr.push(["confirmed",t("yes")]);
           if(r.changed_at) rr.push(["changed_at",formatDate(r.changed_at)]);
           if(resourcePending) rr.push(["pending_paths",restartRows(g.pending.filter(p=>p.path===r.local_path))]);
-          leaves.push(node(resourceId,kind==="Package"?(r.local_path||r.name).split("/").pop():(r.name||"").split(" / ").pop(),icon,rs,rr));
+          leaves.push(node(resourceId,kind==="Package"?(r.local_path||r.name).split("/").pop():(r.name||"").split(" / ").pop(),icon,rs,rr,[],null,Number(changedResource(r))));
         }
         if(kind==="Package") for(const p of g.pending) if(!subset.some(r=>r.local_path===p.path) && !leaves.some(l=>l.id===idFor(pid,"pending",p.path))) leaves.push(node(idFor(pid,"pending",p.path),p.path.split("/").pop(),icon,"warning",[["local_path",p.path],["changed_at",formatDate(p.changed_at)]]));
         const status=leaves.some(l=>l.status.tone==="error")?"error":leaves.some(l=>l.status.tone==="warning")?"warning":leaves.some(l=>l.status.tone==="unknown")?"unknown":"ok";
         children.push(node(idFor(pid,kind),t(label),icon,status,[["status",leaves.length],...(kind==="Package"&&g.pending.length?[["pending_paths",restartRows(g.pending)]]:[])],leaves));
       }
+      if(pid===productId && panelResources.length) children.push(panelsNode());
       nodes.push(node(idFor(pid),productName(pid),"◈",state,rows,children));
     }
+    if(!grouped.has(productId) && panelResources.length) nodes.push(panelsNode());
     if(!details.has(selected)){selected=null;$("explorer").classList.remove("show-detail");}
     if(!tree) {
       tree=DHLibUI.mountTree({target:$("tree"),locale,nodes,selectedId:selected,onSelect(id){
@@ -124,7 +138,7 @@
     }
     const metrics=$("metrics");metrics.replaceChildren();
     for(const [key,n] of [["products",new Set(Object.values(data.products||{}).map(p=>p.product_id)).size],["updated",report.updated||0],["unchanged",report.unchanged||0],["errors",issues.length]]){
-      const metric=element("div",undefined,"metric");metric.append(element("strong",n),element("small",t(key)));metrics.append(metric);
+      const metric=element("div",undefined,"metric");metric.append(element("strong",n,key==="updated"&&n>0?"changed-count":undefined),element("small",t(key)));metrics.append(metric);
     }
     const status=$("status");status.replaceChildren(element("strong",t(data.running?"running":issues.length?"partial":report.last_run?"current":"waiting"),issues.length?"warn":""));
     if(issues.length){const ul=element("ul");for(const e of issues)ul.append(element("li",e));status.append(ul);}

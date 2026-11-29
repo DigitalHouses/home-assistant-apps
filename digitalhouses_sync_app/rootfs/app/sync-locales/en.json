@@ -52,5 +52,6 @@
   "yes": "Yes",
   "no": "No",
   "not_registered": "Not present in current MQTT registry",
-  "pending_paths": "Packages awaiting restart"
+  "pending_paths": "Packages awaiting restart",
+  "dashboards": "Dashboards"
 }

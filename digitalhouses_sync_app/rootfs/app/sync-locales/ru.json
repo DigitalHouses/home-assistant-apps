@@ -52,5 +52,6 @@
   "yes": "Да",
   "no": "Нет",
   "not_registered": "Нет в текущем реестре MQTT",
-  "pending_paths": "Пакеты, ожидающие перезапуска"
+  "pending_paths": "Пакеты, ожидающие перезапуска",
+  "dashboards": "Панели Dashboard"
 }
