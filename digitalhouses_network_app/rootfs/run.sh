@@ -10,7 +10,7 @@ export DH_MDNS_INTERVAL="$(bashio::config 'mdns_interval_seconds')"
 export DH_SSDP_INTERVAL="$(bashio::config 'ssdp_interval_seconds')"
 export DH_WSD_INTERVAL="$(bashio::config 'wsd_interval_seconds')"
 
-# Legacy opt-in telemetry policy v1, aligned with the deployed PVE Agent.
+# Existing opt-in switch; Protocol 2 requires informed Policy 3 acceptance.
 # Absence of consent must never interrupt network monitoring or DH Sync.
 export DH_TELEMETRY_ENABLED="false"
 if bashio::config.true 'telemetry_enabled'; then

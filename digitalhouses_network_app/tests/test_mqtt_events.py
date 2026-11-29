@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1] / "rootfs/app/mqtt_events.py"
 sys.path.insert(0, str(ROOT.parent))
@@ -21,47 +21,48 @@ events = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(events)
 
 class TestMQTTEventContract(unittest.TestCase):
-    def test_dh_sync_source_payload_uses_runtime_version(self):
-        expected = {
-            "schema": 1,
-            "product_id": "digitalhouses_network_app",
-            "type": "app",
-            "version": "0.1.30",
-            "repository": "https://github.com/DigitalHouses/home-assistant-apps",
-            "product_path": "digitalhouses_network_app",
-        }
-        self.assertEqual(events.SYNC_TOPIC, "DigitalHouses/Global/digitalhouses_network_app/sync")
-        self.assertEqual(json.loads(events.sync_payload("0.1.30")), expected)
-        self.assertEqual(json.loads(events.sync_payload("9.8.7"))["version"], "9.8.7")
-        self.assertEqual(set(json.loads(events.sync_payload("9.8.7"))), set(expected))
-        for forbidden in ("dashboard", "panel", "view", "order", "availability",
-                          "password", "token", "ip", "hostname"):
-            self.assertNotIn(forbidden, json.loads(events.sync_payload("9.8.7")))
-
     def test_dh_sync_published_on_successful_connect_and_reconnect_only(self):
-        # Bypass the real broker: exercise the actual callback with a fake client.
         worker = events.MQTTEvents.__new__(events.MQTTEvents)
         worker.connected = threading.Event()
         worker.connection_epoch = 0
-        worker.version = "0.1.30"
+        worker.version = "0.1.34"
         worker.started = "2026-11-18T00:00:00Z"
         client = Mock()
+        client.publish.return_value.rc = 0
         worker.client = client
-
         worker.on_connect(client, None, None, 0)
         worker.on_disconnect()
         worker.on_connect(client, None, None, 0)
-        worker.on_connect(client, None, None, 5)  # rejected connect
+        worker.on_connect(client, None, None, 5)
         worker.on_message(client, None, SimpleNamespace(
             topic="homeassistant/status", payload=b"online"))
+        topic = "DigitalHouses/Global/digitalhouses_network_app/sync"
         calls = [item for item in client.publish.call_args_list
-                 if item.args and item.args[0] == events.SYNC_TOPIC]
+                 if item.args and item.args[0] == topic]
         self.assertEqual(len(calls), 2)
+        expected = {
+            "schema": 1, "product_id": "digitalhouses_network_app",
+            "type": "app", "version": worker.version,
+            "repository": "https://github.com/DigitalHouses/home-assistant-apps",
+            "product_path": "digitalhouses_network_app",
+        }
         for item in calls:
             self.assertEqual(item.kwargs, {"qos": 1, "retain": True})
-            self.assertEqual(json.loads(item.args[1]), json.loads(events.sync_payload(worker.version)))
+            self.assertEqual(json.loads(item.args[1]), expected)
         self.assertEqual(worker.connection_epoch, 2)
         self.assertFalse(worker.connected.is_set())
+
+    def test_sync_failure_does_not_block_discovery(self):
+        worker = events.MQTTEvents.__new__(events.MQTTEvents)
+        worker.connected = threading.Event()
+        worker.connection_epoch = 0
+        worker.version = "0.1.34"
+        worker.publish_discovery = Mock()
+        client = Mock()
+        with patch.object(events, "publish_sync", side_effect=OSError("offline")):
+            worker.on_connect(client, None, None, 0)
+        worker.publish_discovery.assert_called_once()
+        self.assertTrue(worker.connected.is_set())
 
     def test_machine_payload_has_no_localized_presentation(self):
         conn = sqlite3.connect(":memory:")
