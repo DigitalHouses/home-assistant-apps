@@ -21,18 +21,35 @@ const words=catalogs.en;
 const tr=key=>catalogs[locale.language]?.[key]??catalogs.en[key]??key;
 
 function markDirty(id){dirty.add(id);edits.set(id,(edits.get(id)||0)+1)}
-const numeric={brightness:"Яркость света, %",volume:"Громкость, %",transition_seconds:"Плавный переход, с"};
+const numeric={brightness:"Яркость",volume:"Громкость",transition_seconds:"Плавный переход"};
 const flags={voice_notifications_enabled:"Голосовые уведомления",noncritical_sound_notifications_enabled:"Некритические звуки"};
 const esc=s=>String(s);
 function option(v,t){const o=document.createElement("option");o.value=v;o.textContent=t;return o}
 function field(form,label,name,type,attrs={}){const row=document.createElement("div");row.className="dh-lib-ui-field";const l=document.createElement("label");l.className="dh-lib-ui-field-label";l.textContent=label;const control=document.createElement("div");control.className="dh-lib-ui-field-control";const i=document.createElement(type==="select"?"select":"input");i.className="dh-lib-ui-"+(type==="select"?"select":type==="color"?"color":"input");i.id=form.id+"-"+name;l.htmlFor=i.id;i.name=name;if(type!=="select")i.type=type;for(const[k,v]of Object.entries(attrs))i.setAttribute(k,v);control.append(i);row.append(l,control);form.append(row);return i}
 function bool(form,name,label){const el=field(form,label,name,"select");for(const [v,t] of [["","Не задано"],["true","Вкл."],["false","Выкл."]])el.append(option(v,t))}
-function makeProfile(mode){const f=document.createElement("form");f.id=mode+"Form";f.className="dh-lib-ui-form";const h=document.createElement("h3");h.textContent=mode==="day"?"Дневной профиль":"Ночной профиль";f.append(h);
-for(const[k,l]of Object.entries(numeric))field(f,l,k,"number",{min:"0",step:k==="transition_seconds"?"any":"1",...(k==="transition_seconds"?{}:{max:"100"})});
-const c=field(f,"Температура, K","color_temp_kelvin","number",{min:"2000",max:"6000",step:"1"});const picker=field(f,"RGB — выбрать цвет","picker","color");
+function makeProfile(mode){const f=document.createElement("form");f.id=mode+"Form";f.className="dh-lib-ui-form dh-lib-ui-panel profile-panel";const h=document.createElement("h3"),symbol=document.createElement("span"),title=document.createElement("span");
+symbol.className="profile-symbol "+mode;symbol.setAttribute("aria-hidden","true");symbol.textContent=mode==="day"?"☀":"☾";title.textContent=mode==="day"?"Дневной профиль":"Ночной профиль";h.append(symbol,title);f.append(h);
+const sliders=[];
+function unit(input,text){const u=document.createElement("span");u.className="dh-lib-ui-unit";u.textContent=text;input.parentElement.append(u)}
+for(const[k,l]of Object.entries(numeric)){
+  const i=field(f,l,k,"number",{min:"0",step:k==="transition_seconds"?"any":"1",...(k==="transition_seconds"?{}:{max:"100"})});
+  i.parentElement.classList.add("numeric-control");
+  unit(i,k==="transition_seconds"?"s":"%");
+  if(k==="transition_seconds")continue;
+  const range=document.createElement("input");range.type="range";range.min="0";range.max="100";range.step="1";range.className="dh-lib-ui-slider";range.dataset.for=k;
+  range.setAttribute("aria-label",tr(l));i.parentElement.prepend(range);
+  const sync=()=>{range.value=i.value===""?"0":i.value;range.dataset.unset=String(i.value==="");range.setAttribute("aria-valuetext",i.value===""?tr("Не задано"):i.value+"%")};
+  range.addEventListener("input",()=>{i.value=range.value;sync()});
+  i.addEventListener("input",sync);i.addEventListener("change",sync);
+  sliders.push({range,sync,label:l});sync();
+}
+f.syncSliders=()=>{for(const item of sliders){item.range.setAttribute("aria-label",tr(item.label));item.sync()}};
+const c=field(f,"Температура цвета","color_temp_kelvin","number",{min:"2000",max:"6000",step:"1"});c.parentElement.classList.add("numeric-control","temperature-control");unit(c,"K");
+const picker=field(f,"RGB","picker","color");picker.parentElement.classList.add("rgb-control");
+const hex=document.createElement("output");hex.className="rgb-hex";hex.setAttribute("for",picker.id);picker.parentElement.append(hex);
 const rgb=document.createElement("input");rgb.type="hidden";rgb.name="rgb_color";f.append(rgb);
 const clear=document.createElement("button");clear.type="button";clear.className="dh-lib-ui-button dh-lib-ui-icon-button";clear.setAttribute("aria-label","Очистить RGB профиля");clear.append(DHLibUI.createIcon("close",{size:16}));picker.parentElement.append(clear);
-function colorStatus(){picker.setAttribute("aria-label",tr(rgb.value?"Выбрать цвет RGB":"RGB не задан"));clear.disabled=!rgb.value;picker.style.opacity=rgb.value?"1":".5";clear.title=tr(rgb.value?"Сбросить RGB":"RGB не задан");clear.setAttribute("aria-label",tr("Очистить RGB профиля"))}
+function colorStatus(){picker.setAttribute("aria-label",tr(rgb.value?"Выбрать цвет RGB":"RGB не задан"));clear.disabled=!rgb.value;picker.style.opacity=rgb.value?"1":".5";hex.textContent=rgb.value?rgb.value.toUpperCase():"—";clear.title=tr(rgb.value?"Сбросить RGB":"RGB не задан");clear.setAttribute("aria-label",tr("Очистить RGB профиля"))}
 function chooseColor(){rgb.value=picker.value;markDirty(f.id);colorStatus()}
 picker.addEventListener("input",chooseColor);picker.addEventListener("change",chooseColor);
 clear.addEventListener("click",()=>{rgb.value="";picker.value="#000000";markDirty(f.id);colorStatus()});
@@ -42,7 +59,7 @@ f.addEventListener("input",()=>markDirty(f.id));f.addEventListener("change",()=>
 const patch={};for(const k of [...Object.keys(numeric),...Object.keys(flags),"color_temp_kelvin","rgb_color"])if(JSON.stringify(value[k])!==JSON.stringify(baseline[f.id]?.[k]))patch[k]=value[k];send(PRODUCT+"/profiles/set",{[mode]:patch},f.id)});
 }
 makeProfile("day");makeProfile("night");
-function populate(f,values){if(dirty.has(f.id))return;baseline[f.id]=structuredClone(values);for(const[k,v]of Object.entries(values)){const e=f.elements[k];if(!e)continue;e.value=k==="rgb_color"&&v?"#"+v.map(n=>n.toString(16).padStart(2,"0")).join(""):v===null?"":String(v)}if(f.elements.picker){f.elements.picker.value=f.elements.rgb_color.value||"#000000";f.colorStatus()}}
+function populate(f,values){if(dirty.has(f.id))return;baseline[f.id]=structuredClone(values);for(const[k,v]of Object.entries(values)){const e=f.elements[k];if(!e)continue;e.value=k==="rgb_color"&&v?"#"+v.map(n=>n.toString(16).padStart(2,"0")).join(""):v===null?"":String(v)}if(f.elements.picker){f.elements.picker.value=f.elements.rgb_color.value||"#000000";f.colorStatus();f.syncSliders()}}
 function render(v){latest=v;renderChrome(v);renderMode(v.state.night_mode);$("card").textContent=v.card.state==="idle"?"":v.card.state+(v.card.operation?" · "+v.card.operation:"")+(v.card.error?" · "+v.card.error:"");populate($("config"),v.state.config);for(const m of ["day","night"])populate($(m+"Form"),v.state.profiles[m]);$("gates").replaceChildren();for(const[k,ready]of Object.entries(v.gates)){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=ready?"ok":"error";const d=v.diagnostics[k];p.textContent=k+": "+(ready?"ON":"OFF")+(d?" · "+d.reason+(d.required?"":tr(" (необязательный)")):"");$("gates").append(p)}for(const[base,b]of Object.entries(v.zigbee_bridges||{})){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=b.ready?"ok":"error";p.textContent="Z2M · "+base+": "+(b.ready?"ON":"OFF");$("gates").append(p)}}
 async function poll(){if(document.hidden)return;const request=++stateRequest;try{const r=await fetch("./api/state",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const v=await r.json();if(request===stateRequest&&!pending)render(v)}catch(e){if(request===stateRequest&&!pending){$("card").textContent=tr("Связь с App потеряна");shell.setStatuses(unknownStatuses);settings.setValue("telemetry",tr("Неизвестно"))}}}
 async function send(topic,payload,form){if(pending)return;pending=true;const editVersion=edits.get(form);setBusy(true);try{const r=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload})});const v=await r.json();if(!r.ok)throw Error(v.error||"HTTP "+r.status);if(form){if(edits.get(form)===editVersion)dirty.delete(form);else baseline[form]=structuredClone(form==="config"?v.state.config:v.state.profiles[form==="dayForm"?"day":"night"]);}++stateRequest;render(v);$("result").textContent=tr("Команда принята")}catch(e){$("result").textContent=e.message}finally{pending=false;setBusy(false)}}
@@ -50,6 +67,8 @@ $("config").addEventListener("input",()=>markDirty("config"));$("config").addEve
 $("config").addEventListener("submit",e=>{e.preventDefault();const v={};for(const k of ["night_start","night_end","timezone"])v[k]=e.target.elements[k].value||null;const a=e.target.elements.auto_switch.value;v.auto_switch=a===""?null:a==="true";const p={};for(const k in v)if(v[k]!==baseline.config?.[k])p[k]=v[k];send(PRODUCT+"/config/set",p,"config")});
 function renderMode(value){
   $("mode").textContent=tr(({on:"Ночь",off:"День"})[value]||"Не задано");
+  $("mode-icon").textContent=({on:"☾",off:"☀"})[value]||"—";
+  $("mode-icon").dataset.mode=value==="on"?"night":value==="off"?"day":"unknown";
   $("day").setAttribute("aria-pressed",String(value==="off"));
   $("night").setAttribute("aria-pressed",String(value==="on"));
 }
@@ -74,7 +93,7 @@ $("file").onchange=async()=>{try{const f=$("file").files[0];if(!f)return;if(f.si
 
 // The shell and common settings mount once. Navigation hides, never rebuilds, the forms.
 const unknownStatuses={ha:"unknown",mqtt:"unknown",sync:"unknown",telemetry:"unknown"};
-const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Globals",locale,theme,statusTarget:$("service-status"),
+const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Globals",layout:"workbench",locale,theme,statusTarget:$("service-status"),
   items:[{id:"home"},{id:"settings"},{id:"log",href:"./log"}],
   active:"home",statuses:unknownStatuses,onRefresh:()=>send(PRODUCT+"/control/refresh","PRESS"),
   onNavigate:id=>{$("overview").hidden=id!=="home";$("settings-page").hidden=id!=="settings";$("status-page").hidden=id!=="status";shell.setActive(id)}
@@ -131,7 +150,8 @@ let toast;
 function relabel(){
   for(const [node,ru] of textNodes)node.nodeValue=tr(ru);
   if(modeDialog)renderConfirmation();
-  for(const mode of ["day","night"])$(mode+"Form").colorStatus();
+  for(const mode of ["day","night"]){$(mode+"Form").colorStatus();$(mode+"Form").syncSliders()}
+  $("config-timezone").setAttribute("aria-label",tr("Часовой пояс расписания"));
   if(!toast)toastTarget.textContent=tr("Журнал недоступен");
   if(latest){renderChrome(latest);renderMode(latest.state.night_mode)}
   const reverse=Object.fromEntries(Object.values(catalogs).flatMap(c=>Object.entries(c).map(([key,value])=>[value,key])));
