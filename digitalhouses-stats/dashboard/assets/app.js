@@ -341,6 +341,14 @@ function renderChart(points) {
 
 // Manual and event-driven refresh share one queue. A batch received during
 // a request schedules one follow-up, never overlapping requests.
+let includeExcluded = false;
+function setStatsScope(all) {
+  includeExcluded = all;
+  return load();
+}
+function scopedPath(path, all) {
+  return path + (path.includes("?") ? "&" : "?") + "include_excluded=" + all;
+}
 let refreshRunning = false;
 let refreshQueued = false;
 async function load() {
@@ -363,14 +371,19 @@ async function loadData() {
   setStatus(true, "Loading");
   $("refresh").disabled = true;
 
+  const all = includeExcluded;
   try {
     const [summary, versions, countries, history] = await Promise.all([
-      getJson("/api/summary"),
-      getJson("/api/versions"),
-      getJson("/api/countries"),
-      getJson("/api/installation-history?days=7")
+      getJson(scopedPath("/api/summary", all)),
+      getJson(scopedPath("/api/versions", all)),
+      getJson(scopedPath("/api/countries", all)),
+      getJson(scopedPath("/api/installation-history?days=7", all))
     ]);
 
+    // Do not display a stale scope if the selection changed during a request.
+    if (all !== includeExcluded) return;
+    $("scope-all").setAttribute("aria-pressed", String(all));
+    $("scope-clients").setAttribute("aria-pressed", String(!all));
     // Capture immediately before updating, not before the asynchronous requests.
     const scrollX = window.scrollX, scrollY = window.scrollY;
     updateTimezone(summary);
@@ -409,5 +422,7 @@ async function loadData() {
 
 $("show-versions").addEventListener("click", () => setDistributionMode("version"));
 $("show-countries").addEventListener("click", () => setDistributionMode("country"));
+$("scope-all").addEventListener("click", () => setStatsScope(true));
+$("scope-clients").addEventListener("click", () => setStatsScope(false));
 $("refresh").addEventListener("click", load);
 load();

@@ -10,31 +10,53 @@ def _rows(result) -> list[dict[str, object]]:
     return [dict(row) for row in result.mappings().all()]
 
 
-def summary(db: Session) -> dict[str, object]:
+def _scoped_query(sql: str):
+    """Filter both source relations before aggregation, including historical data."""
+    scope = """
+        WITH scoped_installations AS (
+            SELECT i.* FROM installations i
+            WHERE :include_excluded OR NOT EXISTS (
+                SELECT 1 FROM "exclude" e WHERE e.installation_id = i.installation_id
+            )
+        ), scoped_heartbeats AS (
+            SELECT h.* FROM heartbeats h
+            WHERE :include_excluded OR NOT EXISTS (
+                SELECT 1 FROM "exclude" e WHERE e.installation_id = h.installation_id
+            )
+        )
+    """
+    sql = sql.lstrip()
+    if sql.startswith("WITH "):
+        return text(scope + ", " + sql[5:])
+    return text(scope + sql)
+
+
+def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
     row = db.execute(
-        text(
+        _scoped_query(
             """
             SELECT
-                (SELECT count(*) FROM installations) AS observed_installations,
+                (SELECT count(*) FROM scoped_installations) AS observed_installations,
                 (
                     SELECT count(DISTINCT (product, installation_id))
-                    FROM heartbeats
+                    FROM scoped_heartbeats
                     WHERE received_at >= now() - interval '24 hours'
                 ) AS active_24h,
                 (
                     SELECT count(DISTINCT (product, installation_id))
-                    FROM heartbeats
+                    FROM scoped_heartbeats
                     WHERE received_at >= now() - interval '7 days'
                 ) AS active_7d,
                 (
                     SELECT count(DISTINCT (product, installation_id))
-                    FROM heartbeats
+                    FROM scoped_heartbeats
                     WHERE received_at >= now() - interval '30 days'
                 ) AS active_30d,
-                (SELECT count(*) FROM heartbeats) AS heartbeats,
-                (SELECT max(received_at) FROM heartbeats) AS last_heartbeat
+                (SELECT count(*) FROM scoped_heartbeats) AS heartbeats,
+                (SELECT max(received_at) FROM scoped_heartbeats) AS last_heartbeat
             """
-        )
+        ),
+        {"include_excluded": include_excluded},
     ).mappings().one()
 
     last_heartbeat = row["last_heartbeat"]
@@ -50,16 +72,16 @@ def summary(db: Session) -> dict[str, object]:
     }
 
 
-def products(db: Session) -> list[dict[str, object]]:
+def products(db: Session, *, include_excluded: bool = True) -> list[dict[str, object]]:
     result = db.execute(
-        text(
+        _scoped_query(
             """
             WITH last_seen AS (
                 SELECT
                     product,
                     installation_id,
                     max(received_at) AS last_seen
-                FROM heartbeats
+                FROM scoped_heartbeats
                 GROUP BY product, installation_id
             )
             SELECT
@@ -74,13 +96,14 @@ def products(db: Session) -> list[dict[str, object]]:
                 count(*) FILTER (
                     WHERE l.last_seen >= now() - interval '30 days'
                 ) AS active_30d
-            FROM installations AS i
+            FROM scoped_installations AS i
             LEFT JOIN last_seen AS l
               ON l.product = i.product
              AND l.installation_id = i.installation_id
             GROUP BY i.product
             """
-        )
+        ),
+        {"include_excluded": include_excluded},
     )
     observed = {row["product"]: row for row in _rows(result)}
 
@@ -106,9 +129,10 @@ def versions(
     db: Session,
     *,
     product: str | None = None,
+    include_excluded: bool = True,
 ) -> list[dict[str, object]]:
     result = db.execute(
-        text(
+        _scoped_query(
             """
             WITH latest AS (
                 SELECT DISTINCT ON (product, installation_id)
@@ -116,7 +140,7 @@ def versions(
                     installation_id,
                     version,
                     received_at
-                FROM heartbeats
+                FROM scoped_heartbeats
                 WHERE (CAST(:product AS text) IS NULL OR product = CAST(:product AS text))
                 ORDER BY
                     product,
@@ -139,7 +163,7 @@ def versions(
             ORDER BY product, observed_installations DESC, version
             """
         ),
-        {"product": product},
+        {"product": product, "include_excluded": include_excluded},
     )
     rows = _rows(result)
     for row in rows:
@@ -153,11 +177,12 @@ def countries(
     db: Session,
     *,
     product: str | None = None,
+    include_excluded: bool = True,
 ) -> list[dict[str, object]]:
     # Group the latest report from each installation by both country and
     # product, so totals and the per-product breakdown share identical rules.
     result = db.execute(
-        text(
+        _scoped_query(
             """
             WITH latest AS (
                 SELECT DISTINCT ON (product, installation_id)
@@ -165,7 +190,7 @@ def countries(
                     installation_id,
                     country,
                     received_at
-                FROM heartbeats
+                FROM scoped_heartbeats
                 WHERE (CAST(:product AS text) IS NULL OR product = CAST(:product AS text))
                 ORDER BY
                     product,
@@ -175,7 +200,7 @@ def countries(
             ),
             first_seen AS (
                 SELECT country, min(received_at) AS first_seen
-                FROM heartbeats
+                FROM scoped_heartbeats
                 GROUP BY country
             )
             SELECT
@@ -195,7 +220,7 @@ def countries(
             ORDER BY l.country, observed_installations DESC, l.product
             """
         ),
-        {"product": product},
+        {"product": product, "include_excluded": include_excluded},
     )
     by_country: dict[str, dict[str, object]] = {}
     counters = ("observed_installations", "active_7d", "active_30d")
@@ -233,9 +258,10 @@ def history(
     *,
     days: int,
     product: str | None = None,
+    include_excluded: bool = True,
 ) -> list[dict[str, object]]:
     result = db.execute(
-        text(
+        _scoped_query(
             """
             WITH series AS (
                 SELECT generate_series(
@@ -250,7 +276,7 @@ def history(
                     count(DISTINCT (product, installation_id))
                         AS active_installations,
                     count(*) AS heartbeats
-                FROM heartbeats
+                FROM scoped_heartbeats
                 WHERE received_at >= (
                     CURRENT_DATE - (:days - 1)
                 )::timestamptz
@@ -269,7 +295,7 @@ def history(
             ORDER BY s.day
             """
         ),
-        {"days": days, "product": product},
+        {"days": days, "product": product, "include_excluded": include_excluded},
     )
     rows = _rows(result)
     for row in rows:
@@ -279,7 +305,7 @@ def history(
     return rows
 
 
-def installation_history(db: Session, *, days: int = 7) -> list[dict[str, object]]:
+def installation_history(db: Session, *, days: int = 7, include_excluded: bool = True) -> list[dict[str, object]]:
     """Total registered vs. active in the preceding 7 days, as of each UTC day.
 
     A row represents the end of a UTC day. Today ends at the current instant,
@@ -287,7 +313,7 @@ def installation_history(db: Session, *, days: int = 7) -> list[dict[str, object
     be reconstructed: explicitly deleted installations have been removed.
     """
     result = db.execute(
-        text(
+        _scoped_query(
             """
             WITH days AS (
                 SELECT generate_series(
@@ -309,12 +335,12 @@ def installation_history(db: Session, *, days: int = 7) -> list[dict[str, object
                 c.day,
                 (
                     SELECT count(*)
-                    FROM installations i
+                    FROM scoped_installations i
                     WHERE i.created_at < c.cutoff
                 ) AS total_installations,
                 (
                     SELECT count(DISTINCT (h.product, h.installation_id))
-                    FROM heartbeats h
+                    FROM scoped_heartbeats h
                     WHERE h.received_at >= c.cutoff - interval '7 days'
                       AND h.received_at < c.cutoff
                 ) AS active_installations
@@ -322,7 +348,7 @@ def installation_history(db: Session, *, days: int = 7) -> list[dict[str, object
             ORDER BY c.day
             """
         ),
-        {"days": days},
+        {"days": days, "include_excluded": include_excluded},
     )
     return [
         {

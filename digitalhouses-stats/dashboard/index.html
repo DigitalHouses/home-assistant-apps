@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=product-chart-20261129-v1">
+  <link rel="stylesheet" href="/assets/styles.css?v=exclusions-20261129-v1">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -16,7 +16,10 @@
         <h1>Product telemetry</h1>
         <p>Local statistics dashboard · <span id="timezone">UTC (fallback: LXC timezone unavailable)</span></p>
       </div>
-      <div class="header-actions"><a class="log-button" href="/log.html">LOG</a>
+      <div class="header-actions"><div class="distribution-toggle" role="group" aria-label="Statistics scope">
+        <button id="scope-all" type="button" aria-pressed="false">All</button>
+        <button id="scope-clients" type="button" aria-pressed="true">Clients</button>
+      </div><a class="log-button" href="/log.html">LOG</a>
       <details class="notification-settings"><summary class="log-button" aria-label="Settings" title="Settings">⚙</summary><div id="toast-settings" class="notification-panel"></div></details><div class="status">
         <span id="status-dot" class="dot"></span>
         <span id="status-text">Loading</span>
@@ -146,7 +149,7 @@
       <button id="refresh" type="button">Refresh</button>
     </footer>
   </main>
-  <script src="/assets/app.js?v=product-chart-20261129-v1"></script>
+  <script src="/assets/app.js?v=exclusions-20261129-v1"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>

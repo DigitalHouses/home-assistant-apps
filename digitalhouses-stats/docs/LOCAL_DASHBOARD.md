@@ -88,3 +88,21 @@ The chart visibly displays zero values for inactive installations.
 Explicitly deleted registrations are removed from the registry, and the
 current data model does not retain an audit record of deletions. Historical
 totals therefore cannot reconstruct deleted registrations.
+
+## Excluding own installations
+
+The dashboard defaults to **Clients**; **All** includes every installation.
+To register an exclusion, use the installation's actual generated UUIDv8
+(the same value stored as installation_id). For example, in PostgreSQL:
+
+```sql
+INSERT INTO "exclude" (installation_id, comment)
+VALUES ('00000000-0000-8000-8000-000000000001', 'Example: HOME — Internet App')
+ON CONFLICT (installation_id) DO UPDATE SET comment = EXCLUDED.comment;
+```
+
+The example UUID is illustrative; substitute the real generated ID. No foreign
+key is required, so future installations may be excluded in advance. A
+v2 identity is specific to the HAOS installation and product. Never collect
+or transmit the original Supervisor machine ID or telemetry tokens. Removing
+an exclusion restores its entire retained history in the statistics.

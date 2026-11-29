@@ -19,13 +19,14 @@ class Element {
 }
 
 test("notification batch refreshes data, not toast nodes or timers; disabled mode and manual refresh",async()=>{
-  const elements=new Map(), body=new Element(), responses=[], calls=[], intervals=[], timers=new Map(), storage=new Map();
+  const elements=new Map(), body=new Element(), responses=[], calls=[], scopedCalls=[], intervals=[], timers=new Map(), storage=new Map();
   const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
   const document={body,hidden:false,documentElement:{lang:"en"},baseURI:"http://test.local/",getElementById:get,createElement:()=>new Element(),addEventListener(){},removeEventListener(){}};
   const window={scrollX:0,scrollY:240,scrollTo({left,top}){this.scrollX=left;this.scrollY=top}};
   let count=50, seq=0, hold=null, zone="Europe/Berlin";
   const context={document,window,Intl,console,URL,URLSearchParams,Date,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval:fn=>{intervals.push(fn);return ++seq},clearInterval(){},setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fetch:async url=>{
-    const p=new URL(String(url),"http://test.local/").pathname;calls.push(p);
+    const parsed=new URL(String(url),"http://test.local/"), p=parsed.pathname;calls.push(p);
+    if(p!=="/api/log/toasts")scopedCalls.push([p,parsed.searchParams.get("include_excluded")]);
     let data;
     if(p==="/api/log/toasts")data=responses.shift();
     else {
@@ -107,6 +108,14 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await intervals[0]();await flush();
   assert.equal(get("timezone").textContent,zone);
   assert.match(get("last-heartbeat-exact").textContent,/17:00:00/);
+  assert.ok(scopedCalls.every(([,scope])=>scope==="false"));
+  assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
+  await get("scope-all").events.click();await flush();
+  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["true","true","true","true"]);
+  assert.equal(get("scope-all").attrs["aria-pressed"],"true");
+  await get("scope-clients").events.click();await flush();
+  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["false","false","false","false"]);
+  assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
   vm.runInContext(`
     distributionVersions = [{product:"a",name:"App A",version:"1.0.0"},{product:"b",name:"App B",version:"2.0.0"}];
     distributionCountries = [
