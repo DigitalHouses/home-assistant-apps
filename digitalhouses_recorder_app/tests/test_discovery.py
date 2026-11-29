@@ -27,7 +27,6 @@ from discovery import (
     LEGACY_REFRESH_COMMAND_TOPIC,
     REFRESH_COMMAND_TOPIC,
     STATE_RETAIN,
-    TELEMETRY_DELETE_COMMAND_TOPIC,
     UPDATE_STATE_TOPIC,
     build_discovery_payload,
     build_legacy_discovery_payload,
@@ -100,7 +99,7 @@ class CanonicalDiscoveryTests(unittest.TestCase):
             components["database_type"]["default_entity_id"],
             "sensor.dh_recorder_app_database_type",
         )
-        self.assertEqual(len(components), 32)
+        self.assertEqual(len(components), 31)
         self.assertTrue(STATE_RETAIN)
 
     def test_canonical_unique_ids_do_not_collide(self):
@@ -172,15 +171,7 @@ class CanonicalDiscoveryTests(unittest.TestCase):
             DISK_USAGE_THRESHOLD_COMMAND_TOPIC,
         )
 
-        delete = components["delete_telemetry"]
-        self.assertEqual(
-            delete["default_entity_id"],
-            "button.dh_recorder_app_delete_telemetry",
-        )
-        self.assertEqual(
-            delete["command_topic"],
-            TELEMETRY_DELETE_COMMAND_TOPIC,
-        )
+        self.assertNotIn("delete_telemetry", components)
 
         app_card = components["app_card"]
         self.assertEqual(

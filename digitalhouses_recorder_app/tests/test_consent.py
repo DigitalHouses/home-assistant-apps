@@ -58,9 +58,11 @@ class ConsentTests(TestCase):
         for lang in ("en", "ru"):
             translation = (ROOT / "translations" / f"{lang}.yaml").read_text(encoding="utf-8")
             self.assertIn(
-                "description: Consent to collect statistics (product name, version, installation ID).",
+                "Policy 3",
                 translation,
             )
+            self.assertIn("Machine ID", translation)
+            self.assertIn("PRODUCT_TELEMETRY_POLICY.md", translation)
         source = (ROOT / "rootfs" / "app" / "app.py").read_text(encoding="utf-8")
         self.assertLess(
             source.index("if not self.config.telemetry_enabled:"),

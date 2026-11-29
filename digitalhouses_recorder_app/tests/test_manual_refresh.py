@@ -17,7 +17,6 @@ from discovery import (
     CHECK_UPDATES_COMMAND_TOPIC,
     DISK_USAGE_THRESHOLD_COMMAND_TOPIC,
     REFRESH_COMMAND_TOPIC,
-    TELEMETRY_DELETE_COMMAND_TOPIC,
 )
 
 
@@ -121,9 +120,7 @@ class ManualRefreshTests(unittest.TestCase):
         app._publish_db_static_availability = Mock()
         app._publish_storage_availability = Mock()
         app.update_state = Mock()
-        app.telemetry = types.SimpleNamespace(
-            delete=Mock(return_value=True)
-        )
+        app.telemetry = Mock()
         app.telemetry_runner = Mock()
         app.release_checker = Mock()
         app.release_checker.begin.return_value = False
@@ -210,11 +207,34 @@ class ManualRefreshTests(unittest.TestCase):
             DISK_USAGE_THRESHOLD_COMMAND_TOPIC,
             qos=1,
         )
-        client.subscribe.assert_any_call(
-            TELEMETRY_DELETE_COMMAND_TOPIC,
-            qos=1,
-        )
+        self.assertNotIn(call("DigitalHouses/Global/digitalhouses_recorder_app/telemetry/delete", qos=1), client.subscribe.call_args_list)
         app.publish_disk_usage_threshold.assert_called_once_with()
+
+    def test_policy3_discovery_retires_only_old_button(self):
+        app = self.make_app()
+        app.config = types.SimpleNamespace(database=types.SimpleNamespace(engine="sqlite"))
+        app.publish_json = Mock()
+        DatabaseMonitorApp.publish_discovery(app)
+        first, final = app.publish_json.call_args_list
+        self.assertEqual(first.args[0], final.args[0])
+        self.assertEqual(first.kwargs, {"retain": True})
+        self.assertEqual(final.kwargs, {"retain": True})
+        cleanup, normal = first.args[1], final.args[1]
+        self.assertEqual(cleanup["components"]["delete_telemetry"], {"platform": "button"})
+        self.assertNotIn("delete_telemetry", normal["components"])
+        del cleanup["components"]["delete_telemetry"]
+        self.assertEqual(cleanup, normal)
+        self.assertIn("db_wal_size", normal["components"])
+
+    def test_sync_failure_does_not_block_runtime_publication(self):
+        app = self.make_app()
+        app.mqtt_connected = threading.Event()
+        app.publish_json = Mock(side_effect=OSError("offline"))
+        app.publish_text = Mock()
+        app._publish_update_state = Mock()
+        app._on_connect(Mock(), None, None, 0)
+        app.publish_text.assert_any_call(APP_AVAILABILITY_TOPIC, "online", retain=True)
+        app.publish_state.assert_called_once_with()
 
     def test_sync_discovery_republished_after_mqtt_reconnect(self):
         app = self.make_app()

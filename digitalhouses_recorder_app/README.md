@@ -86,7 +86,7 @@ DigitalHouses Sync is optional. Its current version selects Russian; the English
 
 Recorder metrics and database credentials stay local. SQLite is accessed through a read-only configuration mount and read-only database connections, with bounded queries to minimize impact on Recorder. For external databases, use a least-privileged monitoring account.
 
-The current release policy requires explicit consent to minimal usage statistics (product, version and a random installation ID). It does not send your Recorder records, entity IDs, database credentials or monitoring metrics. The app continues to monitor Recorder if the statistics server is temporarily unavailable. See the [telemetry policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) and [privacy review](../docs/standards/TELEMETRY_PRIVACY_LEGAL_REVIEW.md).
+The current release policy requires explicit consent to minimal usage statistics (product, version, a reproducible product-specific installation ID and previous ID for history migration; Policy 3). The source HAOS Machine ID is never transmitted. It does not send your Recorder records, entity IDs, database credentials or monitoring metrics. The app continues to monitor Recorder if the statistics server is temporarily unavailable. See the [telemetry policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) and [privacy review](../docs/standards/TELEMETRY_PRIVACY_LEGAL_REVIEW.md).
 
 ## Documentation and feedback
 

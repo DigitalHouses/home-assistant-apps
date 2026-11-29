@@ -49,7 +49,6 @@ from discovery import (
     STATE_RETAIN,
     STATE_TOPIC,
     STORAGE_AVAILABILITY_TOPIC,
-    TELEMETRY_DELETE_COMMAND_TOPIC,
     TOP_ENTITIES_24H_TOPIC,
     TOP_ENTITIES_ALL_TIME_TOPIC,
     UPDATE_STATE_TOPIC,
@@ -58,7 +57,7 @@ from discovery import (
 from identity_migration import cleanup_required, mark_cleanup_complete
 from sync_discovery import SYNC_TOPIC, build_sync_payload
 from storage import StorageCollector
-from telemetry import TelemetryClient, TelemetryRunner
+from telemetry import PRODUCT, TelemetryClient, TelemetryRunner
 from runtime_settings import (
     RuntimeSettingError,
     RUNTIME_SETTINGS,
@@ -139,6 +138,8 @@ class DatabaseMonitorApp:
         self.legacy_cleanup_pending = cleanup_required()
         self.legacy_cleanup_in_progress = threading.Event()
         self.telemetry = TelemetryClient(
+            product=PRODUCT,
+            released=False,
             enabled=self.config.telemetry_enabled,
             version=self.app_version,
         )
@@ -184,16 +185,15 @@ class DatabaseMonitorApp:
             DISK_USAGE_THRESHOLD_COMMAND_TOPIC,
             qos=1,
         )
-        client.subscribe(
-            TELEMETRY_DELETE_COMMAND_TOPIC,
-            qos=1,
-        )
         self.publish_discovery()
-        self.publish_json(
-            SYNC_TOPIC,
-            build_sync_payload(self.app_version),
-            retain=True,
-        )
+        try:
+            self.publish_json(
+                SYNC_TOPIC,
+                build_sync_payload(self.app_version),
+                retain=True,
+            )
+        except Exception:
+            self.log.warning("DH Sync announcement unavailable")
         self.publish_text(
             APP_AVAILABILITY_TOPIC,
             "online",
@@ -215,15 +215,18 @@ class DatabaseMonitorApp:
         )
 
     def publish_discovery(self) -> None:
-        self.publish_json(
-            DISCOVERY_TOPIC,
-            build_discovery_payload(
-                self.app_version,
-                include_storage=self.storage.enabled,
-                database_engine=self.config.database.engine,
-            ),
-            retain=True,
+        payload = build_discovery_payload(
+            self.app_version,
+            include_storage=self.storage.enabled,
+            database_engine=self.config.database.engine,
         )
+        # Remove the obsolete Policy 2 button on reconnect and HA birth.
+        cleanup = dict(payload)
+        cleanup["components"] = {
+            **payload["components"], "delete_telemetry": {"platform": "button"}
+        }
+        self.publish_json(DISCOVERY_TOPIC, cleanup, retain=True)
+        self.publish_json(DISCOVERY_TOPIC, payload, retain=True)
     def _schedule_legacy_cleanup(self) -> None:
         if (
             not self.legacy_cleanup_pending
@@ -365,14 +368,6 @@ class DatabaseMonitorApp:
                     )
             return
 
-        if message.topic == TELEMETRY_DELETE_COMMAND_TOPIC:
-            threading.Thread(
-                target=self._delete_telemetry,
-                name="dh-recorder-telemetry-delete",
-                daemon=True,
-            ).start()
-            return
-
         if message.topic != HA_STATUS_TOPIC:
             return
 
@@ -440,17 +435,6 @@ class DatabaseMonitorApp:
                 self._check_updates()
             if self.stop_event.wait(CHECK_INTERVAL_SECONDS):
                 return
-
-    def _delete_telemetry(self) -> None:
-        if self.telemetry.delete():
-            self.log.info(
-                "Retained DigitalHouses telemetry record deleted"
-            )
-        else:
-            self.log.warning(
-                "Unable to delete retained DigitalHouses "
-                "telemetry record"
-            )
 
     def publish_text(self, topic: str, payload: str, retain: bool) -> None:
         if not self.mqtt_connected.is_set():
