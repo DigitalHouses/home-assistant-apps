@@ -44,3 +44,9 @@ views:
     title: Actions
     icon: mdi:light-switch
     show_icon_and_title: true
+
+  - product: digitalhouses_sync_app
+    path: sync
+    title: Sync
+    icon: mdi:sync
+    show_icon_and_title: true

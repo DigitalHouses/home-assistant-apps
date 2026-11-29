@@ -8,11 +8,14 @@ import re
 import sqlite3
 import tempfile
 
-from dh_journal import Journal, LIMIT, LEVELS
+from dh_lib_journal import Journal, LIMIT, LEVELS
 
 PRODUCT = "digitalhouses_sync_app"
 LOG = logging.getLogger("dh_sync.journal")
 MESSAGES = {
+    "ha_restart_required": ("Требуется перезапуск Home Assistant", "Home Assistant restart required"),
+    "ha_restart_confirmed": ("Перезапуск Home Assistant подтверждён", "Home Assistant restart confirmed"),
+    "admin_notification_unavailable": ("Уведомление администратору недоступно", "Admin notification unavailable"),
     "product_removed": ("Продукт удалён из MQTT", "Product removed from MQTT"),
     "product_detected": ("Продукт обнаружен", "Product detected"),
     "product_changed": ("Метаданные продукта изменились", "Product metadata changed"),

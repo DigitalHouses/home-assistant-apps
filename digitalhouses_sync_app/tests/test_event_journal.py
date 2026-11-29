@@ -85,11 +85,11 @@ class JournalTests(unittest.TestCase):
                 self.assertIn(b"LOG", urlopen(base + "/log").read())
                 page = urlopen(base + "/").read()
                 self.assertIn(b"./log", page)
-                self.assertIn(b"./toast.js?v=1.1.0", page)
+                self.assertIn(b"./toast.js?v=2.0.3", page)
                 self.assertIn(b"toast-settings", page)
-                self.assertIn(b"DHJournalToast.mount", urlopen(base + "/sync-ui.js").read())
+                self.assertIn(b"DHLibJournalToast.mount", urlopen(base + "/sync-ui.js").read())
                 self.assertIn(b"DHJournalToast", urlopen(base + "/toast.js").read())
-                self.assertIn(b"dh-toast-stack", urlopen(base + "/toast.css").read())
+                self.assertIn(b"dh-lib-journal-toast-stack", urlopen(base + "/toast.css").read())
                 cursor = json.load(urlopen(base + "/api/log/toasts"))["cursor"]
                 j.record("sync_result", level="success", notify=True, views=2, packages=1, dashboards=0)
                 for lang, message in (("ru", "Синхронизация завершена"), ("en", "Synchronization completed")):

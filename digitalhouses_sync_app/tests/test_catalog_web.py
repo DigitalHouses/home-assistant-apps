@@ -98,9 +98,9 @@ class CatalogTests(unittest.TestCase):
         try:
             code, page = fetch(server)
             self.assertEqual(code, 200)
-            self.assertLess(page.index("Проверить и обновить"), page.index("Продукты ("))
-            self.assertEqual(page.count("<details>"), 3)
-            self.assertNotIn("<details open", page)
+            self.assertIn('id="tree"', page)
+            self.assertIn('id="detail-content"', page)
+            self.assertIn("./dh-lib-ui.js", page)
             self.assertNotIn("name='confirm'", page)
             self.assertIn("./sync-ui.js", page)
             token = re.search(r'data-token="([^"]+)"', page).group(1)
