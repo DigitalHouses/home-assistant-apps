@@ -35,7 +35,7 @@ nginx maps the following browser paths to the loopback-only statistics API:
 /api/products
 /api/versions
 /api/countries
-/api/history?days=30\n/api/installation-history?days=7
+/api/history?days=30\n/api/installation-history?days=30
 ```
 
 The underlying API process uses `/v1/stats/*` on `127.0.0.1:8081`.
@@ -78,11 +78,12 @@ The dashboard summary shows:
 - total accepted heartbeat count;
 - the latest heartbeat time, rendered locally in the browser.
 
-The seven-day installation chart renders two vertical columns for each UTC
-date, oldest to newest. **Total** is the number of currently retained
-registrations created before that day's cutoff. **Inactive** is the subset with
-no heartbeat during the preceding rolling seven days (Total minus Active).
-The chart visibly displays zero values for inactive installations.
+The 30-day installation chart renders one stacked column per UTC date,
+oldest to newest. **Known** is the number of currently retained registrations
+created before that day's cutoff. **Inactive** (grey, bottom) is the subset
+with no heartbeat during the preceding rolling seven days; **Active 7d**
+(green, top) is the remainder. The full column height equals Known.
+Daily counts and dates are available on hover; axis dates are sparsely labelled.
 
 **Inactive does not mean uninstalled**: a device can simply be offline.
 Explicitly deleted registrations are removed from the registry, and the

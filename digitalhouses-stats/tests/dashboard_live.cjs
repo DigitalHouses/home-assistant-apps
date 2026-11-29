@@ -27,6 +27,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   const context={document,window,Intl,console,URL,URLSearchParams,Date,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval:fn=>{intervals.push(fn);return ++seq},clearInterval(){},setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fetch:async url=>{
     const parsed=new URL(String(url),"http://test.local/"), p=parsed.pathname;calls.push(p);
     if(p!=="/api/log/toasts")scopedCalls.push([p,parsed.searchParams.get("scope")]);
+    if(p==="/api/installation-history")assert.equal(parsed.searchParams.get("days"),"30");
     let data;
     if(p==="/api/log/toasts")data=responses.shift();
     else {
@@ -150,7 +151,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-donut-total").textContent,1);
   assert.equal(get("donut-total").textContent,1);
   assert.match(get("versions").rows[0],/System Globals/);
-  assert.match(get("chart").children[0].title,/Total: 1/);
+  assert.match(get("chart").children[0].title,/Known: 1/);
   await intervals[0]();await flush();
   assert.deepEqual(scopedCalls.slice(-1)[0],["/api/summary","my"]);
   await get("scope-clients").events.click();await flush();
@@ -224,6 +225,24 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-count").textContent,0);
   assert.equal(get("product-donut-total").textContent,0);
   assert.equal(get("product-legend").textContent,"No data");
+  vm.runInContext(`renderChart(Array.from({length:30},(_,i)=>({
+    day:"2026-11-"+String(i+1).padStart(2,"0"),total_installations:i===0?0:60,active_installations:i===0?0:45
+  })))`,context);
+  const days=get("chart").children.slice(0,30);
+  assert.equal(days.length,30);
+  assert.equal(get("chart").children.length,31);
+  assert.equal(days[0].children[0].children[0].style.height,"0%");
+  const bar=days[29].children[0].children[0];
+  assert.equal(bar.style.height,"100%");
+  assert.equal(bar.children[0].className,"stacked-segment inactive-segment");
+  assert.equal(bar.children[0].style.height,"25%");
+  assert.equal(bar.children[1].className,"stacked-segment active-segment");
+  assert.equal(bar.children[1].style.height,"75%");
+  assert.match(days[29].title,/Known: 60.*Active 7d: 45.*Inactive: 15/);
+  assert.deepEqual(days.map(d=>d.children[1].textContent).filter(Boolean),["01.11","08.11","15.11","22.11","30.11"]);
+  assert.equal(get("chart").children[30].children[4].children[0].textContent,"60");
+  vm.runInContext("renderChart([])",context);
+  assert.equal(get("chart").textContent,"No data");
   vm.runInContext('distributionVersions=[]; distributionCountries=[]; renderDistribution()',context);
   assert.match(get("versions").rows[0], /No data/);
 });
