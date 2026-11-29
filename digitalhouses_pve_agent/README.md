@@ -56,7 +56,7 @@ The installed `/root/dh-pve-agent.txt` guide is mode `0600`. The existing MQTT D
 
 The canonical product and runtime identity is **DigitalHouses PVE Agent** / `digitalhouses_pve_agent`: systemd service `digitalhouses_pve_agent.service`, filesystem roots under `/opt/digitalhouses/digitalhouses_pve_agent`, `/etc/digitalhouses_pve_agent` and `/var/lib/digitalhouses_pve_agent`, MQTT base `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`, and Home Assistant entity prefix `dh_pve_agent_*`. Version 0.5.30 performs the corrected one-time controlled migration from the former `dh_pve_app` / `dh_app_pve_*` runtime, including deterministic cleanup of retained data owned by the legacy MQTT instance namespace.
 
-Current source version: `VERSION` is `0.5.107`.
+Current source version: `VERSION` is `0.5.108`.
 Proxmox VE 9.0 RRD key prefixes for node/VM/storage are supported alongside the PVE 8 prefixes (see changelog 0.5.94). A physical PVE 9.2 installation still needs live acceptance testing.
 See [GMKtec K15 and PVE 8/9 acceptance checklist](docs/GMKTEC_K15_PVE8_PVE9.md) for exact DMI/EC read-only handling, regression requirements, and the remaining live-host verification.
 DH Sync 0.6.0 uses the existing instance-qualified retained MQTT `/sync` topic to identify the product and GitHub source only. Dashboard placement, order and access are controlled by DH Sync YAML; see [PVE Agent resources](docs/DH_SYNC_COMPATIBILITY.md) and the [developer standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
@@ -392,26 +392,20 @@ Event data is read directly from `trigger.to_state.attributes`. Events remain tr
 
 ## Product telemetry
 
-DigitalHouses product telemetry is explicit opt-in and defaults to OFF:
+DH Lib Telemetry 1.1.0 implements Protocol 2 / Policy 3. Read the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) before installing. A fresh interactive install asks for acceptance `[y/N]`; only Y/y proceeds. Explicit `--non-interactive` accepts the disclosed terms of a new installation and sets:
 
 ```ini
 [telemetry]
-enabled = false
+enabled = true
 ```
 
-When enabled, only a canonical released build may send protocol-v1 heartbeat data to `telemetry.digitalhouses.vip`. The payload contains exactly: protocol schema version, telemetry policy version, a random per-product installation UUID, canonical product identifier and product version. The per-installation token is sent only as the HTTP Bearer credential. Hostname, machine ID, customer/site identity, IP address as payload data, hardware inventory, Home Assistant UUID, commit SHA, release tag and uptime are not transmitted.
+The existing INI remains the only configuration store. An installer-managed comment records Policy 3 acceptance; do not create or edit that comment manually. Refusal aborts before package, configuration or service changes. The existing automatic updater runs without a terminal: it preserves the old operator choice and the previously installed protective runtime, without treating a previous Policy 1 setting as Policy 3 acceptance. For an existing installation, rerun the installer interactively and answer Y to accept Policy 3; for an explicit unattended migration from disabled telemetry, pass `--non-interactive --set telemetry_enabled=true` after reviewing the policy. A legacy installation without new acceptance continues PVE/UPS operation but does not send product telemetry.
 
-Telemetry identity and scheduling state are persisted in `/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json`. Telemetry HTTP runs in an isolated worker so DNS/TLS/server failure cannot block PVE, UPS or MQTT monitoring. Branch, `main` and arbitrary-SHA builds are not allowed to send production telemetry even if the config flag is enabled.
+Only canonical releases with valid authorization report. The product-specific ID and credential are derived locally using `/etc/machine-id`; the raw machine ID never leaves the host. The six protocol fields are schema, telemetry_policy_version, product, version, generated_id and file_id. The existing `/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json` is reconciled only after HTTP 204 using its existing credential; authenticated migration preserves DH Stats history. No reset/deletion command is provided. Privacy/erasure requests remain separate under the policy.
 
-The shared privacy/consent contract is documented in [DigitalHouses Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md). The current installation can request authenticated deletion with:
+The existing isolated worker performs best-effort startup reporting, then every 24 hours after success, or retries after one hour. Telemetry failure (including invalid identity, network or server failure) cannot stop the worker's owning runtime. The pre-existing Linux host identity requirement for MQTT and other monitoring is independent of telemetry; the installer does not create or repair machine-id. Development/recovery SHA builds do not report production telemetry.
 
-```bash
-PYTHONPATH=/opt/digitalhouses/digitalhouses_pve_agent \
-/opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main \
-  --config /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf \
-  --state-dir /var/lib/digitalhouses_pve_agent \
-  --telemetry-delete
-```
+The two pinned libraries and exact commits are documented in [LIBRARIES.md](LIBRARIES.md).
 
 ## Recorder
 
@@ -546,7 +540,7 @@ Production install/update is release-tag only. Version 0.5.30 is the corrected c
 For the canonical runtime, install/update/reinstall never clears the current canonical MQTT namespace. Canonical retained MQTT cleanup is owned exclusively by the supported uninstaller.
 
 ```bash
-TAG=digitalhouses_pve_agent-v0.5.107
+TAG=digitalhouses_pve_agent-v0.5.108
 DIGITALHOUSES_SOURCE_REF="$TAG" \
   bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
 ```
@@ -562,7 +556,7 @@ DIGITALHOUSES_SOURCE_REF="$REF" \
   bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$REF/digitalhouses_pve_agent/install.sh")
 ```
 
-On first install, the installer validates the MQTT port, collects host/port/username/password interactively, shows a password-safe summary and writes the configuration only after explicit `y/yes` confirmation.
+On first install, the installer asks for Policy 3 acceptance before system changes, validates the MQTT port, collects host/port/username/password interactively, shows a password-safe summary and writes the configuration only after explicit `y/yes` confirmation.
 
 After deployment verify the installed version/tag/SHA, `digitalhouses_pve_agent.service`, MQTT availability, canonical Home Assistant entities and UPS preflight before any UPS shutdown commissioning.
 
@@ -606,7 +600,7 @@ Full removal is explicit:
 /opt/digitalhouses/digitalhouses_pve_agent/uninstall.sh --purge
 ```
 
-`uninstall.sh --purge` performs the same MQTT cleanup first, then additionally deletes `/etc/digitalhouses_pve_agent/` and `/var/lib/digitalhouses_pve_agent/`.
+`uninstall.sh --purge` performs the same MQTT cleanup first, then additionally deletes `/etc/digitalhouses_pve_agent/` and `/var/lib/digitalhouses_pve_agent/`. The product telemetry identity file in its separate existing directory is retained even on purge; privacy requests are handled separately.
 
 If MQTT cleanup fails, uninstall aborts with a non-zero status and does not remove the unit, App files, configuration or state. If `digitalhouses_pve_agent.service` was active before uninstall, it is started again.
 

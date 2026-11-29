@@ -95,6 +95,66 @@ case "${INSTALL_MODE}" in
         ;;
 esac
 
+# Product Telemetry Policy 3: consent before any package, file or service mutation.
+# The existing updater invokes this installer without a terminal or flags.
+TELEMETRY_MODE=accept
+LEGACY_RUNTIME=0
+EXISTING_RUNTIME=0
+if [[ -f "${CONFIG_FILE}" && -f "${UNIT_FILE}" && -f "${APP_DIR}/VERSION" ]]; then
+    EXISTING_RUNTIME=1
+    installed_version="$(tr -d '[:space:]' <"${APP_DIR}/VERSION")"
+    if dpkg --compare-versions "${installed_version}" lt 0.5.108; then
+        LEGACY_RUNTIME=1
+    fi
+elif [[ -f "${LEGACY_CONFIG_FILE}" && -f "${LEGACY_UNIT_FILE}" && -d "${LEGACY_APP_DIR}" ]]; then
+    EXISTING_RUNTIME=1
+    LEGACY_RUNTIME=1
+fi
+
+telemetry_notice() {
+    cat <<'NOTICE'
+DigitalHouses Product Telemetry Policy 3 / Protocol 2
+Purpose: installation/version/country statistics. A product-specific pseudonymous
+ID and token are derived locally from /etc/machine-id; the raw ID, hostnames,
+configuration and monitored data are never sent. HTTPS heartbeat at startup and
+every 24 hours; retry after one hour on failure. Country is derived server-side;
+history is retained under the policy. Privacy requests: see the operator policy.
+https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md
+New installations require acceptance. Existing protective runtime is preserved.
+NOTICE
+}
+
+if [[ "${NON_INTERACTIVE}" -eq 1 ]]; then
+    telemetry_notice
+    if [[ "${EXISTING_RUNTIME}" -eq 1 ]]; then
+        TELEMETRY_MODE=accept-existing
+    fi
+elif { : </dev/tty; } 2>/dev/null; then
+    telemetry_notice >/dev/tty
+    printf 'Accept telemetry Policy 3? [y/N]: ' >/dev/tty
+    answer=""
+    if ! IFS= read -r answer </dev/tty || [[ "${answer}" != y && "${answer}" != Y ]]; then
+        echo "Telemetry Policy 3 not accepted; installation cancelled before changes." >&2
+        exit 1
+    fi
+elif [[ "${EXISTING_RUNTIME}" -eq 1 ]]; then
+    TELEMETRY_MODE=preserve
+else
+    echo "Interactive installation requires a terminal; use --non-interactive to accept the disclosed terms." >&2
+    exit 1
+fi
+
+# Reject an explicit refusal before even package installation.
+for setting in "${CONFIG_SETTINGS[@]}"; do
+    case "${setting,,}" in
+        telemetry.enabled=false|telemetry_enabled=false)
+            if [[ "${EXISTING_RUNTIME}" -eq 0 || "${TELEMETRY_MODE}" == accept ]]; then
+                echo "Telemetry Policy 3 not accepted; installation cancelled." >&2
+                exit 1
+            fi ;;
+    esac
+done
+
 need_apt=0
 for command_name in git curl tar python3 smartctl ipmitool lspci dmidecode; do
     command -v "${command_name}" >/dev/null 2>&1 || need_apt=1
@@ -190,7 +250,8 @@ else
 fi
 PREPARE_FLAGS=()
 [[ "${NON_INTERACTIVE}" -eq 1 ]] && PREPARE_FLAGS+=(--non-interactive)
-PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config \
+DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" DH_INSTALL_LEGACY_RUNTIME="${LEGACY_RUNTIME}" \
+    PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config \
     "${PREPARED_CONFIG}" "${PREPARE_FLAGS[@]}" "${CONFIG_SETTINGS[@]}"
 
 # On a locally managed UPS, prefer the loopback NUT server and repair

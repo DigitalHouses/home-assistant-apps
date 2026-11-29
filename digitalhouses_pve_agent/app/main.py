@@ -49,6 +49,9 @@ from .telemetry import (
     DEFAULT_TELEMETRY_STATE_FILE,
     TelemetryClient,
     TelemetryRunner,
+    PRODUCT,
+    is_released_build,
+    linux_machine_id,
 )
 from .topics import build_topics, build_ups_topics
 from .update_manager import UpdateManager
@@ -320,11 +323,14 @@ def _telemetry_state_file(state_dir: Path) -> Path:
 
 
 def _telemetry_client(config: AppConfig, state_dir: Path) -> TelemetryClient:
+    version = _version()
     return TelemetryClient(
-        enabled=config.telemetry.enabled,
-        version=_version(),
-        state_store=StateStore(_telemetry_state_file(state_dir)),
-        build_info_path=APP_ROOT / "BUILD_INFO",
+        product=PRODUCT,
+        enabled=config.telemetry.enabled and config.telemetry.policy3_accepted,
+        version=version,
+        released=is_released_build(version, APP_ROOT / "BUILD_INFO"),
+        state_file=_telemetry_state_file(state_dir),
+        machine_id=linux_machine_id,
     )
 
 
@@ -910,11 +916,6 @@ def main() -> int:
         action="store_true",
         help=argparse.SUPPRESS,
     )
-    parser.add_argument(
-        "--telemetry-delete",
-        action="store_true",
-        help="Delete this installation's retained product telemetry record.",
-    )
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -929,15 +930,17 @@ def main() -> int:
     if args.check_config:
         resolve_identity(config.general)
         return 0
-    if args.telemetry_delete:
-        _configure_logging(config.general.log_level)
-        return 0 if _telemetry_client(config, args.state_dir).delete() else 3
     if args.ups_policy_preflight:
         report = build_ups_policy_preflight(config, state_dir=args.state_dir)
         print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
         return 0 if report.ready else 2
 
     _configure_logging(config.general.log_level)
+    if not config.telemetry.activation_allowed:
+        logging.getLogger("digitalhouses_pve_agent").error(
+            "Policy 3 acceptance required; run the installer to activate this installation."
+        )
+        return 0  # No systemd restart loop for refused activation.
     return run(config, state_dir=args.state_dir, config_path=args.config)
 
 

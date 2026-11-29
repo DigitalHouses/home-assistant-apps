@@ -297,7 +297,8 @@ class MqttBridge(MqttEvents):
         self.config = config
         self.discovery_payload = discovery_payload
         self.sync_payload = (
-            build_sync_payload(sync_version) if sync_version is not None else None
+            build_sync_payload(sync_version, topics.sync.rsplit("/", 2)[-2])
+            if sync_version is not None else None
         )
         self.publish_timeout_seconds = publish_timeout_seconds
         self.log = logging.getLogger(__name__)

@@ -15,7 +15,7 @@ Installer добавляет выше этой памятки фактическ
 
 Production установка выполняется только из canonical release tag:
 
-  TAG=digitalhouses_pve_agent-v0.5.107
+  TAG=digitalhouses_pve_agent-v0.5.108
   DIGITALHOUSES_SOURCE_REF="$TAG" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
 
 При первой установке installer запросит MQTT-параметры.
@@ -53,7 +53,7 @@ Branch/main/arbitrary SHA не являются production-путём. Они д
 Ручное обновление конкретным release tag также поддерживается.
 Существующие config/state сохраняются.
 
-  TAG=digitalhouses_pve_agent-v0.5.107
+  TAG=digitalhouses_pve_agent-v0.5.108
   DIGITALHOUSES_SOURCE_REF="$TAG" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
 
 После обновления проверить:
@@ -217,25 +217,21 @@ migration/removal операции.
 Telemetry
 ---------
 
-По умолчанию выключена:
+Policy 3 / Protocol 2: при новой установке требуется Y/y или явный
+--non-interactive после ознакомления с условиями. Сохраняется единственная
+настройка:
 
   [telemetry]
-  enabled = false
+  enabled = true
 
-При включении canonical release отправляет только protocol-v1 поля:
-schema, telemetry_policy_version, installation_id, product, version.
-Unreleased main/branch/SHA build telemetry не отправляет.
-
-Удалить сохранённую на telemetry-сервере запись этой установки:
-
-  PYTHONPATH=/opt/digitalhouses/digitalhouses_pve_agent \
-  /opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main \
-    --config /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf \
-    --state-dir /var/lib/digitalhouses_pve_agent \
-    --telemetry-delete
-
-Локальная identity/token остаются persistent, чтобы переустановка/upgrade не
-создавали новую installation identity.
+Автоматическое обновление старых установок не означает новое согласие и
+не прерывает PVE/UPS защиту. Для принятия Policy 3 повторно запустите
+установщик интерактивно и ответьте Y; для явной автоматизированной миграции
+используйте --non-interactive --set telemetry_enabled=true.
+DH Lib Telemetry использует только /etc/machine-id, не отправляя исходный ID.
+Файл telemetry.json сохраняется и меняется только после успешного HTTP 204.
+Сетевые ошибки не останавливают агент. Команды сброса/удаления нет.
+https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md
 
 Основные пути
 -------------

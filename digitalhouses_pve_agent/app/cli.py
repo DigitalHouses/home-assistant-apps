@@ -21,7 +21,7 @@ from typing import Mapping, Sequence
 
 from .runtime_status import load_build_info
 from .restart_safety import guard_restart
-from .config import ConfigError, load_config
+from .config import ConfigError, POLICY3_ACCEPTANCE, load_config
 from .auto_update import AutoUpdatePreference
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -206,7 +206,11 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
             raise CliError('refusing to replace a symlink configuration')
         metadata = path.stat()
         original = path.read_bytes()
-        proposed = _edit_ini(original.decode('utf-8'), changes).encode('utf-8')
+        proposed_text = _edit_ini(original.decode('utf-8'), changes)
+        if changes.get(('telemetry', 'enabled'), '').strip().lower() == 'false':
+            proposed_text = ''.join(line for line in proposed_text.splitlines(keepends=True)
+                                    if line.strip() != POLICY3_ACCEPTANCE)
+        proposed = proposed_text.encode('utf-8')
         # Validate a private candidate using the exact native loader, before writing.
         candidate_fd, candidate_name = tempfile.mkstemp(prefix='.validate-', dir=path.parent)
         candidate = Path(candidate_name)
