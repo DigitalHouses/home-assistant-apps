@@ -260,6 +260,24 @@ function renderCountries(rows) {
   $("country-total").textContent = total;
 }
 
+function renderProtocol(summary) {
+  const v1 = Number(summary.protocol_v1) || 0;
+  const v2 = Number(summary.protocol_v2) || 0;
+  const total = v1 + v2;
+  const share = total ? v1 / total * 100 : 0;
+  const pct1 = Math.round(share);
+  const pct2 = 100 - pct1;
+  $("protocol-v1-percent").textContent = "v1 " + (total ? pct1 + "%" : "—");
+  $("protocol-v2-percent").textContent = "v2 " + (total ? pct2 + "%" : "—");
+  $("protocol-v1-count").textContent = total ? String(v1) : "—";
+  $("protocol-v2-count").textContent = total ? String(v2) : "—";
+  $("protocol-v1-bar").style.width = share + "%";
+  $("protocol-v2-bar").style.width = (total ? 100 - share : 0) + "%";
+  $("protocol-bar").setAttribute("aria-label", total
+    ? "v1: " + v1 + " installations (" + pct1 + "%); v2: " + v2 + " installations (" + pct2 + "%)"
+    : "No protocol data");
+}
+
 function formatLastHeartbeat(value) {
   if (!value) {
     return { relative: "—", exact: "No data" };
@@ -392,6 +410,7 @@ async function loadData() {
     $("active7").textContent = summary.active_7d;
     $("active30").textContent = summary.active_30d;
     $("heartbeats").textContent = summary.heartbeats;
+    renderProtocol(summary);
 
     const lastHeartbeat = formatLastHeartbeat(summary.last_heartbeat);
     $("last-heartbeat").textContent = lastHeartbeat.relative;

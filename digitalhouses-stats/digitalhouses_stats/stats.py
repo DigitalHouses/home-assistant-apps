@@ -35,8 +35,18 @@ def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
     row = db.execute(
         _scoped_query(
             """
+            WITH latest_protocol AS (
+                SELECT DISTINCT ON (product, installation_id)
+                    telemetry_policy_version
+                FROM scoped_heartbeats
+                ORDER BY product, installation_id, received_at DESC, id DESC
+            )
             SELECT
                 (SELECT count(*) FROM scoped_installations) AS observed_installations,
+                (SELECT count(*) FROM latest_protocol
+                    WHERE telemetry_policy_version IN (1, 2)) AS protocol_v1,
+                (SELECT count(*) FROM latest_protocol
+                    WHERE telemetry_policy_version = 3) AS protocol_v2,
                 (
                     SELECT count(DISTINCT (product, installation_id))
                     FROM scoped_heartbeats
@@ -62,6 +72,8 @@ def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
     last_heartbeat = row["last_heartbeat"]
     return {
         "observed_installations": int(row["observed_installations"]),
+        "protocol_v1": int(row["protocol_v1"]),
+        "protocol_v2": int(row["protocol_v2"]),
         "active_24h": int(row["active_24h"]),
         "active_7d": int(row["active_7d"]),
         "active_30d": int(row["active_30d"]),
