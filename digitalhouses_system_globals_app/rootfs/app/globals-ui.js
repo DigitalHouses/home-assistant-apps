@@ -1,7 +1,7 @@
 "use strict";
 const PRODUCT="DigitalHouses/digitalhouses_system_globals_app", GLOBAL="DigitalHouses/Global/night_mode";
 const $=id=>document.getElementById(id);
-let latest, baseline={}, pending=false, stateRequest=0;
+let latest, baseline={}, pending=false, stateRequest=0, restartWaiter=null;
 const dirty=new Set(), edits=new Map();
 async function initialize(){
 let initial=null;
@@ -61,7 +61,7 @@ const patch={};for(const k of [...Object.keys(numeric),...Object.keys(flags),"co
 makeProfile("day");makeProfile("night");
 function populate(f,values){if(dirty.has(f.id))return;baseline[f.id]=structuredClone(values);for(const[k,v]of Object.entries(values)){const e=f.elements[k];if(!e)continue;e.value=k==="rgb_color"&&v?"#"+v.map(n=>n.toString(16).padStart(2,"0")).join(""):v===null?"":String(v)}if(f.elements.picker){f.elements.picker.value=f.elements.rgb_color.value||"#000000";f.colorStatus();f.syncSliders()}}
 function render(v){latest=v;renderChrome(v);renderMode(v.state.night_mode);$("card").textContent=v.card.state==="idle"?"":v.card.state+(v.card.operation?" · "+v.card.operation:"")+(v.card.error?" · "+v.card.error:"");populate($("config"),v.state.config);for(const m of ["day","night"])populate($(m+"Form"),v.state.profiles[m]);$("gates").replaceChildren();for(const[k,ready]of Object.entries(v.gates)){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=ready?"ok":"error";const d=v.diagnostics[k];p.textContent=k+": "+(ready?"ON":"OFF")+(d?" · "+d.reason+(d.required?"":tr(" (необязательный)")):"");$("gates").append(p)}for(const[base,b]of Object.entries(v.zigbee_bridges||{})){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=b.ready?"ok":"error";p.textContent="Z2M · "+base+": "+(b.ready?"ON":"OFF");$("gates").append(p)}}
-async function poll(){if(document.hidden)return;const request=++stateRequest;try{const r=await fetch("./api/state",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const v=await r.json();if(request===stateRequest&&!pending)render(v)}catch(e){if(request===stateRequest&&!pending){$("card").textContent=tr("Связь с App потеряна");shell.setStatuses(unknownStatuses);settings.setValue("telemetry",tr("Неизвестно"))}}}
+async function poll(){if(document.hidden)return;const request=++stateRequest;try{const r=await fetch("./api/state",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const v=await r.json();if(request===stateRequest&&!pending)render(v)}catch(e){if(request===stateRequest&&!pending){$("card").textContent=tr("Связь с App потеряна");shell.setStatuses(unknownStatuses);settings.setValue("telemetry",tr("Неизвестно"));if(restartWaiter){const w=restartWaiter;restartWaiter=null;w.reject(e)}}}}
 async function send(topic,payload,form){if(pending)return;pending=true;const editVersion=edits.get(form);setBusy(true);try{const r=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload})});const v=await r.json();if(!r.ok)throw Error(v.error||"HTTP "+r.status);if(form){if(edits.get(form)===editVersion)dirty.delete(form);else baseline[form]=structuredClone(form==="config"?v.state.config:v.state.profiles[form==="dayForm"?"day":"night"]);}++stateRequest;render(v);$("result").textContent=""}catch(e){$("result").textContent=e.message}finally{pending=false;setBusy(false)}}
 $("config").addEventListener("input",()=>markDirty("config"));$("config").addEventListener("change",()=>markDirty("config"));
 $("config").addEventListener("submit",e=>{e.preventDefault();const v={};for(const k of ["night_start","night_end","timezone"])v[k]=e.target.elements[k].value||null;const a=e.target.elements.auto_switch.value;v.auto_switch=a===""?null:a==="true";const p={};for(const k in v)if(v[k]!==baseline.config?.[k])p[k]=v[k];send(PRODUCT+"/config/set",p,"config")});
@@ -99,8 +99,9 @@ const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Global
   onNavigate:id=>{$("overview").hidden=id!=="home";$("settings-page").hidden=id!=="settings";$("status-page").hidden=id!=="status";shell.setActive(id)}
 });
 const toastTarget=$("toast-settings");toastTarget.hidden=false;
+const managementSlot=document.createElement("div");
 const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
-  {id:"app",rows:[{id:"version"},{id:"latest"},{id:"timezone"}],actions:[{id:"check",onClick:()=>send(PRODUCT+"/control/check_updates","PRESS")}]},
+  {id:"app",rows:[{id:"timezone"}],content:managementSlot},
   {id:"interface",rows:[{id:"toast",control:toastTarget}]},
   {id:"config",actions:[{id:"import",onClick:()=>$("file").click()},{id:"export",onClick:exportConfig}]},
   {id:"diagnostics",rows:[{id:"telemetry"},{id:"debug"}]}
@@ -109,31 +110,60 @@ function gateStatus(v,key){const state=v.gates?.[key];const reason=v.diagnostics
   if(state===true)return "ok";if(state!==false)return "unknown";
   return reason==="awaiting_probe"?"unknown":"error";
 }
-function hasUpdate(v){
-  if(!v.latest_version||!v.version)return false;
-  const a=v.latest_version.split(".").map(Number), b=v.version.split(".").map(Number);
-  for(let i=0;i<3;i++){if(a[i]>b[i])return true;if(a[i]<b[i])return false}return false;
+async function managementCommand(topic){
+  if(pending||latest?.card?.state==="running")throw Error("Operation already in progress");
+  pending=true;setBusy(true);
+  try{
+    const response=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload:{confirm:true}})});
+    if(!response.ok)throw Error("Management request rejected");
+    const value=await response.json();
+    ++stateRequest;render(value);
+    return value.app_management;
+  }finally{pending=false;setBusy(false)}
 }
+const management=DHLibUI.mountAppManagement({target:managementSlot,product:"digitalhouses_system_globals_app",locale,embedded:true,
+  state:initial?.app_management||{installed_version:initial?.version},timeZone:initial?.ha_timezone,
+  onCheck:()=>managementCommand("internal/check_version"),
+  onRestart:async()=>{
+    if(pending||latest?.card?.state==="running")return false;
+    if(dirty.size&&!confirm(tr("Есть несохранённые изменения. Перезапустить без сохранения?")))return false;
+    const state=await managementCommand("internal/restart");
+    if(state?.operation==="restart_requested"||state?.operation==="restart_unconfirmed")return state;
+    if(state?.operation!=="restarting")return false;
+    // Reuse the existing state poll; never create a second polling loop.
+    return new Promise((resolve,reject)=>{restartWaiter={resolve,reject}});
+  }
+});
+managementSlot.addEventListener("click",e=>{
+  const link=e.target.closest("a[href]");
+  if(link&&dirty.size&&!confirm(tr("Есть несохранённые изменения. Открыть приложение в HA?")))e.preventDefault();
+});
 function telemetryLabel(state){return tr(({ok:"OK · отправлено",warning:"Ошибка последней отправки",disabled:"Отключено",unknown:"Неизвестно"})[state]||"Неизвестно")}
 function renderChrome(v){
   const telemetry=v.telemetry_status||"unknown";
   const detail=(label,value)=>({label:tr(label),value:String(value)});
   const reason=k=>{const code=v.diagnostics?.[k]?.reason;return tr(({awaiting_probe:"Ожидание проверки",ready:"Проверка пройдена",probe_expired:"Проверка устарела",ha_probe_not_confirmed:"HA не подтвердил MQTT",ha_probe_timeout:"Тайм-аут проверки HA",roundtrip_timeout:"Тайм-аут MQTT"})[code]||code||"Неизвестно")};
   const states={ha:{state:gateStatus(v,"ha_ready"),details:[detail("Причина",reason("ha_ready"))]},mqtt:{state:v.mqtt_connected===false?"error":gateStatus(v,"mqtt_ready"),details:[detail("Подключение",tr(v.mqtt_connected===true?"Подключено":v.mqtt_connected===false?"Нет соединения":"Неизвестно")),detail("Причина",reason("mqtt_ready"))]},sync:{state:"unknown",details:[detail("Подтверждение",tr("Нет подтверждения приёма"))]},telemetry:{state:telemetry,details:[detail("Последняя отправка",telemetryLabel(telemetry))]}};
-  shell.setStatuses(states);shell.setVersion(v.version,hasUpdate(v)?v.latest_version:undefined);
-  settings.setValue("version",v.version||"—");settings.setValue("latest",v.latest_version||"—");
+  shell.setStatuses(states);shell.setVersion(v.version,v.app_management?.update_available===true?v.app_management.latest_version:undefined);
+  const m=v.app_management||{installed_version:v.version};
+  management.setTimeZone(v.ha_timezone);
+  management.update(m);
+  if(restartWaiter&&m.operation!=="restarting"){
+    const w=restartWaiter;restartWaiter=null;
+    if(m.operation==="restart_requested"||m.operation==="restart_unconfirmed")w.resolve(m);
+    else w.reject(Error("Restart completion not confirmed"));
+  }
   settings.setValue("timezone",v.ha_timezone||tr("UTC (временно)"));
   settings.setValue("telemetry",telemetryLabel(telemetry));
   settings.setValue("debug",v.journal_debug===true?tr("Вкл."):v.journal_debug===false?tr("Выкл."):"—");
   setBusy(pending);
 }
 function setBusy(value){
-  const operation=latest?.card?.state==="running";
+  const operation=latest?.card?.state==="running"||["checking","restarting","restart_requested","restart_unconfirmed"].includes(latest?.app_management?.operation);
   const disconnected=latest?.mqtt_connected===false;
   $("day").disabled=Boolean(value||disconnected||!latest);
   $("night").disabled=Boolean(value||disconnected||!latest);
   shell.setRefreshDisabled(value||operation||disconnected);
-  settings.setDisabled("check",value||operation||disconnected);
   settings.setDisabled("import",value);
   settings.setDisabled("export",!latest);
 }

@@ -1,9 +1,9 @@
 "use strict";
 (() => {
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
-  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again."},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите."}};
+  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
   // END GENERATED LOCALES
   const states = new Set(["ok","error","warning","unknown","disabled"]);
   const services = {ha:"HA",mqtt:"MQTT",sync:"DH Sync",telemetry:"Telemetry"};
@@ -317,6 +317,7 @@
       if (!section || !sectionOrder.includes(section.id) || groups.has(section.id) ||
           !Array.isArray(section.rows ?? []) || !Array.isArray(section.actions ?? [])) throw new TypeError("Invalid settings section");
       groups.add(section.id);
+      if(section.content!==undefined&&(!section.content||section.content.ownerDocument!==doc||section.content.nodeType!==1))throw new TypeError("Invalid settings content");
       for (const item of [...(section.rows ?? []),...(section.actions ?? [])]) {
         if (!item || !validId(item.id) || ids.has(item.id) || typeof label(item)!=="string" || !label(item).trim()) throw new TypeError("Invalid settings item");
         ids.add(item.id);
@@ -344,6 +345,7 @@
         }
         panel.append(line);
       }
+      if(section.content!==undefined)panel.append(section.content);
       if ((section.actions ?? []).length) {
         const list=create("div","dh-lib-ui-actions");
         for (const action of section.actions) {
@@ -1240,5 +1242,114 @@
     destroy(){if(destroyed)return;destroyed=true;unsub?.();for(const [url,timer] of urls){win.clearTimeout(timer);win.URL.revokeObjectURL(url)}urls.clear();root.remove();code.replaceChildren();gutter.replaceChildren();lines=[];lineNodes=[];current=null}});
   }
 
-  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, mountActionBar, mountBreadcrumbs, mountWorkbench, mountCodeViewer, createIcon});
+
+  // Shared App Management presentation. Native installation is a user-authorized
+  // HA frontend handoff, never a self-update API or a privileged service proxy.
+  function mountAppManagement({target,product,locale,language="en",state={},onCheck,onRestart,embedded=false,timeZone}={}){
+    const doc=layoutTarget(target),t=translator(locale,language);
+    if(typeof product!=="string"||!/^digitalhouses_[a-z0-9_]+_app$/.test(product)||
+       typeof onCheck!=="function"||(onRestart!==undefined&&typeof onRestart!=="function"))throw new TypeError("Invalid App Management options");
+    const make=(tag,cls,value)=>layoutNode(doc,tag,cls,value);
+    const root=make("section",embedded?"app-management":"panel dh-lib-ui-app-management");
+    const title=make("h2","settings-title");
+    if(!embedded)root.append(title);
+    const labels=new Map(),values=new Map();
+    for(const key of ["version","latest","managementNativeVersion","managementCheckedAt"]){
+      const line=make("div","settings-row"),label=make("span","settings-label"),value=make("span","settings-value","—");
+      line.append(label,value);root.append(line);labels.set(key,label);values.set(key,value);
+    }
+    const status=make("div","app-management-status"),indicator=make("span","indicator");
+    indicator.setAttribute("role","status");status.append(indicator);root.append(status);
+    const detail=make("p","app-management-detail");
+    detail.setAttribute("role","status");root.append(detail);
+    const actions=make("div","actions dh-lib-ui-app-management-actions"),check=make("button","button"),restart=make("button","button"),install=make("a","button dh-lib-ui-primary"),open=make("a","app-management-native-link");
+    check.type=restart.type="button";install.target=open.target="_blank";install.rel=open.rel="noopener noreferrer";
+    actions.append(check);if(onRestart)actions.append(restart);actions.append(install);root.append(actions,open);
+    let current={},busy=null,closed=false,dialog=null,localError=null,restartLatch=null;
+    let zone=null;
+    function validZone(value){if(typeof value!=="string"||!value)return null;try{return new Intl.DateTimeFormat("en",{timeZone:value}).resolvedOptions().timeZone}catch{return null}}
+    zone=validZone(timeZone);
+    const version=v=>typeof v==="string"&&/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(v)&&v.length<=128?v:null;
+    const tri=v=>typeof v==="boolean"?v:null;
+    const operations=new Set(["idle","checking","restarting","restart_requested","restart_unconfirmed"]);
+    const errorKeys={supervisor_state_inconsistent:"managementInconsistent",supervisor_check_failed:"managementSupervisorFailed",release_check_failed:"managementReleaseFailed",restart_unconfirmed:"managementRestartUnconfirmed"};
+    function read(snapshot){
+      if(!snapshot||typeof snapshot!=="object"||Array.isArray(snapshot))throw new TypeError("Invalid App Management snapshot");
+      const slug=snapshot.app_slug;
+      return {installed_version:version(snapshot.installed_version),latest_version:version(snapshot.latest_version),
+        supervisor_latest_version:version(snapshot.supervisor_latest_version),update_available:tri(snapshot.update_available),install_available:tri(snapshot.install_available),
+        app_slug:typeof slug==="string"&&/^[a-z0-9_-]{1,160}$/.test(slug)&&(slug===product||slug.endsWith("_"+product))?slug:null,
+        checked_at:typeof snapshot.checked_at==="string"&&snapshot.checked_at.length<=64?snapshot.checked_at:null,
+        supervisor_error:Object.hasOwn(errorKeys,snapshot.supervisor_error)?snapshot.supervisor_error:null,
+        release_error:Object.hasOwn(errorKeys,snapshot.release_error)?snapshot.release_error:null,
+        operation:operations.has(snapshot.operation)?snapshot.operation:"idle"};
+    }
+    function update(snapshot){if(closed)throw new Error("App Management is destroyed");current=read(snapshot);render()}
+    function render(){
+      if(closed)return;
+      title.textContent=t("app");for(const [key,label] of labels)label.textContent=t(key)+(key==="managementCheckedAt"?" · "+(zone??t("managementUtcFallback")):"");
+      const fields={version:current.installed_version,latest:current.latest_version,managementNativeVersion:current.supervisor_latest_version,managementCheckedAt:null};
+      if(current.checked_at){const d=new Date(current.checked_at);if(Number.isFinite(d.getTime()))fields.managementCheckedAt=new Intl.DateTimeFormat(locale?.language??language,{dateStyle:"short",timeStyle:"medium",timeZone:zone??"UTC"}).format(d)}
+      for(const [key,value] of values)value.textContent=fields[key]??"—";
+      check.textContent=t("check");restart.textContent=t("restart");install.textContent=t("managementInstallInHA");open.textContent=t("managementOpenInHA");
+      const operation=restartLatch??current.operation;
+      const pending=!!busy||operation!=="idle",path=current.app_slug?"/config/app/"+current.app_slug+"/info":null;
+      const ready=!pending&&current.install_available===true&&!!path;
+      let tone="unknown",message="managementUnchecked";
+      if(busy==="check"||operation==="checking"){tone="info";message="managementChecking"}
+      else if(busy==="restart"||operation==="restarting"){tone="info";message="managementRestarting"}
+      else if(operation==="restart_requested"){tone="info";message="managementRestartRequested"}
+      else if(operation==="restart_unconfirmed"){tone="warning";message="managementRestartUnconfirmed"}
+      else if(localError){tone="error";message=localError}
+      else if(current.install_available===true&&path){tone="changed";message="managementAvailable"}
+      else if(current.install_available===false&&current.update_available===true){tone="warning";message="managementWaiting"}
+      else if(current.install_available===false&&current.update_available===false){tone="ok";message="managementCurrent"}
+      else if(current.install_available===false){tone="unknown";message="managementNativeCurrent"}
+      else if(current.update_available===true){tone="warning";message="managementNativeUnknown"}
+      else if(current.supervisor_error||current.release_error){tone="error";message="managementCheckFailed"}
+      indicator.dataset.tone=tone;indicator.textContent=t(message);
+      const errors=[current.supervisor_error,current.release_error].filter(Boolean).map(key=>t(errorKeys[key]));
+      if(ready)errors.push(t("managementNativeHint"));
+      detail.textContent=errors.join(" · ");detail.hidden=errors.length===0;
+      check.disabled=restart.disabled=pending;
+      install.setAttribute("aria-disabled",String(!ready));install.tabIndex=ready?0:-1;
+      if(ready)install.href=path;else install.removeAttribute("href");
+      // The native page may also refresh the App Store if its cached version lags.
+      open.hidden=!path||ready||pending;
+      if(path&&!pending)open.href=path;else open.removeAttribute("href");
+    }
+    install.addEventListener("click",event=>{if(!install.hasAttribute("href"))event.preventDefault()});
+    async function runCheck(){
+      if(closed||busy||restartLatch||current.operation!=="idle")return;
+      busy="check";localError=null;render();
+      try{const result=await onCheck();if(!closed&&result&&typeof result==="object")update(result)}
+      catch{if(!closed){localError="managementCheckFailed";current=read({installed_version:current.installed_version,app_slug:current.app_slug})}}
+      finally{busy=null;render()}
+    }
+    check.addEventListener("click",runCheck);
+    restart.addEventListener("click",()=>{
+      if(closed||busy||restartLatch||current.operation!=="idle"||dialog)return;
+      dialog=openDialog({title:()=>t("restart"),content:t("managementRestartConfirm"),locale,language,
+        onCancel(){dialog=null},onConfirm:async()=>{
+          if(closed||busy||restartLatch||current.operation!=="idle")return false;
+          busy="restart";localError=null;render();
+          try{
+            const result=await onRestart();
+            if(result===false)return false;
+            if(!closed){
+              if(result&&typeof result==="object")update(result);
+              restartLatch=current.operation==="restart_unconfirmed"?"restart_unconfirmed":"restart_requested";
+            }
+          }catch{
+            if(!closed)restartLatch="restart_unconfirmed";
+          }finally{busy=null;render()}
+          dialog=null;return true;
+        }});
+    });
+    target.replaceChildren(root);update(state);
+    const unsub=locale?.subscribe(render);
+    return Object.freeze({update,setTimeZone(value){if(closed)throw new Error("App Management is destroyed");zone=validZone(value);render()},destroy(){if(closed)return;closed=true;dialog?.close();dialog=null;unsub?.();root.remove();root.replaceChildren()}});
+  }
+
+  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, mountActionBar, mountBreadcrumbs, mountWorkbench, mountCodeViewer, createIcon, mountAppManagement});
 })();

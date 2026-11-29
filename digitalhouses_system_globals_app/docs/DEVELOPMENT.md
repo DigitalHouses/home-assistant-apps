@@ -140,3 +140,50 @@ a single measurement, not a demonstrated CPU regression. This is an isolated
 Chromium JS heap/main-thread timing comparison, not process RSS or HAOS CPU
 utilization. Actual HOME Ingress visual and runtime acceptance remains pending.
 No library defects identified by these tests; no library source modifications.
+
+## DH Lib App Management pilot (App 0.1.24)
+
+Pins: DH Lib HA 1.1.0, DH Lib Runtime 1.1.0, DH Lib UI 0.6.0,
+Library Standard 1.10.0, commit 11e1a289390fe0b30059e1abae63a4a5e68befc8.
+Assets copied verbatim; lock hashes verified. No main Page Layout changes.
+
+Settings embeds mountAppManagement with HA timezone. AppManagement is the
+single source of published and native version facts. Ingress dispatches
+management checks and explicitly confirmed restart through the existing
+owner queue and executor. No new thread, dependency, background poll or
+permission. The existing MQTT check button and projections remain; its
+legacy check_state reports the GitHub check, while the management panel
+reports independent source errors and native availability. Dispatch precedes
+MQTT projection. Source failure does not erase the other source's fresh facts.
+The owner loop consumes completion even while disconnected. No App-side
+deadline abandons a running worker; the shared library owns its bounded
+requests. A restart is only requested or unconfirmed, never completed by
+HTTP acknowledgement; duplicate requests are fenced. DH Journal records the
+request before dispatch, source errors and observed request acknowledgement.
+No direct self-update, store reload, Core restart or permission change.
+The validated product-bound native route is opened in a new tab; dirty drafts
+require confirmation before leaving for HA or dispatching restart.
+
+DEV acceptance: 59 regression tests including real isolated broker and
+Ingress check after the broker is stopped. Four Chromium scripts:
+journal_browser_test.cjs, theme_restart_browser_test.cjs,
+primitives_browser_test.cjs, management_browser_test.cjs.
+Native Supervisor GET/POST paths and request/response semantics verified
+with an isolated transport fixture; no actual HA restart on DEV/HOME/CORE.
+Browser tests check the actual handoff URL using a simulated native page.
+Live HA Ingress, native Supervisor role and actual restart remain HOME gates.
+
+### Earlier HOME version check
+
+2026-11-29: exact shared GitHub release selector returned 0.1.23 on DEV
+(4.074 s) and in the authorized HOME SSH App (4.156 s). The latter is
+not the System Globals container. HOME SSH Supervisor CLI read was rejected
+as unauthorized (missing/invalid token); no permissions altered.
+The older App's implementation definitely gated check dispatch on MQTT and
+aborted operations on MQTT loss, but the historical failure's specific
+trigger is not established. Existing old log shows successful checks and
+does not identify the later failure. New management fixes the architectural
+dependency. If failure recurs, obtain the current App LOG; generic library
+source errors do not distinguish HTTP rate limit, DNS, TLS and timeout.
+Library feedback: consider sanitized error subcodes (no response/credentials)
+and label the published version explicitly GitHub in shared panel.

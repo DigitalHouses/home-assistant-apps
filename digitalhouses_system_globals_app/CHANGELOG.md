@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.24
+- Pilot shared App Management: DH Lib HA 1.1.0, Runtime 1.1.0 and UI 0.6.0. Separate GitHub and Supervisor facts, existing owner/worker without MQTT dependency, confirmed self restart and native HA update handoff. Keep main Page Layout and existing MQTT/HA contracts.
+
 ## 0.1.23
 - Align Settings and Status panels by row, unify compact spacing and button placement, align notification controls, and suppress redundant successful-command banners while preserving errors. Keep shared UI and Journal libraries unchanged.
 
