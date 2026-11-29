@@ -54,3 +54,35 @@ unconditionally before local removal.
    Discovery cleanup and preserves its existing fail-safe behavior.
 6. Regression tests cover both first migration cleanup and subsequent normal
    startup behavior.
+
+
+## TD-002 — Complete disk wearout change events and notifications
+
+**Status:** Open — audit 2026-11-30 (0.5.107).
+
+### Current gap
+
+SMART collection already exposes wear used percent, Recorder retains disk wear,
+and disk health evaluates wearout at 70% (WARNING) and 90% (CRITICAL).
+The canonical diagnostic MQTT Discovery and notification package do not expose
+a dedicated `disk_wearout_increased` event. Review earlier implementations and
+tests before adding new code; reuse the existing SMART checkpoint and event
+outbox where applicable.
+
+### Desired follow-up and acceptance
+
+- Confirm existing wearout detection, persistence and any earlier unpublished
+  or incomplete implementation.
+- Publish a semantic schema-v2 `disk_wearout_increased` event only for a verified
+  increase on the same stable physical disk identity; include previous/current
+  wear percent, delta, disk identity and observation time.
+- Review dedicated threshold-crossing events at the existing 70% and 90%
+  boundaries; avoid duplicate alerts for the same observation.
+- Register supported event types in MQTT Discovery and handle them in the
+  canonical notification package and applicable opt-in examples.
+- Persist the baseline/outbox; no false events on first discovery, counter
+  resets, missing data, transient QGA failures or unchanged observations.
+  Preserve at-least-once QoS 1 non-retained event semantics.
+- Cover host and QGA passthrough disks, restart/reconnect and regression tests.
+  Do not add polling or alter existing SMART and unsafe-shutdown behavior.
+- Document only released, verified functionality.
