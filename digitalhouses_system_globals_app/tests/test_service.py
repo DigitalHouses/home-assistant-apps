@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import Mock
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import urllib.request
@@ -233,7 +234,8 @@ class LiveService(unittest.TestCase):
             journal=Journal(root/"journal.sqlite3",product="digitalhouses_system_globals_app",locales=LOCALES)
             journal.start("0.1.0")
             self.addCleanup(journal.close)
-            svc=Service(Engine(Store(root/"state.json")),"0.1.0",{"require_z2m":True},release_fn=lambda:"0.2.0",journal=journal,ha_api=local_core(h),ha_timezone=HATimezone(root/"ha_timezone"))
+            supervisor=Mock();supervisor.restart_self.return_value=True
+            svc=Service(Engine(Store(root/"state.json")),"0.1.0",{"require_z2m":True},supervisor_api=supervisor,journal=journal,ha_api=local_core(h),ha_timezone=HATimezone(root/"ha_timezone"))
             stop=threading.Event()
             errors=[]
             def run():
@@ -283,15 +285,17 @@ class LiveService(unittest.TestCase):
             self.wait(lambda:svc.view()["gates"]["system_ready"])
             cmd(CTRL+"refresh","PRESS")
             self.wait(lambda:svc.view()["card"]["state"]=="success",28)
-            cmd(CTRL+"check_updates","PRESS")
-            self.wait(lambda:svc.view()["latest_version"]=="0.2.0")
+            with self.assertRaises(urllib.error.HTTPError) as old:
+                cmd("internal/check_version",{"confirm":True})
+            self.assertEqual(old.exception.code,400)
+            pub(CTRL+"check_updates","PRESS")
             self.stop_proc(broker)
             self.wait(lambda:not svc.view()["mqtt_connected"],10)
-            svc.management.release_fn=lambda:"0.3.0"
-            cmd("internal/check_version",{"confirm":True})
-            self.wait(lambda:svc.view()["latest_version"]=="0.3.0" and svc.view()["card"]["state"]=="success",20)
+            cmd("internal/restart",{"confirm":True})
+            self.wait(lambda:svc.view()["app_management"]["operation"]=="restart_requested",20)
+            supervisor.restart_self.assert_called_once()
+            supervisor.app_management_info.assert_not_called()
             self.assertFalse(svc.view()["mqtt_connected"])
-            self.assertEqual(svc.view()["app_management"]["check_state"],"partial")
             cmd(GLOBAL+"/set","off")
             self.assertEqual(svc.view()["state"]["night_mode"],"off")
             self.assertFalse(any(svc.view()["gates"].values()))
@@ -306,6 +310,8 @@ class LiveService(unittest.TestCase):
             self.assertTrue(any(r["code"]=="gate_ready" and r["params"]["gate"]=="System Ready" for r in rows))
             self.assertTrue(any(r["code"]=="gate_not_ready" and r["params"]["gate"]=="System Ready" for r in rows))
             self.assertIn("operation_success",codes)
+            self.assertIn("restart_requested_by_user",codes)
+            self.assertIn("restart_accepted",codes)
             actor.disconnect();actor.loop_stop()
 
     @staticmethod

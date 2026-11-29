@@ -1,10 +1,10 @@
 {
   "repository": "https://github.com/DigitalHouses/dh-app-libraries",
-  "tag": "dh-lib-ui-v0.6.0",
-  "commit": "11e1a289390fe0b30059e1abae63a4a5e68befc8",
-  "version": "0.6.0",
+  "tag": "dh-lib-ui-v0.7.0",
+  "commit": "ab7e14da895bd1ed98a38a2eefc28029e2b5a2c5",
+  "version": "0.7.0",
   "files": {
     "dh-lib-ui.css": "3749debcf43e2248f21db5b518025246aae1eb434db2ad76eff3e99280635472",
-    "dh-lib-ui.js": "928810a2c12678dae601066b0512b251d675b9839f0c0c51706a3dd02086f07f"
+    "dh-lib-ui.js": "0c41b628d069b52632413cbdb4a839faca1d594cc3f3ca6aa1494fbe31a0f30a"
   }
 }

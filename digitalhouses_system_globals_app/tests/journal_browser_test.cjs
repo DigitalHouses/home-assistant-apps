@@ -207,7 +207,8 @@ async function main(){
   assert.equal(await home.locator('input[name="night_start"]').inputValue(),"21:30");
   await home.getByRole("button",{name:"Настройки",exact:true}).click();
   assert.match(await home.locator("#app-settings").innerText(),/Ошибка последней отправки/);
-  assert.equal(await home.getByRole("button",{name:"Проверить версию"}).isDisabled(),false);
+  assert.equal(await home.getByRole("button",{name:"Проверить версию"}).count(),0);
+  assert.equal(await home.getByRole("button",{name:"Перезапустить"}).isDisabled(),false);
   assert.match(await home.locator(".dh-toast-stack").innerText(),/Ночной режим включён/);
 
   assert.deepEqual(homeErrors,[]);

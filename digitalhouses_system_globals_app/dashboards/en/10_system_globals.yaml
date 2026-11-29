@@ -18,8 +18,6 @@ sections:
       triggers_update:
       - sensor.dh_system_globals_app_card
       - sensor.dh_system_globals_app_version
-      - sensor.dh_system_globals_app_latest_version
-      - binary_sensor.dh_system_globals_app_update_available
       - binary_sensor.dh_system_globals_app_system_ready
       - update.digitalhouses_system_globals_app_update
       update_timer: |
@@ -37,7 +35,7 @@ sections:
           const s = states['sensor.dh_system_globals_app_card']?.state;
           const ready = states['binary_sensor.dh_system_globals_app_system_ready']?.state;
           const upgrade =
-            states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on';
+            states['update.digitalhouses_system_globals_app_update']?.state === 'on';
           const updating =
             states['update.digitalhouses_system_globals_app_update']?.attributes?.in_progress === true;
 
@@ -52,9 +50,9 @@ sections:
       name: |
         [[[
           const installed = states['sensor.dh_system_globals_app_version']?.state;
-          const latest = states['sensor.dh_system_globals_app_latest_version']?.state;
+          const latest = states['update.digitalhouses_system_globals_app_update']?.attributes?.latest_version;
           const available =
-            states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on';
+            states['update.digitalhouses_system_globals_app_update']?.state === 'on';
           const valid = (v) =>
             typeof v === 'string'
             && !['unknown', 'unavailable', 'none', ''].includes(v);
@@ -109,8 +107,7 @@ sections:
           const a = item.attributes || {};
           const operation = a.operation;
           const names = {
-            refresh: 'Refreshing data',
-            check: 'Checking version'
+            refresh: 'Refreshing data'
           };
 
           if (item.state === 'running') {
@@ -133,21 +130,11 @@ sections:
           }
 
           if (item.state === 'success') {
-            let message = operation === 'refresh'
-              ? 'Data refreshed'
-              : operation === 'check'
-                ? (
-                    states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on'
-                      ? 'Update available'
-                      : states['binary_sensor.dh_system_globals_app_update_available']?.state === 'off'
-                        ? 'Up to date'
-                        : 'Check completed'
-                  )
-                : 'Done';
+            const message = operation === 'refresh' ? 'Data refreshed' : 'Done';
             return message + ' · ' + duration(a.duration_seconds);
           }
 
-          if (states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on') {
+          if (states['update.digitalhouses_system_globals_app_update']?.state === 'on') {
             return 'Update available';
           }
           if (ready === 'off') return 'Gate closed';
@@ -172,7 +159,7 @@ sections:
               const s = states['sensor.dh_system_globals_app_card']?.state;
               const ready = states['binary_sensor.dh_system_globals_app_system_ready']?.state;
               const upgrade =
-                states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on';
+                states['update.digitalhouses_system_globals_app_update']?.state === 'on';
               const updating =
                 states['update.digitalhouses_system_globals_app_update']?.attributes?.in_progress === true;
 
@@ -211,14 +198,6 @@ sections:
           perform_action: button.press
           target:
             entity_id: button.dh_system_globals_app_refresh
-      - type: template
-        icon: mdi:cloud-search
-        content: Version
-        tap_action:
-          action: perform-action
-          perform_action: button.press
-          target:
-            entity_id: button.dh_system_globals_app_check_updates
       - type: conditional
         conditions:
         - entity: update.digitalhouses_system_globals_app_update

@@ -61,7 +61,7 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 #app-settings .dh-lib-journal-toast-settings label{display:flex;align-items:center;justify-content:space-between;min-height:30px;gap:8px}
 #app-settings .dh-lib-journal-toast-settings label:first-child{justify-content:flex-start}
 #app-settings .dh-lib-journal-toast-settings input[type=checkbox]{accent-color:var(--dh-lib-ui-primary)}
-#app-settings .dh-lib-journal-toast-settings input[type=number]{width:68px;text-align:right;flex:none}
+#app-settings .dh-lib-journal-toast-settings .dh-lib-journal-toast-duration{width:68px;text-align:right;flex:none}
 @media(max-width:700px){#app-settings .dh-lib-ui-settings{grid-template-columns:minmax(0,1fr)}}
 
 /* Status: the same compact, paired layout as Settings. */

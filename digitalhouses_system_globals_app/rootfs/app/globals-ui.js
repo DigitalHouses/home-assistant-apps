@@ -101,7 +101,7 @@ const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Global
 const toastTarget=$("toast-settings");toastTarget.hidden=false;
 const managementSlot=document.createElement("div");
 const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
-  {id:"app",rows:[{id:"timezone"}],content:managementSlot},
+  {id:"app",content:managementSlot},
   {id:"interface",rows:[{id:"toast",control:toastTarget}]},
   {id:"config",actions:[{id:"import",onClick:()=>$("file").click()},{id:"export",onClick:exportConfig}]},
   {id:"diagnostics",rows:[{id:"telemetry"},{id:"debug"}]}
@@ -123,7 +123,6 @@ async function managementCommand(topic){
 }
 const management=DHLibUI.mountAppManagement({target:managementSlot,product:"digitalhouses_system_globals_app",locale,embedded:true,
   state:initial?.app_management||{installed_version:initial?.version},timeZone:initial?.ha_timezone,
-  onCheck:()=>managementCommand("internal/check_version"),
   onRestart:async()=>{
     if(pending||latest?.card?.state==="running")return false;
     if(dirty.size&&!confirm(tr("Есть несохранённые изменения. Перезапустить без сохранения?")))return false;
@@ -134,17 +133,13 @@ const management=DHLibUI.mountAppManagement({target:managementSlot,product:"digi
     return new Promise((resolve,reject)=>{restartWaiter={resolve,reject}});
   }
 });
-managementSlot.addEventListener("click",e=>{
-  const link=e.target.closest("a[href]");
-  if(link&&dirty.size&&!confirm(tr("Есть несохранённые изменения. Открыть приложение в HA?")))e.preventDefault();
-});
 function telemetryLabel(state){return tr(({ok:"OK · отправлено",warning:"Ошибка последней отправки",disabled:"Отключено",unknown:"Неизвестно"})[state]||"Неизвестно")}
 function renderChrome(v){
   const telemetry=v.telemetry_status||"unknown";
   const detail=(label,value)=>({label:tr(label),value:String(value)});
   const reason=k=>{const code=v.diagnostics?.[k]?.reason;return tr(({awaiting_probe:"Ожидание проверки",ready:"Проверка пройдена",probe_expired:"Проверка устарела",ha_probe_not_confirmed:"HA не подтвердил MQTT",ha_probe_timeout:"Тайм-аут проверки HA",roundtrip_timeout:"Тайм-аут MQTT"})[code]||code||"Неизвестно")};
   const states={ha:{state:gateStatus(v,"ha_ready"),details:[detail("Причина",reason("ha_ready"))]},mqtt:{state:v.mqtt_connected===false?"error":gateStatus(v,"mqtt_ready"),details:[detail("Подключение",tr(v.mqtt_connected===true?"Подключено":v.mqtt_connected===false?"Нет соединения":"Неизвестно")),detail("Причина",reason("mqtt_ready"))]},sync:{state:"unknown",details:[detail("Подтверждение",tr("Нет подтверждения приёма"))]},telemetry:{state:telemetry,details:[detail("Последняя отправка",telemetryLabel(telemetry))]}};
-  shell.setStatuses(states);shell.setVersion(v.version,v.app_management?.update_available===true?v.app_management.latest_version:undefined);
+  shell.setStatuses(states);shell.setVersion(v.version);
   const m=v.app_management||{installed_version:v.version};
   management.setTimeZone(v.ha_timezone);
   management.update(m);
@@ -153,13 +148,12 @@ function renderChrome(v){
     if(m.operation==="restart_requested"||m.operation==="restart_unconfirmed")w.resolve(m);
     else w.reject(Error("Restart completion not confirmed"));
   }
-  settings.setValue("timezone",v.ha_timezone||tr("UTC (временно)"));
   settings.setValue("telemetry",telemetryLabel(telemetry));
   settings.setValue("debug",v.journal_debug===true?tr("Вкл."):v.journal_debug===false?tr("Выкл."):"—");
   setBusy(pending);
 }
 function setBusy(value){
-  const operation=latest?.card?.state==="running"||["checking","restarting","restart_requested","restart_unconfirmed"].includes(latest?.app_management?.operation);
+  const operation=latest?.card?.state==="running"||["restarting","restart_requested","restart_unconfirmed"].includes(latest?.app_management?.operation);
   const disconnected=latest?.mqtt_connected===false;
   $("day").disabled=Boolean(value||disconnected||!latest);
   $("night").disabled=Boolean(value||disconnected||!latest);

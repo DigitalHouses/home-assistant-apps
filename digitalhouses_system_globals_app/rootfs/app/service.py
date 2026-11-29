@@ -19,7 +19,7 @@ from discovery import (ID, PREFIX, AVAIL, LEASE, PROBE, LOOP, DISCOVERY, HA_STAT
                        CTRL, FIELD, OPS, GATES, state_topic, discovery, retired_discovery, RETIRED_ENTITIES, sync, projections, translate, scalar)
 from gates import Gates, Z2MRegistry, ha_probe
 from dh_lib_ha import CoreAPI, HAError, HATimezone, SupervisorAPI
-from dh_lib_runtime import Operations, AppManagement
+from dh_lib_runtime import Operations, AppLifecycle
 from ha_timezone import timezone_value
 from lifecycle import Lifecycle
 from ingress import serve
@@ -37,7 +37,7 @@ def utcnow():
 
 
 class Service:
-    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, release_fn=None, journal=None, ha_timezone=None, ha_api=None, supervisor_api=None):
+    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, journal=None, ha_timezone=None, ha_api=None, supervisor_api=None):
         self.journal=journal
         self.ha_timezone=ha_timezone
         self.ha_language=opts.get("ha_language")
@@ -56,7 +56,7 @@ class Service:
                 supervisor_api=SupervisorAPI(timeout=10)
             except HAError:
                 pass
-        self.management=AppManagement(ID,version,supervisor_api,release_fn=release_fn)
+        self.app_lifecycle=AppLifecycle(ID,version,supervisor_api)
         self.gates=Gates(require_z2m=opts["require_z2m"],ttl=TTL)
         self.z=Z2MRegistry(TTL,PROBE_TIMEOUT)
         self.life=Lifecycle()
@@ -75,26 +75,17 @@ class Service:
         self.commands=Queue(maxsize=32)
         self.view_lock=threading.Lock()
         self._view={}
-        self.operations=Operations(clock=clock)
+        self.operations=Operations(names=("refresh",),clock=clock)
         self.work_started=None  # Existing readiness evidence / worker timeout, not UI state.
-        self.release_future=None
-        self.management_projection_pending=False
         self.restart_future=None
         self.last_refresh=None
         self.last_life=None
         self.update_view()
 
-    @property
-    def latest(self):
-        return self.management.snapshot()["latest_version"]
-
-    def management_snapshot(self):
-        result=self.management.snapshot()
-        # A queued worker is already reserved even before its first instruction.
+    def app_lifecycle_snapshot(self):
+        result=self.app_lifecycle.snapshot()
         if self.restart_future is not None and result["operation"]=="idle":
             result["operation"]="restarting"
-        elif self.active_operation=="check" and result["operation"]=="idle":
-            result["operation"]="checking"
         return result
 
     def send(self, pubs):
@@ -105,11 +96,11 @@ class Service:
         return Publication(state_topic(key),scalar(value),retain)
 
     def update_view(self, *, observe_journal=True):
-        management=self.management_snapshot()
+        management=self.app_lifecycle_snapshot()
         with self.view_lock:
             self._view={"state":self.engine.state,"gates":self.gates.states(self.clock()),
                         "diagnostics":self.gates.diagnostics(self.clock()),"zigbee_bridges":self.z.diagnostics(self.clock()),"lifecycle":self.life.values(utcnow()),
-                        "card":self.operations.snapshot()["card"],"version":self.version,"latest_version":management["latest_version"],"app_management":management,
+                        "card":self.operations.snapshot()["card"],"version":self.version,"app_management":management,
                         "mqtt_connected":self.session is not None,
                         "ha_language":self.ha_language,
                         "ha_timezone":timezone_value(self.ha_timezone),
@@ -159,15 +150,17 @@ class Service:
                 raise
 
     def command(self,topic,payload):
-        if topic in ("internal/check_version","internal/restart"):
+        if topic=="internal/restart":
             if payload != {"confirm":True} or type(payload.get("confirm")) is not bool:
                 raise ContractError("Explicit confirmation required")
-            if self.active_operation or self.management_busy():
+            if self.active_operation or self.lifecycle_busy():
                 raise ContractError("Operation already in progress")
-            if topic=="internal/restart":
-                self.start_restart()
-            else:
-                self.start_operation("check_updates")
+            self.start_restart()
+            return
+        if topic==CTRL+"check_updates":
+            # Legacy MQTT automation: harmless no-op, never perform version I/O.
+            if payload!="PRESS":
+                raise ContractError("Invalid retired operation")
             return
         if topic.startswith(CTRL):
             op=topic[len(CTRL):]
@@ -223,9 +216,7 @@ class Service:
             LOG.warning("DH Sync announcement failed; application continues")
         self.send([Publication(state_topic(k),"") for k,_ in RETIRED_ENTITIES])
         self.send(self.engine.snapshot()+projections(self.engine.state))
-        management=self.management.snapshot()
         self.send([self.entity("version",self.version),self.entity("started_at",self.started_at),
-                   self.entity("latest_version",management["latest_version"]),self.entity("update_available",management["update_available"]),
                    self.entity("last_refresh",self.last_refresh)])
         self.publish_operation()
         self.publish_lifecycle(force=True)
@@ -360,54 +351,27 @@ class Service:
     def publish_operation(self):
         snapshot=self.operations.snapshot()
         self.send([Publication(state_topic("card"),snapshot["card"]),
-                   Publication(state_topic("refresh_state"),snapshot["operations"]["refresh"]),
-                   Publication(state_topic("check_state"),snapshot["operations"]["check"])])
+                   Publication(state_topic("refresh_state"),snapshot["operations"]["refresh"])])
 
-    def management_busy(self):
-        return (self.restart_future is not None or
-                self.release_future is not None and not self.release_future.done() or
-                self.management.snapshot()["operation"]!="idle")
-
-    def management_publish(self, pubs):
-        # MQTT projections remain unchanged but cannot veto independent App work.
-        try:
-            self.send(pubs)
-        except (TransportError,OSError):
-            LOG.warning("MQTT management projection failed; reconnect will republish")
+    def lifecycle_busy(self):
+        return self.restart_future is not None or self.app_lifecycle.snapshot()["operation"]!="idle"
 
     def start_operation(self,op):
-        name="check" if op=="check_updates" else op
-        if self.active_operation or self.management_busy():
+        if self.active_operation or self.lifecycle_busy():
             return
-        if name=="refresh" and not self.session:
+        if not self.session:
             raise ContractError("MQTT unavailable")
-        if not self.operations.begin(name):
+        if not self.operations.begin(op):
             return
         self.work_started=self.clock()
-        if name=="refresh":
-            self.publish_operation()
-            self.next_probe=0
-        else:
-            # Dispatch before any MQTT I/O; owner loop publishes the running
-            # projection before the final result, after the Ingress ack.
-            self.management_projection_pending=True
-            try:
-                self.release_future=self.executor.submit(self.management.check)
-            except RuntimeError:
-                self.management_projection_pending=False
-                self.finish_operation("Stable release check failed")
-
-    def publish_management_operation(self):
-        try:
-            self.publish_operation()
-        except (TransportError,OSError):
-            LOG.warning("MQTT operation projection failed; reconnect will republish")
+        self.publish_operation()
+        self.next_probe=0
 
     def start_restart(self):
         if self.journal:
             self.journal.info("restart_requested_by_user",notify=True)
         try:
-            self.restart_future=self.executor.submit(self.management.restart,confirmed=True)
+            self.restart_future=self.executor.submit(self.app_lifecycle.restart,confirmed=True)
         except RuntimeError:
             if self.journal:
                 self.journal.error("restart_dispatch_failed",notify=True)
@@ -439,13 +403,10 @@ class Service:
             self.send([self.entity("last_refresh",self.last_refresh)])
         if self.operations.finish(name,error=error):
             self.work_started=None
-            (self.publish_management_operation if name=="check" else self.publish_operation)()
+            self.publish_operation()
 
     def poll_operation(self):
         name=self.active_operation
-        if name=="check" and self.management_projection_pending:
-            self.management_projection_pending=False
-            self.publish_management_operation()
         if name=="refresh":
             t=self.clock()
             fresh=all(self.gates.evidence.get(k,-1)>=self.work_started and self.gates.states(t)[k] for k in self.gates.required)
@@ -456,21 +417,6 @@ class Service:
                 self.finish_operation()
             elif t-self.work_started>25:
                 self.finish_operation("Required readiness probes did not complete")
-        elif name=="check" and self.release_future and self.release_future.done():
-            future,self.release_future=self.release_future,None
-            try:
-                result=future.result()
-                if self.journal:
-                    for source in ("release_error","supervisor_error"):
-                        if result[source]:
-                            self.journal.warning(result[source],notify=True)
-                self.management_publish([self.entity("latest_version",result["latest_version"]),self.entity("update_available",result["update_available"])])
-                self.finish_operation("Stable release check failed" if result["release_error"] else None)
-            except Exception:
-                self.finish_operation("Stable release check failed")
-        # No App-owned timeout: the bounded library request owns completion.
-        # Never abandon a live worker or start a competing management operation.
-
     def step(self):
         self.drain()
         pubs=self.engine.tick(utcnow())
@@ -484,7 +430,7 @@ class Service:
                 self.message(*self.session.messages.popleft())
             self.probe()
             self.publish_gates()
-        if self.session or self.active_operation=="check":
+        if self.session:
             self.poll_operation()
         self.poll_restart()
         if self.operations.tick():
