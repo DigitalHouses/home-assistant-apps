@@ -450,7 +450,9 @@ class AutoSync:
                             if source["kind"] == "package":
                                 changed_packages += 1
                             outcome = "Updated"
-                            self._event("package_updated", dest.as_posix(), product=source["product"])
+                            if self.journal is not None:
+                                self.journal.resource("package_updated", product=source["product"],
+                                                      source_path=source["source"], local_path=dest.as_posix())
                             # Refresh identities for subsequent files in same pass.
                             packages = self._local_packages()
                         else:

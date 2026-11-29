@@ -14,6 +14,20 @@ from discovery_contract import ProductSources
 
 
 class JournalTests(unittest.TestCase):
+    def test_package_resource_records_source_and_local_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            j = EventJournal(Path(tmp) / "journal.db")
+            try:
+                self.assertTrue(j.resource("package_updated", product="example",
+                    source_path="example/packages/common/original.yaml", local_path="packages/dh/renamed.yaml"))
+                row = j.backend.snapshot()["rows"][-1]
+                self.assertEqual(row["params"]["source_path"], "example/packages/common/original.yaml")
+                self.assertEqual(row["params"]["local_path"], "packages/dh/renamed.yaml")
+                self.assertIn("original.yaml", j.backend.message(row, "ru"))
+                self.assertIn("packages/dh/renamed.yaml", j.backend.message(row, "en"))
+            finally:
+                j.backend.close()
+
     def test_migration_and_clear(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "journal.db"

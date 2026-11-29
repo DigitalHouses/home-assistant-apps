@@ -160,7 +160,7 @@ class DashboardPublisher:
             result["icon"] = panel["icon"]
         return result
 
-    def _publish(self, ws, entries: list, panel: dict, views: list[dict], refs: dict) -> tuple[str, list[dict]]:
+    def _publish(self, ws, entries: list, panel: dict, views: list[dict], refs: dict, sources: dict) -> tuple[str, list[dict]]:
         slug = panel["slug"]
         entry = self._entry(entries, slug)
         if entry is None and not views:
@@ -211,7 +211,10 @@ class DashboardPublisher:
                             "rendered_sha256": hashlib.sha256(json.dumps(view, sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
                             "storage_confirmed": True})
             if changed and self.journal is not None:
-                self.journal.record("view_updated", slug + "/" + path, product=refs[path])
+                source = sources[(refs[path], path)]
+                source_path = source.get("source", "")
+                self.journal.resource("view_updated", product=refs[path],
+                                      source_path=source_path, dashboard=slug, dashboard_title=panel["title"], view_path=path)
         for path in sorted(old_views.keys() - new_views.keys()):
             changes.append({"name": slug + "/" + path, "kind": "View", "status": "Removed"})
         # Panel metadata/order is a separate resource, not a duplicate view update.
@@ -238,7 +241,7 @@ class DashboardPublisher:
                     views = self._render(panel, sources)
                     refs = {ref["path"]: ref["product"] for ref in panel["views"]
                             if (ref["product"], ref["path"]) in sources}
-                    state, panel_resources = self._publish(ws, entries, panel, views, refs)
+                    state, panel_resources = self._publish(ws, entries, panel, views, refs, sources)
                     resources.extend(panel_resources)
                     results.append({"slug": slug, "url": "/" + slug + "/",
                                     "state": state, "views": len(views)})

@@ -127,6 +127,18 @@ class EventJournal:
         else:
             self.backend = open_journal(path, debug)
 
+    def resource(self, event, *, product, source_path="", dashboard="", dashboard_title="", view_path="", local_path=""):
+        """Show the real source filename and target without logging YAML contents."""
+        values = {}
+        for key, value in (("source_path", source_path), ("dashboard", dashboard),
+                           ("dashboard_title", dashboard_title), ("view_path", view_path), ("local_path", local_path)):
+            if isinstance(value, str) and value and SAFE_DETAIL.fullmatch(value) and not SENSITIVE.search(value):
+                values[key] = value
+        route = "/".join(values[key] for key in ("dashboard", "view_path") if key in values)
+        filename = values.get("source_path", "").rsplit("/", 1)[-1]
+        detail = " · ".join(part for part in (filename, values.get("dashboard_title", ""), route or values.get("local_path", "")) if part)
+        return self.record(event, detail, product=product, **values)
+
     def record(self, event, detail="", *, product=PRODUCT, level="info", notify=False, **params):
         if event in SUCCESS and level == "info":
             level = "success"

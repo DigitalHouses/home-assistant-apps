@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.13
+
+- Show the actual source YAML filename, target Dashboard title/slug and View path in successful View update journal entries. Store full source path in Details. Package update entries identify both source and local file paths. No changes to synchronization or shared libraries.
+
 ## 0.6.12
 
 - Pin DH Lib HA 1.0.0, Runtime 1.0.0, UI 0.4.0 and Journal 2.0.3; keep existing Telemetry 1.0.0 and its identity.
