@@ -18,15 +18,23 @@ def main():
                            gate=f"TEST-{i:04d}",reason="awaiting_probe",
                            **{f"detail_{n}":"💡"*500 for n in range(5)})
         facts={"ha_language":"ru","mqtt_connected":True,"gates":{"ha_ready":True,"mqtt_ready":True},"diagnostics":{},"ha_timezone":"Asia/Almaty","telemetry_status":"ok","journal_debug":False}
-        state={"night_mode":"off","config":{"night_start":"22:00"},"profiles":{"day":{},"night":{}}}
+        profile={"brightness":None,"volume":None,"transition_seconds":None,"color_temp_kelvin":None,"rgb_color":None,"voice_notifications_enabled":None,"noncritical_sound_notifications_enabled":None}
+        state={"night_mode":"off","config":{"night_start":"22:00","night_end":"07:00","timezone":"Asia/Almaty","auto_switch":None},"profiles":{"day":dict(profile),"night":dict(profile)}}
         class Service:
             ha_timezone=SimpleNamespace(snapshot=lambda: ("Asia/Almaty", False))
             def __init__(self,journal):
                 self.journal=journal
             def submit(self,topic,payload):
-                assert topic=="DigitalHouses/Global/night_mode/set"
-                assert payload in ("on","off")
-                state["night_mode"]=payload
+                if topic=="DigitalHouses/Global/night_mode/set":
+                    assert payload in ("on","off")
+                    state["night_mode"]=payload
+                elif topic=="DigitalHouses/digitalhouses_system_globals_app/config/set":
+                    state["config"].update(payload)
+                elif topic=="DigitalHouses/digitalhouses_system_globals_app/profiles/set":
+                    for mode,patch in payload.items():
+                        state["profiles"][mode].update(patch)
+                else:
+                    raise AssertionError(topic)
                 return self.view()
             def view(self):
                 return {"state":state,"version":"0.1.10","latest_version":None,"card":{"state":"idle"},"zigbee_bridges":{},"lifecycle":{},**facts}

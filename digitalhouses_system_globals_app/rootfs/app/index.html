@@ -4,27 +4,17 @@
 <link rel="stylesheet" href="./dh-lib-journal-toast.css">
 <link rel="stylesheet" href="./globals-ui.css">
 </head><body><div class="dh-lib-ui"><div id="chrome"></div>
-<main class="dh-lib-ui-main" id="workspace">
-<div id="feedback" role="status"><output id="result"></output><small id="card"></small></div>
-<div id="overview">
-<section class="dh-lib-ui-panel"><h2>День / Ночь</h2><div class="mode-grid"><div class="mode-control"><small>Текущий режим</small><p id="mode"></p><div class="row"><button id="day" type="button" aria-pressed="false">День</button><button id="night" type="button" aria-pressed="false">Ночь</button></div></div><form id="config"><label>Автоматическое переключение<select name="auto_switch"><option value="">Не задано</option><option value="true">Вкл.</option><option value="false">Выкл.</option></select></label><label>Начало ночи<input name="night_start" type="time"></label><label>Конец ночи<input name="night_end" type="time"></label><label>Часовой пояс расписания<input name="timezone" placeholder="Asia/Almaty"></label><button class="primary">Сохранить расписание</button></form></div></section>
-<section class="dh-lib-ui-panel"><h2>Профили</h2><div class="grid" id="profiles"></div></section>
+<main class="dh-lib-ui-main dh-lib-ui-page" id="workspace">
+<div id="feedback" class="dh-lib-ui-alert" role="status"><output id="result"></output><small id="card"></small></div>
+<div id="overview" class="dh-lib-ui-stack">
+<section class="dh-lib-ui-panel"><h2>День / Ночь</h2><div class="mode-grid dh-lib-ui-grid"><div class="mode-control dh-lib-ui-metric"><small class="dh-lib-ui-metric-label">Текущий режим</small><p class="dh-lib-ui-metric-value" id="mode"></p><div class="dh-lib-ui-segmented"><button class="dh-lib-ui-button" id="day" type="button" aria-pressed="false">День</button><button class="dh-lib-ui-button" id="night" type="button" aria-pressed="false">Ночь</button></div></div><form id="config" class="dh-lib-ui-form"><div class="dh-lib-ui-field"><label class="dh-lib-ui-field-label" for="config-auto_switch">Автоматическое переключение</label><div class="dh-lib-ui-field-control"><select id="config-auto_switch" class="dh-lib-ui-select" name="auto_switch"><option value="">Не задано</option><option value="true">Вкл.</option><option value="false">Выкл.</option></select></div></div><div class="dh-lib-ui-field"><label class="dh-lib-ui-field-label" for="config-night_start">Начало ночи</label><div class="dh-lib-ui-field-control"><input id="config-night_start" class="dh-lib-ui-input" name="night_start" type="time"></div></div><div class="dh-lib-ui-field"><label class="dh-lib-ui-field-label" for="config-night_end">Конец ночи</label><div class="dh-lib-ui-field-control"><input id="config-night_end" class="dh-lib-ui-input" name="night_end" type="time"></div></div><div class="dh-lib-ui-field"><label class="dh-lib-ui-field-label" for="config-timezone">Часовой пояс расписания</label><div class="dh-lib-ui-field-control"><input id="config-timezone" class="dh-lib-ui-input" name="timezone" placeholder="Asia/Almaty"></div></div><div class="dh-lib-ui-actions"><button class="dh-lib-ui-button dh-lib-ui-primary">Сохранить расписание</button></div></form></div></section>
+<section class="dh-lib-ui-panel"><h2>Профили</h2><div class="dh-lib-ui-grid" id="profiles"></div></section>
 </div><div id="status-page" hidden>
 <div id="service-status"></div>
-<div id="system-diagnostics">
-<section class="dh-lib-ui-panel"><h2>Готовность системы</h2><div id="gates"></div></section>
+<div id="system-diagnostics" class="dh-lib-ui-grid">
+<section class="dh-lib-ui-panel"><h2>Готовность системы</h2><div id="gates" class="dh-lib-ui-stack"></div></section>
 </div></div><div id="settings-page" hidden><div id="app-settings"></div></div>
 <div id="toast-settings" hidden></div><input id="file" type="file" accept=".json,application/json" hidden>
-<dialog id="mode-confirm" aria-labelledby="mode-confirm-title" aria-describedby="mode-confirm-message">
-<form method="dialog">
-<h2 id="mode-confirm-title">Подтверждение переключения</h2>
-<p id="mode-confirm-message"></p>
-<div class="dh-lib-ui-actions">
-<button class="dh-lib-ui-button" value="cancel" autofocus>Отмена</button>
-<button class="dh-lib-ui-button dh-lib-ui-primary" value="confirm">Подтвердить</button>
-</div>
-</form>
-</dialog>
 </main></div>
 <script src="./dh-lib-ui.js"></script><script src="./dh-lib-journal-toast.js"></script><script src="./globals-locales.js"></script><script src="./globals-ui.js"></script>
 </body></html>

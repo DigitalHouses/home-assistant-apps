@@ -91,3 +91,52 @@ key. HA has no reliable theme mode in the current App API snapshot: Auto uses
 CSS prefers-color-scheme, no new HA requests. LOG inherits selected language
 and effective theme via its relative link; Toast consumes semantic CSS variables.
 No runtime or MQTT changes. Real HAOS pilot acceptance remains pending.
+
+## DH Lib UI 0.5.0 / Page Layout (App 0.1.21)
+
+The immutable library commit and SHA-256 asset hashes are recorded in
+`dh-lib-ui.lock.json`. The two assets are copied verbatim. Only the Ingress
+presentation changes: Page, Panel, Grid, Stack, Form, Field, Button, Input,
+Select, Segmented, Color, Dialog, Alert, Indicator, Metric and shared icon.
+Nullable booleans remain native selects; nullable numeric values remain number
+inputs (a range input cannot represent unset). Existing common shell, settings,
+Status, LOG and Toast remain in place. No Workbench, Explorer, Activity Bar,
+extra fetch, timer or runtime dependency. Existing MQTT, HA entities, Sync,
+telemetry and persistence are unchanged. Native modal confirmation now uses
+the shared dialog and blocks duplicate confirmation while the command is pending.
+
+DEV acceptance: all 53 Python tests passed including loopback Mosquitto; Chromium
+journal_browser_test.cjs, theme_restart_browser_test.cjs and
+primitives_browser_test.cjs passed. The latter verifies exact nullable patches,
+independent saves, black RGB, navigation and live-update draft retention.
+Run them from the product directory with the existing isolated Playwright,
+Chromium and Python environments.
+
+### Performance comparison (DEV, 2026-11-29)
+
+Run `node tests/primitives_performance.cjs` from the product directory with
+Playwright/Chromium configured. For a comparable baseline, extract product
+0.1.20 from 29f821e9 and use the same test fixture and benchmark script. Both
+runs use 1280x720, three warm-up navigation cycles, two forced GC passes with
+50 ms between them, 3.2 s idle and two batches of ten navigation cycles.
+One representative sequential run:
+
+| Browser metric | 0.1.20 | 0.1.21 |
+|---|---:|---:|
+| Warm JS heap, bytes | 2140368 | 2223804 |
+| Idle JS heap, bytes | 2152612 | 2236052 |
+| After 10 cycles, bytes | 2191768 | 2275036 |
+| After 20 cycles, bytes | 2202784 | 2305872 |
+| Connected DOM elements | 224 | 256 |
+| Chromium nodes | 604 | 621 |
+| Event listeners | 58 | 57 |
+| Idle main-thread task time, ms / 3.2 s | 7.990 | 9.502 |
+| Idle script time, ms / 3.2 s | 0.206 | 0.220 |
+
+The warm heap grows by about 83 KB; retained heap growth across each measured
+batch is under the library's 512 KiB Workbench benchmark reference and
+node/listener counts remain stable. The small increase in idle task time is
+a single measurement, not a demonstrated CPU regression. This is an isolated
+Chromium JS heap/main-thread timing comparison, not process RSS or HAOS CPU
+utilization. Actual HOME Ingress visual and runtime acceptance remains pending.
+No library defects identified by these tests; no library source modifications.

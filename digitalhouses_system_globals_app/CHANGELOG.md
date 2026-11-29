@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.21
+- Pilot DH Lib UI 0.5.0 Page Layout primitives: shared layout, fields, native controls, modal confirmation, status indicators and RGB clear icon. Preserve independent nullable drafts, MQTT and backend contracts.
+
 ## 0.1.20
 - Pilot DH Lib Runtime 1.0.0: shared stable release selection and foreground operation state, existing owner loop and worker. Preserve MQTT, Ingress, Dashboard and native Supervisor actions.
 

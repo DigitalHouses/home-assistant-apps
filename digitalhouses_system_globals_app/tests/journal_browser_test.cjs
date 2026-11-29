@@ -82,7 +82,7 @@ async function main(){
   const sent=[];
   home.on("request",r=>{if(r.method()==="POST"&&r.url().endsWith("/api/command"))sent.push(r.postDataJSON())});
   await home.locator("#night").click();
-  const dialog=home.locator("#mode-confirm");
+  const dialog=home.locator("dialog.dh-lib-ui-dialog");
   await dialog.waitFor({state:"visible"});
   assert.match(await dialog.innerText(),/Переключить систему в ночной режим/);
   assert.equal(sent.length,0);
