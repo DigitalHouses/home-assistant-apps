@@ -9,6 +9,10 @@ STYLE = """
 h2{font-size:1rem;margin:0 0 10px}.muted,small{color:var(--dh-lib-ui-muted)}.ok{color:var(--dh-lib-ui-success)}.warn{color:var(--dh-lib-ui-warning)}.error{color:var(--dh-lib-ui-error)}
 .sync-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.metric{background:var(--dh-lib-ui-surface);border:1px solid var(--dh-lib-ui-border);border-radius:8px;padding:10px 12px;min-width:0}.metric strong{display:block;font-size:1.4rem}
+.changed-count,#tree .dh-lib-ui-tree-row:has(>.dh-lib-ui-tree-status[data-tone=success])>.dh-lib-ui-tree-value{color:var(--dh-lib-ui-primary);font-weight:600}
+#tree .dh-lib-ui-tree-status[data-tone=success]{background:var(--dh-lib-ui-primary)}
+#tree .dh-lib-ui-tree-row:has(>.dh-lib-ui-tree-status[data-tone=warning])>.dh-lib-ui-tree-value{color:var(--dh-lib-ui-warning);font-weight:600}
+#tree .dh-lib-ui-tree-row:has(>.dh-lib-ui-tree-status[data-tone=error])>.dh-lib-ui-tree-value{color:var(--dh-lib-ui-error);font-weight:600}
 .restart-warning{padding:12px;border:1px solid var(--dh-lib-ui-warning);border-radius:8px;color:var(--dh-lib-ui-warning);margin:12px 0}.restart-warning ul{margin:6px 0 0;padding-left:22px}
 #status,#request_error{padding:5px 0;overflow-wrap:anywhere}.sync-explorer{display:flex;align-items:stretch;gap:12px;margin-top:12px;min-height:360px}
 .sync-tree{flex:0 0 auto;width:36%;min-width:240px;max-width:60%;resize:horizontal;overflow:auto;max-height:72dvh}.sync-detail{flex:1;min-width:0;overflow:auto;max-height:72dvh}

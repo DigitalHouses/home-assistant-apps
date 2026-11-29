@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.14
+
+- Show nonzero Changed total in blue and aggregate changed resource counts beside existing Tree status dots, using matching colors. Preserve error and restart-warning priority, hide zero counts and leave labels unchanged. Include dashboard metadata changes and removed views in the dashboard branch. Reset counts from the next completed sync report. No shared library changes.
+
 ## 0.6.13
 
 - Show the actual source YAML filename, target Dashboard title/slug and View path in successful View update journal entries. Store full source path in Details. Package update entries identify both source and local file paths. No changes to synchronization or shared libraries.
