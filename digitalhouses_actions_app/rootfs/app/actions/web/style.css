@@ -187,3 +187,8 @@ label{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;color:#ccd8e
 .adaptive-interval-row .adaptive-interval-controls{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .adaptive-interval-controls input{width:85px}
 @media(max-width:560px){.adaptive-interval-row{flex-wrap:wrap}.adaptive-interval-row .adaptive-interval-controls{flex-wrap:wrap}}
+
+/* DH Lib UI owns the tree's rows; Actions supplies a theme-compatible surface. */
+.actions-tree{background:var(--dh-lib-ui-surface);color:var(--dh-lib-ui-text);border:1px solid var(--dh-lib-ui-border);border-radius:8px;padding:6px;min-width:0}
+.actions-tree .target-icon.is-on{color:var(--dh-lib-ui-warning)}
+.actions-tree .target-icon.is-off,.actions-tree .target-icon.is-unknown{color:var(--dh-lib-ui-muted)}
