@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1
+- Internal library optimization: update telemetry and DH Sync integration.
+
 ## 0.2.0
 - Add a read-only SQLite adapter using the default Home Assistant Recorder database, bounded queries, live WAL support and separate database/WAL/storage metrics.
 - Make unused database and SSH connection fields optional. Migrate existing polling, stale-threshold and ranking settings to persisted MQTT numbers without changing database credentials or consent.

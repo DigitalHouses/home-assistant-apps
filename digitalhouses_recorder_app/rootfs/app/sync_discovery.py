@@ -6,6 +6,7 @@ Keep the existing MQTT availability and HA Discovery namespaces unchanged.
 from __future__ import annotations
 
 from contracts import validate_release_version
+from dh_lib_sync import build_announcement
 from discovery import BASE_TOPIC, PRODUCT_ID
 
 SYNC_TOPIC = f"{BASE_TOPIC}/sync"
@@ -15,11 +16,10 @@ PRODUCT_PATH = PRODUCT_ID
 
 def build_sync_payload(version: str) -> dict[str, int | str]:
     """Build exactly the six contract fields for the running App release."""
-    return {
-        "schema": 1,
-        "product_id": PRODUCT_ID,
-        "type": "app",
-        "version": validate_release_version(version),
-        "repository": REPOSITORY_URL,
-        "product_path": PRODUCT_PATH,
-    }
+    _, payload = build_announcement(
+        product_id=PRODUCT_ID,
+        version=validate_release_version(version),
+        repository=REPOSITORY_URL,
+        product_path=PRODUCT_PATH,
+    )
+    return payload

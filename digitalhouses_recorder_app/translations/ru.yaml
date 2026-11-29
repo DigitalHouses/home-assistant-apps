@@ -73,7 +73,7 @@ configuration:
     description: Устаревший параметр миграции; используйте MQTT number количества сущностей.
   telemetry_enabled:
     name: Согласие на сбор статистики
-    description: Consent to collect statistics (product name, version, installation ID).
+    description: "Статистика (Policy 3): передаются название приложения, версия, воспроизводимый идентификатор установки для этого продукта и прежний ID для переноса истории. Приложение запускается только после согласия; отключение блокирует запуск. Исходный Machine ID HAOS не передаётся. Политика: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
   log_level:
     name: Уровень логирования
     description: Детальность журнала приложения.

@@ -380,51 +380,23 @@ Consent is controlled by the existing Home Assistant App configuration option:
 telemetry_enabled: false
 ```
 
-Option description: `Consent to collect statistics (product name, version, installation ID).`
+Policy 3 requires explicit consent to usage statistics. Without consent the
+App stops before creating DB, MQTT or telemetry clients. Upgrades preserve
+the existing setting; consent is never enabled automatically. Telemetry
+server failures do not affect Recorder monitoring.
 
-- `false` or an absent key: log `Statistics collection consent not granted. Stopping application.` and stop before creating DB, MQTT or telemetry clients;
-- `true`: normal operation and telemetry;
-- upgrades preserve the existing setting; consent is never enabled automatically;
-- telemetry server failures do not affect Recorder monitoring.
+DH Lib Telemetry 1.0.0 uses Protocol 2, with product, running version,
+generated_id and nullable file_id for authenticated history migration.
+The product-specific UUIDv8 is derived from the Supervisor Machine ID.
+The source Machine ID and credentials are never included in the payload or logs.
+The existing /data/telemetry.json is retained; the library replaces its
+identity atomically only after HTTP 204. The first canonical release heartbeat
+is immediate, subsequent heartbeats every 24 hours, and failures retry after
+one hour. Local/unreleased builds do not send production telemetry.
+No manual reset or deletion control is provided under Policy 3.
 
-Persistent state after consent:
-
-```text
-/data/telemetry.json
-```
-
-The state contains a persistent UUIDv4 installation ID, a persistent random
-256-bit-or-greater token, scheduler timestamps and the enabled state. Identity
-survives normal restart/update and is part of the App's persistent `/data`.
-
-Protocol-v1 heartbeat payload is exactly:
-
-```json
-{
-  "schema": 1,
-  "telemetry_policy_version": 1,
-  "installation_id": "<uuid-v4>",
-  "product": "digitalhouses_recorder_app",
-  "version": "<release-semver>"
-}
-```
-
-Client behavior:
-
-- default OFF (runtime blocked until consent);
-- first enable and new released version: immediate heartbeat;
-- normal cadence: 24h with deterministic ±30m jitter;
-- failure backoff: approximately one hour;
-- HTTP timeout: 5s;
-- unreleased/local version: no production telemetry;
-- failure is isolated from Recorder monitoring;
-- token is used only for authentication and is never logged.
-
-No database host/name/user, Home Assistant UUID, hostname, IP, storage path,
-SSH information, metrics or country is sent.
-
-`button.dh_recorder_app_delete_telemetry` performs authenticated
-`DELETE /v1/installation`.
+See [Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md)
+and [bundled libraries](LIBRARIES.md).
 
 ## Immutable production delivery
 
@@ -514,7 +486,6 @@ Core diagnostics and controls include:
 | `sensor.dh_recorder_app_db_medium_observed_at` | Last successful period counter collection |
 | `sensor.dh_recorder_app_db_slow_observed_at` | Last successful history collection |
 | `event.dh_recorder_app_diagnostic` | Machine transition events |
-| `button.dh_recorder_app_delete_telemetry` | Authenticated deletion of this installation's telemetry record |
 
 When storage monitoring is enabled:
 

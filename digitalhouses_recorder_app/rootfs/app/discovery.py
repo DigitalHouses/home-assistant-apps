@@ -102,10 +102,6 @@ class DiscoveryIdentity:
             "disk_usage_threshold_percent/set"
         )
 
-    @property
-    def telemetry_delete_command_topic(self) -> str:
-        return f"{self.base_topic}/telemetry/delete"
-
     def entity_id(self, domain: str, unique_suffix: str) -> str:
         if self.canonical:
             suffix = {
@@ -173,9 +169,6 @@ DISK_USAGE_THRESHOLD_STATE_TOPIC = (
 )
 DISK_USAGE_THRESHOLD_COMMAND_TOPIC = (
     CANONICAL_IDENTITY.disk_usage_threshold_command_topic
-)
-TELEMETRY_DELETE_COMMAND_TOPIC = (
-    CANONICAL_IDENTITY.telemetry_delete_command_topic
 )
 
 LEGACY_STATE_TOPIC = LEGACY_IDENTITY.state_topic
@@ -776,14 +769,6 @@ def _build_components(
                     icon="mdi:package-up",
                     payload_on="ON",
                     payload_off="OFF",
-                ),
-                "delete_telemetry": _button_component(
-                    identity,
-                    "Delete telemetry data",
-                    "delete_telemetry",
-                    identity.telemetry_delete_command_topic,
-                    entity_category="config",
-                    icon="mdi:database-remove-outline",
                 ),
             }
         )

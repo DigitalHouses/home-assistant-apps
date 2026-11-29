@@ -1,6 +1,6 @@
 FROM ghcr.io/home-assistant/base:latest
 
-ARG BUILD_VERSION="0.2.0"
+ARG BUILD_VERSION="0.2.1"
 ARG BUILD_ARCH
 
 ENV APP_VERSION="${BUILD_VERSION}" \
@@ -34,6 +34,8 @@ RUN python3 -c "import sqlite3; assert sqlite3.sqlite_version_info >= (3, 25, 0)
         /app/rankings.py \
         /app/storage.py \
         /app/runtime_settings.py \
+        /app/dh_lib_telemetry/__init__.py \
+        /app/dh_lib_sync/__init__.py \
         /app/telemetry.py \
         /app/db/__init__.py \
         /app/db/base.py \

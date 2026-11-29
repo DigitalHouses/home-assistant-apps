@@ -336,9 +336,6 @@ def validate_db_monitoring(
         "diagnostic_event": (
             "event.dh_recorder_app_diagnostic"
         ),
-        "delete_telemetry": (
-            "button.dh_recorder_app_delete_telemetry"
-        ),
     }
     for key, expected_entity_id in (
         required_entities.items()
@@ -467,6 +464,18 @@ def validate_db_monitoring(
     # The 0.1.16 production runtime must not publish or subscribe
     # the compatibility bridge again.
 
+    if "delete_telemetry" in components:
+        fail("Recorder App Policy 3 forbids telemetry deletion controls")
+    require_files(root, [
+        app / "rootfs/app/dh_lib_telemetry/__init__.py",
+        app / "rootfs/app/dh_lib_sync/__init__.py",
+        app / "LIBRARIES.md",
+    ])
+    telemetry_source = (app / "rootfs/app/dh_lib_telemetry/__init__.py").read_text()
+    for value in ('VERSION = "1.0.0"', 'SCHEMA_VERSION = 2',
+                  'TELEMETRY_POLICY_VERSION = 3', '"/v2/heartbeat"'):
+        if value not in telemetry_source:
+            fail(f"Recorder App missing telemetry contract {value}")
     telemetry = _import_telemetry(app)
     if telemetry.PRODUCT != EXPECTED_PRODUCT_ID:
         fail(
