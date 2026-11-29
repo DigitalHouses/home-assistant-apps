@@ -24,6 +24,7 @@ The [original DigitalHouses Speedtest project](https://community.home-assistant.
 | --- | --- |
 | Availability | Independent ICMP checks of Google and Cloudflare plus local router reachability. |
 | Quality | Download, upload, ping, jitter, packet loss when provided, editable download/upload/ping thresholds, preferred Ookla servers and fallback. |
+| ISP & Public IP | Automatic provider name and public IP detection from successful Ookla tests, displayed on the Dashboard when available. |
 | Traffic | Optional router counters, current transfer rates and WAN status; monthly traffic history. |
 | Reliability | Current-month outage history, duration and availability; the last 20 successful speed tests. |
 | Recovery | Optional automatic ONT or router reboot using existing Home Assistant buttons or switches. |
@@ -46,7 +47,15 @@ Install Mushroom and Button Card (5.0 or newer) through HACS to use the supplied
 
 ## Ookla Speedtest
 
-Internet App includes the **official Ookla Speedtest CLI 1.2.0** for AMD64 and ARM64. No separate CLI installation is needed. It measures Download and Upload (Mbit/s), Ping and Jitter (ms), and Packet Loss (%) when supplied by Ookla. The latest successful result also exposes the ISP, public IP, selected server, server ID, test timestamp and original Ookla result URL as attributes of `sensor.dh_internet_app_speedtest_status`.
+Internet App includes the **official Ookla Speedtest CLI 1.2.0** for AMD64 and ARM64. No separate CLI installation is needed. It measures Download and Upload (Mbit/s), Ping and Jitter (ms), and Packet Loss (%) when supplied by Ookla. The latest successful result is available through MQTT Discovery entities in Home Assistant.
+
+### Automatic ISP & public IP detection
+
+**Internet App automatically identifies your Internet Service Provider (ISP) by name and detects your public IP address** when Ookla supplies these values in a successful test. Both are shown directly on the supplied Dashboard, without requiring a separate public-IP service, router integration or manual ISP configuration.
+
+The app also exposes the selected Speedtest server name, location and ID, the test timestamp and a link to the original Ookla result when available. These details are accessible as attributes of `sensor.dh_internet_app_speedtest_status` for your own dashboards and automations.
+
+ISP and public IP information reflects the last successful test, not continuous detection of changes.
 
 ### Preferred server selection
 
