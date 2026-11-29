@@ -75,10 +75,10 @@ function targetIcon(t,id){
   }
   n.append(svg);return n;
 }
-function stat(d){return {same:["●",""],disabled:["Ⅱ","muted"],missing:["✖","danger"],offline:["⚠","problem"],unknown:["?","muted"]}[d.status]||["⚠","problem"]}
+
 function knownState(state){return typeof state==="string"&&!["unknown","unavailable",""].includes(state)}
 function targetLabel(id,t){return t?.name&&t.name!==id?id+" - "+t.name:id}
-function targetNode(id){const t=model.targets.find(x=>x.entity_id===id);const n=el("span",undefined,"target");n.dataset.entity=id;n.append(targetIcon(t,id),el("span",targetLabel(id,t),"target-label"));if(!t||!knownState(t.state)){const w=el("span","⚠","problem");w.title=t?"Сущность недоступна":"Сущность не найдена";n.append(w)}return n}
+
 async function api(path,data,raw=false){const r=await fetch("api/"+path,data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:raw?data:JSON.stringify(data)});const v=await r.json();if(!r.ok)throw Error(v.error||"Ошибка");return v}
 async function load(){try{model=await api("state");document.querySelector("#app-version").textContent="v"+model.version;document.querySelector("#summary").textContent=section==="lights"?document.querySelector("#summary").textContent:section==="parameters"?"Параметры":section==="schedules"?"Расписания ("+(model.schedules||[]).length+")":section==="sensors"?"Датчики ("+(model.sensors||[]).length+")":"Клавиши · устройства ("+model.devices.length+") · Сети Z2M ("+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")";notice.classList.toggle("error",!!model.scan.error);scan.disabled=model.scan.state==="updating"||busy;scan.textContent=model.scan.state==="updating"?"Сканирование…":"⟳ Сканировать";if(!editing)renderList();if(!editing&&!busy){if(model.scan.error)notice.textContent=model.scan.error;else if(model.scan.state==="updating")notice.textContent="Сканирование…";else if(model.report){const p=model.report.problems||[];notice.textContent="Последний Scan: "+(model.report.scanned??0)+" устройств · "+p.length+" проблем";notice.title=p.map(x=>x.name+": "+x.reason).join("\n")}}}catch(e){notice.textContent=e.message}}
 const keyNames={main:"Основная",left:"Левая",right:"Правая",center:"Центральная"};
@@ -266,30 +266,134 @@ function renderParameters(){
   if(parametersError)panel.append(el("div",parametersError,"problem"));
   main.replaceChildren(panel);
 }
-function renderList(){
-if(section==="lights"){if(!dirty&&!lightsBusy){lightsDraft=null;renderLights()}return}
-if(section==="parameters"){if(!parametersBusy&&intervalDraft===null&&!main.contains(document.activeElement))renderParameters();else if(!main.querySelector(".adaptive-interval-row"))renderParameters();return}
-if(section==="schedules"){renderSchedules();return}
-if(section==="sensors"){renderSensors();return}
-const focused=main.contains(document.activeElement)?document.activeElement.dataset.deviceId:null;
-main.replaceChildren();for(const d of model.devices){const a=el("article"),h=el("div",undefined,"head"),info=el("div",undefined,"device-info"),[sym,cls]=stat(d),status=el("span",sym+" ", "status "+cls);status.title=d.reason||d.status;const name=el("strong",undefined,"device-name");name.append(status,document.createTextNode(d.name));
-if(d.ha_name&&d.ha_name!==d.name)name.append(el("span"," - "+d.ha_name,"ha-device-name"));info.append(name,el("div",d.model+" · "+d.room+" · "+d.network,"muted"));
-if(d.power_meter)info.append(el("span",Number.isFinite(d.power_w)?d.power_w+" W":"— W","muted"));
-for(const [key,mode] of Object.entries(d.key_modes||{})){
-  const seconds=d.relay_timers?.[key],remaining=d.relay_remaining?.[key];
-  info.append(el("span",(keyNames[key]||key)+": "+modeNames[mode]+(seconds?" · Авто-OFF "+formatDuration(seconds):"")+(remaining!=null?" · Осталось "+formatDuration(remaining):""),"key-summary muted"));
-}const gear=el("span","⚙","settings");gear.setAttribute("aria-hidden","true");h.append(info,gear);
-a.classList.add("device-card");a.tabIndex=0;a.setAttribute("role","button");
-a.setAttribute("aria-label","Настроить "+deviceTitle(d));a.dataset.deviceId=d.id;
-a.onclick=()=>open(d);
-a.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open(d)}};a.append(h);const b=el("div",undefined,"bindings");for(const [action,targets] of Object.entries(d.bindings)){const x=el("span",undefined,"binding");x.dataset.device=d.name;x.dataset.network=d.network;x.dataset.action=action;x.append(el("span",action+" →"));for(const t of targets){
-  x.append(targetNode(t.entity_id));
-  if(t.off_delay_seconds!=null){
-    const due=d.key_deadlines?.[action]?.[t.entity_id];
-    x.append(el("span","Авто-OFF "+formatDuration(t.off_delay_seconds)+(due!=null?" · Осталось "+formatDuration(Math.max(0,Math.ceil(due-Date.now()/1000))):""),"muted"));
+let activeTree=null, treeSection=null, treeHost=null, treeHeader=null, treeEmpty=null, treeSignature=null;
+const treeMemory=new Map(),treeObjects=new Map();
+const treeId=(...parts)=>JSON.stringify(parts);
+const treeText=pickerText;
+function treeStatus(tone,ru,en){return {tone,label:treeText(ru,en)}}
+function assignmentNode(path,a,description=""){
+  const id=a.entity_id,t=model.targets.find(x=>x.entity_id===id),state=t?(liveStates[id]??t.state):undefined;
+  return {id:treeId(...path,"target",id),label:targetLabel(id,t),entity:id,description,selectable:false,
+    value:state??"—",status:!t?treeStatus("error","Сущность не найдена","Entity missing"):!knownState(state)?treeStatus("warning","Сущность недоступна","Entity unavailable"):undefined};
+}
+function treeIcon(node){
+  if(!node.entity)return null;
+  const t=model.targets.find(x=>x.entity_id===node.entity),ico=targetIcon(t,node.entity);
+  markIcon(ico,t?(liveStates[node.entity]??t.state):undefined);
+  return ico;
+}
+function delayLabel(seconds,due){
+  return (seconds!=null?"Auto-OFF "+formatDuration(seconds):"")+
+    (due!=null?" · "+treeText("Осталось ","Remaining ")+formatDuration(Math.max(0,Math.ceil(due-Date.now()/1000))):"");
+}
+function deviceTree(){
+  return model.devices.map(d=>{
+    const path=["keys",d.id], id=treeId(...path);
+    treeObjects.set(id,()=>open(d));
+    const groups=new Map();
+    for(const action of orderedActions(d)){
+      const group=actionGroup(action,d);
+      if(!groups.has(group))groups.set(group,[]);
+      const ap=[...path,"key",group,"action",action],aid=treeId(...ap),allowed=actionAllowed(d,action);
+      treeObjects.set(aid,()=>open(d,action));
+      groups.get(group).push({id:aid,label:action,description:!(d.bindings[action]||[]).length?treeText("Нет назначения","No assignment"):undefined,
+        highlight:(recent.get(JSON.stringify([d.network,d.name,action]))||0)>Date.now(),
+        status:!allowed?treeStatus("warning","Сохранённое недоступное назначение","Saved unavailable assignment"):d.disabled_actions?.includes(action)?treeStatus("disabled","Назначение отключено","Assignment disabled"):undefined,
+        children:(d.bindings[action]||[]).map(t=>assignmentNode(ap,t,delayLabel(t.off_delay_seconds,d.key_deadlines?.[action]?.[t.entity_id])))});
+    }
+    for(const key of Object.keys(d.key_modes||{}))if(!groups.has(key))groups.set(key,[]);
+    const children=[...groups].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})).map(([key,actions])=>{
+      const mode=d.key_modes?.[key],seconds=d.relay_timers?.[key],remaining=d.relay_remaining?.[key];
+      const labels={main:["Основная","Main"],left:["Левая","Left"],right:["Правая","Right"],center:["Центральная","Center"],plus:["+","+"],minus:["−","−"],both:["Обе","Both"]};
+      const label=key==="Нажатия"?treeText("Нажатия","Presses"):treeText("Клавиша ","Key ")+(labels[key]?treeText(...labels[key]):key);
+      const modes={"":["Не настроена","Not configured"],control_relay:["Физическая","Physical"],decoupled:["Логическая","Logical"],"decoupled/ON":["Логическая · ON","Logical · ON"],"decoupled/OFF":["Логическая · OFF","Logical · OFF"]};
+      return {id:treeId(...path,"key",key),label,selectable:false,description:mode!==undefined&&modes[mode]?treeText(...modes[mode]):"",
+        value:[seconds?"Auto-OFF "+formatDuration(seconds):"",remaining!=null?treeText("Осталось ","Remaining ")+formatDuration(remaining):""].filter(Boolean).join(" · "),children:actions};
+    });
+    const statuses={same:["ok","Доступно","Available"],disabled:["disabled","Отключено","Disabled"],missing:["error","Не найдено","Missing"],offline:["warning","Недоступно","Offline"],unknown:["unknown","Неизвестно","Unknown"]};
+    const [tone,ru,en]=statuses[d.status]||statuses.unknown;
+    return {id,label:deviceTitle(d),icon:"⌨",description:[d.model,d.room,d.network].filter(Boolean).join(" · "),tooltip:d.reason||d.status,
+      value:d.power_meter?(Number.isFinite(d.power_w)?d.power_w+" W":"— W"):"",
+      status:treeStatus(tone,ru,en),children};
+  });
+}
+function scheduleTree(){
+  return (model.schedules||[]).map(schedule=>{
+    const path=["schedules",schedule.entity_id],id=treeId(...path);
+    treeObjects.set(id,()=>openSchedule(schedule));
+    return {id,label:schedule.name,icon:"◷",description:treeText("Ежедневно","Daily")+" · "+triggerLabel(schedule.trigger)+(schedule.catch_up?" · "+treeText("С учётом перезапуска","Catch up after restart"):""),
+      status:schedule.enabled?treeStatus("ok","Включено","Enabled"):treeStatus("disabled","Отключено","Disabled"),
+      children:schedule.assignments.map(a=>assignmentNode(path,a,pickerLocale.language==="en"?a.operation:scheduleOperations(a,model.targets.find(t=>t.entity_id===a.entity_id)).find(([op])=>op===a.operation)?.[1]||a.operation))};
+  });
+}
+function sensorTree(){
+  return (model.sensors||[]).map(sensor=>{
+    const path=["sensors",sensor.entity_id],id=treeId(...path);
+    treeObjects.set(id,()=>openSensor(sensor));
+    const state=sensor.state;
+    return {id,label:targetLabel(sensor.entity_id,sensor),icon:"◉",description:[sensor.area,sensor.device_class,state].filter(Boolean).join(" · "),
+      status:state==="on"?treeStatus("ok","Присутствие","Presence"):state==="off"?treeStatus("unknown","Нет присутствия","No presence"):treeStatus("warning","Недоступно","Unavailable"),
+      children:(sensor.config.assignments||[]).map(a=>{
+        const desc=Object.entries(sensorModeBlocks(a)).map(([mode,b])=>(mode==="day"?treeText("День","Day"):treeText("Ночь","Night"))+": "+(b.enabled?"ON":"OFF")+(b.enabled&&b.off_delay_seconds!=null?" · Auto-OFF "+formatDuration(b.off_delay_seconds):""));
+        const due=model.sensor_deadlines?.[a.entity_id];
+        if(due!=null)desc.push(treeText("До OFF: ","Until OFF: ")+formatDuration(Math.max(0,Math.ceil(due-Date.now()/1000))));
+        const t=model.targets.find(x=>x.entity_id===a.entity_id);
+        const node=assignmentNode(path,a,desc.join(" · "));
+        if((t?.group||t?.integration==="group")&&!t.sensor_group_supported)node.status=treeStatus("warning","Состав группы не подтверждён","Group membership unverified");
+        return node;
+      })};
+  });
+}
+function closeTree(){
+  if(!activeTree)return;
+  const old=treeMemory.get(treeSection)||{};
+  treeMemory.set(treeSection,{...old,expandedIds:activeTree.getExpandedIds()});
+  activeTree.destroy();activeTree=null;treeSection=null;treeSignature=null;
+}
+function selectTreeNode(id){
+  const callback=treeObjects.get(id);
+  if(!callback||editing||dirty)return;
+  treeMemory.set(section,{...treeMemory.get(section),selectedId:id});
+  closeTree();callback();
+}
+function updateTree(){
+  if(editing||!model||!["keys","sensors","schedules"].includes(section))return;
+  if(activeTree&&treeSection!==section)closeTree();
+  treeObjects.clear();
+  const nodes=section==="keys"?deviceTree():section==="sensors"?sensorTree():scheduleTree();
+  const memory=treeMemory.get(section)||{};
+  const header=section==="schedules"?(model.schedule_timezone?treeText("Время HA: ","HA time: ")+model.schedule_timezone:treeText("Время HA не подтверждено","HA time unverified")):section==="sensors"?(model.sensor_runtime_ready?treeText("HA события: подключены","HA events: connected"):treeText("HA события: ожидание подключения","HA events: connecting")):"";
+  const empty=section==="schedules"?treeText("Нет расписаний","No schedules"):section==="sensors"?treeText("Нет подтверждённых Motion / Presence датчиков","No verified motion / presence sensors"):treeText("Нет устройств","No devices");
+  if(!activeTree){
+    treeSection=section;treeHost=el("div",undefined,"actions-tree");
+    treeHeader=el("div",undefined,"head");treeEmpty=el("p",undefined,"muted");
+    main.replaceChildren(treeHeader,treeHost,treeEmpty);
+    treeHeader.append(el("span",header,"muted"));
+    if(section==="schedules")treeHeader.append(button(treeText("+ Добавить расписание","+ Add schedule"),()=>{
+      const id="schedule."+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
+      closeTree();openSchedule({entity_id:id,name:"",enabled:false,trigger:{kind:"time",time:"08:00"},assignments:[]},true);
+    }));
+    const expandedIds=[];
+    const walk=items=>{for(const item of items)if(item.children?.length){expandedIds.push(item.id);walk(item.children)}};
+    walk(nodes);
+    activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,onSelect:selectTreeNode,renderIcon:treeIcon});
   }
-}if(d.disabled_actions?.includes(action))x.append(el("span","Ⅱ","muted"));if(!actionAllowed(d,action))x.append(el("span","⚠","problem"));b.append(x)}if(!b.children.length)b.append(el("span","Нет привязок","muted"));a.append(b);main.append(a);if(focused===d.id)a.focus({preventScroll:true})}applyLiveState()}
-function open(d){editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;renderEdit()}
+  treeHeader.firstChild.textContent=header;
+  if(section==="schedules")treeHeader.lastChild.textContent=treeText("+ Добавить расписание","+ Add schedule");
+  treeHeader.hidden=section==="keys";
+  treeEmpty.textContent=empty;treeEmpty.hidden=nodes.length>0;
+  const summary=section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+model.devices.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
+  document.querySelector("#summary").textContent=summary;
+  const signature=JSON.stringify([nodes,model.targets.map(t=>[t.entity_id,liveStates[t.entity_id]??t.state,t.rgb,t.cct,t.brightness,t.group]),pickerLocale.language]);
+  if(signature!==treeSignature){activeTree.update({nodes});treeSignature=signature}
+}
+function renderList(){
+  if(section==="lights"){closeTree();if(!dirty&&!lightsBusy){lightsDraft=null;renderLights()}return}
+  if(section==="parameters"){closeTree();if(!parametersBusy&&intervalDraft===null&&!main.contains(document.activeElement))renderParameters();else if(!main.querySelector(".adaptive-interval-row"))renderParameters();return}
+  updateTree();
+}
+
+function open(d,expand){closeTree();editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;renderEdit(expand)}
 function goBack(){if(dirty&&!confirm("Отменить несохранённые изменения?"))return;closeAssignmentPicker();editing=null;draft=null;dirty=false;renderList();load()}
 function update(){dirty=true}
 function addParam(parent,t,a,key,label,min,max,step){const wrap=el("label"),check=el("input");check.type="checkbox";check.checked=Object.hasOwn(a.data,key);const input=el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a.data[key]??min;input.disabled=!check.checked;check.onchange=()=>{if(check.checked)a.data[key]=Number(input.value);else delete a.data[key];input.disabled=!check.checked;update();if(key==="color_temp_kelvin")renderEdit()};input.onchange=()=>{a.data[key]=Number(input.value);update()};wrap.append(check,document.createTextNode(label),input);parent.append(wrap)}
@@ -581,11 +685,37 @@ if(!editing?.sensor&&!editing?.schedule&&/^(light|switch)\./.test(a.entity_id)&&
   row.append(p);
 }
 container.append(row)}
-function actionGroup(action){const p=action.match(/_(left|right|center|plus|minus|both|[0-9]+)$/)||action.match(/^(button_[0-9]+)_/);return p?p[1]:"Нажатия"}
+function actionGroup(action,d){
+  const keys=d?.key_actions?.[action];
+  if(keys?.length===1)return keys[0];
+  if(keys?.length>1)return [...keys].sort().join("+");
+  if(/^(?:clicks?|press(?:es)?|taps?)_?\d+$/.test(action))return "Нажатия";
+  const p=action.match(/^(button_[0-9]+)_/)||action.match(/_(button_[0-9]+)$/)||action.match(/^(s[0-9]+|[0-9]+)_(?:single|double|triple|tripple|quadruple|quintuple|hold|long)(?:_|$)/)||action.match(/_(left|right|center|plus|minus|both|s[0-9]+|[0-9]+)$/);
+  return p?p[1]:"Нажатия";
+}
+function pressRank(action){
+  if(/^\d+$/.test(action))return Number(action);
+  const tokens=action.toLowerCase().split(/[_-]/);
+  const names={single:1,double:2,triple:3,tripple:3,quadruple:4,quadrupel:4,quad:4,quintuple:5,quint:5,sextuple:6,septuple:7,octuple:8,nonuple:9,decuple:10};
+  if(tokens.some(t=>["hold","long","longpress","long_press"].includes(t)))return Infinity;
+  for(const t of tokens)if(Object.hasOwn(names,t))return names[t];
+  const m=action.toLowerCase().replace(/^button_\d+_/,"").match(/(?:^|_)(\d+)(?:_?(?:clicks?|press(?:es)?|taps?|x))(?=_|$)|(?:^|_)(?:clicks?|press(?:es)?|taps?)_?(\d+)(?=_|$)/);
+  if(m)return Number(m[1]||m[2]);
+  if(tokens.includes("click")||tokens.includes("press")||tokens.includes("toggle"))return 1;
+  return Number.MAX_SAFE_INTEGER;
+}
+function compareActions(a,b,d){
+  return actionGroup(a,d).localeCompare(actionGroup(b,d),undefined,{numeric:true})||
+    (pressRank(a)===pressRank(b)?0:pressRank(a)<pressRank(b)?-1:1)||a.localeCompare(b,undefined,{numeric:true});
+}
+function orderedActions(d){
+  const possible=Object.keys(d.key_modes||{}).length?Object.keys(d.key_actions||{}):d.actions||[];
+  return [...new Set([...possible.filter(a=>actionAllowed(d,a)),...Object.keys(d.bindings||{})])].sort((a,b)=>compareActions(a,b,d));
+}
+
 function renderEdit(expand){if(editing?.schedule){renderScheduleEdit();return}if(editing?.sensor){renderSensorEdit();return}main.replaceChildren();const h=el("div",undefined,"head");h.append(button("← Клавиши",goBack),el("h2",deviceTitle(draft)+" · "+draft.room),button("Сохранить",save,"save"));main.append(h);const enabled=el("input");enabled.type="checkbox";enabled.checked=draft.enabled;enabled.onchange=()=>{draft.enabled=enabled.checked;update()};const l=el("label");l.append(enabled,document.createTextNode("Включено"));const controls=el("div",undefined,"editor-controls");controls.append(l);main.append(controls);
 if(Object.keys(draft.key_modes||{}).length)main.append(modeControls());
-const possible=Object.keys(draft.key_modes||{}).length?Object.keys(draft.key_actions):draft.actions;
-let group=null;const ordered=[...new Set([...possible.filter(a=>actionAllowed(draft,a)),...Object.keys(draft.bindings)])].sort((a,b)=>actionGroup(a).localeCompare(actionGroup(b))||a.localeCompare(b));for(const action of ordered){const next=actionGroup(action);if(next!==group){main.append(el("h2",next==="Нажатия"?next:"Клавиша "+next));group=next;}if(physicalAction(draft,action)){
+let group=null;const ordered=orderedActions(draft);for(const action of ordered){const next=actionGroup(action,draft);if(next!==group){main.append(el("h2",next==="Нажатия"?next:"Клавиша "+next));group=next;}if(physicalAction(draft,action)){
   const row=el("div",undefined,"assigned");
   row.append(el("span",action+" · удалите прежнее назначение перед сохранением","problem"),
     button("Удалить назначение",()=>{delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action);update();renderEdit()}));
@@ -629,7 +759,7 @@ scan.onclick=async()=>{busy=true;scan.disabled=true;try{await api("scan",{});not
 function selectSection(next){
   if(lightsBusy)return;
   if(dirty&&!confirm("Отменить несохранённые изменения?"))return;
-  closeAssignmentPicker();section=next;editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
+  closeAssignmentPicker();if(section!==next)closeTree();section=next;editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
   lightsFilter.hidden=next!=="lights";
   document.querySelector("#devices-nav").classList.toggle("active",next==="keys");
   document.querySelector("#sensors-nav").classList.toggle("active",next==="sensors");
@@ -646,33 +776,9 @@ document.querySelector("#parameters-nav").onclick=()=>selectSection("parameters"
 function triggerLabel(trigger){
   if(trigger.kind==="time")return trigger.time;
   const n=trigger.offset_minutes;
-  return (trigger.kind==="sunrise"?"Рассвет":"Закат")+(n?" "+(n>0?"+":"−")+Math.abs(n)+" мин.":"");
+  return (trigger.kind==="sunrise"?pickerText("Рассвет","Sunrise"):pickerText("Закат","Sunset"))+(n?" "+(n>0?"+":"−")+Math.abs(n)+pickerText(" мин."," min."):"");
 }
-function renderSchedules(){
-  main.replaceChildren();
-  const header=el("div",undefined,"head");
-  header.append(el("span",model.schedule_timezone?"Время HA: "+model.schedule_timezone:"Время HA не подтверждено","muted"),
-    button("+ Добавить расписание",()=>{
-      const id="schedule."+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
-      openSchedule({entity_id:id,name:"",enabled:false,trigger:{kind:"time",time:"08:00"},assignments:[]},true);
-    }));
-  main.append(header);
-  for(const schedule of model.schedules||[]){
-    const card=el("article",undefined,"device-card");card.tabIndex=0;card.setAttribute("role","button");
-    card.append(el("strong",(schedule.enabled?"● ":"Ⅱ ")+schedule.name),el("div","Ежедневно · "+triggerLabel(schedule.trigger)+(schedule.catch_up?" · С учётом перезапуска":""),"muted"));
-    const targets=el("div",undefined,"bindings");
-    for(const a of schedule.assignments){
-      const line=el("div",undefined,"binding");
-      line.append(targetNode(a.entity_id),el("span",scheduleOperations(a,model.targets.find(t=>t.entity_id===a.entity_id)).find(([op])=>op===a.operation)?.[1]||a.operation,"muted"));
-      targets.append(line);
-    }
-    card.append(targets);card.onclick=()=>openSchedule(schedule);
-    card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openSchedule(schedule)}};
-    main.append(card);
-  }
-  if(!(model.schedules||[]).length)main.append(el("p","Нет расписаний","muted"));
-  applyLiveState();
-}
+
 function openSchedule(schedule,isNew=false){
   editing={...schedule,schedule:true,isNew};
   draft={id:schedule.entity_id,name:schedule.name,enabled:schedule.enabled,catch_up:!!schedule.catch_up,trigger:structuredClone(schedule.trigger),
@@ -729,35 +835,7 @@ function renderScheduleEdit(){
       }});
   }));
 }
-function renderSensors(){
-  main.replaceChildren();
-  main.append(el("p",model.sensor_runtime_ready?"HA события: подключены":"HA события: ожидание подключения","muted"));
-  for(const sensor of model.sensors||[]){
-    const card=el("article",undefined,"device-card");
-    card.tabIndex=0;card.setAttribute("role","button");
-    const title=el("strong",(sensor.state==="on"?"● ":sensor.state==="off"?"○ ":"⚠ ")+targetLabel(sensor.entity_id,sensor));
-    const info=el("div",[sensor.area,sensor.device_class,sensor.state].filter(Boolean).join(" · "),"muted");
-    const targets=el("div",undefined,"bindings");
-    for(const a of sensor.config.assignments||[]){
-      const line=el("div",undefined,"binding");line.append(targetNode(a.entity_id));
-      for(const [mode,b] of Object.entries(sensorModeBlocks(a))){
-        line.append(el("span",(mode==="day"?"День":"Ночь")+": "+(b.enabled?"ON":"OFF")+(b.enabled&&b.off_delay_seconds!=null?" · Авто-OFF "+formatDuration(b.off_delay_seconds):""),"muted"));
-      }
-      const due=model.sensor_deadlines?.[a.entity_id];
-      if(due!=null)line.append(el("span","До OFF: "+formatDuration(Math.max(0,Math.ceil(due-Date.now()/1000))),"muted"));
-      const t=model.targets.find(x=>x.entity_id===a.entity_id);
-      if((t?.group||t?.integration==="group")&&!t.sensor_group_supported)line.append(el("span","⚠ Состав группы не подтверждён","problem"));
-      targets.append(line);
-    }
-    if(!targets.children.length)targets.append(el("span","Нет назначений","muted"));
-    card.append(title,info,targets);
-    card.onclick=()=>openSensor(sensor);
-    card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openSensor(sensor)}};
-    main.append(card);
-  }
-  if(!(model.sensors||[]).length)main.append(el("p","Нет подтверждённых Motion / Presence датчиков","muted"));
-  applyLiveState();
-}
+
 function openSensor(sensor){
   editing={...sensor,sensor:true};
   const c=structuredClone(sensor.config);
@@ -825,18 +903,8 @@ function markIcon(node,state){
   node.classList.toggle("is-unknown",!knownState(state));
 }
 function applyLiveState(){
-  for(const n of main.querySelectorAll(".binding")){
-    const until=recent.get(JSON.stringify([n.dataset.network,n.dataset.device,n.dataset.action]))||0;
-    n.classList.toggle("recent",until>Date.now());
-  }
-  for(const n of main.querySelectorAll(".target")){
-    const target=model?.targets.find(t=>t.entity_id===n.dataset.entity);
-    const state=target?(liveStates[n.dataset.entity]??target.state):undefined;
-    markIcon(n.querySelector(".target-icon"),state);
-    const warning=n.querySelector(".problem");
-    if(warning)warning.hidden=knownState(state);
-    else if(!knownState(state)){const w=el("span","⚠","problem");w.title="Сущность недоступна";n.append(w)}
-  }
+  updateTree();
+
   for(const wrap of document.querySelectorAll(".light-test"))updateTestControl(wrap);
   for(const [k,v] of recent)if(v<=Date.now())recent.delete(k);
 }
@@ -972,4 +1040,8 @@ fileInput.onchange=async()=>{
     editing=null;draft=null;dirty=false;await load();notice.textContent="Привязки загружены.";
   }catch(e){notice.textContent=e.message;notice.classList.add("error")}
 };
+pickerLocale.subscribe(()=>{
+  for(const [id,ru,en] of [["devices-nav","Клавиши","Keys"],["sensors-nav","Датчики","Sensors"],["schedules-nav","Расписания","Schedules"]])document.getElementById(id).textContent=pickerText(ru,en);
+  if(!editing)updateTree();
+});
 load();pollLog();setInterval(load,5000);setInterval(pollLog,1000);

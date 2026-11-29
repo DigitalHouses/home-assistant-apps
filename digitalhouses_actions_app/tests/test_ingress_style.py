@@ -64,11 +64,11 @@ assert.equal(isSmartLight({missing:true}),false);
         self.assertIn("if(action)line.append(action)",picker)
         self.assertIn("if(test)row.append(test)",js)
 
-    def test_entire_device_card_is_clickable_and_shows_ha_name(self):
+    def test_tree_selection_opens_device_and_shows_ha_name(self):
         js=(WEB/"app.js").read_text()
-        self.assertIn('a.onclick=()=>open(d)',js)
-        self.assertIn('a.tabIndex=0',js)
-        self.assertIn('e.key==="Enter"||e.key===" "',js)
+        self.assertIn('treeObjects.set(id,()=>open(d))',js)
+        self.assertIn('DHLibUI.mountTree',js)
+        self.assertIn('onSelect:selectTreeNode',js)
         self.assertIn('d.ha_name&&d.ha_name!==d.name',js)
         self.assertIn('deviceTitle(draft)',js)
         self.assertNotIn('button("⚙"',js)
@@ -92,9 +92,9 @@ assert.equal(isSmartLight({missing:true}),false);
         import shutil
         import subprocess
         js=(WEB/"app.js").read_text()
-        self.assertIn('el("span",targetLabel(id,t),"target-label")',js)
-        self.assertRegex(js,r'for\(const t of targets\)\s*\{?\s*x\.append\(targetNode\(t\.entity_id\)\)')
-        self.assertIn('const state=target?(liveStates[n.dataset.entity]??target.state):undefined',js)
+        self.assertIn('label:targetLabel(id,t)',js)
+        self.assertIn('assignmentNode(ap,t,delayLabel(',js)
+        self.assertIn('state=t?(liveStates[id]??t.state):undefined',js)
         if shutil.which("node"):
             source=next(line for line in js.splitlines() if line.startswith("function targetLabel("))
             subprocess.run(["node","-e",source+"""
@@ -163,7 +163,7 @@ assert.equal(logLightParameters({}),"");
         self.assertIn('durationControl("Авто-OFF после включения",draft.relay_timers?.[key],1',js)
         self.assertIn('durationControl("Авто-OFF после включения",a.off_delay_seconds,1',js)
         self.assertIn('durationControl("Авто-OFF после отсутствия",block.off_delay_seconds,0',js)
-        self.assertIn('formatDuration(t.off_delay_seconds)',js)
+        self.assertIn('delayLabel(t.off_delay_seconds,',js)
         self.assertIn('formatDuration(b.off_delay_seconds)',js)
         self.assertIn('formatDuration(remaining)',js)
         self.assertIn('main.querySelector(".duration-control input:invalid")',js)

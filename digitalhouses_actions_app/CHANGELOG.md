@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.3.18
+
+- Adopt pinned DH Lib UI 0.4.0 Tree for Keys, Sensors and Schedules; retain existing draft editors, Entity Picker and Test controls. Stable occurrence IDs, keyed refreshes, live target state and action highlighting. Sort physical key actions by press count (Hold last); preserve MQTT IDs and saved assignments, including unavailable saved actions for remediation. No automation or configuration schema change.
+
 ## 0.3.17
 
 - Keep Entity Picker light Test controls stable during pending/confirmed/error transitions. Show only the live light state; reserve the status slot and expose details via tooltip. Keep DH Lib UI 0.2.0 and the existing test command and validation unchanged.
