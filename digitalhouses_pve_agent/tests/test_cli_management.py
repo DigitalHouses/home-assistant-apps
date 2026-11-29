@@ -100,7 +100,7 @@ class NativeManagementTests(unittest.TestCase):
         config = load_config(self.path)
         for section in fields(config):
             for field in fields(getattr(config, section.name)):
-                if (section.name, field.name) == ('ups', 'poll_interval_seconds'):
+                if (section.name, field.name) in {('ups', 'poll_interval_seconds'), ('telemetry', 'policy3_accepted'), ('telemetry', 'legacy_runtime')}:
                     continue  # Explicitly ignored compatibility field, not configurable.
                 self.assertIn((section.name, field.name), cli.KEYS.values())
 

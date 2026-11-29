@@ -10,6 +10,8 @@ LOG_LEVELS = {"debug", "info", "warning", "error"}
 DEFAULT_TOPIC_PREFIX = "DigitalHouses/Global/digitalhouses_pve_agent"
 DEFAULT_DISCOVERY_PREFIX = "homeassistant"
 FIXED_UPS_POLL_INTERVAL_SECONDS = 10.0
+POLICY3_ACCEPTANCE = "# DigitalHouses Telemetry Policy 3 accepted via installer"
+LEGACY_RUNTIME = "# DigitalHouses pre-Policy-3 runtime preserved for PVE/UPS safety"
 
 
 class ConfigError(ValueError):
@@ -37,6 +39,12 @@ class MqttConfig:
 @dataclass(frozen=True)
 class TelemetryConfig:
     enabled: bool = False
+    policy3_accepted: bool = False
+    legacy_runtime: bool = False
+
+    @property
+    def activation_allowed(self) -> bool:
+        return self.legacy_runtime or (self.enabled and self.policy3_accepted)
 
 
 @dataclass(frozen=True)
@@ -126,8 +134,9 @@ def load_config(path: Path) -> AppConfig:
 
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        with path.open("r", encoding="utf-8") as handle:
-            parser.read_file(handle)
+        text = path.read_text(encoding="utf-8")
+        parser.read_string(text)
+        comments = {line.strip() for line in text.splitlines() if line.strip().startswith("#")}
     except (OSError, configparser.Error) as exc:
         raise ConfigError(f"unable to read configuration: {path}") from exc
     if not isinstance(parser, configparser.ConfigParser):
@@ -229,7 +238,11 @@ def load_config(path: Path) -> AppConfig:
             command_username=ups_command_username,
             command_password=ups_command_password,
         ),
-        telemetry=TelemetryConfig(enabled=telemetry_enabled),
+        telemetry=TelemetryConfig(
+            enabled=telemetry_enabled,
+            policy3_accepted=POLICY3_ACCEPTANCE in comments,
+            legacy_runtime=LEGACY_RUNTIME in comments,
+        ),
         events=EventConfig(
             pve_problem_debounce_seconds=pve_problem_debounce_seconds,
         ),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.108
+
+- Bundle DH Lib Telemetry 1.1.0 (Protocol 2 / Policy 3) and DH Lib Sync 1.1.0.
+- Retain existing telemetry identity state, MQTT instance contracts, UPS protection and automatic update flow. Fresh installation requires disclosed acceptance; legacy runtime is preserved without automatically authorizing Policy 3 transmission.
+- Remove the Protocol 1 deletion operation.
+
 ## 0.5.107
 
 - Add six mutually exclusive host CPU time shares from the existing /proc/stat read: User (including nice, excluding guest), System, Guest (including guest_nice), IOWait, IRQ + SoftIRQ and Idle. Preserve existing host and agent CPU usage semantics and polling cadence. Invalid counter deltas do not fabricate values; steal is included in the denominator and appears as an unfilled share on nested hosts.

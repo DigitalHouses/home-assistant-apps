@@ -10,10 +10,39 @@ import os
 from pathlib import Path
 import sys
 
-from .cli import KEYS, SECRETS, CliError, _atomic_write, _validate, set_config
+from .cli import KEYS, SECRETS, CliError, _atomic_write, _edit_ini, _validate, set_config
+from .config import POLICY3_ACCEPTANCE, LEGACY_RUNTIME
 
 
-def prepare(path: Path, pairs: list[str], *, non_interactive: bool) -> None:
+def prepare_telemetry(path: Path, mode: str, *, legacy: bool, pairs: list[str]) -> None:
+    """Record installer acceptance in the existing INI, or grandfather an old runtime."""
+    config = _validate(path)
+    explicit = [value.strip().lower() for pair in pairs
+                for key, sep, value in [pair.partition('=')]
+                if sep and KEYS.get(key) == ('telemetry', 'enabled')]
+    if mode == 'accept' and 'false' in explicit:
+        raise CliError('Telemetry refusal: installation not authorized')
+    # A fresh or explicit interactive acceptance sets the existing switch.
+    # Existing unattended config choices are preserved unless explicitly enabled.
+    accepted = mode == 'accept' or (
+        mode == 'accept-existing' and (config.telemetry.enabled or 'true' in explicit)
+    )
+    text = path.read_text(encoding='utf-8')
+    comments = {line.strip() for line in text.splitlines()}
+    if accepted:
+        text = _edit_ini(text, {('telemetry', 'enabled'): 'true'})
+        if POLICY3_ACCEPTANCE not in comments:
+            text = text.rstrip() + '\n' + POLICY3_ACCEPTANCE + '\n'
+    if legacy and LEGACY_RUNTIME not in comments:
+        text = text.rstrip() + '\n' + LEGACY_RUNTIME + '\n'
+    _atomic_write(path, text.encode('utf-8'), path.stat())
+    effective = _validate(path)
+    if not effective.telemetry.activation_allowed:
+        raise CliError('Policy 3 acceptance required before activation')
+
+
+def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
+            telemetry_mode: str | None = None, legacy_runtime: bool = False) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     parser.read(path, encoding='utf-8')
     host = parser.get('mqtt', 'host', fallback='').strip()
@@ -67,6 +96,8 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool) -> None:
         set_config(path, pairs, prepare=True, hidden_values=hidden_values)
     else:
         _validate(path)
+    if telemetry_mode is not None:
+        prepare_telemetry(path, telemetry_mode, legacy=legacy_runtime, pairs=pairs)
 
 
 def commit(prepared: Path, target: Path, expected_sha256: str | None = None) -> None:
@@ -98,7 +129,9 @@ def main() -> int:
             non_interactive = bool(args and args[0] == '--non-interactive')
             if non_interactive:
                 args.pop(0)
-            prepare(path, args, non_interactive=non_interactive)
+            prepare(path, args, non_interactive=non_interactive,
+                    telemetry_mode=os.environ.get('DH_INSTALL_TELEMETRY_MODE'),
+                    legacy_runtime=os.environ.get('DH_INSTALL_LEGACY_RUNTIME') == '1')
         return 0
     except (ValueError, OSError, IndexError, configparser.Error):
         # ConfigParser errors may contain entire source lines including secrets.

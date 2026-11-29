@@ -6,7 +6,7 @@ from typing import Any
 
 from validators.common import fail, require_files
 
-EXPECTED_VERSION = "0.5.107"
+EXPECTED_VERSION = "0.5.108"
 EXPECTED_TOPIC_PREFIX = "DigitalHouses/Global/digitalhouses_pve_agent"
 EXPECTED_DEVICE_NAME = "DH PVE"
 EXPECTED_REFRESH_ENTITY = "button.dh_pve_agent_refresh"
@@ -924,15 +924,8 @@ def validate_digitalhouses_pve_agent(
         (
             'PRODUCT = "digitalhouses_pve_agent"',
             '"/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json"',
-            '"schema": SCHEMA_VERSION',
-            '"telemetry_policy_version": TELEMETRY_POLICY_VERSION',
-            '"installation_id": self.installation_id',
-            '"product": PRODUCT',
-            '"version": self.version',
-            'path="/v1/heartbeat"',
-            'method="DELETE"',
-            'path="/v1/installation"',
-            "is_released_build(self.version, self.build_info_path)",
+            "from dh_lib_telemetry import TelemetryClient, linux_machine_id",
+            "def is_released_build(",
             "class TelemetryRunner",
         ),
         "telemetry client",
@@ -1013,7 +1006,7 @@ def validate_digitalhouses_pve_agent(
 
     config_example = (app / "examples/digitalhouses_pve_agent.conf.example").read_text(encoding="utf-8")
     if "[telemetry]" not in config_example or "enabled = false" not in config_example:
-        fail("DH PVE telemetry must remain explicit opt-in and default OFF")
+        fail("DH PVE example must not authorize unaccepted telemetry")
     for expected in (
         "[events]",
         "pve_problem_debounce_seconds = 30",
@@ -1099,7 +1092,8 @@ def validate_digitalhouses_pve_agent(
         "--uninstall-mqtt-cleanup",
         'systemctl start "${SERVICE_NAME}"',
         'rm -rf -- "${APP_DIR}"',
-        'rm -rf -- "${CONFIG_DIR}" "${STATE_DIR}" "${TELEMETRY_STATE_DIR}"',
+        'rm -rf -- "${CONFIG_DIR}" "${STATE_DIR}"',
+        "Telemetry identity retained:",
         'ROOT_GUIDE="/root/digitalhouses_pve_agent.txt"',
         'rm -f -- "${ROOT_GUIDE}"',
     ):

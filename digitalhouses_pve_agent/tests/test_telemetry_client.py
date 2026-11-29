@@ -1,218 +1,185 @@
+import json
+import uuid
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
-from app.state_store import StateStore
-from app.telemetry import DEFAULT_TELEMETRY_STATE_FILE, TelemetryClient
+import pytest
 
+from app import main
+from app.config import load_config, POLICY3_ACCEPTANCE, LEGACY_RUNTIME
+from app.install_config import prepare
+from app.telemetry import DEFAULT_TELEMETRY_STATE_FILE, TelemetryClient, TelemetryRunner, is_released_build, PRODUCT
+from dh_lib_telemetry import derive_identity, linux_machine_id
 
-class FakeTransport:
-    def __init__(self, status=204, error=None):
-        self.status = status
-        self.error = error
-        self.calls = []
-
-    def request(self, *, method, path, payload, token, timeout_seconds):
-        self.calls.append(
-            {
-                "method": method,
-                "path": path,
-                "payload": payload,
-                "token": token,
-                "timeout_seconds": timeout_seconds,
-            }
-        )
-        if self.error is not None:
-            raise self.error
-        return self.status
+MACHINE = "0123456789abcdef0123456789abcdef"
+VERSION = "0.5.108"
+OLD_ID = "ddfcf12e-c19e-4d4c-8c44-4dbaf3bd0790"
+OLD_TOKEN = "ab" * 32
 
 
-def _released_build(tmp_path: Path, version: str) -> Path:
-    path = tmp_path / "BUILD_INFO"
-    path.write_text(
-        f"version = {version}\n"
-        f"source = digitalhouses_pve_agent-v{version}\n"
-        "commit = 0123456789abcdef0123456789abcdef01234567\n",
-        encoding="utf-8",
-    )
+def config(tmp_path, enabled=False, accepted=False, legacy=False):
+    path = tmp_path / "config"
+    path.write_text("[mqtt]\nhost=broker\n[telemetry]\nenabled=" + str(enabled).lower() + "\n"
+                    + (POLICY3_ACCEPTANCE + "\n" if accepted else "")
+                    + (LEGACY_RUNTIME + "\n" if legacy else ""))
     return path
 
 
-def test_fresh_install_creates_persistent_uuid_and_256_bit_token(tmp_path: Path):
-    store = StateStore(tmp_path / "telemetry.json")
-    first = TelemetryClient(
-        enabled=False,
-        version="0.5.8",
-        state_store=store,
-        build_info_path=tmp_path / "BUILD_INFO",
-    )
-    second = TelemetryClient(
-        enabled=False,
-        version="0.5.8",
-        state_store=store,
-        build_info_path=tmp_path / "BUILD_INFO",
-    )
-
-    assert first.installation_id == second.installation_id
-    assert first.installation_token == second.installation_token
-    assert len(bytes.fromhex(first.installation_token)) >= 32
+def build(tmp_path, source=None):
+    path = tmp_path / "BUILD_INFO"
+    path.write_text(f"version = {VERSION}\nsource = {source or 'digitalhouses_pve_agent-v' + VERSION}\n"
+                    "commit = 0123456789abcdef0123456789abcdef01234567\n")
+    return path
 
 
-def test_payload_is_exact_protocol_v1_without_country_or_host_data(tmp_path: Path):
-    client = TelemetryClient(
-        enabled=False,
-        version="0.5.8",
-        state_store=StateStore(tmp_path / "telemetry.json"),
-        build_info_path=tmp_path / "BUILD_INFO",
-    )
-
-    assert client.payload() == {
-        "schema": 1,
-        "telemetry_policy_version": 1,
-        "installation_id": client.installation_id,
-        "product": "digitalhouses_pve_agent",
-        "version": "0.5.8",
-    }
+def client(tmp_path, monkeypatch, *, enabled=True, accepted=True, source=None,
+           transport=None, machine=lambda: MACHINE, monotonic=lambda: 0):
+    build(tmp_path, source)
+    monkeypatch.setattr(main, "APP_ROOT", tmp_path)
+    monkeypatch.setattr(main, "_version", lambda: VERSION)
+    monkeypatch.setattr(main, "linux_machine_id", machine)
+    cfg = load_config(config(tmp_path, enabled=enabled, accepted=accepted))
+    c = main._telemetry_client(cfg, tmp_path)
+    c._transport = transport or Mock(return_value=204)
+    c._monotonic = monotonic
+    return c
 
 
-def test_disabled_telemetry_never_calls_transport(tmp_path: Path):
-    transport = FakeTransport()
-    client = TelemetryClient(
-        enabled=False,
-        version="0.5.8",
-        state_store=StateStore(tmp_path / "telemetry.json"),
-        build_info_path=_released_build(tmp_path, "0.5.8"),
-        transport=transport,
-        now_epoch=lambda: 1000.0,
-    )
-
-    assert client.tick() is False
-    assert transport.calls == []
-
-
-def test_unreleased_build_never_calls_production_telemetry(tmp_path: Path):
-    build = tmp_path / "BUILD_INFO"
-    build.write_text(
-        "version = 0.5.8\nsource = main\n"
-        "commit = 0123456789abcdef0123456789abcdef01234567\n",
-        encoding="utf-8",
-    )
-    transport = FakeTransport()
-    client = TelemetryClient(
-        enabled=True,
-        version="0.5.8",
-        state_store=StateStore(tmp_path / "telemetry.json"),
-        build_info_path=build,
-        transport=transport,
-        now_epoch=lambda: 1000.0,
-    )
-
-    assert client.tick() is False
-    assert transport.calls == []
+def test_migration_preserves_credentials_until_204(tmp_path, monkeypatch):
+    state = tmp_path / "telemetry.json"
+    old = {"schema_version": 1, "installation_id": OLD_ID, "installation_token": OLD_TOKEN,
+           "last_success_epoch": 1000, "last_reported_version": "0.5.107"}
+    state.write_text(json.dumps(old))
+    original = state.read_bytes()
+    clock = [0]
+    transport = Mock(return_value=503)
+    c = client(tmp_path, monkeypatch, transport=transport, monotonic=lambda: clock[0])
+    assert c.tick() is False
+    assert state.read_bytes() == original
+    identifier, token = derive_identity(MACHINE, PRODUCT)
+    payload, actual_token, file_token = transport.call_args.args
+    assert payload == {"schema": 2, "telemetry_policy_version": 3, "product": PRODUCT,
+                       "version": VERSION, "generated_id": identifier, "file_id": OLD_ID}
+    assert actual_token == token and file_token == OLD_TOKEN
+    assert uuid.UUID(identifier).version == 8
+    clock[0] = 3599
+    assert not c.tick() and transport.call_count == 1
+    clock[0] = 3600
+    transport.return_value = 204
+    assert c.tick()
+    result = json.loads(state.read_text())
+    assert result["installation_id"] == identifier and result["installation_token"] == token
+    assert state.stat().st_mode & 0o777 == 0o600
+    assert result["last_reported_version"] == VERSION
+    clock[0] += 86399
+    assert not c.tick()
+    clock[0] += 1
+    assert c.tick() and transport.call_count == 3
+    assert transport.call_args.args[2] is None
 
 
-def test_enabled_released_build_sends_once_and_restart_does_not_storm(tmp_path: Path):
-    now = {"value": 1000.0}
-    store = StateStore(tmp_path / "telemetry.json")
-    build = _released_build(tmp_path, "0.5.8")
-    first_transport = FakeTransport()
-    first = TelemetryClient(
-        enabled=True,
-        version="0.5.8",
-        state_store=store,
-        build_info_path=build,
-        transport=first_transport,
-        now_epoch=lambda: now["value"],
-    )
-
-    assert first.tick() is True
-    assert len(first_transport.calls) == 1
-    call = first_transport.calls[0]
-    assert call["method"] == "POST"
-    assert call["path"] == "/v1/heartbeat"
-    assert call["payload"] == first.payload()
-    assert call["token"] == first.installation_token
-
-    restarted_transport = FakeTransport()
-    restarted = TelemetryClient(
-        enabled=True,
-        version="0.5.8",
-        state_store=store,
-        build_info_path=build,
-        transport=restarted_transport,
-        now_epoch=lambda: now["value"] + 60.0,
-    )
-    assert restarted.tick() is False
-    assert restarted_transport.calls == []
+@pytest.mark.parametrize("enabled,accepted,source", [(False, False, None), (True, False, None),
+                                                        (False, True, None), (True, True, "main"),
+                                                        (True, True, "a"*40)])
+def test_no_unauthorized_or_development_transmission(tmp_path, monkeypatch, enabled, accepted, source):
+    transport = Mock(return_value=204)
+    c = client(tmp_path, monkeypatch, enabled=enabled, accepted=accepted, source=source, transport=transport)
+    assert not c.tick()
+    transport.assert_not_called()
+    assert not (tmp_path / "telemetry.json").exists()
 
 
-def test_version_change_allows_one_immediate_best_effort_report(tmp_path: Path):
-    now = {"value": 1000.0}
-    store = StateStore(tmp_path / "telemetry.json")
-    old = TelemetryClient(
-        enabled=True,
-        version="0.5.8",
-        state_store=store,
-        build_info_path=_released_build(tmp_path, "0.5.8"),
-        transport=FakeTransport(),
-        now_epoch=lambda: now["value"],
-    )
-    assert old.tick() is True
-
-    build = _released_build(tmp_path, "0.5.9")
-    transport = FakeTransport()
-    upgraded = TelemetryClient(
-        enabled=True,
-        version="0.5.9",
-        state_store=store,
-        build_info_path=build,
-        transport=transport,
-        now_epoch=lambda: now["value"] + 60.0,
-    )
-    assert upgraded.tick() is True
-    assert transport.calls[0]["payload"]["version"] == "0.5.9"
+@pytest.mark.parametrize("error", [ValueError("invalid identity"), OSError("missing identity")])
+def test_identity_failure_preserves_existing_state(tmp_path, monkeypatch, error):
+    state = tmp_path / "telemetry.json"
+    state.write_text(json.dumps({"installation_id": OLD_ID, "installation_token": OLD_TOKEN}))
+    original = state.read_bytes()
+    transport = Mock(return_value=204)
+    c = client(tmp_path, monkeypatch, transport=transport, machine=Mock(side_effect=error))
+    assert not c.tick()
+    transport.assert_not_called()
+    assert state.read_bytes() == original
 
 
-def test_failure_is_isolated_and_backed_off(tmp_path: Path):
-    now = {"value": 1000.0}
-    transport = FakeTransport(error=OSError("offline"))
-    client = TelemetryClient(
-        enabled=True,
-        version="0.5.8",
-        state_store=StateStore(tmp_path / "telemetry.json"),
-        build_info_path=_released_build(tmp_path, "0.5.8"),
-        transport=transport,
-        now_epoch=lambda: now["value"],
-    )
-
-    assert client.tick() is False
-    assert len(transport.calls) == 1
-    now["value"] += 60.0
-    assert client.tick() is False
-    assert len(transport.calls) == 1
-
-
-def test_authenticated_delete_uses_same_installation_identity(tmp_path: Path):
-    transport = FakeTransport()
-    client = TelemetryClient(
-        enabled=False,
-        version="0.5.8",
-        state_store=StateStore(tmp_path / "telemetry.json"),
-        build_info_path=tmp_path / "BUILD_INFO",
-        transport=transport,
-    )
-
-    assert client.delete() is True
-    call = transport.calls[0]
-    assert call["method"] == "DELETE"
-    assert call["path"] == "/v1/installation"
-    assert call["payload"] == {
-        "schema": 1,
-        "installation_id": client.installation_id,
-        "product": "digitalhouses_pve_agent",
-    }
-    assert call["token"] == client.installation_token
+def test_network_failure_preserves_state_and_worker_survives(tmp_path, monkeypatch):
+    state = tmp_path / "telemetry.json"
+    state.write_text(json.dumps({"installation_id": OLD_ID, "installation_token": OLD_TOKEN}))
+    original = state.read_bytes()
+    c = client(tmp_path, monkeypatch, transport=Mock(side_effect=OSError("offline")))
+    assert not c.tick()
+    assert state.read_bytes() == original
+    wrapped = Mock()
+    wrapped.tick.side_effect = [RuntimeError("unexpected"), True]
+    runner = TelemetryRunner(wrapped, check_seconds=0.001)
+    import time
+    runner.start()
+    try:
+        limit = time.monotonic() + 1
+        while wrapped.tick.call_count < 2 and time.monotonic() < limit:
+            time.sleep(0.002)
+        assert wrapped.tick.call_count >= 2
+    finally:
+        runner.stop()
 
 
-def test_linux_agent_telemetry_identity_uses_canonical_persistent_path():
-    assert str(DEFAULT_TELEMETRY_STATE_FILE) == (
-        "/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json"
-    )
+def test_canonical_release_gate_and_provider(tmp_path, monkeypatch):
+    assert is_released_build(VERSION, build(tmp_path))
+    assert not is_released_build(VERSION, build(tmp_path, "main"))
+    assert not is_released_build(VERSION, build(tmp_path, "a"*40))
+    build(tmp_path).write_bytes(b"\xff")
+    assert not is_released_build(VERSION, tmp_path / "BUILD_INFO")
+    raw = tmp_path / "machine-id"
+    raw.write_text(MACHINE.upper() + "\n")
+    assert linux_machine_id(raw) == MACHINE
+    assert str(DEFAULT_TELEMETRY_STATE_FILE) == "/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json"
+
+
+@pytest.mark.parametrize("non_interactive", [False, True])
+def test_new_install_authorizes_existing_single_switch(tmp_path, non_interactive):
+    path = config(tmp_path)
+    prepare(path, [], non_interactive=non_interactive, telemetry_mode="accept")
+    c = load_config(path).telemetry
+    assert c.enabled and c.policy3_accepted and c.activation_allowed
+    assert not c.legacy_runtime
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_automatic_upgrade_keeps_legacy_choice_and_protection(tmp_path, enabled):
+    path = config(tmp_path, enabled=enabled)
+    prepare(path, [], non_interactive=False, telemetry_mode="preserve", legacy_runtime=True)
+    c = load_config(path).telemetry
+    assert c.enabled is enabled
+    assert not c.policy3_accepted
+    assert c.legacy_runtime and c.activation_allowed
+
+
+def test_explicit_existing_migration_and_followup_update(tmp_path):
+    path = config(tmp_path, enabled=False)
+    prepare(path, ["telemetry_enabled=true"], non_interactive=True,
+            telemetry_mode="accept-existing", legacy_runtime=True)
+    c = load_config(path).telemetry
+    assert c.enabled and c.policy3_accepted and c.activation_allowed
+    prepare(path, [], non_interactive=False, telemetry_mode="preserve")
+    assert load_config(path).telemetry == c
+
+
+def test_refusal_and_unaccepted_runtime_gate(tmp_path, monkeypatch):
+    path = config(tmp_path)
+    with pytest.raises(ValueError):
+        prepare(path, ["telemetry_enabled=false"], non_interactive=True, telemetry_mode="accept")
+    assert not load_config(path).telemetry.activation_allowed
+    monkeypatch.setattr("sys.argv", ["agent", "--config", str(path), "--state-dir", str(tmp_path)])
+    run = Mock()
+    monkeypatch.setattr(main, "run", run)
+    assert main.main() == 0
+    run.assert_not_called()
+    path = config(tmp_path, legacy=True)
+    main.main()
+    run.assert_called_once()
+
+
+def test_purge_no_longer_removes_telemetry_identity():
+    source = (Path(__file__).resolve().parents[1] / "uninstall.sh").read_text()
+    assert not any("rm -rf" in line and "TELEMETRY_STATE_DIR" in line for line in source.splitlines())
+    assert not hasattr(TelemetryClient, "delete")

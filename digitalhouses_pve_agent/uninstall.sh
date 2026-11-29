@@ -121,7 +121,8 @@ rm -rf -- "${APP_DIR}"
 
 if [[ "${purge}" -eq 1 ]]; then
     echo "Полное удаление: удаляю config/state."
-    rm -rf -- "${CONFIG_DIR}" "${STATE_DIR}" "${TELEMETRY_STATE_DIR}"
+    rm -rf -- "${CONFIG_DIR}" "${STATE_DIR}"
+    echo "Telemetry identity retained: ${TELEMETRY_STATE_DIR}/"
 else
     echo "Config/state сохранены:"
     echo "  ${CONFIG_DIR}/"
