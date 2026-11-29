@@ -187,3 +187,13 @@ Asia/Almaty, respecting All/Clients. The existing summary API adds
 seconds independently of toast notifications, refreshes the dashboard only
 when the summary changes, and updates after local midnight even without a
 new heartbeat. No database schema or telemetry protocol changes.
+
+### All / Client / My (0.4.19)
+
+The independent exclusion table is also the own-installation registry.
+All includes every installation, Client (default in the dashboard) excludes
+registered own installations, and My includes only registered own installations.
+Every statistics endpoint supports `scope=all|client|my`; the old
+`include_excluded` query parameter remains compatible when scope is omitted.
+No schema, ingestion or LOG changes. Keep personal UUIDs in the local database,
+not in source control.

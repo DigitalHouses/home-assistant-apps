@@ -15,13 +15,17 @@ def _scoped_query(sql: str):
     scope = """
         WITH scoped_installations AS (
             SELECT i.* FROM installations i
-            WHERE :include_excluded OR NOT EXISTS (
-                SELECT 1 FROM "exclude" e WHERE e.installation_id = i.installation_id
+            WHERE :scope = 'all' OR (
+                (:scope = 'my') = EXISTS (
+                    SELECT 1 FROM "exclude" e WHERE e.installation_id = i.installation_id
+                )
             )
         ), scoped_heartbeats AS (
             SELECT h.* FROM heartbeats h
-            WHERE :include_excluded OR NOT EXISTS (
-                SELECT 1 FROM "exclude" e WHERE e.installation_id = h.installation_id
+            WHERE :scope = 'all' OR (
+                (:scope = 'my') = EXISTS (
+                    SELECT 1 FROM "exclude" e WHERE e.installation_id = h.installation_id
+                )
             )
         )
     """
@@ -31,7 +35,7 @@ def _scoped_query(sql: str):
     return text(scope + sql)
 
 
-def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
+def summary(db: Session, *, scope: str = "all") -> dict[str, object]:
     row = db.execute(
         _scoped_query(
             """
@@ -73,7 +77,7 @@ def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
                 (SELECT max(received_at) FROM scoped_heartbeats) AS last_heartbeat
             """
         ),
-        {"include_excluded": include_excluded},
+        {"scope": scope},
     ).mappings().one()
 
     last_heartbeat = row["last_heartbeat"]
@@ -92,7 +96,7 @@ def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
     }
 
 
-def products(db: Session, *, include_excluded: bool = True) -> list[dict[str, object]]:
+def products(db: Session, *, scope: str = "all") -> list[dict[str, object]]:
     result = db.execute(
         _scoped_query(
             """
@@ -123,7 +127,7 @@ def products(db: Session, *, include_excluded: bool = True) -> list[dict[str, ob
             GROUP BY i.product
             """
         ),
-        {"include_excluded": include_excluded},
+        {"scope": scope},
     )
     observed = {row["product"]: row for row in _rows(result)}
 
@@ -149,7 +153,7 @@ def versions(
     db: Session,
     *,
     product: str | None = None,
-    include_excluded: bool = True,
+    scope: str = "all",
 ) -> list[dict[str, object]]:
     result = db.execute(
         _scoped_query(
@@ -183,7 +187,7 @@ def versions(
             ORDER BY product, observed_installations DESC, version
             """
         ),
-        {"product": product, "include_excluded": include_excluded},
+        {"product": product, "scope": scope},
     )
     rows = _rows(result)
     for row in rows:
@@ -197,7 +201,7 @@ def countries(
     db: Session,
     *,
     product: str | None = None,
-    include_excluded: bool = True,
+    scope: str = "all",
 ) -> list[dict[str, object]]:
     # Group the latest report from each installation by both country and
     # product, so totals and the per-product breakdown share identical rules.
@@ -240,7 +244,7 @@ def countries(
             ORDER BY l.country, observed_installations DESC, l.product
             """
         ),
-        {"product": product, "include_excluded": include_excluded},
+        {"product": product, "scope": scope},
     )
     by_country: dict[str, dict[str, object]] = {}
     counters = ("observed_installations", "active_7d", "active_30d")
@@ -278,7 +282,7 @@ def history(
     *,
     days: int,
     product: str | None = None,
-    include_excluded: bool = True,
+    scope: str = "all",
 ) -> list[dict[str, object]]:
     result = db.execute(
         _scoped_query(
@@ -315,7 +319,7 @@ def history(
             ORDER BY s.day
             """
         ),
-        {"days": days, "product": product, "include_excluded": include_excluded},
+        {"days": days, "product": product, "scope": scope},
     )
     rows = _rows(result)
     for row in rows:
@@ -325,7 +329,7 @@ def history(
     return rows
 
 
-def installation_history(db: Session, *, days: int = 7, include_excluded: bool = True) -> list[dict[str, object]]:
+def installation_history(db: Session, *, days: int = 7, scope: str = "all") -> list[dict[str, object]]:
     """Total registered vs. active in the preceding 7 days, as of each UTC day.
 
     A row represents the end of a UTC day. Today ends at the current instant,
@@ -368,7 +372,7 @@ def installation_history(db: Session, *, days: int = 7, include_excluded: bool =
             ORDER BY c.day
             """
         ),
-        {"days": days, "include_excluded": include_excluded},
+        {"days": days, "scope": scope},
     )
     return [
         {

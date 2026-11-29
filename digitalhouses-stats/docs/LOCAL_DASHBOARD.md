@@ -91,7 +91,7 @@ totals therefore cannot reconstruct deleted registrations.
 
 ## Excluding own installations
 
-The dashboard defaults to **Clients**; **All** includes every installation.
+The dashboard defaults to **Client**; **All** includes every installation and **My** includes only the UUIDv8 installations registered in the exclusion table.
 To register an exclusion, use the installation's actual generated UUIDv8
 (the same value stored as installation_id). For example, in PostgreSQL:
 
