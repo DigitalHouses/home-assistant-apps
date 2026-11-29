@@ -35,6 +35,8 @@ def test_empty_dashboard_summary(tmp_path, monkeypatch) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "observed_installations": 0,
+        "protocol_v1": 0,
+        "protocol_v2": 0,
         "active_24h": 0,
         "active_7d": 0,
         "active_30d": 0,
@@ -283,6 +285,8 @@ def test_local_stats_use_latest_installation_state() -> None:
     assert summary.status_code == 200
     summary_payload = summary.json()
     assert summary_payload["observed_installations"] == 3
+    assert summary_payload["protocol_v1"] == 3
+    assert summary_payload["protocol_v2"] == 0
     assert summary_payload["active_24h"] == 2
     assert summary_payload["active_7d"] == 2
     assert summary_payload["active_30d"] == 3

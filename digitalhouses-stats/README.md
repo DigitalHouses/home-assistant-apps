@@ -171,3 +171,10 @@ Adds a donut chart for every observed App and Agent, aggregating the existing la
 ### Client-only statistics (0.4.16)
 
 An independent PostgreSQL table `"exclude"` stores product-scoped UUIDv8 installation IDs and comments. Add or remove entries using SQL; no telemetry or historical records are deleted. UUIDv4 legacy installations remain visible until migrated to an excluded v2 identity. The dashboard defaults to Clients and can switch to All. Every statistics endpoint supports `include_excluded=false`; omitted or true preserves the original unfiltered API. LOG, ingestion and notifications remain operational and unfiltered. Apply Alembic migration before starting this version.
+
+### Telemetry protocol indicator (0.4.17)
+
+Seven equal-height summary cards include the latest accepted protocol per
+unique product/installation, using policy 1 or 2 for v1 and policy 3 for v2
+under the current validated contracts. Counts and shares follow the All/Clients
+scope. No heartbeat or schema changes; the summary API adds two count fields.

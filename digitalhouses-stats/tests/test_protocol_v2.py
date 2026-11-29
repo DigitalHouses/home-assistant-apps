@@ -208,6 +208,8 @@ def test_v2_exclusions_filter_every_statistics_endpoint():
         ]:
             summary = stat("summary", include)
             assert summary["observed_installations"] == expected
+            assert summary["protocol_v1"] == 1
+            assert summary["protocol_v2"] == expected - 1
             for field in ("active_24h", "active_7d", "active_30d"):
                 assert summary[field] == expected
             assert summary["heartbeats"] == beats

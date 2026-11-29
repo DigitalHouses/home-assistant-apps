@@ -31,7 +31,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
     if(p==="/api/log/toasts")data=responses.shift();
     else {
       if(hold)await hold;
-      if(p==="/api/summary")data={observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300,timezone:zone,timezone_fallback:false,last_heartbeat:"2026-07-01T12:00:00Z"};
+      if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("include_excluded")==="true"?20:10),protocol_v2:parsed.searchParams.get("include_excluded")==="true"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300,timezone:zone,timezone_fallback:false,last_heartbeat:"2026-07-01T12:00:00Z"};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
@@ -46,6 +46,11 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   responses.push({cursor:10,rows:[]});
   run("assets/app.js");run("toast.js");run("assets/toast-init.js");
   await flush();assert.equal(get("known").textContent,50);assert.equal(get("timezone").textContent,"Europe/Berlin");assert.match(get("last-heartbeat-exact").textContent,/14:00:00/);assert.equal(intervals.length,1);
+  assert.equal(get("protocol-v1-percent").textContent,"v1 80%");
+  assert.equal(get("protocol-v2-percent").textContent,"v2 20%");
+  assert.equal(get("protocol-v1-count").textContent,"40");
+  assert.equal(get("protocol-v2-count").textContent,"10");
+  assert.equal(get("protocol-v1-bar").style.width,"80%");
   assert.equal(get("distribution-column").textContent,"Version");
   assert.equal(get("distribution-column").className,"");
   assert.match(get("versions").rows[0], /1\.0\.0/);
@@ -113,9 +118,16 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await get("scope-all").events.click();await flush();
   assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["true","true","true","true"]);
   assert.equal(get("scope-all").attrs["aria-pressed"],"true");
+  assert.equal(get("protocol-v2-count").textContent,"20");
   await get("scope-clients").events.click();await flush();
   assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["false","false","false","false"]);
   assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
+  assert.equal(get("protocol-v2-count").textContent,"10");
+  vm.runInContext('renderProtocol({protocol_v1:0,protocol_v2:0})',context);
+  assert.equal(get("protocol-v1-percent").textContent,"v1 —");
+  assert.equal(get("protocol-v2-bar").style.width,"0%");
+  vm.runInContext('renderProtocol({protocol_v1:0,protocol_v2:3})',context);
+  assert.equal(get("protocol-v2-percent").textContent,"v2 100%");
   vm.runInContext(`
     distributionVersions = [{product:"a",name:"App A",version:"1.0.0"},{product:"b",name:"App B",version:"2.0.0"}];
     distributionCountries = [
