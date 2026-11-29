@@ -60,5 +60,11 @@
   "Отмена": "Cancel",
   "Подтвердить": "Confirm",
   "Переключить систему в дневной режим?": "Switch the system to Day mode?",
-  "Переключить систему в ночной режим?": "Switch the system to Night mode?"
+  "Переключить систему в ночной режим?": "Switch the system to Night mode?",
+  "RGB": "RGB",
+  "Громкость": "Volume",
+  "Плавный переход": "Transition",
+  "Расписание": "Schedule",
+  "Температура цвета": "Color temperature",
+  "Яркость": "Brightness"
 }

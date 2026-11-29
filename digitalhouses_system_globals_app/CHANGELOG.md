@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.22
+- Compact four-panel Page Layout, single-line desktop header, native brightness/volume sliders with numeric inputs, units and RGB swatch/HEX/reset. Preserve independent schedule/day/night drafts and nullable patches; no runtime or library changes.
+
 ## 0.1.21
 - Pilot DH Lib UI 0.5.0 Page Layout primitives: shared layout, fields, native controls, modal confirmation, status indicators and RGB clear icon. Preserve independent nullable drafts, MQTT and backend contracts.
 

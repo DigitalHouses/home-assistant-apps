@@ -1,11 +1,49 @@
 body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
-#workspace{--dh-lib-ui-page-width:1100px;--dh-lib-ui-field-width:150px}
-#overview h2{font-size:18px;margin:0 0 12px}
-#overview h3{font-size:16px;margin:0 0 8px}
-.mode-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
-#mode{margin:6px 0 14px;color:var(--dh-lib-ui-text)}
+#workspace{--dh-lib-ui-page-width:1000px;--dh-lib-ui-gap:12px;--dh-lib-ui-control-height:30px}
+#chrome .dh-lib-ui-header{padding:5px 14px;gap:6px}
+#chrome .dh-lib-ui-heading{gap:8px;flex-wrap:wrap}
+#chrome .dh-lib-ui-title{font-size:1rem}
+#chrome .dh-lib-ui-nav{gap:6px;margin-inline-start:auto}
+#chrome .dh-lib-ui-theme-picker,#chrome .dh-lib-ui-language-picker{border-color:transparent}
+#overview{gap:12px}
+#overview .dh-lib-ui-panel{padding:14px;min-width:0}
+#overview h2,#overview h3{font-size:1rem;margin:0 0 8px;font-weight:650}
+.mode-grid{grid-template-columns:minmax(200px,1fr) minmax(0,2fr);align-items:stretch;gap:12px}
+.mode-control{display:flex;flex-direction:column;justify-content:space-between}
+.mode-display{display:flex;align-items:center;gap:12px;min-height:66px;padding:0 6px}
+#mode{margin:0;font-size:1.75rem;color:var(--dh-lib-ui-text)}
+.mode-symbol{font-size:3rem;line-height:1;color:var(--dh-lib-ui-muted)}
+.mode-symbol[data-mode=day],.profile-symbol.day{color:var(--dh-lib-ui-warning)}
+.mode-symbol[data-mode=night],.profile-symbol.night{color:var(--dh-lib-ui-primary)}
+.mode-control .dh-lib-ui-segmented{display:flex;margin-top:8px}
+.mode-control .dh-lib-ui-segmented button{flex:1;white-space:nowrap}
+#config{gap:7px}
+#config .auto-field{grid-template-columns:minmax(0,1fr) minmax(95px,115px)}
+.schedule-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.schedule-times .dh-lib-ui-field{grid-template-columns:minmax(0,1fr) minmax(95px,112px)}
+.schedule-footer{display:flex;justify-content:space-between;flex-wrap:nowrap;margin-top:4px;padding-top:8px;border-top:1px solid var(--dh-lib-ui-border)}
+#config-timezone{max-width:160px;min-width:0;flex:1;border-color:transparent;background:transparent;color:var(--dh-lib-ui-muted);padding-left:0}
+#profiles{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px}
+.profile-panel{gap:6px}
+.profile-panel h3{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--dh-lib-ui-border);padding-bottom:6px}
+.profile-symbol{font-size:1.25rem;line-height:1}
+.profile-panel .dh-lib-ui-field{grid-template-columns:minmax(0,1fr) minmax(0,58%);gap:6px}
+.profile-panel .dh-lib-ui-field-control{justify-content:flex-end;gap:6px}
+.profile-panel .numeric-control input[type=number]{flex:0 0 63px;width:63px;text-align:right;font-variant-numeric:tabular-nums;padding-inline:5px}
+.profile-panel .numeric-control input[type=range]{flex:1;min-width:0;width:100%;margin:0}
+.profile-panel input[type=range][data-unset=true]{opacity:.55}
+.profile-panel .dh-lib-ui-unit{flex:0 0 12px;text-align:center;font-size:.85em}
+.profile-panel .temperature-control input[type=number]{flex-basis:90px;width:90px}
+.profile-panel .dh-lib-ui-field-control select{flex:0 1 104px;max-width:100%}
+.rgb-control{justify-content:flex-end}
+.profile-panel .rgb-control input[type=color]{flex:0 0 30px;width:30px;min-height:30px;padding:2px;cursor:pointer}
+.rgb-hex{font:inherit;font-size:.85em;font-variant-numeric:tabular-nums;min-width:58px}
+.rgb-control .dh-lib-ui-icon-button{flex:0 0 26px;width:26px;height:26px;border-color:transparent}
+.profile-panel .dh-lib-ui-actions{border-top:1px solid var(--dh-lib-ui-border);padding-top:7px;margin-top:3px}
+#overview .dh-lib-ui-primary{min-width:105px;padding:5px 12px}
 #system-diagnostics{margin-top:12px;--dh-lib-ui-grid-min:320px}
 #system-diagnostics h2{font-size:1rem;margin:0 0 12px}
 #feedback{margin-bottom:12px}#result{display:block}#result:empty{display:none}
 #feedback:has(#result:empty):has(#card:empty){display:none}
-@media(max-width:650px){.mode-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.mode-grid,#profiles{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:460px){.schedule-times{grid-template-columns:minmax(0,1fr)}#overview .dh-lib-ui-panel{padding:12px}.profile-panel .dh-lib-ui-field{grid-template-columns:minmax(0,1fr) minmax(0,56%)}.profile-panel .numeric-control input[type=number]{flex-basis:56px;width:56px}#chrome .dh-lib-ui-nav{margin-inline-start:0}}
