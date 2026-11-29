@@ -102,8 +102,8 @@ class ContractTests(unittest.TestCase):
         app=Path(__file__).resolve().parents[1]
         lock=json.loads((app/"dh-lib-ha.lock.json").read_text())
         self.assertEqual(lock["version"],HA_VERSION)
-        self.assertEqual(lock["tag"],"dh-lib-ha-v1.0.0")
-        self.assertEqual(lock["commit"],"443c245f6c78bef7651d8d07eaefcbc3c5a72da3")
+        self.assertEqual(lock["tag"],"dh-lib-ha-v1.1.0")
+        self.assertEqual(lock["commit"],"11e1a289390fe0b30059e1abae63a4a5e68befc8")
         library=app/"rootfs/app/dh_lib_ha"
         self.assertEqual(set(lock["files"]),{str(p.relative_to(library)) for p in library.rglob("*.py")})
         for name,digest in lock["files"].items():
@@ -287,6 +287,11 @@ class LiveService(unittest.TestCase):
             self.wait(lambda:svc.view()["latest_version"]=="0.2.0")
             self.stop_proc(broker)
             self.wait(lambda:not svc.view()["mqtt_connected"],10)
+            svc.management.release_fn=lambda:"0.3.0"
+            cmd("internal/check_version",{"confirm":True})
+            self.wait(lambda:svc.view()["latest_version"]=="0.3.0" and svc.view()["card"]["state"]=="success",20)
+            self.assertFalse(svc.view()["mqtt_connected"])
+            self.assertEqual(svc.view()["app_management"]["check_state"],"partial")
             cmd(GLOBAL+"/set","off")
             self.assertEqual(svc.view()["state"]["night_mode"],"off")
             self.assertFalse(any(svc.view()["gates"].values()))

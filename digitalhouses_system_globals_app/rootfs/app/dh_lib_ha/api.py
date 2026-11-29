@@ -103,7 +103,7 @@ class CoreAPI(_REST):
 
 
 class SupervisorAPI(_REST):
-    """Read-only native Supervisor envelope; operations belong to Runtime."""
+    """Native Supervisor reads and explicit self restart; no self update."""
     def _info(self, path):
         value = _shape(self._request(SUPERVISOR + path), dict)
         if value.get("result") != "ok":
@@ -118,6 +118,27 @@ class SupervisorAPI(_REST):
 
     def app_info(self):
         return self._info("/addons/self/info")
+
+    def app_management_info(self):
+        """Project only management facts from this App's own Supervisor info."""
+        data = self.app_info()
+        slug = data.get("slug")
+        if not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9_-]{1,160}", slug):
+            raise HAError("Unexpected Supervisor App identity")
+        def version(key):
+            value = data.get(key)
+            return value if isinstance(value, str) and 0 < len(value) <= 128 and value.isascii() and value.isprintable() else None
+        available = data.get("update_available")
+        return dict(slug=slug, version=version("version"),
+                    version_latest=version("version_latest"),
+                    update_available=available if type(available) is bool else None)
+
+    def restart_self(self):
+        """Explicit native self restart; accepted does not mean restarted."""
+        value = _shape(self._request(SUPERVISOR + "/addons/self/restart", {}), dict)
+        if value.get("result") != "ok":
+            raise HAError("Supervisor restart request failed")
+        return True
 
 
 def _receive(socket):

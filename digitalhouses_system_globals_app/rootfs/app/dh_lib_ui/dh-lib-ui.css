@@ -284,3 +284,15 @@
 .dh-lib-ui-tree-toggle{display:inline-grid;place-items:center}
 .dh-lib-ui-tree-toggle::before{content:"";width:6px;height:6px;border-block-start:1.5px solid currentColor;border-inline-end:1.5px solid currentColor;transform:rotate(45deg)}
 .dh-lib-ui-tree-toggle.dh-lib-ui-tree-expanded::before{transform:rotate(135deg)}
+
+/* Native App management: shared static rows, no runtime requests. */
+.dh-lib-ui-app-management{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dh-lib-ui-app-management .dh-lib-ui-settings-row{min-width:0}
+.dh-lib-ui-app-management-status{display:flex;justify-content:flex-end;align-items:center;min-height:24px;min-width:0}
+.dh-lib-ui-app-management-status .dh-lib-ui-indicator{max-width:100%;overflow-wrap:anywhere;text-align:end}
+.dh-lib-ui-app-management-detail{font-size:.85em;color:var(--dh-lib-ui-muted);margin:0;overflow-wrap:anywhere}
+.dh-lib-ui-app-management [hidden]{display:none!important}
+.dh-lib-ui-app-management-actions{flex-wrap:wrap;justify-content:flex-end}
+.dh-lib-ui-app-management-actions>a{display:inline-flex;align-items:center;text-decoration:none;box-sizing:border-box;cursor:pointer}
+.dh-lib-ui-app-management-actions>a[aria-disabled=true]{opacity:.5;pointer-events:none;cursor:not-allowed}
+.dh-lib-ui-app-management-native-link{font-size:.85em;color:var(--dh-lib-ui-primary);align-self:flex-end}
