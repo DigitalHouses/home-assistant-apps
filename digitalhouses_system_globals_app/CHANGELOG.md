@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.23
+- Align Settings and Status panels by row, unify compact spacing and button placement, align notification controls, and suppress redundant successful-command banners while preserving errors. Keep shared UI and Journal libraries unchanged.
+
 ## 0.1.22
 - Compact four-panel Page Layout, single-line desktop header, native brightness/volume sliders with numeric inputs, units and RGB swatch/HEX/reset. Preserve independent schedule/day/night drafts and nullable patches; no runtime or library changes.
 
