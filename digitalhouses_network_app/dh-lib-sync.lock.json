@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/DigitalHouses/dh-app-libraries",
+  "tag": "dh-lib-sync-v1.0.0",
+  "commit": "e1f351da2b266c62241b33dca2bc95c43578b095",
+  "version": "1.0.0",
+  "files": {
+    "__init__.py": "92feb5cdf5e83112e6782d6418ab43af52677ef791644bb856272a91f79a9939"
+  }
+}

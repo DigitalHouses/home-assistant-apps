@@ -28,11 +28,11 @@ Add the following repository to your Home Assistant App Store:
 
 https://github.com/DigitalHouses/home-assistant-apps
 
-Install DigitalHouses Network App, start it and open its web interface.
+Install DigitalHouses Network App, read and accept the telemetry policy in Configuration, start it and open its web interface.
 
 ### Privacy and limitations
 
-The inventory stays local. Optional installation statistics are disabled by default and do not include discovered devices, local IP addresses, MAC addresses or hostnames. MQTT is optional.
+The inventory stays local. Installation statistics require explicit consent before the App starts (disabled by default for new installations). Policy 3 statistics contain product/version and installation identifiers, not discovered devices, local IP addresses, MAC addresses or hostnames. MQTT is optional.
 
 This version targets Home Assistant OS on amd64 and aarch64 and the primary local IPv4 subnet, up to /24. IPv6, VLAN discovery and larger networks are outside the current scope.
 
