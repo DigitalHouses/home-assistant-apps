@@ -8,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GLOBALS_PACKAGE = ROOT / "digitalhouses_system_globals_app/rootfs/app/dh_lib_journal"
 GLOBALS_LOCK = ROOT / "digitalhouses_system_globals_app/dh-lib-journal.lock.json"
-SYNC_PACKAGE = ROOT / "digitalhouses_sync_app/rootfs/app/dh_journal"
-SYNC_LOCK = ROOT / "digitalhouses_sync_app/dh-journal.lock.json"
+SYNC_PACKAGE = ROOT / "digitalhouses_sync_app/rootfs/app/dh_lib_journal"
+SYNC_LOCK = ROOT / "digitalhouses_sync_app/dh-lib-journal.lock.json"
 STATS_WEB = ROOT / "digitalhouses-stats/dashboard"
 STATS_PACKAGE = ROOT / "digitalhouses-stats/digitalhouses_stats/dh_journal"
 STATS_LOCK = ROOT / "digitalhouses-stats/dh-journal.lock.json"
@@ -28,7 +28,7 @@ def main():
     parser.add_argument("--globals-source", type=Path, help="Local checkout of pinned DH Lib Journal release")
     args = parser.parse_args()
     for package, lock_path, source_checkout, source_path in ((STATS_PACKAGE, STATS_LOCK, args.stats_source, "dh_journal/dh_journal"),
-                                                (SYNC_PACKAGE, SYNC_LOCK, args.sync_source, "dh_journal/dh_journal"),
+                                                (SYNC_PACKAGE, SYNC_LOCK, args.sync_source, "dh_lib_journal/dh_lib_journal"),
                                                 (GLOBALS_PACKAGE, GLOBALS_LOCK, args.globals_source, "dh_lib_journal/dh_lib_journal")):
         lock = json.loads(lock_path.read_text())
         if source_checkout:
@@ -46,8 +46,8 @@ def main():
                     dest = package / path
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(content)
-        if package == GLOBALS_PACKAGE and (package.parent / "dh_journal").exists():
-            raise SystemExit("Legacy System Globals journal package must be removed")
+        if package in (GLOBALS_PACKAGE, SYNC_PACKAGE) and (package.parent / "dh_journal").exists():
+            raise SystemExit(f"Legacy journal package must be removed: {package.parent}")
         actual = files(package)
         if {str(p): hashlib.sha256(data).hexdigest() for p, data in actual.items()} != lock["files"]:
             raise SystemExit(f"Journal snapshot differs from pinned release: {lock_path}")
