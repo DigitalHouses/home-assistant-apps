@@ -86,3 +86,24 @@ outbox where applicable.
 - Cover host and QGA passthrough disks, restart/reconnect and regression tests.
   Do not add polling or alter existing SMART and unsafe-shutdown behavior.
 - Document only released, verified functionality.
+
+
+## TD-003 — Audit existing unsafe shutdown counter events and notifications
+
+**Status:** Open (verification and documentation; no confirmed runtime defect).
+
+The existing `disk_unsafe_shutdowns_increased` event already compares SMART
+counter values, persists pending events, publishes through MQTT and has a
+canonical HA notification handler. Do not replace this working mechanism.
+
+### Follow-up
+
+- Verify the end-to-end path from host and QGA-backed SMART collection through
+  stable disk identity, checkpoint/outbox, MQTT Discovery and HA notification.
+- Review regressions for initial baseline, unchanged/reset/unavailable counters,
+  transient QGA failures, restart/reconnect and duplicate delivery.
+- Verify previous/current counters, delta and observation time in notifications;
+  do not infer power-loss cause or actual shutdown time from counter changes.
+- Document the existing feature and its delivery limitations in the user guide.
+- Coordinate shared event infrastructure with TD-002; fix only verified gaps.
+  Do not intentionally cause an unsafe shutdown for acceptance testing.
