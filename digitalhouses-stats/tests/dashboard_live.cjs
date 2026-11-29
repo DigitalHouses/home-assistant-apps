@@ -101,6 +101,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   // An event during an outstanding refresh queues one follow-up.
   let release;hold=new Promise(resolve=>{release=resolve});
   const running=get("refresh").events.click();
+  assert.equal(get("status-text").textContent,"Online");
   count=54;responses.push({cursor:14,rows:[row(13),row(14)]});
   await intervals[1]();await flush();
   assert.equal(calls.filter(p=>p==="/api/summary").length,4);
@@ -122,7 +123,13 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.match(get("last-heartbeat-exact").textContent,/17:00:00/);
   assert.ok(scopedCalls.every(([,scope])=>scope==="client"));
   assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
-  await get("scope-all").events.click();await flush();
+  let releaseScope;
+  hold=new Promise(resolve=>{releaseScope=resolve});
+  const scopeRequest=get("scope-all").events.click();
+  await flush();
+  assert.equal(get("status-text").textContent,"Online");
+  assert.equal(get("status-dot").className,"dot ok");
+  hold=null;releaseScope();await scopeRequest;await flush();
   assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["all","all","all","all"]);
   assert.equal(get("scope-all").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"20");
@@ -163,6 +170,18 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await intervals[0]();await flush();
   assert.equal(get("heartbeats-today").textContent,0);
   assert.equal(get("heartbeats").textContent,356);
+  const normalFetch=context.fetch;
+  context.fetch=async()=>({ok:false,status:503});
+  const savedConsole=context.console;
+  context.console={...console,error(){}};
+  await get("refresh").events.click();await flush();
+  assert.equal(get("status-text").textContent,"Unavailable");
+  assert.equal(get("status-dot").className,"dot error");
+  context.fetch=normalFetch;
+  context.console=savedConsole;
+  await get("refresh").events.click();await flush();
+  assert.equal(get("status-text").textContent,"Online");
+  assert.equal(get("status-dot").className,"dot ok");
   vm.runInContext('renderProtocol({protocol_v1:0,protocol_v2:0})',context);
   assert.equal(get("protocol-v1-percent").textContent,"v1 —");
   assert.equal(get("protocol-v2-bar").style.width,"0%");
