@@ -55,13 +55,13 @@ assert.equal(isSmartLight({missing:true}),false);
 
     def test_key_type_and_hold_controls_and_test_callback(self):
         js=(WEB/"app.js").read_text()
-        picker=(WEB/"entity_picker.js").read_text()
+        picker=(WEB/"dh-lib-ui.js").read_text()
         self.assertIn('["control_relay","Физическая"],["decoupled","Логическая"]',js)
         self.assertIn('if(logicalPolicy(policy))',js)
         self.assertIn('["ON","ON"],["OFF","OFF"]',js)
         self.assertIn('api("test-light",{entity_id:id})',js)
-        self.assertIn("renderTest:lightTestControl",js)
-        self.assertIn("if(test)line.append(test)",picker)
+        self.assertIn("renderAction:pickerTestAction",js)
+        self.assertIn("if(action)line.append(action)",picker)
         self.assertIn("if(test)row.append(test)",js)
 
     def test_entire_device_card_is_clickable_and_shows_ha_name(self):
@@ -80,8 +80,8 @@ assert.equal(isSmartLight({missing:true}),false);
 
     def test_climate_editor_uses_advertised_operations_and_temperature(self):
         js=(WEB/"app.js").read_text()
-        picker=(WEB/"entity_picker.js").read_text()
-        self.assertIn('domains=["light","switch","cover","climate","media_player"]',picker)
+        picker=(WEB/"dh-lib-ui.js").read_text()
+        self.assertIn('assignmentDomains=["light","switch","cover","climate","media_player"]',js)
         self.assertIn('function climateControls(a,t,row)',js)
         self.assertIn('t.hvac_modes||[]',js)
         self.assertIn('n.min=t.min_temp',js)
@@ -109,12 +109,12 @@ for(const domain of ['light','switch','cover','climate','media_player','future_d
 
     def test_media_picker_and_volume_editor(self):
         js=(WEB/"app.js").read_text()
-        picker=(WEB/"entity_picker.js").read_text()
+        picker=(WEB/"dh-lib-ui.js").read_text()
         self.assertIn('function chooseMedia(a,action)',js)
         self.assertIn('api("browse-media",{entity_id:a.entity_id',js)
         self.assertIn('if(item.can_play)line.append(button("Выбрать"',js)
         self.assertIn('n.min=0;n.max=100;n.step=1;n.value=a.data.volume_pct',js)
-        self.assertIn('domains=["light","switch","cover","climate","media_player"]',picker)
+        self.assertIn('assignmentDomains=["light","switch","cover","climate","media_player"]',js)
 
     def test_profile_modes_and_fixed_source_selection(self):
         js=(WEB/"app.js").read_text()

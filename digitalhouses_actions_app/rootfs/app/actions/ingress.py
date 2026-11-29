@@ -442,7 +442,9 @@ def start_ingress(app, port=8099):
             path=urlsplit(self.path).path
             files={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),
                    "/style.css":("style.css","text/css"),
-                   "/entity_picker.js":("entity_picker.js","text/javascript")}
+                   "/assignment_editor.js":("assignment_editor.js","text/javascript"),
+                   "/dh-lib-ui.js":("dh-lib-ui.js","text/javascript"),
+                   "/dh-lib-ui.css":("dh-lib-ui.css","text/css")}
             try:
                 if path == "/api/state":
                     self.reply(200,snapshot(app))

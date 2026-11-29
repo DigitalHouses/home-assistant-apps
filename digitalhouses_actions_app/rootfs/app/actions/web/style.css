@@ -1,6 +1,6 @@
 /* Shared visual language: Network App 0.1.32, cmd/dh-network/ui/index.html.
  * Aqara intentionally uses the full available width. */
-:root{color-scheme:dark;--line:#304154;--muted:#aebed1}
+:root{color-scheme:light dark;--line:#304154;--muted:#aebed1}
 *{box-sizing:border-box}
 body{font:14px system-ui,sans-serif;margin:0;background:#111b29;color:#e9f0f7}
 .app-header{position:relative;z-index:2;padding:12px 24px;background:#192b41;border-bottom:1px solid #32475f;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
@@ -103,22 +103,12 @@ label{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;color:#ccd8e
 .key-modes{display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0 14px}
 .key-mode{display:flex;align-items:center;gap:8px}
 
-.entity-picker{width:min(920px,calc(100% - 24px));max-height:88vh;padding:18px;background:#192b41;color:#e9f0f7;border:1px solid #49647e;border-radius:12px;overflow:auto}
-.entity-picker::backdrop{background:#0009}
-.entity-picker .head h2{margin:0}
-.picker-filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
-.picker-filters input{flex:1 1 100%;min-width:0}
-.picker-filters select{flex:1 1 145px;min-width:0}
-.picker-count{font-size:12px;margin-bottom:8px}
-.picker-results{max-height:48vh;min-height:100px;overflow:auto;display:flex;flex-direction:column;gap:4px}
-.picker-result{display:flex;align-items:center;gap:10px;text-align:left;width:100%;background:#203147}
-.picker-result.is-selected{border-color:#26b6a5;background:#194d3b}
-.picker-tick{font-size:18px;min-width:20px;color:#82efc7}
-.picker-info{display:flex;flex-direction:column;flex:1;min-width:0;gap:3px;overflow-wrap:anywhere}
-.picker-info .muted,.picker-state{font-size:12px}
-.picker-id{font-family:ui-monospace,monospace}
-.picker-footer{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
-.picker-footer .muted{margin-right:auto}
+.media-dialog{width:min(920px,calc(100% - 24px));max-height:88vh;padding:18px;background:#192b41;color:#e9f0f7;border:1px solid #49647e;border-radius:12px;overflow:auto}
+.media-dialog::backdrop{background:#0009}
+.media-dialog .head h2{margin:0}
+.media-results{max-height:48vh;min-height:100px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.media-info{flex:1;min-width:0;overflow-wrap:anywhere}
+.media-line{display:flex;align-items:center;gap:8px}
 
 .key-modes{display:flex;flex-direction:column;align-items:flex-start}
 .key-mode>strong{min-width:100px}
@@ -127,10 +117,12 @@ label{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;color:#ccd8e
 .light-test-state.is-on{color:#ffd094}
 .light-test-button{padding:5px 10px;min-width:58px}
 .light-test-result{font-size:11px;max-width:160px;overflow-wrap:anywhere}
-.picker-line{display:flex;align-items:center;gap:8px}
-.picker-line>.picker-result{flex:1;min-width:0}
-.picker-line>.light-test{flex:0 0 auto;max-width:170px}
-@media(max-width:600px){.picker-line{flex-wrap:wrap}.picker-line>.picker-result{flex-basis:100%}}
+.assignment-picker-action{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:200px}
+.assignment-picker-action .light-test-state,.assignment-picker-action .light-test-result{color:var(--dh-lib-ui-muted)}
+.assignment-picker-action .light-test-state.is-on,.assignment-picker-action .target-icon.is-on{color:var(--dh-lib-ui-warning)}
+.assignment-picker-action .light-test-button{color:var(--dh-lib-ui-text);background:var(--dh-lib-ui-surface);border-color:var(--dh-lib-ui-border)}
+.picker-preference{display:inline-flex;gap:4px;align-items:center;font-size:12px}
+.picker-preference select{padding:5px}
 
 .device-card{cursor:pointer}
 .device-card:focus-visible{outline:2px solid #82efc7;outline-offset:-2px}

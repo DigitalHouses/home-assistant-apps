@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DH Actions</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="dh-lib-ui.css">
 </head>
 <body>
   <header class="app-header">
@@ -25,6 +26,7 @@
       <button id="import" type="button">Загрузить</button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
       <button id="view-json" type="button">JSON</button>
+      <div class="picker-preference"><span>Entity Picker</span><select id="picker-language" aria-label="Entity Picker language"></select><select id="picker-theme" aria-label="Entity Picker theme"></select></div>
       <button id="toggle-log" type="button" aria-expanded="false">LOG</button>
     </div>
   </header>
@@ -45,7 +47,8 @@
     <textarea id="json-text" readonly spellcheck="false" aria-label="JSON привязок"></textarea>
     <div class="toolbar"><button id="json-copy" type="button">Копировать</button><small id="json-status" role="status"></small></div>
   </dialog>
-  <script src="entity_picker.js"></script>
+  <script src="dh-lib-ui.js"></script>
+  <script src="assignment_editor.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
