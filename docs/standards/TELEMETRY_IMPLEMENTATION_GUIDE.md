@@ -2,7 +2,7 @@
 
 Status: implementation guide.
 
-**Protocol 2 / Policy 3:** New HAOS Apps integrating DH Lib Telemetry use [Protocol v2](TELEMETRY_PROTOCOL_V2.md) and [Policy 3](PRODUCT_TELEMETRY_POLICY.md). The v1-specific rules below continue unchanged for existing v1 clients, including Linux Agents; they do not prescribe random IDs or deletion/reset for v2.
+**Protocol 2 / Policy 3:** HAOS Apps integrating DH Lib Telemetry 1.0.0 or later and Linux Agents migrating to DH Lib Telemetry 1.1.0 or later use [Protocol v2](TELEMETRY_PROTOCOL_V2.md) and [Policy 3](PRODUCT_TELEMETRY_POLICY.md). The v1-specific rules below remain unchanged for unmigrated v1 clients; they do not prescribe random IDs, deletion/reset, or activation changes for v2.
 Normative privacy and wire requirements are defined by:
 
 - [DigitalHouses Product Telemetry Policy](PRODUCT_TELEMETRY_POLICY.md)
@@ -10,6 +10,17 @@ Normative privacy and wire requirements are defined by:
 - [DigitalHouses Release Policy](RELEASE_POLICY.md)
 
 Use this document as the starting point in every product-specific implementation discussion.
+
+### Linux Agents: Protocol 2 / Policy 3 migration
+
+- Pin DH Lib Telemetry 1.1.0 or a tested compatible release by exact tag and commit; use its explicit `linux_machine_id` provider. No other identity source or hardware fingerprint.
+- Reuse the existing state file (for PVE: `/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json`), existing worker, canonical release verification and existing `[telemetry] enabled` setting. No extra processes, MQTT identity changes, or v2 reset/delete control.
+- Preserve current defaults and operator settings. Explain the new pseudonymous product-scoped identifier, version and migration fields in the existing documentation/consent flow. Obtain verifiable Policy 3 authorization before reporting; default-on, prior-policy acceptance and unattended upgrades do not constitute new acceptance. No silent opt-in, second switch or separate consent file.
+- Failed authorization, malformed or unavailable Machine ID, DNS/TLS/HTTP errors or a denied heartbeat must not stop or degrade previously working PVE/UPS safety or monitoring. Reuse the existing worker; retry after one hour on delivery/identity failure. After success, report every 24 hours.
+- Report only the exact v2 payload; transmit no raw Machine ID. Replace the existing identity file only on HTTP 204, preserving server-side history when the old token authenticates.
+- Test disabled/unaccepted and non-release builds, valid and invalid Machine ID, old-file migration with and without a valid token, failure isolation, and actual pilot acceptance before broader activation. The existing legal gate remains in force.
+
+The remaining sections describe the legacy v1 contract unless explicitly stated otherwise; the Policy 3 and v2 standards above take precedence for migrated products.
 
 ## 1. Current production architecture
 

@@ -1,6 +1,6 @@
 # DigitalHouses Telemetry Protocol v2
 
-Status: normative. Policy 3.0. HAOS Apps using DH Lib Telemetry 1.0.0 or compatible.
+Status: normative. Policy 3.0. HAOS Apps using DH Lib Telemetry 1.0.0 or compatible, and Linux Agents using DH Lib Telemetry 1.1.0 or compatible.
 
 `POST https://telemetry.digitalhouses.vip/v2/heartbeat`
 
@@ -17,7 +17,7 @@ Headers: Content-Type: application/json; Authorization: Bearer generated token (
 }
 ```
 
-generated_id is a product-scoped reproducible UUIDv8. file_id is UUIDv4, UUIDv8 or null. No extra fields. Product allowlist and semantic version validation are shared with v1.
+generated_id is a product-scoped reproducible UUIDv8. file_id is UUIDv4, UUIDv8 or null. No extra fields. Product allowlist and semantic version validation are shared with v1. The wire format is identical for Apps and Agents: no platform or raw Machine ID field. For Linux Agents the sole local source is /etc/machine-id, validated as nonzero 32 hexadecimal characters. No fallback or OS identity modification. The existing telemetry state file and authenticated v1 credentials are reused; MQTT identity is unchanged. Policy 3 authorization and canonical release gates apply before sending. Invalid or unavailable identity suspends telemetry, not the Agent runtime.
 
 The server authenticates the existing generated ID before touching any old record. If generated ID is absent, create it with the supplied generated token hash. If file_id differs, load the old record for the same product. Only a matching old token authorizes moving all its heartbeat rows to generated_id, retaining the earliest created_at and deleting the old installation record. If old ID is absent or old token invalid/missing, leave any old record untouched. If both records exist and both tokens match, merge under generated_id. All changes and current heartbeat commit together; no additional DB tables or alias records.
 

@@ -10,24 +10,27 @@ The registered products are defined by `digitalhouses-stats/digitalhouses_stats/
 
 | Client | Protocol | Policy |
 | --- | --- | --- |
-| Existing applications and Linux Agents | [v1](TELEMETRY_PROTOCOL_V1.md) | 1 or 2 |
-| HAOS Apps integrating DH Lib Telemetry | [v2](TELEMETRY_PROTOCOL_V2.md) | 3 |
+| Existing applications and Linux Agents not yet migrated | [v1](TELEMETRY_PROTOCOL_V1.md) | 1 or 2 |
+| HAOS Apps integrating DH Lib Telemetry 1.0.0 or later | [v2](TELEMETRY_PROTOCOL_V2.md) | 3 |
+| Linux Agents integrating DH Lib Telemetry 1.1.0 or later | [v2](TELEMETRY_PROTOCOL_V2.md) | 3 |
 
 Existing v1 clients, including Linux Agents, keep their existing behavior and credentials. Do not require a mass migration.
 
 ## Data and installation identity
 
-Protocol v2 sends only schema, telemetry_policy_version, product, version, generated_id and nullable file_id. The product-scoped UUIDv8 and token are independently derived from HAOS Supervisor Machine ID locally. The Machine ID is never transmitted. The identifier is reproducible and pseudonymous, not anonymous, and is not a hardware attestation. Different products use different identifiers.
+Protocol v2 sends only schema, telemetry_policy_version, product, version, generated_id and nullable file_id. The product-scoped UUIDv8 and token are independently derived locally from HAOS Supervisor Machine ID for Apps or solely from /etc/machine-id for Linux Agents. The derivation is the same product-scoped algorithm. Linux Agents must not create, modify, repair or substitute the OS identity; an invalid, missing or unreadable ID suspends only telemetry, with retry under the normal schedule. Existing MQTT instance IDs, topics and entity IDs are independent and must not change. The Machine ID is never transmitted. The identifier is reproducible and pseudonymous, not anonymous, and is not a hardware attestation. Different products use different identifiers.
 
 Only credential hashes are retained; credentials, IDs and raw requests must not be logged in the operational journal. Server receive time and the country derived from network metadata are stored. Source IP must not be retained in the telemetry database or controlled telemetry logging/analytics path. Do not transmit names, hostnames, HA UUIDs, serial numbers, IPs, device inventory, configuration or monitored values.
 
-The existing local identity file is reconciled only after HTTP 204. No MQTT identity, extra state file or reset operation. Reinstall on the same HAOS identity reproduces the ID; a changed Machine ID or cloned HAOS may affect identity continuity. Missing old credentials cannot recover history.
+The existing local identity file is reconciled only after HTTP 204. No MQTT identity, extra state file or reset operation. Reinstall of the product on the same OS identity reproduces the ID; OS reinstallation or cloning without regeneration may change or duplicate it. Missing old credentials cannot recover history.
 
 ## Participation and transparency
 
 Inform users about purpose, fields, reproducible identity, country/IP handling, frequency, retention, operator/controller and contact, rights and deletion handling. Obtain necessary consent or other lawful authorization before sending. HA Apps retain the existing single `telemetry_enabled` switch (fresh default false); explicit acceptance is required before activation under the supported product model, where lawful. New policy 3 terms must be disclosed and accepted before transmission. No hidden reporting or additional activation UI.
 
 Preserve existing agent configuration and policy 2 behavior: `[telemetry] enabled` defaults true for new installations, with operator disclosure; default-on is not proof of consent. Do not change protective PVE/UPS startup behavior without a safe migration. Existing policy-2 startup gate is unchanged: false stops activation without reporting, true enables supported runtime where lawful. Policy-1 releases retain legacy opt-in semantics.
+
+For a Linux Agent migrating to Policy 3, reuse its existing `[telemetry] enabled` setting and existing installer/configuration consent interaction. Preserve stored operator choices and product-specific defaults; never silently convert false to true or infer Policy 3 acceptance from an old setting, a generated default, or an automatic update. Disclose the new reproducible product identity and obtain explicit informed acceptance of Policy 3 (or documented applicable lawful authorization) before the first v2 transmission. Acceptance must be verifiable through the existing installation/configuration flow; no additional user-facing switch, reset or separate consent file. If authorization is absent or withdrawn, do not send telemetry. Never introduce an automatic upgrade/startup gate that stops previously working PVE/UPS monitoring or protection due to telemetry migration, unavailable identity, missing new acceptance or a reporting failure; preserve the existing safe runtime behavior. Any intentional change to product activation semantics requires a separate safe migration and applicable legal clearance.
 
 Withdrawal of consent where required stops future telemetry. The applicable legal basis, controller identity/contact, user rights, infrastructure jurisdiction and legality of conditioning activation on consent must be resolved before broad mandatory rollout. Do not represent this technical policy as legal clearance.
 
