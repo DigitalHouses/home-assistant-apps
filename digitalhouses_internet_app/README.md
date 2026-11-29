@@ -275,3 +275,13 @@ Internet App is a separate product with different MQTT identities. There is no a
 - [Report a bug or suggest a feature](https://github.com/DigitalHouses/home-assistant-apps/issues)
 
 This is an independent community project, not affiliated with Home Assistant or Ookla. Feedback on different ISPs, hardware and recovery setups is welcome.
+
+## Support
+
+DigitalHouses projects are developed independently and provided free of charge.
+
+[![Support DigitalHouses on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/digitalhouses)
+
+Support is optional. Public features remain available to everyone.
+
+[Support DigitalHouses on Ko-fi](https://ko-fi.com/digitalhouses)
