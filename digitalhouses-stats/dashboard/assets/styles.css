@@ -42,30 +42,25 @@ h1 { margin: 6px 0 3px; font-size: clamp(28px, 4vw, 44px); letter-spacing: -.04e
 }
 select { border: 1px solid #516277; background: #202b39; padding: 8px 10px; border-radius: 9px; color: #e9f0f7; }
 
-/* Two separate bars per UTC date: total registered and inactive. */
+/* One stacked bar per UTC date: inactive below active. */
 .chart-legend { display: flex; align-items: center; gap: 18px; margin: -2px 0 12px; color: #aebed1; font-size: 12px; flex-wrap: wrap; }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.legend-total { background: #699bd4; }
-.legend-inactive { background: #e0ae72; }
+.legend-active { background: #54b9a5; }
+.legend-inactive { background: #536477; }
 .chart-hint { margin-left: auto; color: #aebed1; }
 
 .chart { height: 265px; display: flex; align-items: stretch; gap: 12px; border-bottom: 1px solid #304154; padding-top: 22px; }
 .day-wrap { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; position: relative; outline-offset: 2px; }
 .bars { flex: 1; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
-.comparison-bars { gap: min(8px, 5%); }
-.comparison-column {
-  position: relative; width: min(38%, 65px);
-  min-height: 0; border-radius: 5px 5px 0 0;
-  transition: opacity .15s ease;
+.stacked-column {
+  width: min(85%, 24px); min-height: 0; display: flex; flex-direction: column-reverse;
+  border-radius: 2px 2px 0 0; overflow: hidden; transition: opacity .15s ease;
 }
-.total-column { background: #699bd4; }
-.inactive-column { background: #e0ae72; }
-.day-wrap:hover .comparison-column, .day-wrap:focus-visible .comparison-column { opacity: .75; }
-.bar-value {
-  position: absolute; bottom: calc(100% + 3px); left: 50%;
-  transform: translateX(-50%); font-weight: 700; font-size: 11px; color: #e9f0f7;
-}
+.stacked-segment { flex-shrink: 0; min-height: 0; }
+.active-segment { background: #54b9a5; }
+.inactive-segment { background: #536477; }
+.day-wrap:hover .stacked-column, .day-wrap:focus-visible .stacked-column { opacity: .75; }
 .day-label { height: 26px; padding-top: 8px; color: #aebed1; font-size: 11px; line-height: 1; white-space: nowrap; text-align: center; }
 .day-wrap[title] { cursor: help; }
 
@@ -211,3 +206,14 @@ th.distribution-country, td.distribution-country { text-align:left; }
 #protocol-v1-bar { background:#e0ae72; width:0; }
 #protocol-v2-bar { background:#50bba7; width:0; }
 .protocol-card .protocol-labels small { font-variant-numeric:tabular-nums; }
+
+
+/* Preserve panel dimensions; sparse date ticks and compact daily bars. */
+.chart.chart-stacked { position:relative; isolation:isolate; padding:10px 0 0 30px; gap:3px; border-bottom:0; }
+.chart-stacked .day-wrap { z-index:1; }
+.chart-stacked .day-label { position:relative; font-size:10px; flex:0 0 26px; }
+.chart-stacked .day-label:not(:empty) { display:flex; justify-content:center; }
+.history-axis { position:absolute; inset:10px 0 26px 30px; pointer-events:none; z-index:0; }
+.history-gridline { position:absolute; left:0; right:0; border-top:1px solid #304154; }
+.history-gridline span { position:absolute; right:calc(100% + 5px); top:0; transform:translateY(-50%); font-size:10px; color:#aebed1; font-variant-numeric:tabular-nums; }
+@media(max-width:560px) { .chart.chart-stacked { gap:1px; padding-left:26px; } .history-axis { left:26px; } }

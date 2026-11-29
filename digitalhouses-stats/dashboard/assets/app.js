@@ -304,11 +304,7 @@ function formatLastHeartbeat(value) {
 }
 
 function dayLabel(day) {
-  return new Date(day + "T00:00:00Z").toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-    timeZone: "UTC"
-  });
+  return day.slice(8, 10) + "." + day.slice(5, 7);
 }
 
 function renderChart(points) {
@@ -321,40 +317,57 @@ function renderChart(points) {
   }
 
   const maxTotal = Math.max(1, ...points.map((p) => Number(p.total_installations) || 0));
-  for (const point of points) {
-    const total = Number(point.total_installations) || 0;
-    const active = Math.min(total, Number(point.active_installations) || 0);
-    const inactive = Math.max(0, total - active);
+  const step = Math.max(1, Math.ceil(maxTotal / 4));
+  const ceiling = step * 4;
+  points.forEach((point, index) => {
+    const total = Math.max(0, Number(point.total_installations) || 0);
+    const active = Math.max(0, Math.min(total, Number(point.active_installations) || 0));
+    const inactive = total - active;
 
     const day = document.createElement("div");
     day.className = "day-wrap";
-    day.title = point.day + " · Total: " + total + " · Inactive: " + inactive;
+    day.title = point.day + " · Known: " + total + " · Active 7d: " + active + " · Inactive: " + inactive;
     day.setAttribute("aria-label", day.title);
     day.setAttribute("tabindex", "0");
 
     const bars = document.createElement("div");
-    bars.className = "bars comparison-bars";
-
-    for (const [kind, count] of [["total", total], ["inactive", inactive]]) {
-      const column = document.createElement("div");
-      column.className = "comparison-column " + kind + "-column";
-      column.style.height = (count / maxTotal * 100) + "%";
-
-      const value = document.createElement("span");
-      value.className = "bar-value";
-      value.textContent = String(count);
-      column.appendChild(value);
-      bars.appendChild(column);
+    bars.className = "bars";
+    const column = document.createElement("div");
+    column.className = "stacked-column";
+    column.style.height = (total / ceiling * 100) + "%";
+    // Flex column-reverse places inactive at the baseline and active above it.
+    for (const [kind, count] of [["inactive", inactive], ["active", active]]) {
+      const segment = document.createElement("div");
+      segment.className = "stacked-segment " + kind + "-segment";
+      segment.style.height = (total ? count / total * 100 : 0) + "%";
+      column.appendChild(segment);
     }
-
+    bars.appendChild(column);
     day.appendChild(bars);
 
     const label = document.createElement("span");
     label.className = "day-label";
-    label.textContent = dayLabel(point.day);
+    if (index === 0 || index === points.length - 1 ||
+        (index % 7 === 0 && points.length - 1 - index >= 4)) {
+      label.textContent = dayLabel(point.day);
+    }
     day.appendChild(label);
     chart.appendChild(day);
+  });
+
+  const axis = document.createElement("div");
+  axis.className = "history-axis";
+  axis.setAttribute("aria-hidden", "true");
+  for (let i = 0; i <= 4; i++) {
+    const line = document.createElement("div");
+    line.className = "history-gridline";
+    line.style.bottom = (i * 25) + "%";
+    const tick = document.createElement("span");
+    tick.textContent = String(i * step);
+    line.appendChild(tick);
+    axis.appendChild(line);
   }
+  chart.appendChild(axis);
 }
 
 // Manual and event-driven refresh share one queue. A batch received during
@@ -421,7 +434,7 @@ async function loadData() {
       getJson(scopedPath("/api/summary", scope)),
       getJson(scopedPath("/api/versions", scope)),
       getJson(scopedPath("/api/countries", scope)),
-      getJson(scopedPath("/api/installation-history?days=7", scope))
+      getJson(scopedPath("/api/installation-history?days=30", scope))
     ]);
 
     // Do not display a stale scope if the selection changed during a request.
