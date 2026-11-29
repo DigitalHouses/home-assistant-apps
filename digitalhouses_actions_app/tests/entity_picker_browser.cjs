@@ -11,14 +11,17 @@ const targets=[
   {entity_id:"cover.unsupported",name:"Unsupported",state:"open",operations:[]},
   {entity_id:"binary_sensor.window",name:"Window",state:"off"}
 ];
-let posts=[], unexpected=[];
+let posts=[], unexpected=[], phase="idle";
 const server=http.createServer((req,res)=>{
   const name=new URL(req.url,"http://localhost").pathname;
   if(name==="/api/state"||name==="/api/log"||name==="/api/test-light"){
     res.setHeader("Content-Type","application/json");
-    if(name==="/api/state")return res.end(JSON.stringify({version:"0.3.16",targets,devices:[],scan:{state:"idle"},revision:"test"}));
-    if(name==="/api/log")return res.end(JSON.stringify({rows:[],states:{},cursor:0,generation:"test",limit:500,timezone:"Asia/Almaty"}));
-    let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{posts.push(JSON.parse(body));res.end('{"id":1}')});return;
+    if(name==="/api/state")return res.end(JSON.stringify({version:"0.3.17",targets,devices:[],scan:{state:"idle"},revision:"test"}));
+    if(name==="/api/log"){
+      const status=phase==="confirmed"?"confirmed":"sent";
+      return res.end(JSON.stringify({rows:phase==="idle"?[]:[{id:1,action:"TEST",at:new Date().toISOString(),targets:{"light.rgb":{status,before:"on",desired:"off",observed:phase==="confirmed"?"off":undefined}}}],states:phase==="confirmed"?{"light.rgb":"off"}:{},cursor:phase==="idle"?0:1,generation:"test",limit:500,timezone:"Asia/Almaty"}));
+    }
+    let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{posts.push(JSON.parse(body));phase='sent';res.end('{"id":1}')});return;
   }
   const file=path.join(web,name==="/"?"/index.html":name);
   if(!file.startsWith(web+"/")||!fs.existsSync(file)){unexpected.push(name);res.writeHead(404);return res.end()}
@@ -59,8 +62,22 @@ const dialog=".dh-lib-ui-entity-picker", row=id=>dialog+' [data-dh-lib-ui-entity
     assert.equal(await page.$eval(dialog,x=>getComputedStyle(x).backgroundColor),"rgb(255, 255, 255)");
     await page.$eval(search,x=>{x.value="";x.dispatchEvent(new Event("input"))});
     await page.click(row("switch.relay"));assert.equal(await page.$eval(row("switch.relay"),x=>x.getAttribute("aria-pressed")),"true");
-    await page.click(dialog+' [data-test-entity="light.rgb"] button');
+    const testSelector=dialog+' [data-test-entity="light.rgb"] button';
+    const geometry=()=>page.$eval(row("light.rgb"),x=>{
+      const line=x.parentElement,b=line.querySelector(".light-test-button"),r=line.getBoundingClientRect(),q=b.getBoundingClientRect();
+      return [r.width,r.height,q.x-r.x,q.y-r.y,q.width,q.height];
+    });
+    const before=await geometry();
+    assert.equal(await page.$eval(row("light.rgb")+" .dh-lib-ui-picker-state",x=>getComputedStyle(x).display),"none");
+    await page.click(testSelector);
     await page.waitForFunction(()=>document.querySelector('.dh-lib-ui-entity-picker [data-test-entity="light.rgb"] button')?.disabled);
+    assert.equal(await page.$eval(testSelector,x=>x.textContent),"Test");
+    assert.deepEqual(await geometry(),before);
+    phase="confirmed";await page.evaluate(()=>pollLog());
+    await page.waitForFunction(()=>document.querySelector('.dh-lib-ui-entity-picker [data-test-entity="light.rgb"] .light-test-state')?.textContent==="OFF");
+    assert.equal(await page.$eval(testSelector,x=>x.disabled),false);
+    assert.equal(await page.$eval(dialog+' [data-test-entity="light.rgb"] .light-test-result',x=>x.textContent),"✓✓");
+    assert.deepEqual(await geometry(),before);
     assert.equal(await page.$eval(row("light.rgb"),x=>x.getAttribute("aria-pressed")),"true");
     assert.deepEqual(posts,[{entity_id:"light.rgb"}]);assert.equal(await page.evaluate(()=>window.result),null);
     await page.keyboard.press("Escape");assert.equal(await page.$(dialog),null);assert.equal(await page.evaluate(()=>window.result),null);
@@ -74,7 +91,7 @@ const dialog=".dh-lib-ui-entity-picker", row=id=>dialog+' [data-dh-lib-ui-entity
     await page.reload();await page.waitForFunction(()=>model?.targets.length===6);
     assert.equal(await page.$eval("#picker-language",x=>x.value),"en");assert.equal(await page.$eval("#picker-theme",x=>x.value),"auto");
     assert.deepEqual(errors,[]);assert.deepEqual(unexpected.filter(x=>x!=="/favicon.ico"),[]);assert.equal(posts.length,1);
-    console.log("PASS: Actions actual Picker: filters, selection, missing/unavailable, draft merge, cancel, Test, RU/EN, Light/Dark/Auto, persistence, no additional API calls");
+    console.log("PASS: Actions actual Picker: filters, selection, missing/unavailable, draft merge, cancel, Test, RU/EN, Light/Dark/Auto, persistence, stable Test geometry and live state, no additional API calls");
   }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
 

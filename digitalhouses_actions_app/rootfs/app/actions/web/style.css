@@ -117,7 +117,13 @@ label{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;color:#ccd8e
 .light-test-state.is-on{color:#ffd094}
 .light-test-button{padding:5px 10px;min-width:58px}
 .light-test-result{font-size:11px;max-width:160px;overflow-wrap:anywhere}
-.assignment-picker-action{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:200px}
+/* The shared picker snapshot is static; Actions owns the live state for
+   testable light rows. Reserve every action slot to avoid row reflow. */
+.dh-lib-ui-picker-line:has(.assignment-picker-action .light-test) .dh-lib-ui-picker-state{display:none}
+.assignment-picker-action{display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:nowrap}
+.assignment-picker-action .light-test{display:grid;grid-template-columns:30px 64px 24px;align-items:center;gap:6px;flex-wrap:nowrap}
+.assignment-picker-action .light-test-button{width:64px;white-space:nowrap}
+.assignment-picker-action .light-test-result{width:24px;text-align:center;white-space:nowrap;overflow:hidden}
 .assignment-picker-action .light-test-state,.assignment-picker-action .light-test-result{color:var(--dh-lib-ui-muted)}
 .assignment-picker-action .light-test-state.is-on,.assignment-picker-action .target-icon.is-on{color:var(--dh-lib-ui-warning)}
 .assignment-picker-action .light-test-button{color:var(--dh-lib-ui-text);background:var(--dh-lib-ui-surface);border-color:var(--dh-lib-ui-border)}

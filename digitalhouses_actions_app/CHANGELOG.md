@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.3.17
+
+- Keep Entity Picker light Test controls stable during pending/confirmed/error transitions. Show only the live light state; reserve the status slot and expose details via tooltip. Keep DH Lib UI 0.2.0 and the existing test command and validation unchanged.
+
 ## 0.3.16
 
 - Adopt pinned DH Lib UI 0.2.0 Entity Picker for key, window guard, schedule and presence assignments. Preserve existing selection limits, eligibility, draft-only selection, assignment parameters and explicit light Test. Add shared RU/EN and Light/Dark/Auto controls for the picker; no new API requests or runtime changes.
