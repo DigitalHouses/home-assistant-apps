@@ -5,6 +5,7 @@
   color: #e9f0f7;
 }
 * { box-sizing: border-box; }
+html { scrollbar-gutter: stable; }
 body { margin: 0; background: #111b29; }
 button, select { font: inherit; }
 .page { width: min(1460px, calc(100% - 40px)); margin: 0 auto; padding: 34px 0 28px; }
@@ -12,7 +13,7 @@ button, select { font: inherit; }
 .eyebrow { font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: #aebed1; }
 h1 { margin: 6px 0 3px; font-size: clamp(28px, 4vw, 44px); letter-spacing: -.04em; }
 .topbar p, .panel-head p { margin: 0; color: #aebed1; font-size: 14px; }
-.status { display: flex; align-items: center; gap: 8px; background: #202b39; border: 1px solid #304154; border-radius: 999px; padding: 9px 13px; font-size: 13px; font-weight: 700; }
+.status { display: flex; align-items: center; justify-content: center; flex: 0 0 128px; width: 128px; white-space: nowrap; gap: 8px; background: #202b39; border: 1px solid #304154; border-radius: 999px; padding: 9px 13px; font-size: 13px; font-weight: 700; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #aebed1; }
 .dot.ok { background: #82efc7; }
 .dot.error { background: #ff9494; }

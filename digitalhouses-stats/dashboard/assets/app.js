@@ -411,7 +411,8 @@ async function load() {
 }
 
 async function loadData() {
-  setStatus(true, "Loading");
+  // Connection status is not a loading indicator. Keep the last known
+  // connectivity state while fetching new data, including scope switches.
   $("refresh").disabled = true;
 
   const scope = statsScope;
