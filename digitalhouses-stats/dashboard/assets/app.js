@@ -138,19 +138,20 @@ function updateTimezone(data) {
 }
 const countryPalette = ["#699bd4", "#50bba7", "#e0ae72", "#a58bd4", "#d67f91", "#80c6e1", "#9ebc76", "#a0a8bd", "#7889a0"];
 
-function renderCountryChart(rows) {
-  const entries = rows.map(r => ({name: countryName(r.country), count: Math.max(0, Number(r.observed_installations) || 0)}))
-    .filter(r => r.count > 0).sort((a,b) => b.count-a.count || a.name.localeCompare(b.name));
+const productPalette = [...countryPalette, "#c58d64", "#83a5e6", "#ca90c7"];
+
+function renderDonut(entries, {donutId, legendId, totalId, palette, limit, emptyLabel}) {
+  entries = entries.filter(r => r.count > 0).sort((a,b) => b.count-a.count || a.name.localeCompare(b.name));
   const total = entries.reduce((sum,r) => sum+r.count, 0);
-  const visible = entries.slice(0,8);
-  if (entries.length > 8) visible.push({name:"Other", count:entries.slice(8).reduce((sum,r)=>sum+r.count,0)});
-  const donut = $("country-donut"), legend = $("country-legend");
-  $("donut-total").textContent = total;
+  const visible = entries.slice(0,limit);
+  if (entries.length > limit) visible.push({name:"Other", count:entries.slice(limit).reduce((sum,r)=>sum+r.count,0)});
+  const donut = $(donutId), legend = $(legendId);
+  $(totalId).textContent = total;
   legend.replaceChildren();
   let start = 0;
   const stops = visible.map((r,i) => {
     const end = start + r.count / total * 100;
-    const color = countryPalette[i];
+    const color = palette[i] || "hsl(" + ((i * 137.508) % 360) + " 55% 65%)";
     const stop = color + " " + start + "% " + end + "%";
     start = end;
     const line = document.createElement("div");
@@ -169,8 +170,32 @@ function renderCountryChart(rows) {
     return stop;
   });
   donut.style.background = stops.length ? "conic-gradient(" + stops.join(",") + ")" : "var(--border)";
-  donut.setAttribute("aria-label", total ? visible.map(r=>r.name+": "+r.count+" installations").join("; ") : "No country data");
+  donut.setAttribute("aria-label", total ? visible.map(r=>r.name+": "+r.count+" installations").join("; ") : emptyLabel);
   if (!total) legend.textContent = "No data";
+}
+
+function renderCountryChart(rows) {
+  renderDonut(rows.map(r => ({name:countryName(r.country), count:Math.max(0,Number(r.observed_installations)||0)})), {
+    donutId:"country-donut", legendId:"country-legend", totalId:"donut-total",
+    palette:countryPalette, limit:8, emptyLabel:"No country data"
+  });
+}
+
+function renderProductChart(versions) {
+  const products = new Map();
+  // Each installation belongs to exactly one latest version within its product.
+  for (const r of versions) {
+    const key = r.product || r.name;
+    const count = Math.max(0,Number(r.observed_installations)||0);
+    if (!count) continue;
+    if (!products.has(key)) products.set(key,{name:r.name || r.product,count:0});
+    products.get(key).count += count;
+  }
+  $("product-count").textContent = products.size;
+  renderDonut(Array.from(products.values()), {
+    donutId:"product-donut", legendId:"product-legend", totalId:"product-donut-total",
+    palette:productPalette, limit:Infinity, emptyLabel:"No product data"
+  });
 }
 
 function renderCountries(rows) {
@@ -364,6 +389,7 @@ async function loadData() {
     renderDistribution();
 
     renderCountries(countries);
+    renderProductChart(versions);
     renderCountryChart(countries);
 
     renderChart(history);

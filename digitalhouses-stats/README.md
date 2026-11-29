@@ -163,3 +163,7 @@ Version mode and numeric columns retain their previous layout.
 ### Per-product country totals (0.4.14)
 
 Country mode shows a bold product subtotal row (Known and 7d) followed by its country breakdown. Subtotals are derived from the displayed country rows and update with live data. Version mode, API and database remain unchanged.
+
+### Installations by product chart (0.4.15)
+
+Adds a donut chart for every observed App and Agent, aggregating the existing latest-version installation counts. The history panel is wider than the two equal donut panels on desktop; narrower screens reflow the charts. Product counts, shares and total refresh with existing data. No API or database changes.
