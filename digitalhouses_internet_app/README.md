@@ -27,6 +27,7 @@ The [original DigitalHouses Speedtest project](https://community.home-assistant.
 | Traffic | Optional router counters, current transfer rates and WAN status; monthly traffic history. |
 | Reliability | Current-month outage history, duration and availability; the last 20 successful speed tests. |
 | Recovery | Optional automatic ONT or router reboot using existing Home Assistant buttons or switches. |
+| Events & Automations | Nine structured Home Assistant events with ready-made English and Russian notification packages and customizable actions. |
 
 A failed Speedtest is not an internet outage. Failed tests preserve the last successful measurement and its timestamp and do not send technical error notifications. Measurements represent the last successful test, not necessarily current speed.
 
@@ -42,6 +43,62 @@ A failed Speedtest is not an internet outage. Failed tests preserve the last suc
 The view combines live reachability, recent measurements, monthly availability, traffic and recovery controls. MQTT Discovery creates monitoring entities automatically. You can use them in your own dashboards and automations.
 
 Install Mushroom and Button Card (5.0 or newer) through HACS to use the supplied dashboard. Import one language as a view under `views:` in your dashboard YAML. The view has the same path and entities in both languages.
+
+## Events, notifications & automations
+
+**Internet App detects incidents and meaningful changes; Home Assistant decides how to respond.** In addition to monitoring entities, the app publishes structured MQTT events through the Home Assistant event entity `event.dh_internet_app_event`. You can react to an event directly instead of building templates to detect outages, calculate their duration or compare speed measurements against thresholds.
+
+### Nine ready-to-use events
+
+The supplied notification packages handle all nine events using Home Assistant's event triggers.
+
+| Event type | Notification | Information included in the notification |
+| --- | --- | --- |
+| `connection_lost` | 🌐⚠️ Internet unavailable | Router reachability and failed check count |
+| `connection_restored` | 🌐✅ Internet restored | Outage duration |
+| `recovery_action` | 🔄 Internet recovery | ONT or router, cycle number, action and target entity |
+| `recovery_stopped` | ⏹️ Internet recovery stopped | Reason for stopping |
+| `recovery_exhausted` | 🌐⚠️ Recovery attempts exhausted | Completed cycles and cooldown duration |
+| `recovery_error` | 🌐❌ Recovery error | Error details |
+| `performance_problem_started` | 📉⚠️ Internet performance problem | Problem reasons, measured speeds and ping, configured thresholds |
+| `performance_problem_updated` | 📉⚠️ Internet performance changed | Previous and current problem reasons, measured speeds and ping |
+| `performance_problem_recovered` | 📈✅ Internet performance restored | Resolved problem reasons, measured speeds and ping |
+
+Performance events describe changes in the detected problem, not every Speedtest measurement. A technical Speedtest failure is logged, not treated as an outage or a user notification event.
+
+### Ready-made notification packages
+
+Choose **one** of the supplied Home Assistant YAML packages:
+
+- [English notifications](packages/locales/en/dh_internet_app_notification_local_package.yaml)
+- [Russian notifications](packages/locales/ru/dh_internet_app_notification_local_package.yaml)
+
+Both packages contain a complete automation with all nine event triggers, matching action branches and localized notification templates. By default, they use `persistent_notification.create` to display messages in Home Assistant. No Telegram bot or separate notification app is required.
+
+For example, the English package can produce the following messages (illustrative values):
+
+> 🌐⚠️ **Internet unavailable**  
+> Internet connectivity is unavailable. Router reachable: yes. Failed checks: 3.
+>
+> 🌐✅ **Internet restored**  
+> Connectivity restored after 04:32.
+>
+> 📉⚠️ **Internet performance problem**  
+> Problems: low download. Download 18 Mbit/s (minimum 50) · Upload 95 Mbit/s (minimum 20) · Ping 12 ms (maximum 50).
+
+To install manually, enable Home Assistant packages if necessary, place the selected YAML in your configured packages directory, check the configuration and restart Home Assistant. If DH Sync already installs the Russian notification package, do not add another copy.
+
+### Make the events work for your home
+
+The included automation uses this flow:
+
+`Internet App → MQTT event → Home Assistant event trigger → matching action`
+
+Keep the event triggers and message templates, and adapt the final action to your own notification service (for example, Telegram or Home Assistant Companion App notifications). You can also add independent automations for any event: pause internet-dependent tasks when connectivity is lost, resume them when it returns, or log recovery actions.
+
+Detection and incident calculations remain inside Internet App. Notification language, delivery and additional actions remain under your control in Home Assistant. Remote notification delivery depends on the availability of the relevant network and service.
+
+See [Events and notifications](DOCS.md#events-and-notifications) for the technical event contract.
 
 ## How automatic recovery works
 
