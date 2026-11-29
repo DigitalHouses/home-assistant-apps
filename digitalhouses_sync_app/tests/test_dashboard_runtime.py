@@ -106,6 +106,29 @@ class DeclarativeDashboardTests(unittest.TestCase):
         removed = self.publisher.sync([panel(title="New title", refs=[])], source())
         self.assertEqual([r["status"] for r in removed["resources"]], ["Removed", "Current"])
 
+    def test_journal_identifies_real_file_and_each_target_dashboard(self):
+        from event_journal import EventJournal
+        journal = EventJournal(Path(self.tmp.name) / "journal.db")
+        self.addCleanup(journal.backend.close)
+        self.publisher.journal = journal
+        src = source()
+        src[("pve", "proxmox")]["source"] = "digitalhouses_pve_agent/dashboards/ru/10_pve_proxmox.yaml"
+        panels = [panel(), panel("dh-home", title="DH Home")]
+        self.publisher.sync(panels, src)
+        self.publisher.sync(panels, src)
+        rows = [r for r in journal.backend.snapshot()["rows"] if r["code"] == "view_updated"]
+        self.assertEqual(len(rows), 2)
+        for row, slug, title in zip(rows, ("dh-system", "dh-home"), ("DH System", "DH Home")):
+            params = row["params"]
+            self.assertEqual(params["source_path"], src[("pve", "proxmox")]["source"])
+            self.assertEqual(params["dashboard"], slug)
+            self.assertEqual(params["view_path"], "proxmox")
+            for lang in ("en", "ru"):
+                msg = journal.backend.message(row, lang)
+                self.assertIn("10_pve_proxmox.yaml", msg)
+                self.assertIn(title, msg)
+                self.assertIn(slug + "/proxmox", msg)
+
     def test_failed_save_does_not_count_view_as_updated(self):
         self.publisher.sync([panel()], source())
         self.ws.fail_save = True
