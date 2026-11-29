@@ -54,8 +54,8 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   run("assets/app.js");run("toast.js");run("assets/toast-init.js");
   await flush();assert.equal(get("known").textContent,50);assert.equal(get("timezone").textContent,"Europe/Berlin");assert.match(get("last-heartbeat-exact").textContent,/14:00:00/);assert.equal(intervals.length,2);
   assert.equal(get("heartbeats-today").textContent,12);
-  assert.equal(get("protocol-v1-percent").textContent,"v1 80%");
-  assert.equal(get("protocol-v2-percent").textContent,"v2 20%");
+  assert.equal(get("protocol-v1-percent").textContent,"v1 (80%)");
+  assert.equal(get("protocol-v2-percent").textContent,"v2 (20%)");
   assert.equal(get("protocol-v1-count").textContent,"40");
   assert.equal(get("protocol-v2-count").textContent,"10");
   assert.equal(get("protocol-v1-bar").style.width,"80%");
@@ -147,7 +147,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("known").textContent,1);
   assert.equal(get("heartbeats").textContent,7);
   assert.equal(get("heartbeats-today").textContent,2);
-  assert.equal(get("protocol-v2-percent").textContent,"v2 100%");
+  assert.equal(get("protocol-v2-percent").textContent,"v2 (100%)");
   assert.equal(get("product-donut-total").textContent,1);
   assert.equal(get("donut-total").textContent,1);
   assert.match(get("versions").rows[0],/System Globals/);
@@ -187,7 +187,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("protocol-v1-percent").textContent,"v1 —");
   assert.equal(get("protocol-v2-bar").style.width,"0%");
   vm.runInContext('renderProtocol({protocol_v1:0,protocol_v2:3})',context);
-  assert.equal(get("protocol-v2-percent").textContent,"v2 100%");
+  assert.equal(get("protocol-v2-percent").textContent,"v2 (100%)");
   vm.runInContext(`
     distributionVersions = [{product:"a",name:"App A",version:"1.0.0"},{product:"b",name:"App B",version:"2.0.0"}];
     distributionCountries = [
@@ -238,9 +238,19 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(bar.children[0].style.height,"25%");
   assert.equal(bar.children[1].className,"stacked-segment active-segment");
   assert.equal(bar.children[1].style.height,"75%");
+  const values=days[29].children[0].children.slice(1);
+  assert.deepEqual(values.map(v=>v.textContent),["15","45"]);
+  assert.equal(values[0].className,"stacked-value inactive-value");
+  assert.equal(values[0].style.bottom,"calc(25% + 2px)");
+  assert.equal(values[1].className,"stacked-value active-value");
+  assert.equal(values[1].style.bottom,"max(calc(100% + 2px), calc(25% + 13px))");
+  assert.equal(days[0].children[0].children.length,1);
   assert.match(days[29].title,/Known: 60.*Active 7d: 45.*Inactive: 15/);
   assert.deepEqual(days.map(d=>d.children[1].textContent).filter(Boolean),["01.11","08.11","15.11","22.11","30.11"]);
   assert.equal(get("chart").children[30].children[4].children[0].textContent,"60");
+  vm.runInContext('renderChart([{day:"2026-11-29",total_installations:1,active_installations:0},{day:"2026-11-30",total_installations:1,active_installations:1}])',context);
+  assert.deepEqual(get("chart").children[0].children[0].children.slice(1).map(v=>v.textContent),["1","0"]);
+  assert.deepEqual(get("chart").children[1].children[0].children.slice(1).map(v=>v.textContent),["0","1"]);
   vm.runInContext("renderChart([])",context);
   assert.equal(get("chart").textContent,"No data");
   vm.runInContext('distributionVersions=[]; distributionCountries=[]; renderDistribution()',context);
