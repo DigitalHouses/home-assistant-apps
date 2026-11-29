@@ -8,8 +8,6 @@ cards:
     triggers_update:
       - sensor.dh_system_globals_app_card
       - sensor.dh_system_globals_app_version
-      - sensor.dh_system_globals_app_latest_version
-      - binary_sensor.dh_system_globals_app_update_available
       - binary_sensor.dh_system_globals_app_system_ready
       - update.digitalhouses_system_globals_app_update
     update_timer: |
@@ -27,7 +25,7 @@ cards:
         const s = states['sensor.dh_system_globals_app_card']?.state;
         const ready = states['binary_sensor.dh_system_globals_app_system_ready']?.state;
         const upgrade =
-          states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on';
+          states['update.digitalhouses_system_globals_app_update']?.state === 'on';
         const updating =
           states['update.digitalhouses_system_globals_app_update']?.attributes?.in_progress === true;
 
@@ -42,9 +40,9 @@ cards:
     name: |
       [[[
         const installed = states['sensor.dh_system_globals_app_version']?.state;
-        const latest = states['sensor.dh_system_globals_app_latest_version']?.state;
+        const latest = states['update.digitalhouses_system_globals_app_update']?.attributes?.latest_version;
         const available =
-          states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on';
+          states['update.digitalhouses_system_globals_app_update']?.state === 'on';
         const valid = (v) =>
           typeof v === 'string'
           && !['unknown', 'unavailable', 'none', ''].includes(v);
@@ -99,8 +97,7 @@ cards:
         const a = item.attributes || {};
         const operation = a.operation;
         const names = {
-          refresh: 'Обновление данных',
-          check: 'Проверка версии'
+          refresh: 'Обновление данных'
         };
 
         if (item.state === 'running') {
@@ -123,21 +120,11 @@ cards:
         }
 
         if (item.state === 'success') {
-          let message = operation === 'refresh'
-            ? 'Данные обновлены'
-            : operation === 'check'
-              ? (
-                  states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on'
-                    ? 'Доступна новая версия'
-                    : states['binary_sensor.dh_system_globals_app_update_available']?.state === 'off'
-                      ? 'Версия актуальна'
-                      : 'Проверка завершена'
-                )
-              : 'Готово';
+          const message = operation === 'refresh' ? 'Данные обновлены' : 'Готово';
           return message + ' · ' + duration(a.duration_seconds);
         }
 
-        if (states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on') {
+        if (states['update.digitalhouses_system_globals_app_update']?.state === 'on') {
           return 'Доступна новая версия';
         }
         if (ready === 'off') return 'Gate закрыт';
@@ -162,7 +149,7 @@ cards:
               const s = states['sensor.dh_system_globals_app_card']?.state;
               const ready = states['binary_sensor.dh_system_globals_app_system_ready']?.state;
               const upgrade =
-                states['binary_sensor.dh_system_globals_app_update_available']?.state === 'on';
+                states['update.digitalhouses_system_globals_app_update']?.state === 'on';
               const updating =
                 states['update.digitalhouses_system_globals_app_update']?.attributes?.in_progress === true;
 
@@ -202,15 +189,6 @@ cards:
           perform_action: button.press
           target:
             entity_id: button.dh_system_globals_app_refresh
-
-      - type: template
-        icon: mdi:cloud-search
-        content: Версия
-        tap_action:
-          action: perform-action
-          perform_action: button.press
-          target:
-            entity_id: button.dh_system_globals_app_check_updates
 
       - type: conditional
         conditions:

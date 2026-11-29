@@ -34,11 +34,6 @@ def main():
                 elif topic=="DigitalHouses/digitalhouses_system_globals_app/profiles/set":
                     for mode,patch in payload.items():
                         state["profiles"][mode].update(patch)
-                elif topic=="internal/check_version":
-                    assert payload=={"confirm":True}
-                    management.update(release_error=None,supervisor_error=None,latest_version="0.1.12",supervisor_latest_version="0.1.11",
-                        update_available=True,install_available=True,app_slug="test_digitalhouses_system_globals_app",
-                        checked_at="2026-11-29T10:00:00+00:00",operation="idle")
                 elif topic=="internal/restart":
                     assert payload=={"confirm":True}
                     management.update(operation="restart_requested")
@@ -46,7 +41,7 @@ def main():
                     raise AssertionError(topic)
                 return self.view()
             def view(self):
-                return {"state":state,"version":"0.1.10","latest_version":management.get("latest_version"),"app_management":management,"card":{"state":"idle"},"zigbee_bridges":{},"lifecycle":{},**facts}
+                return {"state":state,"version":"0.1.10","app_management":management,"card":{"state":"idle"},"zigbee_bridges":{},"lifecycle":{},**facts}
         server=serve(Service(journal),host="127.0.0.1",port=int(sys.argv[1]) if len(sys.argv)>1 else 0,allowed={"127.0.0.1"})
         print(server.server_address[1],flush=True)
         try:
@@ -57,12 +52,6 @@ def main():
                     journal.info("night_mode_on",notify=True)
                 elif cmd=="offline":
                     facts.update(mqtt_connected=False,gates={"ha_ready":False,"mqtt_ready":False},diagnostics={"ha_ready":{"reason":"awaiting_probe"},"mqtt_ready":{"reason":"disconnected"}},telemetry_status="warning")
-                elif cmd=="management_wait":
-                    management.update(latest_version="0.1.12",supervisor_latest_version="0.1.10",update_available=True,install_available=False,app_slug="test_digitalhouses_system_globals_app",release_error=None,supervisor_error=None)
-                elif cmd=="management_github_error":
-                    management.update(latest_version=None,supervisor_latest_version="0.1.11",update_available=None,install_available=True,release_error="release_check_failed",supervisor_error=None)
-                elif cmd=="management_supervisor_error":
-                    management.update(latest_version="0.1.12",supervisor_latest_version=None,update_available=True,install_available=None,release_error=None,supervisor_error="supervisor_check_failed")
                 elif cmd=="append":
                     journal.success("gate_ready",gate="NEW-ROW")
                 elif cmd=="fail":

@@ -17,7 +17,7 @@ GATE_EVENT = "DigitalHouses/Global/system_ready/event"
 LIFECYCLE_EVENT = PRODUCT + "/lifecycle/event"
 CTRL = PRODUCT + "/control/"
 FIELD = PRODUCT + "/entity/"
-OPS = ("refresh", "check_updates")
+OPS = ("refresh",)
 GATES = ("mqtt_ready", "ha_ready", "zigbee_ready", "system_ready")
 NUMBERS = {
     "brightness": (0, 100, 1, "%"), "volume": (0, 100, 1, "%"),
@@ -68,13 +68,11 @@ def discovery(version):
     add("ha_probe","sensor","HA MQTT probe",state_topic=PROBE,entity_category="diagnostic",enabled_by_default=True)
     add("version","sensor","Версия",state_topic=state_topic("version"),entity_category="diagnostic")
     add("started_at","sensor","Запуск App",state_topic=state_topic("started_at"),device_class="timestamp",entity_category="diagnostic")
-    add("latest_version","sensor","Последняя версия",state_topic=state_topic("latest_version"),entity_category="diagnostic")
-    add("update_available","binary_sensor","Доступна новая версия",state_topic=state_topic("update_available"),payload_on="on",payload_off="off",entity_category="diagnostic")
-    for key,label in (("card","Состояние приложения"),("refresh_state","Состояние обновления"),("check_state","Проверка версии")):
+    for key,label in (("card","Состояние приложения"),("refresh_state","Состояние обновления")):
         add(key,"sensor",label,state_topic=state_topic(key),value_template="{{ value_json.state }}",json_attributes_topic=state_topic(key),entity_category="diagnostic")
     add("last_refresh","sensor","Последнее обновление данных",state_topic=state_topic("last_refresh"),device_class="timestamp",entity_category="diagnostic")
     for op in OPS:
-        add(op,"button",{"refresh":"Обновить","check_updates":"Версия"}[op],command_topic=CTRL+op,payload_press="PRESS",qos=1,retain=False,entity_category="diagnostic")
+        add(op,"button","Обновить",command_topic=CTRL+op,payload_press="PRESS",qos=1,retain=False,entity_category="diagnostic")
     add("night_mode_event","event","Режим День/Ночь",state_topic=GLOBAL+"/event",event_types=["night_mode_on","night_mode_off"])
     add("gate_event","event","Готовность системы",state_topic=GATE_EVENT,event_types=[k+"_"+v for k in GATES for v in ("on","off")])
     add("ha_lifecycle","event","Жизненный цикл HA",state_topic=LIFECYCLE_EVENT,event_types=["ha_started","ha_stopping","ha_stopped","ha_connection_lost","ha_connection_restored"])
@@ -104,6 +102,8 @@ def rgb_text(value):
 
 
 RETIRED_ENTITIES = (
+    ("latest_version","sensor"), ("update_available","binary_sensor"),
+    ("check_state","sensor"), ("check_updates","button"),
     ("day_color","text"), ("night_color","text"), ("active_color_mode","sensor"),
     ("day_display_brightness","number"), ("night_display_brightness","number"),
     ("day_indicator_brightness","number"), ("night_indicator_brightness","number"),

@@ -17,32 +17,20 @@ def _stable(value):
         return None
 
 
-class AppManagement:
-    """Synchronous check/restart helpers for the App's existing worker.
+class AppLifecycle:
+    """Preferred self-restart controller. No version checks or update discovery."""
 
-    Supervisor is an App-supplied DH Lib HA SupervisorAPI. Installation is
-    intentionally handed to the authenticated HA frontend; an App may not
-    update itself via Supervisor. No implicit calls on construction/snapshot.
-    """
-    def __init__(self, product_id, installed_version, supervisor, *,
-                 release_fn=None, now=lambda: datetime.now(timezone.utc).isoformat()):
+    def __init__(self, product_id, installed_version, supervisor):
         if not isinstance(product_id, str) or not _PRODUCT.fullmatch(product_id):
             raise ValueError("Invalid App product ID")
         stable_version(installed_version)
         self.product_id = product_id
         self.installed = installed_version
         self.supervisor = supervisor
-        self.release_fn = release_fn if release_fn is not None else lambda: latest_release(product_id)
-        self._now = now
         self._work = Lock()
         self._state_lock = RLock()
-        self._state = dict(
-            **version_status(installed_version),
-            supervisor_installed_version=None, supervisor_latest_version=None,
-            app_slug=None, checked_at=None, supervisor_error=None,
-            release_error=None, check_state="unchecked",
-            operation="idle", restart_error=None,
-        )
+        self._state = dict(installed_version=installed_version,
+                           operation="idle", restart_error=None)
 
     def snapshot(self):
         with self._state_lock:
@@ -61,6 +49,59 @@ class AppManagement:
                 return False
             self._state["operation"] = operation
             return True
+
+    def restart(self, *, confirmed=False):
+        """Request a self restart exactly once. Never claim completion.
+
+        An App may disconnect before Supervisor returns. Treat any ambiguous
+        error as unconfirmed and block retries until authoritative recovery or
+        a new process. The caller must authenticate and authorize the request.
+        """
+        if confirmed is not True:
+            raise ValueError("Explicit restart confirmation required")
+        if not self._begin("restarting"):
+            return self.snapshot()
+        try:
+            self._set(restart_error=None)
+            try:
+                if self.supervisor.restart_self() is not True:
+                    raise RuntimeError("Unconfirmed restart")
+            except Exception:
+                self._set(operation="restart_unconfirmed", restart_error="restart_unconfirmed")
+            else:
+                self._set(operation="restart_requested")
+            return self.snapshot()
+        finally:
+            self._work.release()
+
+    def clear_restart_request(self, *, confirmed_failed=False):
+        """App may clear only after authoritative evidence the restart failed.
+
+        Never call automatically on a disconnected HTTP response or timeout.
+        """
+        if confirmed_failed is not True:
+            raise ValueError("Authoritative restart failure required")
+        with self._state_lock:
+            if self._state["operation"] not in ("restart_requested", "restart_unconfirmed"):
+                return False
+            self._state.update(operation="idle", restart_error=None)
+            return True
+
+
+class AppManagement(AppLifecycle):
+    """Legacy version-check API; new consumers must use AppLifecycle."""
+
+    def __init__(self, product_id, installed_version, supervisor, *,
+                 release_fn=None, now=lambda: datetime.now(timezone.utc).isoformat()):
+        super().__init__(product_id, installed_version, supervisor)
+        self.release_fn = release_fn if release_fn is not None else lambda: latest_release(product_id)
+        self._now = now
+        self._state.update(
+            **version_status(installed_version),
+            supervisor_installed_version=None, supervisor_latest_version=None,
+            app_slug=None, checked_at=None, supervisor_error=None,
+            release_error=None, check_state="unchecked",
+        )
 
     def check(self):
         """Return fresh separate GitHub/native facts, even when one fails.
@@ -112,40 +153,3 @@ class AppManagement:
                 if self._state["operation"] == "checking":
                     self._state["operation"] = "idle"
             self._work.release()
-
-    def restart(self, *, confirmed=False):
-        """Request a self restart exactly once. Never claim completion.
-
-        An App may disconnect before Supervisor returns. Treat any ambiguous
-        error as unconfirmed and block retries until authoritative recovery or
-        a new process. The caller must authenticate and authorize the request.
-        """
-        if confirmed is not True:
-            raise ValueError("Explicit restart confirmation required")
-        if not self._begin("restarting"):
-            return self.snapshot()
-        try:
-            self._set(restart_error=None)
-            try:
-                if self.supervisor.restart_self() is not True:
-                    raise RuntimeError("Unconfirmed restart")
-            except Exception:
-                self._set(operation="restart_unconfirmed", restart_error="restart_unconfirmed")
-            else:
-                self._set(operation="restart_requested")
-            return self.snapshot()
-        finally:
-            self._work.release()
-
-    def clear_restart_request(self, *, confirmed_failed=False):
-        """App may clear only after authoritative evidence the restart failed.
-
-        Never call automatically on a disconnected HTTP response or timeout.
-        """
-        if confirmed_failed is not True:
-            raise ValueError("Authoritative restart failure required")
-        with self._state_lock:
-            if self._state["operation"] not in ("restart_requested", "restart_unconfirmed"):
-                return False
-            self._state.update(operation="idle", restart_error=None)
-            return True

@@ -1,11 +1,19 @@
 "use strict";
 (function(global){
   const labels={
-    ru:{enabled:"Показывать уведомления",duration:"Время показа, мин",close:"Закрыть уведомление",region:"Уведомления"},
-    en:{enabled:"Show notifications",duration:"Display time, min",close:"Dismiss notification",region:"Notifications"}
+    ru:{enabled:"Показывать уведомления",duration:"Время показа (ММ:СС)",close:"Закрыть уведомление",region:"Уведомления"},
+    en:{enabled:"Show notifications",duration:"Display time (MM:SS)",close:"Dismiss notification",region:"Notifications"}
   };
   const validMinutes=n=>Number.isInteger(n)&&n>=1&&n<=1440;
-  const defaults={enabled:true,minutes:60};
+  const validSeconds=n=>Number.isInteger(n)&&n>=1&&n<=86400;
+  const formatDuration=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+  function parseDuration(value){
+    const match=/^([0-9]{1,4}):([0-5][0-9])$/.exec(String(value).trim());
+    if(!match)return null;
+    const n=Number(match[1])*60+Number(match[2]);
+    return validSeconds(n)?n:null;
+  }
+  const defaults={enabled:true,seconds:3600};
   function mount(options={}){
     const doc=global.document;
     const product=options.product;
@@ -20,7 +28,7 @@
     let settings={...defaults};
     try{
       const stored=JSON.parse(global.localStorage.getItem(key)||"null");
-      if(stored){if(typeof stored.enabled==="boolean")settings.enabled=stored.enabled;if(validMinutes(stored.minutes))settings.minutes=stored.minutes}
+      if(stored){if(typeof stored.enabled==="boolean")settings.enabled=stored.enabled;if(validSeconds(stored.seconds))settings.seconds=stored.seconds;else if(validMinutes(stored.minutes))settings.seconds=stored.minutes*60}
     }catch{}
     let cursor=null, busy=false, disposed=false, epoch=0, displayBaseline=false;
     const active=new Map();
@@ -37,7 +45,7 @@
     function schedule(id){
       const item=active.get(id);if(!item)return;
       global.clearTimeout(item.timer);
-      const remaining=item.shown+settings.minutes*60000-Date.now();
+      const remaining=item.shown+settings.seconds*1000-Date.now();
       if(remaining<=0)dismiss(id);
       else item.timer=global.setTimeout(()=>dismiss(id),remaining);
     }
@@ -99,14 +107,15 @@
         displayBaseline=false;
       }catch{}finally{busy=false;if(!disposed&&current!==epoch)poll()}
     }
-    let controls=null,enabledInput=null,minutesInput=null,enabledText=null,minutesText=null;
-    function syncControls(){if(enabledInput){enabledInput.checked=settings.enabled;minutesInput.value=String(settings.minutes);minutesInput.disabled=!settings.enabled}}
+    let controls=null,enabledInput=null,durationInput=null,enabledText=null,durationText=null;
+    function syncControls(){if(enabledInput){enabledInput.checked=settings.enabled;durationInput.value=formatDuration(settings.seconds);durationInput.disabled=!settings.enabled}}
+    function snapshot(){return {...settings,minutes:settings.seconds/60}}
     function configure(next={}){
-      if(disposed)return {...settings};
+      if(disposed)return snapshot();
       const wasEnabled=settings.enabled;
       if(typeof next.enabled==="boolean")settings.enabled=next.enabled;
-      if(validMinutes(next.minutes))settings.minutes=next.minutes;
-      try{global.localStorage.setItem(key,JSON.stringify(settings))}catch{}
+      if(validSeconds(next.seconds))settings.seconds=next.seconds;else if(next.seconds===undefined&&validMinutes(next.minutes))settings.seconds=next.minutes*60;
+      try{global.localStorage.setItem(key,JSON.stringify({...settings,minutes:Math.ceil(settings.seconds/60)}))}catch{}
       syncControls();
       if(wasEnabled!==settings.enabled){
         epoch++;for(const id of active.keys())dismiss(id);
@@ -120,24 +129,30 @@
           if(settings.enabled)poll();
         }
       }else{for(const id of active.keys())schedule(id)}
-      return {...settings};
+      return snapshot();
     }
     if(options.settingsTarget){
       controls=doc.createElement("div");controls.className="dh-lib-journal-toast-settings dh-toast-settings";
       const enabledLabel=doc.createElement("label");enabledInput=doc.createElement("input");enabledInput.type="checkbox";
       enabledText=doc.createElement("span");enabledText.textContent=t().enabled;enabledLabel.append(enabledInput,enabledText);
-      const minutesLabel=doc.createElement("label");minutesText=doc.createElement("span");minutesText.textContent=t().duration;
-      minutesInput=doc.createElement("input");minutesInput.type="number";minutesInput.min="1";minutesInput.max="1440";minutesInput.step="1";minutesLabel.append(minutesText,minutesInput);
+      const durationLabel=doc.createElement("label");durationText=doc.createElement("span");durationText.textContent=t().duration;
+      durationInput=doc.createElement("input");durationInput.type="text";durationInput.placeholder="MM:SS";durationInput.maxLength=7;durationInput.autocomplete="off";durationInput.spellcheck=false;durationInput.className="dh-lib-journal-toast-duration";
+      durationInput.setAttribute("pattern","[0-9]{1,4}:[0-5][0-9]");durationLabel.append(durationText,durationInput);
       enabledInput.onchange=()=>configure({enabled:enabledInput.checked});
-      minutesInput.onchange=()=>configure({minutes:Number(minutesInput.value)});
-      controls.append(enabledLabel,minutesLabel);options.settingsTarget.append(controls);syncControls();
+      durationInput.onchange=()=>{
+        const seconds=parseDuration(durationInput.value);
+        if(seconds===null){syncControls();return}
+        configure({seconds});
+      };
+      durationInput.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();durationInput.blur()}};
+      controls.append(enabledLabel,durationLabel);options.settingsTarget.append(controls);syncControls();
     }
     function setLanguage(value){
       if(disposed)return;
       selectedLanguage=value==="ru"?"ru":"en";
       stack.setAttribute("aria-label",t().region);
       if(enabledText)enabledText.textContent=t().enabled;
-      if(minutesText)minutesText.textContent=t().duration;
+      if(durationText)durationText.textContent=t().duration;
       for(const item of active.values()){
         item.close.setAttribute("aria-label",t().close);
         renderTime(item.time,item.ts,item.localTime);
@@ -148,7 +163,7 @@
     function onVisibility(){if(!doc.hidden){for(const id of active.keys())schedule(id);poll()}}
     const interval=global.setInterval(poll,5000);
     doc.addEventListener("visibilitychange",onVisibility);poll();
-    return {configure,setLanguage,settings:()=>({...settings}),poll,destroy(){
+    return {configure,setLanguage,settings:snapshot,poll,destroy(){
       if(disposed)return;disposed=true;epoch++;global.clearInterval(interval);doc.removeEventListener("visibilitychange",onVisibility);
       for(const id of active.keys())dismiss(id);stack.remove();if(controls)controls.remove();
     }};

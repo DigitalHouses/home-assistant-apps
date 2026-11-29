@@ -187,3 +187,42 @@ dependency. If failure recurs, obtain the current App LOG; generic library
 source errors do not distinguish HTTP rate limit, DNS, TLS and timeout.
 Library feedback: consider sanitized error subcodes (no response/credentials)
 and label the published version explicitly GitHub in shared panel.
+
+## App Lifecycle migration (0.1.25)
+
+Library Standard 1.11.0; DH Lib Runtime 1.2.0 and UI 0.7.0 pinned to
+ab7e14da895bd1ed98a38a2eefc28029e2b5a2c5. DH Lib HA 1.1.0 unchanged.
+The main branch at migration start still pinned Journal 2.0.3; Journal
+2.1.0 is now pinned to its release commit
+126b1a22325a365fec4814f5b31a87cd4289e448, with MM:SS Toast and existing
+localStorage preference migration. All library files are verbatim.
+
+AppLifecycle owns self-restart only. The installed version and HA timezone
+appear once in the settings panel. No check callback, release worker,
+availability reads, version comparison, version badge or update action
+in Ingress. The existing authorized command queue, worker, restart
+confirmation, dirty-draft guard, ambiguous response latch and Journal
+restart events remain. No new poll or thread. The refresh operation is
+unchanged and does not discover releases. Legacy MQTT check commands
+are harmless no-ops; the old Ingress check endpoint is rejected.
+Device discovery removes latest_version, update_available, check_state
+and check_updates via the existing platform-only removal publication,
+then publishes the final config and clears old retained state. All other
+entities, identifiers and business contracts remain. Historical Journal
+locales remain for already stored events. Canonical RU/EN dashboard and
+RU example use the existing native HA update entity and remove the
+legacy version-check button; native update/install/backup confirmation
+and restart are preserved. DH Sync may deploy the updated View normally.
+The independent telemetry exact-installed-release eligibility gate is
+unchanged; this is not update discovery and does not check for newer versions.
+
+DEV: 53/53 regression tests, including isolated MQTT broker, offline
+Ingress restart (mock Supervisor), old command/no lookup, discovery
+retirement, restart-only native POST and exact library pins. Four
+Chromium suites PASS: Journal, theme restart, primitives and management.
+Management browser acceptance verifies two rows, one restart action,
+no update links/check button, hidden idle indicator, RU/EN, all themes,
+mobile, confirmation/cancel, draft guard and duplicate restart latch;
+Toast legacy 2 min -> 02:00 and 01:37 survives browser reload.
+Native restart on a real HA Supervisor and actual HOME Ingress acceptance
+are pending. No HOME/CORE deployments performed.

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.25
+- Native Home Assistant owns update discovery and installation. Use AppLifecycle (Runtime 1.2.0), restart-only UI 0.7.0, retire legacy version-check MQTT discovery and retained state; preserve native Dashboard update action. Pin Journal 2.1.0 with Toast MM:SS and legacy preference migration.
+
 ## 0.1.24
 - Pilot shared App Management: DH Lib HA 1.1.0, Runtime 1.1.0 and UI 0.6.0. Separate GitHub and Supervisor facts, existing owner/worker without MQTT dependency, confirmed self restart and native HA update handoff. Keep main Page Layout and existing MQTT/HA contracts.
 
