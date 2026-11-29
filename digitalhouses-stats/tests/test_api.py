@@ -41,6 +41,7 @@ def test_empty_dashboard_summary(tmp_path, monkeypatch) -> None:
         "active_7d": 0,
         "active_30d": 0,
         "heartbeats": 0,
+        "heartbeats_today": 0,
         "last_heartbeat": None,
         "timezone": "UTC",
         "timezone_fallback": True,

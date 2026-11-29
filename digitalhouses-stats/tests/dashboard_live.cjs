@@ -23,7 +23,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
   const document={body,hidden:false,documentElement:{lang:"en"},baseURI:"http://test.local/",getElementById:get,createElement:()=>new Element(),addEventListener(){},removeEventListener(){}};
   const window={scrollX:0,scrollY:240,scrollTo({left,top}){this.scrollX=left;this.scrollY=top}};
-  let count=50, seq=0, hold=null, zone="Europe/Berlin";
+  let count=50, extraBeats=0, today=12, lastBeat="2026-07-01T12:00:00Z", seq=0, hold=null, zone="Europe/Berlin";
   const context={document,window,Intl,console,URL,URLSearchParams,Date,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval:fn=>{intervals.push(fn);return ++seq},clearInterval(){},setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fetch:async url=>{
     const parsed=new URL(String(url),"http://test.local/"), p=parsed.pathname;calls.push(p);
     if(p!=="/api/log/toasts")scopedCalls.push([p,parsed.searchParams.get("include_excluded")]);
@@ -31,7 +31,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
     if(p==="/api/log/toasts")data=responses.shift();
     else {
       if(hold)await hold;
-      if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("include_excluded")==="true"?20:10),protocol_v2:parsed.searchParams.get("include_excluded")==="true"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300,timezone:zone,timezone_fallback:false,last_heartbeat:"2026-07-01T12:00:00Z"};
+      if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("include_excluded")==="true"?20:10),protocol_v2:parsed.searchParams.get("include_excluded")==="true"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("include_excluded")==="true"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
@@ -45,7 +45,8 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   const row=id=>({id,level:"success",icon:"✅",message:"new "+id,ts:"2026-11-28T00:00:00Z",local_time:"00:00"});
   responses.push({cursor:10,rows:[]});
   run("assets/app.js");run("toast.js");run("assets/toast-init.js");
-  await flush();assert.equal(get("known").textContent,50);assert.equal(get("timezone").textContent,"Europe/Berlin");assert.match(get("last-heartbeat-exact").textContent,/14:00:00/);assert.equal(intervals.length,1);
+  await flush();assert.equal(get("known").textContent,50);assert.equal(get("timezone").textContent,"Europe/Berlin");assert.match(get("last-heartbeat-exact").textContent,/14:00:00/);assert.equal(intervals.length,2);
+  assert.equal(get("heartbeats-today").textContent,12);
   assert.equal(get("protocol-v1-percent").textContent,"v1 80%");
   assert.equal(get("protocol-v2-percent").textContent,"v2 20%");
   assert.equal(get("protocol-v1-count").textContent,"40");
@@ -74,7 +75,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("countries").children[1].hidden,false);
   get("countries").onRender=()=>{window.scrollY=0};
   count=52;responses.push({cursor:12,rows:[row(11),row(12)]});
-  await intervals[0]();await flush();
+  await intervals[1]();await flush();
   assert.equal(get("known").textContent,52);
   assert.equal(get("product-donut-total").textContent,52);
   assert.equal(get("donut-total").textContent,52);
@@ -95,7 +96,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   let release;hold=new Promise(resolve=>{release=resolve});
   const running=get("refresh").events.click();
   count=54;responses.push({cursor:14,rows:[row(13),row(14)]});
-  await intervals[0]();await flush();
+  await intervals[1]();await flush();
   assert.equal(calls.filter(p=>p==="/api/summary").length,4);
   hold=null;release();await running;await flush();
   assert.equal(calls.filter(p=>p==="/api/summary").length,5);
@@ -105,12 +106,12 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   const enabled=get("toast-settings").children[0].children[0].children[0];
   responses.push({cursor:14,rows:[]});enabled.checked=false;enabled.onchange();await flush();
   assert.equal(stack.children.length,0);
-  count=55;responses.push({cursor:15,rows:[row(15)]});await intervals[0]();await flush();
+  count=55;responses.push({cursor:15,rows:[row(15)]});await intervals[1]();await flush();
   assert.equal(get("known").textContent,55);assert.equal(stack.children.length,0);
-  assert.equal(intervals.length,1);
+  assert.equal(intervals.length,2);
   zone="Asia/Almaty";
   responses.push({cursor:15,rows:[],timezone:zone,timezone_fallback:false});
-  await intervals[0]();await flush();
+  await intervals[1]();await flush();
   assert.equal(get("timezone").textContent,zone);
   assert.match(get("last-heartbeat-exact").textContent,/17:00:00/);
   assert.ok(scopedCalls.every(([,scope])=>scope==="false"));
@@ -119,10 +120,28 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["true","true","true","true"]);
   assert.equal(get("scope-all").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"20");
+  assert.equal(get("heartbeats-today").textContent,15);
   await get("scope-clients").events.click();await flush();
   assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["false","false","false","false"]);
   assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"10");
+  assert.equal(get("heartbeats-today").textContent,12);
+  // An ordinary accepted heartbeat with no toast and no installation change.
+  const probeStart=calls.length;
+  await intervals[0]();
+  assert.deepEqual(calls.slice(probeStart),["/api/summary"]);
+  extraBeats++;today++;lastBeat="2026-07-01T12:01:00Z";
+  await intervals[0]();await flush();
+  assert.equal(get("known").textContent,55);
+  assert.equal(get("heartbeats").textContent,356);
+  assert.equal(get("heartbeats-today").textContent,13);
+  assert.match(get("last-heartbeat-exact").textContent,/17:01:00/);
+  assert.equal(stack.children.length,0);
+  // Midnight without a heartbeat.
+  today=0;
+  await intervals[0]();await flush();
+  assert.equal(get("heartbeats-today").textContent,0);
+  assert.equal(get("heartbeats").textContent,356);
   vm.runInContext('renderProtocol({protocol_v1:0,protocol_v2:0})',context);
   assert.equal(get("protocol-v1-percent").textContent,"v1 —");
   assert.equal(get("protocol-v2-bar").style.width,"0%");

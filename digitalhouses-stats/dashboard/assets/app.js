@@ -367,6 +367,31 @@ function setStatsScope(all) {
 function scopedPath(path, all) {
   return path + (path.includes("?") ? "&" : "?") + "include_excluded=" + all;
 }
+// A summary probe catches ordinary heartbeats, expiry of activity windows,
+// and Almaty midnight even when no notification is emitted.
+let lastSummary = null;
+let probeRunning = false;
+async function pollSummary() {
+  if (document.hidden || refreshRunning || probeRunning) return;
+  probeRunning = true;
+  const all = includeExcluded, previous = lastSummary;
+  try {
+    const summary = await getJson(scopedPath("/api/summary", all));
+    if (all !== includeExcluded || refreshRunning || previous !== lastSummary) return;
+    if (JSON.stringify(summary) !== previous) {
+      await load();
+    } else {
+      $("last-heartbeat").textContent = formatLastHeartbeat(summary.last_heartbeat).relative;
+    }
+  } catch (error) {
+    if (all === includeExcluded && !refreshRunning && previous === lastSummary) {
+      lastSummary = null;
+      setStatus(false, "Unavailable");
+    }
+  } finally {
+    probeRunning = false;
+  }
+}
 let refreshRunning = false;
 let refreshQueued = false;
 async function load() {
@@ -410,6 +435,7 @@ async function loadData() {
     $("active7").textContent = summary.active_7d;
     $("active30").textContent = summary.active_30d;
     $("heartbeats").textContent = summary.heartbeats;
+    $("heartbeats-today").textContent = summary.heartbeats_today;
     renderProtocol(summary);
 
     const lastHeartbeat = formatLastHeartbeat(summary.last_heartbeat);
@@ -429,8 +455,10 @@ async function loadData() {
       window.scrollTo({left: scrollX, top: scrollY, behavior: "instant"});
     }
     $("updated").textContent = "Updated " + formatSiteTime(new Date());
+    lastSummary = JSON.stringify(summary);
     setStatus(true, "Online");
   } catch (error) {
+    lastSummary = null;
     console.error(error);
     setStatus(false, "Unavailable");
     $("updated").textContent = error.message;
@@ -445,3 +473,5 @@ $("scope-all").addEventListener("click", () => setStatsScope(true));
 $("scope-clients").addEventListener("click", () => setStatsScope(false));
 $("refresh").addEventListener("click", load);
 load();
+setInterval(pollSummary, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollSummary(); });

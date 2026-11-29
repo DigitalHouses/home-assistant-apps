@@ -178,3 +178,12 @@ Seven equal-height summary cards include the latest accepted protocol per
 unique product/installation, using policy 1 or 2 for v1 and policy 3 for v2
 under the current validated contracts. Counts and shares follow the All/Clients
 scope. No heartbeat or schema changes; the summary API adds two count fields.
+
+### Heartbeats today (0.4.18)
+
+Eight equal-sized summary cards include accepted heartbeats since 00:00
+Asia/Almaty, respecting All/Clients. The existing summary API adds
+`heartbeats_today`. The visible dashboard checks summary data every five
+seconds independently of toast notifications, refreshes the dashboard only
+when the summary changes, and updates after local midnight even without a
+new heartbeat. No database schema or telemetry protocol changes.
