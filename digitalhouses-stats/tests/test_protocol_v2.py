@@ -166,3 +166,68 @@ def test_public_body_limit_and_no_delete():
     assert client.post("/v2/heartbeat", content=b"x"*2049,
                        headers={"Content-Type": "application/json"}).status_code == 413
     assert client.delete("/v2/installation").status_code == 404
+
+
+def test_v2_exclusions_filter_every_statistics_endpoint():
+    from digitalhouses_stats.dashboard_api import app as dashboard_app
+    from sqlalchemy.exc import IntegrityError
+
+    old, own, client, legacy, future = uuid4(), uuid8(), uuid8(), uuid4(), uuid8()
+    dashboard = TestClient(dashboard_app)
+
+    def stat(path, include):
+        response = dashboard.get("/v1/stats/" + path, params={"include_excluded": include})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with engine.begin() as conn:
+        conn.execute(text('DELETE FROM "exclude"'))
+    try:
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                conn.execute(text('INSERT INTO "exclude" (installation_id) VALUES (:id)'), {"id": old})
+        with engine.begin() as conn:
+            for identifier in (own, future):
+                conn.execute(text('INSERT INTO "exclude" (installation_id, comment) VALUES (:id, :comment)'),
+                             {"id": identifier, "comment": "Test exclusion"})
+        # A future exclusion must not remove an old v1 registration prematurely.
+        assert v1(old, country="KZ").status_code == 204
+        assert stat("summary", False)["observed_installations"] == 1
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE installations SET created_at = CURRENT_DATE - interval '12 hours' WHERE installation_id = :id"), {"id": old})
+            conn.execute(text("UPDATE heartbeats SET received_at = CURRENT_DATE - interval '12 hours' WHERE installation_id = :id"), {"id": old})
+        assert v2(own, old, old_token=OLD_TOKEN, country="KZ").status_code == 204
+        assert v2(client, country="DE", product="digitalhouses_internet_app").status_code == 204
+        assert v1(legacy, country="FR").status_code == 204
+        all_rows = rows()
+        assert len(all_rows[0]) == 3 and len(all_rows[1]) == 4
+
+        for include, expected, beats, expected_countries in [
+            (True, 3, 4, {"KZ", "DE", "FR"}),
+            (False, 2, 2, {"DE", "FR"}),
+        ]:
+            summary = stat("summary", include)
+            assert summary["observed_installations"] == expected
+            for field in ("active_24h", "active_7d", "active_30d"):
+                assert summary[field] == expected
+            assert summary["heartbeats"] == beats
+            assert sum(r["observed_installations"] for r in stat("products", include)) == expected
+            assert sum(r["observed_installations"] for r in stat("versions", include)) == expected
+            countries = stat("countries", include)
+            assert {r["country"] for r in countries} == expected_countries
+            assert sum(r["observed_installations"] for r in countries) == expected
+            assert sum(r["heartbeats"] for r in stat("history?days=7", include)) == beats
+            hist = stat("installation-history?days=7", include)
+            assert hist[-1]["total_installations"] == expected
+            assert hist[-1]["active_installations"] == expected
+            assert hist[-2]["total_installations"] == int(include)
+        assert dashboard.get("/v1/stats/summary").json() == stat("summary", True)
+        assert rows() == all_rows  # Reporting never modifies raw telemetry.
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM "exclude" WHERE installation_id = :id'), {"id": own})
+        assert stat("summary", False)["observed_installations"] == 3
+        assert stat("summary", False)["heartbeats"] == 4
+        assert stat("installation-history?days=7", False)[-2]["total_installations"] == 1
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM "exclude"'))

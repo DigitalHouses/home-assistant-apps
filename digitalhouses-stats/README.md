@@ -167,3 +167,7 @@ Country mode shows a bold product subtotal row (Known and 7d) followed by its co
 ### Installations by product chart (0.4.15)
 
 Adds a donut chart for every observed App and Agent, aggregating the existing latest-version installation counts. The history panel is wider than the two equal donut panels on desktop; narrower screens reflow the charts. Product counts, shares and total refresh with existing data. No API or database changes.
+
+### Client-only statistics (0.4.16)
+
+An independent PostgreSQL table `"exclude"` stores product-scoped UUIDv8 installation IDs and comments. Add or remove entries using SQL; no telemetry or historical records are deleted. UUIDv4 legacy installations remain visible until migrated to an excluded v2 identity. The dashboard defaults to Clients and can switch to All. Every statistics endpoint supports `include_excluded=false`; omitted or true preserves the original unfiltered API. LOG, ingestion and notifications remain operational and unfiltered. Apply Alembic migration before starting this version.

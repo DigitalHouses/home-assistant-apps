@@ -40,46 +40,50 @@ def healthz() -> dict[str, str]:
 
 
 @app.get("/v1/stats/summary")
-def stats_summary(db: Session = Depends(get_db)) -> dict[str, object]:
-    return {**summary(db), **zone_metadata()}
+def stats_summary(include_excluded: bool = Query(default=True), db: Session = Depends(get_db)) -> dict[str, object]:
+    return {**summary(db, include_excluded=include_excluded), **zone_metadata()}
 
 
 @app.get("/v1/stats/products")
-def stats_products(db: Session = Depends(get_db)) -> list[dict[str, object]]:
-    return products(db)
+def stats_products(include_excluded: bool = Query(default=True), db: Session = Depends(get_db)) -> list[dict[str, object]]:
+    return products(db, include_excluded=include_excluded)
 
 
 @app.get("/v1/stats/versions")
 def stats_versions(
     product: str | None = Query(default=None),
+    include_excluded: bool = Query(default=True),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return versions(db, product=_validate_product(product))
+    return versions(db, product=_validate_product(product), include_excluded=include_excluded)
 
 
 @app.get("/v1/stats/countries")
 def stats_countries(
     product: str | None = Query(default=None),
+    include_excluded: bool = Query(default=True),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return countries(db, product=_validate_product(product))
+    return countries(db, product=_validate_product(product), include_excluded=include_excluded)
 
 
 @app.get("/v1/stats/history")
 def stats_history(
     days: int = Query(default=30, ge=1, le=3650),
     product: str | None = Query(default=None),
+    include_excluded: bool = Query(default=True),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return history(db, days=days, product=_validate_product(product))
+    return history(db, days=days, product=_validate_product(product), include_excluded=include_excluded)
 
 
 @app.get("/v1/stats/installation-history")
 def stats_installation_history(
     days: int = Query(default=7, ge=1, le=365),
+    include_excluded: bool = Query(default=True),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return installation_history(db, days=days)
+    return installation_history(db, days=days, include_excluded=include_excluded)
 
 
 @app.get("/v1/stats/log")

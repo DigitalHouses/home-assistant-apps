@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -71,3 +72,17 @@ class Heartbeat(Base):
     version: Mapped[str] = mapped_column(Text, nullable=False)
     country: Mapped[str] = mapped_column(String(2), nullable=False)
     telemetry_policy_version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ExcludedInstallation(Base):
+    __tablename__ = "exclude"
+    __table_args__ = (
+        CheckConstraint(
+            "substring(installation_id::text, 15, 1) = '8' AND "
+            "substring(installation_id::text, 20, 1) IN ('8', '9', 'a', 'b')",
+            name="ck_exclude_uuid8",
+        ),
+    )
+
+    installation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    comment: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
