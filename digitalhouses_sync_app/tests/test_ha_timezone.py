@@ -21,9 +21,9 @@ from ha_timezone import HATimezone, HAFormatter, valid_zone
 class TimezoneTests(unittest.TestCase):
     def test_core_config_authority(self):
         api = CoreAPI(token="test")
-        with patch.object(api, "_rest", return_value={"time_zone": "Asia/Almaty"}) as request:
+        with patch.object(api, "_request", return_value={"time_zone": "Asia/Almaty"}) as request:
             self.assertEqual(api.timezone(), "Asia/Almaty")
-            request.assert_called_once_with("config", timeout=5)
+            request.assert_called_once_with("http://supervisor/core/api/config")
 
     def test_cache_refresh_invalid_and_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:

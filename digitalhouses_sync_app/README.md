@@ -1,4 +1,4 @@
-# DigitalHouses Sync App — 0.6.11
+# DigitalHouses Sync App — 0.6.12
 
 **Single standard:** [DH Sync Developer Standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
 
@@ -11,11 +11,31 @@ DH Sync publishes GitHub-owned Home Assistant panels and packages, using retaine
 - Apply dashboard content via Home Assistant's official WebSocket APIs (Storage mode), not direct `.storage` edits or local View YAML copies.
 - Synchronize packages from `packages/common/*.yaml` and `packages/locales/ru/*.yaml`, with safe atomic writes and backups.
 - Automatically request a quick HA configuration reload when packages change. Never restart HA or change other Apps/Agents.
-- Automatically sync after retained MQTT changes and then hourly. The admin Ingress button **«Проверить и обновить»** forces a fresh GitHub scan and immediately applies changed dashboards/packages. No confirmation or navigation; the result and errors appear in the same compact Ingress. Counts cover packages, individual Views and dashboard metadata/order; products and technical details are collapsed by default.
+- Automatically sync after retained MQTT changes and then hourly. The admin Ingress button **«Проверить и обновить»** forces a fresh GitHub scan and immediately applies changed dashboards/packages. No confirmation or navigation; the result and errors appear in the same compact Ingress. Counts cover packages, individual Views and dashboard metadata/order; the product tree and selected resource details update in place.
 
 **Clean start:** v0.6.0 does not migrate old dashboards, former View folders, or MQTT routing. Existing dashboard URLs present in the new YAML are updated; unrelated or legacy panels are not deleted automatically.
 
 Tests: `PYTHONPATH=digitalhouses_sync_app/rootfs/app:digitalhouses_sync_app/tests python -m unittest discover -s digitalhouses_sync_app/tests -p 'test_*.py'`
+
+## Package restart requirement (0.6.12)
+
+After a package or its configuration loader changes, DH Sync publishes
+`binary_sensor.dh_sync_app_restart_required` and lists pending paths in Ingress.
+The durable applied transactions survive DH Sync and MQTT restarts. A later
+normal HA Core boot is confirmed with the native `.ha_run.lock` start timestamp
+(format 1) and a RUNNING Core configuration response (not safe/recovery mode).
+Missing or unsupported boot evidence leaves the warning active. No automatic HA
+restart or removal of existing local packages. This feature tracks changes made
+from 0.6.12 onward; it does not infer pending work from older manifests.
+
+The non-retained MQTT `event.dh_sync_app_restart_event` reports changed batches.
+If the site's existing `script.write2admins` accepts title/message it receives
+the administrator notification; unavailable delivery is logged without stopping
+sync. No site script or notification package is installed by DH Sync.
+
+The new DH System → Sync View and two-pane Ingress use the same restart state.
+Library pins: Journal 2.0.3, HA 1.0.0, Runtime 1.0.0, UI 0.4.0, Telemetry 1.0.0.
+DH Lib Sync is deliberately not bundled.
 
 ## Telemetry (0.6.11)
 

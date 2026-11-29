@@ -26,6 +26,8 @@ from discovery_contract import (DEFAULT_DASHBOARD, canonical_repository,
 from git_source import BACKEND
 from local_audit import _safe_path
 from resource_preview import parse_view
+from restart_required import RestartRequired
+from dh_lib_runtime import Operations
 from panel_config import PANEL_DIRECTORY, PANEL_REPOSITORY, parse_panel
 
 LOG = logging.getLogger("dh_sync.auto")
@@ -160,6 +162,9 @@ class AutoSync:
         self.reloader = reloader
         self.journal = journal
         self.lock = threading.RLock()
+        self.restart = RestartRequired(self.root, self.data)
+        self.operations = Operations(names=("refresh", "check"))
+        self.sync_running = False
         self.report = {
             "last_run": "", "state": "Ожидание MQTT", "updated": 0,
             "unchanged": 0, "issues": [], "resources": [], "dashboard": None,
@@ -173,11 +178,11 @@ class AutoSync:
     def status(self) -> dict:
         # A completed report is replaced atomically and never modified in place.
         # The Ingress can read it without waiting for Git or HA network I/O.
-        idle = self.lock.acquire(blocking=False)
-        if idle:
-            self.lock.release()
         result = json.loads(json.dumps(self.report, ensure_ascii=False))
-        result["running"] = not idle
+        result["running"] = self.sync_running
+        result["restart_pending"] = self.restart.snapshot()
+        result["restart_required"] = bool(result["restart_pending"])
+        result["operation"] = self.operations.snapshot()
         return result
 
     def _check_root(self) -> None:
@@ -291,7 +296,7 @@ class AutoSync:
             return "Current"
         source = {
             "bytes": new, "source": "dh-sync/package-loader",
-            "commit": "local-configuration",
+            "commit": "local-configuration", "kind": "package",
         }
         self._apply_one(Path("configuration.yaml"), source)
         return "Configured"
@@ -332,7 +337,12 @@ class AutoSync:
             _safe_path(self.root, target)
             _atomic_replace(target, new, mode, uid, gid)
             manifest["state"] = "applied"
+            if source.get("kind") == "package":
+                manifest["package_applied_at"] = time.time()
+                manifest["product"] = source.get("product", "digitalhouses_sync_app")
             _save_json(journal / "manifest.json", manifest)
+            if source.get("kind") == "package":
+                self.restart.refresh()
             return True
         except Exception:
             try:
@@ -382,6 +392,15 @@ class AutoSync:
 
     def sync(self, claims: dict, *, refresh: bool = False) -> dict:
         with self.lock:
+            self.sync_running = True
+            try:
+                self._sync(claims, refresh=refresh)
+            finally:
+                self.sync_running = False
+            return self.status()
+
+    def _sync(self, claims: dict, *, refresh: bool = False) -> dict:
+        with self.lock:
             self._event('sync_started', 'manual' if refresh else 'automatic', level='info' if refresh else 'debug')
             report = {
                 "last_run": "", "trigger": "manual" if refresh else "automatic",
@@ -412,6 +431,9 @@ class AutoSync:
                 changed_packages = 0
                 for source in package_sources:
                     label = source["product"] + " / " + source["name"]
+                    dest = None
+                    local_sha = None
+                    local_changed = None
                     try:
                         if source["kind"] == "package" and loader_problem:
                             raise SyncError("Packages configuration: " + loader_problem)
@@ -434,11 +456,17 @@ class AutoSync:
                         else:
                             report["unchanged"] += 1
                             outcome = "Current"
+                        local_sha = digest(target.read_bytes())
+                        local_changed = datetime.fromtimestamp(target.stat().st_mtime, timezone.utc).isoformat()
                     except Exception as exc:
                         outcome = "Skipped: " + str(exc)[:150]
                         report["issues"].append(label + ": " + str(exc)[:150])
                         self._event("package_error", label + ": " + type(exc).__name__, product=source["product"], level="error")
-                    report["resources"].append({"name": label, "kind": "Package", "status": outcome})
+                    report["resources"].append({"name": label, "kind": "Package", "status": outcome,
+                        "product": source["product"], "source": source["source"],
+                        "repository": source["repository"], "commit": source["commit"],
+                        "github_sha256": digest(source["bytes"]), "local_sha256": local_sha,
+                        "local_path": dest.as_posix() if dest else None, "changed_at": local_changed})
                 if changed_packages or (report["packages"] and
                                         report["packages"]["loader"] == "Configured"):
                     if self.reloader is not None:
@@ -467,6 +495,15 @@ class AutoSync:
                         report["dashboard"] = self.publisher.sync(panels, available)
                         report["issues"].extend(report["dashboard"].get("issues", []))
                         panel_resources = report["dashboard"].get("resources", [])
+                        for item in panel_resources:
+                            if item.get("kind") == "View" and item.get("status") != "Removed":
+                                product, _, route = item["name"].partition(" / ")
+                                slug, _, view_path = route.partition("/")
+                                source = available.get((product, view_path))
+                                if source:
+                                    item.update(product=product, repository=source["repository"], source=source["source"],
+                                                commit=source["commit"], github_sha256=digest(source["bytes"]),
+                                                storage_dashboard=slug, view_path=view_path)
                         report["resources"].extend(panel_resources)
                         report["updated"] += sum(r["status"] in ("Updated", "Removed") for r in panel_resources)
                         report["unchanged"] += sum(r["status"] == "Current" for r in panel_resources)

@@ -1,0 +1,152 @@
+# Canonical DH Sync administrator View.
+title: Sync
+path: sync
+icon: mdi:sync
+type: sections
+max_columns: 3
+sections:
+- type: grid
+  cards:
+  - type: heading
+    heading_style: title
+    heading: DH Sync
+  - type: vertical-stack
+    cards:
+    - type: custom:button-card
+      entity: sensor.dh_sync_app_card
+      triggers_update:
+      - sensor.dh_sync_app_card
+      - sensor.dh_sync_app_version
+      - sensor.dh_sync_app_latest_version
+      - binary_sensor.dh_sync_app_update_available
+      - binary_sensor.dh_sync_app_restart_required
+      - update.digitalhouses_sync_app_update
+      update_timer: '[[[ return states[''sensor.dh_sync_app_card'']?.state === ''running'' || states[''update.digitalhouses_sync_app_update'']?.attributes?.in_progress
+        === true ? 1000 : 5000; ]]]'
+      show_icon: true
+      show_name: true
+      show_label: true
+      icon: |-
+        [[[
+         const s=states['sensor.dh_sync_app_card']?.state;
+         const pending=states['binary_sensor.dh_sync_app_restart_required']?.state;
+         if(states['update.digitalhouses_sync_app_update']?.attributes?.in_progress || s==='running') return 'mdi:progress-clock';
+         if(!s || ['unknown','unavailable','error'].includes(s)) return 'mdi:alert-circle';
+         if(pending==='on') return 'mdi:restart-alert';
+         if(s==='success') return 'mdi:check-circle';
+         if(states['binary_sensor.dh_sync_app_update_available']?.state==='on') return 'mdi:package-up';
+         return 'mdi:sync';
+        ]]]
+      name: |-
+        [[[
+         const v=states['sensor.dh_sync_app_version']?.state;
+         const latest=states['sensor.dh_sync_app_latest_version']?.state;
+         return 'DH Sync'+(v && !['unknown','unavailable'].includes(v)?' · v'+v+(states['binary_sensor.dh_sync_app_update_available']?.state==='on' && latest?' → v'+latest:''):'');
+        ]]]
+      label: |-
+        [[[
+         const item=states['sensor.dh_sync_app_card']; const s=item?.state;
+         const pending=states['binary_sensor.dh_sync_app_restart_required']?.state;
+         const update=states['update.digitalhouses_sync_app_update'];
+         if(update?.attributes?.in_progress===true) return 'Установка версии…';
+         if(!s || ['unknown','unavailable'].includes(s)) return 'Нет связи с DH Sync';
+         if(s==='running') {
+           const op=item.attributes.operation;
+           const key=String(item.attributes.started_at);
+           if(this._dh_sync_key!==key){this._dh_sync_key=key;this._dh_sync_since=performance.now();}
+           const sec=Math.max(0,Math.floor((performance.now()-this._dh_sync_since)/1000));
+           return (op==='check'?'Проверка версии… ':'Синхронизация… ')+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+         }
+         if(s==='error') return 'Ошибка операции · '+(item.attributes.error||'');
+         if(pending==='on') return 'Требуется перезапуск HA';
+         if(s==='success') return 'Выполнено · '+Math.round(item.attributes.duration_seconds||0)+' сек';
+         if(pending!=='off') return 'Неизвестно, требуется ли перезапуск HA';
+         return 'Готов к синхронизации';
+        ]]]
+      styles:
+        card:
+        - padding: 12px
+        - text-align: left
+        grid:
+        - grid-template-areas: '"i n" "i l"'
+        - grid-template-columns: 48px 1fr
+        - grid-template-rows: min-content min-content
+        img_cell:
+        - width: 40px
+        - justify-content: start
+        icon:
+        - width: 26px
+        - color: '[[[ const s=states[''sensor.dh_sync_app_card'']?.state; return s===''error''?''var(--error-color)'':states[''binary_sensor.dh_sync_app_restart_required'']?.state===''on''?''var(--warning-color)'':
+            ''var(--primary-text-color)''; ]]]'
+        name:
+        - justify-self: start
+        - font-size: 14px
+        - font-weight: 600
+        label:
+        - justify-self: start
+        - white-space: normal
+        - text-align: left
+        - font-size: 13px
+        - color: var(--secondary-text-color)
+      tap_action:
+        action: none
+    - type: custom:mushroom-chips-card
+      alignment: center
+      chips:
+      - type: template
+        icon: mdi:refresh
+        content: Обновить
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.dh_sync_app_refresh
+      - type: template
+        icon: mdi:cloud-search
+        content: Версия
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.dh_sync_app_check_updates
+      - type: conditional
+        conditions:
+        - entity: update.digitalhouses_sync_app_update
+          state: 'on'
+        chip:
+          type: template
+          icon: mdi:package-down
+          icon_color: orange
+          content: Новая версия
+          tap_action:
+            action: perform-action
+            perform_action: update.install
+            target:
+              entity_id: update.digitalhouses_sync_app_update
+            data:
+              backup: true
+            confirmation:
+              text: Установить новую версию DH Sync? Синхронизация временно прервётся.
+      - type: template
+        icon: mdi:restart
+        content: Перезапуск
+        tap_action:
+          action: perform-action
+          perform_action: hassio.app_restart
+          data:
+            app: 8133339d_digitalhouses_sync_app
+          confirmation:
+            text: Перезапустить DH Sync? Синхронизация временно прервётся. Home Assistant Core не перезапускается.
+    grid_options:
+      columns: 12
+  - type: custom:mushroom-template-card
+    entity: binary_sensor.dh_sync_app_restart_required
+    primary: '{{ ''Требуется перезапуск HA'' if is_state(entity, ''on'') else ''Перезапуск HA не требуется'' if is_state(entity, ''off'')
+      else ''Состояние неизвестно'' }}'
+    secondary: '{{ ''Пакеты изменены. Перезапустите Home Assistant для применения изменений.'' if is_state(entity, ''on'') else ''''
+      }}'
+    icon: '{{ ''mdi:restart-alert'' if is_state(entity, ''on'') else ''mdi:check-circle'' if is_state(entity, ''off'') else ''mdi:help-circle''
+      }}'
+    icon_color: '{{ ''orange'' if is_state(entity, ''on'') else ''green'' if is_state(entity, ''off'') else ''grey'' }}'
+    tap_action:
+      action: more-info

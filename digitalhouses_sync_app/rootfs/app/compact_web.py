@@ -5,18 +5,16 @@ from zoneinfo import ZoneInfo
 import re
 
 STYLE = """
-:root{color-scheme:dark}*{box-sizing:border-box}body{background:#121619;color:#e5e9eb;font:14px/1.4 system-ui,sans-serif;margin:0}
-header{position:sticky;top:0;z-index:1;background:#121619;border-bottom:1px solid #343d43;padding:12px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.heading{flex:1}h1{font-size:20px;margin:0}small,.muted,th{color:#a8b3ba}
-main{margin:0 auto;padding:12px 20px;max-width:none}a{color:#8dcaf1}button,.log{font:inherit;font-weight:600;border:0;border-radius:6px;padding:9px 13px;cursor:pointer;color:white;background:#2382b7;text-decoration:none;white-space:nowrap}
-button:disabled{opacity:.55;cursor:wait}.log{background:#242b30;border:1px solid #465159}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.metric{background:#242b30;border-radius:7px;padding:10px 12px;min-width:0}.metric strong{font-size:24px;display:block;font-variant-numeric:tabular-nums;line-height:1.2}
-.ok{color:#87d59c}.warn{color:#ffcf86}.error{color:#ff9999}.status{padding:12px 0}.status-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.status-line strong{font-size:15px}.time{margin-left:auto}.status ul{margin:6px 0 0;padding-left:24px;overflow-wrap:anywhere}.status li{margin:2px 0}
-section:not(.dh-toast-stack),details{border-top:1px solid #343d43;padding:10px 0;margin:0}h2{font-size:15px;margin:0 0 5px}summary{cursor:pointer;font-weight:600;padding:3px 0}summary small{font-weight:400;margin-left:10px}
-table{width:100%;border-collapse:collapse;table-layout:auto}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #30383d;vertical-align:top;overflow-wrap:anywhere}th{font-size:12px;font-weight:500}tbody tr:last-child td{border-bottom:0}td.num,th.num{text-align:right;white-space:nowrap}.packages{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.table-wrap{overflow-x:auto}.technical{padding-top:6px;color:#a8b3ba}.technical p{margin:3px 0}
-@media(max-width:560px){header,main{padding:10px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.time{margin-left:0;width:100%}h1{font-size:17px}th,td{padding:4px}.metric strong{font-size:21px}}
+*{box-sizing:border-box}body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
+h2{font-size:1rem;margin:0 0 10px}.muted,small{color:var(--dh-lib-ui-muted)}.ok{color:var(--dh-lib-ui-success)}.warn{color:var(--dh-lib-ui-warning)}.error{color:var(--dh-lib-ui-error)}
+.sync-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.metric{background:var(--dh-lib-ui-surface);border:1px solid var(--dh-lib-ui-border);border-radius:8px;padding:10px 12px;min-width:0}.metric strong{display:block;font-size:1.4rem}
+.restart-warning{padding:12px;border:1px solid var(--dh-lib-ui-warning);border-radius:8px;color:var(--dh-lib-ui-warning);margin:12px 0}.restart-warning ul{margin:6px 0 0;padding-left:22px}
+#status,#request_error{padding:5px 0;overflow-wrap:anywhere}.sync-explorer{display:flex;align-items:stretch;gap:12px;margin-top:12px;min-height:360px}
+.sync-tree{flex:0 0 auto;width:36%;min-width:240px;max-width:60%;resize:horizontal;overflow:auto;max-height:72dvh}.sync-detail{flex:1;min-width:0;overflow:auto;max-height:72dvh}
+.sync-detail dl{margin:0}.sync-detail dt{font-size:.82rem;color:var(--dh-lib-ui-muted);margin-top:12px}.sync-detail dd{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}.sync-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}.sync-detail section{margin-top:16px}.sync-detail button#back{display:none}
+@media(max-width:680px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.sync-explorer{display:block}.sync-tree,.sync-detail{width:100%;max-width:none;min-width:0;resize:none;max-height:none}.sync-detail{display:none}.sync-explorer.show-detail .sync-tree{display:none}.sync-explorer.show-detail .sync-detail{display:block}.sync-detail button#back{display:inline-block;margin-bottom:12px}}
 """
-
 
 def h(value):
     return escape(str(value), quote=True)
@@ -82,6 +80,9 @@ def render(records, report, *, running=False, failure="", timezone_info=("UTC", 
         message, cls = "✓ Все ресурсы актуальны", "ok"
     trigger = {"manual": "Вручную", "automatic": "Авто"}.get(report.get("trigger"), "")
     status = f'<div class="status-line"><strong class="{cls}">{message}</strong><small class="time">Последняя проверка: {h(time_text(report.get("last_run"), zone))} {h(trigger)} · {h(timezone_label)} · Авто / 60 мин</small></div>'
+    if report.get("restart_required"):
+        status += '<p class="warn" role="alert"><strong>⚠ Требуется перезапуск HA</strong></p><ul class="warn">' + "".join(
+            f"<li>{h(item.get('path',''))}</li>" for item in report.get("restart_pending", [])) + "</ul>"
     if not running:
         if issues:
             status += '<ul class="error">' + "".join(f"<li>{h(i)}</li>" for i in issues) + "</ul>"
@@ -114,7 +115,7 @@ def render(records, report, *, running=False, failure="", timezone_info=("UTC", 
     resource_rows = "".join(f'<tr><td>{resource_line(r)}</td><td class="{css_status(r.get("status"))}">{h(result_text(r.get("status","")))}</td></tr>' for r in resources)
     if not resource_rows:
         resource_rows = '<tr><td colspan="2" class="muted">Нет данных</td></tr>'
-    technical = '<p>Источник реестра: MQTT retained /sync</p><p>Источник ресурсов: GitHub DigitalHouses</p><p>DH Journal 1.1.0 · SQLite · 3000 записей</p><p>Home Assistant автоматически не перезапускается. Новые интеграции в пакетах могут требовать обычного перезапуска HA.</p>'
+    technical = '<p>Источник реестра: MQTT retained /sync</p><p>Источник ресурсов: GitHub DigitalHouses</p><p>DH Lib Journal 2.0.3 · SQLite · 3000 записей</p><p>Home Assistant автоматически не перезапускается. Новые интеграции в пакетах могут требовать обычного перезапуска HA.</p>'
     technical += "<p>Timezone HA: " + h(timezone_label) + "</p>"
     repos = sorted({(str(x.get("repository","")),str(x.get("product_path",""))) for x in records.values()})
     if repos:
@@ -125,19 +126,17 @@ def render(records, report, *, running=False, failure="", timezone_info=("UTC", 
 
 
 def page(version, token, fragments, *, can_sync, can_log, running=False):
-    f = fragments
-    button = f'<button id="sync" type="button" data-token="{h(token)}"{" disabled" if running else ""}>⟳ {"Выполняется проверка…" if running else "Проверить и обновить"}</button>' if can_sync else ""
-    log = '<a class="log" href="./log">LOG</a>' if can_log else ""
-    toast_css = '<link rel="stylesheet" href="./toast.css?v=1.1.0">' if can_log else ""
-    toast_settings = '<div id="toast-settings"></div><p class="muted">Язык уведомлений / Notification language: RU / EN в LOG</p>' if can_log else ""
-    toast_js = '<script src="./toast.js?v=1.1.0"></script>' if can_log else ""
-    return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DH Sync</title><link rel="stylesheet" href="./sync-ui.css">{toast_css}</head><body>
-<header><div class="heading"><h1>DigitalHouses Sync</h1><small>v{h(version)}</small></div>{button}{log}</header>
-<main><div id="metrics" class="metrics">{f["metrics"]}</div>
-<div class="status"><div id="status" role="status" aria-live="polite">{f["status"]}</div><div id="request_error" class="error" role="alert"></div></div>
-<section><h2>Dashboards</h2><table><thead><tr><th>Панель</th><th class="num">Views</th><th class="num">Состояние</th></tr></thead><tbody id="panels">{f["panels"]}</tbody></table></section>
-<section id="packages" class="packages">{f["packages"]}</section>
-<details><summary>Продукты (<span id="product_count">{f["product_count"]}</span>) <small>MQTT /sync</small></summary><div class="table-wrap"><table><thead><tr><th>Продукт</th><th>Версия</th><th>Тип</th><th>Instance</th></tr></thead><tbody id="product_rows">{f["product_rows"]}</tbody></table></div></details>
-<details><summary>Все ресурсы (<span id="resource_count">{f["resource_count"]}</span>)</summary><table><thead><tr><th>Ресурс</th><th>Состояние</th></tr></thead><tbody id="resource_rows">{f["resource_rows"]}</tbody></table></details>
-<details><summary>Техническая информация</summary><div id="technical" class="technical">{f["technical"]}</div>{toast_settings}</details>
-</main>{toast_js}<script src="./sync-ui.js"></script></body></html>'''
+    button = f'<button class="dh-lib-ui-button dh-lib-ui-primary" id="sync" type="button" data-token="{h(token)}"{" disabled" if running else ""}>Проверить и обновить</button>' if can_sync else ""
+    log_assets = '<link rel="stylesheet" href="./toast.css?v=2.0.3">' if can_log else ""
+    toast_js = '<script src="./toast.js?v=2.0.3"></script>' if can_log else ""
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DH Sync</title><link rel="stylesheet" href="./dh-lib-ui.css"><link rel="stylesheet" href="./sync-ui.css">{log_assets}</head>
+<body class="dh-lib-ui" data-version="{h(version)}" data-log="{int(can_log)}"><div id="chrome"><h1>DH Sync · v{h(version)}</h1></div>
+<main class="dh-lib-ui-main">
+<div id="home"><div class="sync-toolbar">{button}<span id="sync-time" class="muted"></span></div>
+<div id="restart-warning" class="restart-warning" role="alert" hidden></div>
+<div id="metrics" class="metrics"></div><div id="status" role="status" aria-live="polite"></div><div id="request_error" class="error" role="alert"></div>
+<div class="sync-explorer" id="explorer"><aside class="dh-lib-ui-panel sync-tree"><h2 id="tree-title">Products</h2><div id="tree"></div></aside>
+<section class="dh-lib-ui-panel sync-detail" id="detail"><button id="back" type="button" class="dh-lib-ui-button">Back</button><div id="detail-content"></div></section></div></div>
+<div id="app-status" hidden></div><div id="settings" class="dh-lib-ui-panel" hidden><h2 id="settings-title">Settings</h2><div id="toast-settings"></div></div>
+<noscript>JavaScript is required for the interactive explorer. <a href="./log">LOG</a></noscript>
+</main>{toast_js}<script src="./dh-lib-ui.js"></script><script src="./sync-ui.js"></script></body></html>'''

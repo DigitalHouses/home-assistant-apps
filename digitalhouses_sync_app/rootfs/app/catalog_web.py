@@ -12,8 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs, quote, urlencode, urlunsplit
 
 from discovery_contract import ProductSources
-from dh_journal.http import get as journal_get, ASSETS
-from dh_journal import StorageUnavailable
+from dh_lib_journal.http import get as journal_get, ASSETS
+from dh_lib_journal import StorageUnavailable
 import compact_web
 
 STYLE = """body{background:#121619;color:#e5e9eb;font:15px system-ui,sans-serif;
@@ -43,10 +43,11 @@ form.sync-now{margin:14px 0}
 def _h(value: object) -> str:
     return html.escape(str(value), quote=True)
 
-def make_server(sources: ProductSources, inventory=None, *, version: str = 'development', port: int = 8099, inspect=None, audit=None, apply_manager=None, auto_status=None, auto_sync=None, journal=None, timezone_source=None):
+def make_server(sources: ProductSources, inventory=None, *, version: str = 'development', port: int = 8099, inspect=None, audit=None, apply_manager=None, auto_status=None, auto_sync=None, journal=None, timezone_source=None, health_source=None):
     sync_token = secrets.token_urlsafe(24) if auto_sync is not None or journal is not None else None
 
     timezone_source = timezone_source or (lambda: ("UTC", True))
+    health_source = health_source or (lambda: {})
     manual_lock = threading.Lock()
     manual_failure = None
 
@@ -58,9 +59,10 @@ def make_server(sources: ProductSources, inventory=None, *, version: str = 'deve
         if failed is not None and failed[0] == report.get("last_run"):
             failure = failed[1]
         timezone_info = timezone_source()
+        records = sources.snapshot()
         return {"running": bool(running), "timezone": timezone_info[0], "timezone_fallback": timezone_info[1],
-                "fragments": compact_web.render(
-            sources.snapshot(), report, running=running, failure=failure, timezone_info=timezone_info)}
+                "products": records, "report": report, "health": health_source(), "failure": failure,
+                "fragments": compact_web.render(records, report, running=running, failure=failure, timezone_info=timezone_info)}
 
     def manual_worker():
         nonlocal manual_failure
@@ -210,19 +212,8 @@ def make_server(sources: ProductSources, inventory=None, *, version: str = 'deve
                 try:
                     zone, fallback = timezone_source()
                     label = zone + (" (fallback)" if fallback else "")
-                    url = self.path
-                    # Namespace the existing LOG cursor by presentation timezone.
-                    # Changing HA's timezone reloads old rendered rows without touching SQLite.
-                    suffix = "|" + label
+                    body, mime, filename = journal_get(journal.backend, self.path, None if fallback else zone)
                     if path == "/api/log":
-                        parsed = urlsplit(url)
-                        params = parse_qs(parsed.query)
-                        generation = params.get("generation", [""])[0]
-                        params["generation"] = [generation[:-len(suffix)] if generation.endswith(suffix) else ""]
-                        url = urlunsplit(parsed._replace(query=urlencode(params, doseq=True)))
-                    body, mime, filename = journal_get(journal.backend, url, zone)
-                    if path == "/api/log":
-                        body["generation"] += suffix
                         body["product_name"] += " · " + label
                     if path == "/api/log/toasts":
                         # Label each rendered notification with its authoritative zone.
@@ -240,11 +231,16 @@ def make_server(sources: ProductSources, inventory=None, *, version: str = 'deve
                 except (ValueError, OverflowError):
                     self._journal_output(400, {"error": "Invalid journal request"})
                 return
-            if auto_status is not None and path in ("/sync-ui.css", "/sync-ui.js", "/api/sync/status"):
+            if auto_status is not None and path in ("/dh-lib-ui.css", "/dh-lib-ui.js", "/sync-locales/en.json", "/sync-locales/ru.json", "/sync-ui.css", "/sync-ui.js", "/api/sync/status"):
                 if not journal_allowed:
                     self.send_error(403)
                     return
-                if path == "/sync-ui.css":
+                if path in ("/dh-lib-ui.css", "/dh-lib-ui.js"):
+                    mime = "text/css" if path.endswith(".css") else "text/javascript"
+                    self._journal_output(200, (Path(__file__).parent / "dh_lib_ui" / path[1:]).read_bytes(), mime)
+                elif path in ("/sync-locales/en.json", "/sync-locales/ru.json"):
+                    self._journal_output(200, json.loads((Path(__file__).parent / path[1:]).read_text()))
+                elif path == "/sync-ui.css":
                     self._journal_output(200, compact_web.STYLE.encode(), "text/css")
                 elif path == "/sync-ui.js":
                     self._journal_output(200, Path(__file__).with_name("sync_ui.js").read_bytes(), "text/javascript")

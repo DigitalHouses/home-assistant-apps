@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.12
+
+- Pin DH Lib HA 1.0.0, Runtime 1.0.0, UI 0.4.0 and Journal 2.0.3; keep existing Telemetry 1.0.0 and its identity.
+- Persist pending package transactions and expose a retained MQTT restart-required binary sensor. Clear only for a verified later normal HA Core start; no automatic HA restart. Publish a non-retained event and call optional site script.write2admins once per changed batch.
+- New two-pane Ingress: product Tree, resource details, checksums, paths, restart warning, common status header, language, theme and mobile navigation. Add DH Sync administrator View to DH System.
+- Preserve the MQTT-only registry, package backup/write policy and existing dashboard ordering. Existing local packages are not deleted automatically.
+
 ## 0.6.11
 
 - Pin DH Lib Telemetry 1.0.0; adopt Protocol 2 and Policy 3. Preserve product ID, consent option and existing identity file.

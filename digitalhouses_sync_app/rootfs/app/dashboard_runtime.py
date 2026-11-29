@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 from pathlib import Path
 
 import yaml
+from dh_lib_ha import HAError, authenticate, command
 
 
 LOG = logging.getLogger("dh_sync.dashboard")
@@ -34,18 +36,15 @@ class SupervisorWS:
                 "ws://supervisor/core/websocket", timeout=15,
                 http_proxy_host=None,
             )
-            if json.loads(sock.recv()).get("type") != "auth_required":
+            try:
+                authenticate(sock, self.token)
+            except Exception:
                 sock.close()
-                raise DashboardError("Unexpected HA WebSocket handshake")
-            sock.send(json.dumps({"type": "auth", "access_token": self.token}))
-            if json.loads(sock.recv()).get("type") != "auth_ok":
-                sock.close()
-                raise DashboardError("Home Assistant API authorization failed")
-            return _Session(sock)
-        except (OSError, ValueError, websocket.WebSocketException) as exc:
-            if isinstance(exc, DashboardError):
                 raise
+            return _Session(sock)
+        except (HAError, OSError, ValueError, websocket.WebSocketException) as exc:
             raise DashboardError("Home Assistant WebSocket unavailable") from exc
+
 
 
 class _Session:
@@ -62,25 +61,39 @@ class _Session:
     def request(self, kind: str, **fields):
         self.next_id += 1
         ident = self.next_id
-        self.sock.send(json.dumps({"id": ident, "type": kind, **fields},
-                                  ensure_ascii=False))
+        # HA's lovelace/config reports config_not_found for a newly created
+        # Storage dashboard. The shared library intentionally sanitizes error
+        # codes. Observe only that specific result; all other authentication,
+        # request matching and validation remain owned by DH Lib HA.
+        sock = self.sock
+        missing = False
+
+        class ConfigObserver:
+            def send(self, raw):
+                return sock.send(raw)
+
+            def recv(self):
+                nonlocal missing
+                raw = sock.recv()
+                try:
+                    reply = json.loads(raw)
+                    missing = missing or (reply.get("id") == ident
+                        and reply.get("type") == "result"
+                        and reply.get("success") is False
+                        and isinstance(reply.get("error"), dict)
+                        and reply["error"].get("code") == "config_not_found")
+                except (ValueError, TypeError, AttributeError):
+                    pass
+                return raw
+
         try:
-            for _ in range(16):
-                reply = json.loads(self.sock.recv())
-                if reply.get("id") != ident:
-                    continue
-                if reply.get("type") != "result":
-                    raise DashboardError("Unexpected Home Assistant response")
-                if not reply.get("success"):
-                    err = reply.get("error")
-                    code = err.get("code", "unknown") if isinstance(err, dict) else "unknown"
-                    raise DashboardError(kind + ": " + str(code))
-                return reply.get("result")
-        except (OSError, ValueError) as exc:
-            if isinstance(exc, DashboardError):
-                raise
+            return command(ConfigObserver() if kind == "lovelace/config" else sock,
+                           ident, kind, timeout=15, on_message=lambda _: None, **fields)
+        except HAError as exc:
+            if missing:
+                raise DashboardError("lovelace/config: config_not_found") from exc
             raise DashboardError("Home Assistant dashboard API unavailable") from exc
-        raise DashboardError("Missing Home Assistant response")
+
 
 
 class DashboardPublisher:
@@ -194,7 +207,9 @@ class DashboardPublisher:
         for path, view in new_views.items():
             changed = old_views.get(path) != view
             changes.append({"name": refs[path] + " / " + slug + "/" + path,
-                            "kind": "View", "status": "Updated" if changed else "Current"})
+                            "kind": "View", "status": "Updated" if changed else "Current",
+                            "rendered_sha256": hashlib.sha256(json.dumps(view, sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+                            "storage_confirmed": True})
             if changed and self.journal is not None:
                 self.journal.record("view_updated", slug + "/" + path, product=refs[path])
         for path in sorted(old_views.keys() - new_views.keys()):
