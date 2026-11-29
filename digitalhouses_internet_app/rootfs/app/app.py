@@ -29,7 +29,7 @@ from discovery import (
 )
 from ha_api import HomeAssistantApi
 from mqtt_compat import create_mqtt_client
-from sync_discovery import SYNC_TOPIC, build_sync_payload
+from dh_lib_sync import publish_sync
 from quality import (
     evaluate_performance,
     load_thresholds,
@@ -68,7 +68,7 @@ from state import (
     now_local,
     save_discovery_components,
 )
-from telemetry import TelemetryClient, TelemetryRunner
+from telemetry import PRODUCT, TelemetryClient, TelemetryRunner
 from traffic import (
     entity_rate_mbps,
     entity_total_bytes,
@@ -175,10 +175,13 @@ class InternetApp:
         }
         self.ha_api = HomeAssistantApi()
         self.telemetry = TelemetryClient(
+            product=PRODUCT,
+            released=False,
             enabled=self.config.telemetry_enabled,
             version=APP_VERSION,
         )
         self.telemetry_runner = TelemetryRunner(self.telemetry)
+        self._legacy_telemetry_cleanup_sent = False
 
         self.mqtt = create_mqtt_client(mqtt, client_id=DEVICE_ID)
         username = os.getenv("MQTT_USER", "")
@@ -210,9 +213,16 @@ class InternetApp:
         client.subscribe(TOPICS["minimum_download_command"], qos=1)
         client.subscribe(TOPICS["minimum_upload_command"], qos=1)
         client.subscribe(TOPICS["maximum_ping_command"], qos=1)
-        client.publish(
-            SYNC_TOPIC, build_sync_payload(APP_VERSION), qos=1, retain=True
-        )
+        try:
+            result = publish_sync(
+                client=client, product_id=PRODUCT, version=APP_VERSION,
+                repository="https://github.com/DigitalHouses/home-assistant-apps",
+                product_path=PRODUCT,
+            )
+            if result.rc != 0:
+                self.log.warning("DH Sync announcement not queued (rc=%s)", result.rc)
+        except Exception:
+            self.log.warning("DH Sync announcement unavailable")
         discovery_payload = build_discovery_payload(
             APP_VERSION,
             traffic_enabled=self.config.traffic.enabled,
@@ -230,6 +240,8 @@ class InternetApp:
         )
         previous_optional = load_discovery_components(DISCOVERY_STATE_FILE)
         removed_optional = previous_optional - current_optional
+        if not self._legacy_telemetry_cleanup_sent:
+            removed_optional.add("delete_telemetry")
         if removed_optional:
             cleanup_payload = build_discovery_cleanup_payload(
                 discovery_payload,
@@ -241,6 +253,7 @@ class InternetApp:
                 qos=1,
                 retain=True,
             )
+            self._legacy_telemetry_cleanup_sent = True
             self.log.info(
                 "Removing stale MQTT Discovery components: %s",
                 ", ".join(sorted(removed_optional)),
@@ -348,12 +361,6 @@ class InternetApp:
                 name="speedtest-servers",
                 daemon=True,
             ).start()
-        elif payload == "DELETE_TELEMETRY":
-            threading.Thread(
-                target=self._delete_telemetry,
-                name="dh-internet-telemetry-delete",
-                daemon=True,
-            ).start()
 
     def _publish_app_card(self, payload: dict[str, object]) -> bool:
         if not self.mqtt.is_connected():
@@ -409,14 +416,6 @@ class InternetApp:
                 self._check_updates()
             if self.stop_app.wait(CHECK_INTERVAL_SECONDS):
                 return
-
-    def _delete_telemetry(self) -> None:
-        if self.telemetry.delete():
-            self.log.info("Retained DigitalHouses telemetry record deleted")
-        else:
-            self.log.warning(
-                "Unable to delete retained DigitalHouses telemetry record"
-            )
 
     def _state_payload(self) -> dict[str, Any]:
         with self.lock:

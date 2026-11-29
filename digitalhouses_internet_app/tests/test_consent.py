@@ -92,13 +92,12 @@ class ConsentTests(unittest.TestCase):
         config = (root / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("  telemetry_enabled: false", config)
         self.assertIn("  telemetry_enabled: bool", config)
-        self.assertIn("version: 0.1.28", config)
+        self.assertIn("version: 0.1.29", config)
         for locale in ("en", "ru"):
             text = (root / "translations" / f"{locale}.yaml").read_text(encoding="utf-8")
-            self.assertIn(
-                "description: Consent to collect statistics (product name, version, installation ID).",
-                text,
-            )
+            self.assertIn("Policy 3", text)
+            self.assertIn("Machine ID", text)
+            self.assertIn("PRODUCT_TELEMETRY_POLICY.md", text)
 
 
 if __name__ == "__main__":

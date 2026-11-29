@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.29
+
+- Internal library maintenance: telemetry identity migration (Protocol 2 / Policy 3) and DH Sync.
+
 ## 0.1.28
 
 - Remove technical Speedtest failures from user notifications; preserve connectivity and quality alerts.

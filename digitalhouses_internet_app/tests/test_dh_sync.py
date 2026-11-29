@@ -8,12 +8,20 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP / "rootfs" / "app"))
-from sync_discovery import SYNC_TOPIC, build_sync_payload
+from dh_lib_sync import build_announcement
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
+from test_consent import internet_app
+
+META = dict(product_id="digitalhouses_internet_app",
+            repository="https://github.com/DigitalHouses/home-assistant-apps",
+            product_path="digitalhouses_internet_app")
 
 
 class DhSyncTests(unittest.TestCase):
     def test_canonical_source_payload(self):
-        self.assertEqual(SYNC_TOPIC, "DigitalHouses/Global/digitalhouses_internet_app/sync")
+        topic, payload = build_announcement(version="0.1.26", **META)
+        self.assertEqual(topic, "DigitalHouses/Global/digitalhouses_internet_app/sync")
         expected = {
             "schema": 1,
             "product_id": "digitalhouses_internet_app",
@@ -22,8 +30,8 @@ class DhSyncTests(unittest.TestCase):
             "repository": "https://github.com/DigitalHouses/home-assistant-apps",
             "product_path": "digitalhouses_internet_app",
         }
-        self.assertEqual(json.loads(build_sync_payload("0.1.26")), expected)
-        updated = json.loads(build_sync_payload("1.2.3"))
+        self.assertEqual(payload, expected)
+        updated = build_announcement(version="1.2.3", **META)[1]
         self.assertEqual(updated["version"], "1.2.3")
         self.assertEqual(set(updated), set(expected))
         for forbidden in (
@@ -34,17 +42,34 @@ class DhSyncTests(unittest.TestCase):
             self.assertNotIn(forbidden, updated)
 
     def test_publish_on_every_successful_mqtt_connection(self):
-        app = (APP / "rootfs" / "app" / "app.py").read_text(encoding="utf-8")
-        connect = app.split("    def _on_connect(", 1)[1].split("    def _on_message(", 1)[0]
-        self.assertIn("if reason_code != 0:", connect)
-        self.assertIn("from sync_discovery import SYNC_TOPIC, build_sync_payload", app)
-        announcement = "client.publish(\\n            SYNC_TOPIC, build_sync_payload(APP_VERSION), qos=1, retain=True\\n        )"
-        # One retained source publish inside on_connect; no timer/polling is required.
-        self.assertEqual(connect.count(announcement.replace("\\n", "\n")), 1)
-        self.assertLess(connect.index("SYNC_TOPIC"), connect.index("DISCOVERY_TOPIC"))
-        self.assertLess(connect.index("SYNC_TOPIC"), connect.index('TOPICS["availability"]'))
-        self.assertIn('MQTT_BASE_TOPIC = "DigitalHouses/Global/dh_internet_app"',
-                      (APP / "rootfs" / "app" / "discovery.py").read_text(encoding="utf-8"))
+        app = Mock()
+        app._legacy_telemetry_cleanup_sent = False
+        app.config.traffic = SimpleNamespace(enabled=False, router_wan_status=None,
+            router_download_rate=None, router_upload_rate=None)
+        app._state_payload.return_value = {}
+        app.traffic_available = False
+        app.performance = {"available": False}
+        client = Mock()
+        client.publish.return_value.rc = 0
+        topic, payload = build_announcement(version=internet_app.APP_VERSION, **META)
+        with patch.object(internet_app, "load_discovery_components", return_value=set()), patch.object(internet_app, "save_discovery_components"):
+            internet_app.InternetApp._on_connect(app, client, None, None, 5)
+            client.publish.assert_not_called()
+            for _ in range(2):
+                internet_app.InternetApp._on_connect(app, client, None, None, 0)
+            calls = [c for c in client.publish.call_args_list if c.args[0] == topic]
+            self.assertEqual(len(calls), 2)
+            for c in calls:
+                self.assertEqual(json.loads(c.args[1]), payload)
+                self.assertEqual(c.kwargs, {"qos": 1, "retain": True})
+            client.publish.return_value.wait_for_publish.assert_not_called()
+            cleanup = [json.loads(c.args[1]) for c in client.publish.call_args_list
+                       if c.args[0] == internet_app.DISCOVERY_TOPIC]
+            self.assertEqual(sum("delete_telemetry" in p["components"] for p in cleanup), 1)
+            client.reset_mock()
+            with patch.object(internet_app, "publish_sync", side_effect=OSError("offline")):
+                internet_app.InternetApp._on_connect(app, client, None, None, 0)
+            self.assertTrue(any(c.args[0] == internet_app.DISCOVERY_TOPIC for c in client.publish.call_args_list))
 
     def test_canonical_ru_resources_reuse_approved_examples(self):
         pairs = (

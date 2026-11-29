@@ -84,7 +84,7 @@ Tests use bandwidth and count toward provider restrictions. Use a conservative s
 
 ## Privacy
 
-The current DigitalHouses policy requires explicit consent to minimal statistics before monitoring starts. Statistics contain the product, version and random installation identifier, with protocol/policy versions; country is derived server-side. No speed results, router data, IP fields, outage history, entity IDs or configuration are included in the telemetry payload. Monitoring continues if the statistics server is temporarily unavailable after consent. See the [telemetry policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md). Ookla has its own privacy terms.
+The current DigitalHouses policy requires explicit consent to minimal statistics before monitoring starts. Statistics (Protocol 2 / Policy 3) contain the product, version, reproducible product-specific installation identifier and previous identifier for history migration, with protocol/policy versions; the source HAOS Machine ID is never transmitted. Country is derived server-side. No speed results, router data, IP fields, outage history, entity IDs or configuration are included in the telemetry payload. Monitoring continues if the statistics server is temporarily unavailable after consent. See the [telemetry policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md). Ookla has its own privacy terms.
 
 ## Moving from the original Speedtest App
 

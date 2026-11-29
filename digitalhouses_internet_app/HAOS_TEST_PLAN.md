@@ -130,9 +130,7 @@ Verify the previously discovered optional MQTT component is removed.
 
 With `telemetry_enabled: false`, restart the App and verify no heartbeat request is logged or observed.
 
-Then explicitly enable `telemetry_enabled: true` and restart the released App. Verify one heartbeat is accepted immediately by DigitalHouses Stats with product `digitalhouses_internet_app` and the current App version. Restart the App again within one hour and verify it does not create a restart heartbeat storm. After a successful heartbeat, disable telemetry and restart once, then enable it again before the normal 24-hour interval is due: verify exactly one new immediate heartbeat is accepted. If that immediate attempt is forced to fail, restart the App and verify the one-hour failure backoff is preserved.
-
-Press `button.dh_internet_app_delete_telemetry` and verify the server-side installation record is removed. Disable telemetry again if the installation should stop reporting.
+Then explicitly enable `telemetry_enabled: true` and restart the released App. Verify a Protocol 2 / Policy 3 heartbeat is accepted with the current product and version. Check that an existing valid file identity migrates with the old credential and history is preserved; the file is replaced only after HTTP 204. Verify retries after one hour on failure and 24-hour scheduling after success, without interrupting monitoring. Verify the legacy deletion button is removed and no deletion request can be triggered.
 
 ## 9. Recovery — only after read-only tests pass
 

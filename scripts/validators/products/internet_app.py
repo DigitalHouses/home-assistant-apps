@@ -46,9 +46,10 @@ def validate_internet(root: Path, app: Path, context: dict[str, Any]) -> None:
     for locale in ("en", "ru"):
         translation = load_yaml(app / "translations" / f"{locale}.yaml", root)
         consent = (translation.get("configuration") or {}).get("telemetry_enabled") or {}
-        if consent.get("description") != (
-            "Consent to collect statistics (product name, version, installation ID)."
-        ):
+        description = consent.get("description", "")
+        if not all(marker in description for marker in (
+            "Policy 3", "Machine ID", "PRODUCT_TELEMETRY_POLICY.md"
+        )):
             fail(f"{app.name}: {locale} consent description must match the policy")
         if consent.get("name") != "Statistics collection consent":
             fail(f"{app.name}: {locale} consent option must have the standard label")
@@ -258,21 +259,31 @@ def validate_internet(root: Path, app: Path, context: dict[str, Any]) -> None:
     if '"script"' in recovery_source or "'script'" in recovery_source:
         fail(f"{app.name}: script recovery action is forbidden")
 
-    telemetry_path = app / "rootfs" / "app" / "telemetry.py"
-    require_files(root, [telemetry_path])
+    runtime = app / "rootfs" / "app"
+    telemetry_path = runtime / "dh_lib_telemetry" / "__init__.py"
+    sync_path = runtime / "dh_lib_sync" / "__init__.py"
+    adapter_path = runtime / "telemetry.py"
+    require_files(root, [telemetry_path, sync_path, adapter_path, app / "LIBRARIES.md"])
     telemetry_source = telemetry_path.read_text(encoding="utf-8")
     for value in (
-        'TELEMETRY_POLICY_VERSION = 2',
-        'PRODUCT = "digitalhouses_internet_app"',
+        'VERSION = "1.0.0"',
+        'SCHEMA_VERSION = 2',
+        'TELEMETRY_POLICY_VERSION = 3',
         'STATE_FILE = Path("/data/telemetry.json")',
         'BASE_URL = "https://telemetry.digitalhouses.vip"',
-        '"telemetry_policy_version": TELEMETRY_POLICY_VERSION',
-        '"installation_id": self.installation_id',
-        '"product": PRODUCT',
-        '"version": self.version',
+        '"generated_id": generated_id',
+        '"file_id": file_id',
+        '"/v2/heartbeat"',
     ):
         if value not in telemetry_source:
             fail(f"{app.name}: telemetry contract is missing {value!r}")
+    adapter = adapter_path.read_text(encoding="utf-8")
+    if 'from dh_lib_telemetry import TelemetryClient' not in adapter or 'PRODUCT = "digitalhouses_internet_app"' not in adapter:
+        fail(f"{app.name}: missing shared telemetry adapter")
+    if 'from dh_lib_sync import publish_sync' not in app_source:
+        fail(f"{app.name}: missing shared Sync publication")
+    if '"DELETE_TELEMETRY"' in app_source or '"DELETE_TELEMETRY"' in discovery:
+        fail(f"{app.name}: legacy deletion command is forbidden in Policy 3")
 
     validate_presentation_examples(root, app, discovery)
     validate_config_translations(root, app, schema)
