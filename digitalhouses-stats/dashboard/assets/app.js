@@ -359,13 +359,13 @@ function renderChart(points) {
 
 // Manual and event-driven refresh share one queue. A batch received during
 // a request schedules one follow-up, never overlapping requests.
-let includeExcluded = false;
-function setStatsScope(all) {
-  includeExcluded = all;
+let statsScope = "client";
+function setStatsScope(scope) {
+  statsScope = scope;
   return load();
 }
-function scopedPath(path, all) {
-  return path + (path.includes("?") ? "&" : "?") + "include_excluded=" + all;
+function scopedPath(path, scope) {
+  return path + (path.includes("?") ? "&" : "?") + "scope=" + scope;
 }
 // A summary probe catches ordinary heartbeats, expiry of activity windows,
 // and Almaty midnight even when no notification is emitted.
@@ -374,17 +374,17 @@ let probeRunning = false;
 async function pollSummary() {
   if (document.hidden || refreshRunning || probeRunning) return;
   probeRunning = true;
-  const all = includeExcluded, previous = lastSummary;
+  const scope = statsScope, previous = lastSummary;
   try {
-    const summary = await getJson(scopedPath("/api/summary", all));
-    if (all !== includeExcluded || refreshRunning || previous !== lastSummary) return;
+    const summary = await getJson(scopedPath("/api/summary", scope));
+    if (scope !== statsScope || refreshRunning || previous !== lastSummary) return;
     if (JSON.stringify(summary) !== previous) {
       await load();
     } else {
       $("last-heartbeat").textContent = formatLastHeartbeat(summary.last_heartbeat).relative;
     }
   } catch (error) {
-    if (all === includeExcluded && !refreshRunning && previous === lastSummary) {
+    if (scope === statsScope && !refreshRunning && previous === lastSummary) {
       lastSummary = null;
       setStatus(false, "Unavailable");
     }
@@ -414,19 +414,20 @@ async function loadData() {
   setStatus(true, "Loading");
   $("refresh").disabled = true;
 
-  const all = includeExcluded;
+  const scope = statsScope;
   try {
     const [summary, versions, countries, history] = await Promise.all([
-      getJson(scopedPath("/api/summary", all)),
-      getJson(scopedPath("/api/versions", all)),
-      getJson(scopedPath("/api/countries", all)),
-      getJson(scopedPath("/api/installation-history?days=7", all))
+      getJson(scopedPath("/api/summary", scope)),
+      getJson(scopedPath("/api/versions", scope)),
+      getJson(scopedPath("/api/countries", scope)),
+      getJson(scopedPath("/api/installation-history?days=7", scope))
     ]);
 
     // Do not display a stale scope if the selection changed during a request.
-    if (all !== includeExcluded) return;
-    $("scope-all").setAttribute("aria-pressed", String(all));
-    $("scope-clients").setAttribute("aria-pressed", String(!all));
+    if (scope !== statsScope) return;
+    $("scope-all").setAttribute("aria-pressed", String(scope === "all"));
+    $("scope-clients").setAttribute("aria-pressed", String(scope === "client"));
+    $("scope-my").setAttribute("aria-pressed", String(scope === "my"));
     // Capture immediately before updating, not before the asynchronous requests.
     const scrollX = window.scrollX, scrollY = window.scrollY;
     updateTimezone(summary);
@@ -469,8 +470,9 @@ async function loadData() {
 
 $("show-versions").addEventListener("click", () => setDistributionMode("version"));
 $("show-countries").addEventListener("click", () => setDistributionMode("country"));
-$("scope-all").addEventListener("click", () => setStatsScope(true));
-$("scope-clients").addEventListener("click", () => setStatsScope(false));
+$("scope-all").addEventListener("click", () => setStatsScope("all"));
+$("scope-clients").addEventListener("click", () => setStatsScope("client"));
+$("scope-my").addEventListener("click", () => setStatsScope("my"));
 $("refresh").addEventListener("click", load);
 load();
 setInterval(pollSummary, 5000);

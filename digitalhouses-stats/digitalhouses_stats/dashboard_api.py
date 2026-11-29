@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
@@ -39,51 +40,59 @@ def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _stats_scope(
+    scope: Literal["all", "client", "my"] | None = Query(default=None),
+    include_excluded: bool = Query(default=True),
+) -> str:
+    # Explicit scope wins; older callers retain their existing boolean contract.
+    return scope if scope is not None else ("all" if include_excluded else "client")
+
+
 @app.get("/v1/stats/summary")
-def stats_summary(include_excluded: bool = Query(default=True), db: Session = Depends(get_db)) -> dict[str, object]:
-    return {**summary(db, include_excluded=include_excluded), **zone_metadata()}
+def stats_summary(scope: str = Depends(_stats_scope), db: Session = Depends(get_db)) -> dict[str, object]:
+    return {**summary(db, scope=scope), **zone_metadata()}
 
 
 @app.get("/v1/stats/products")
-def stats_products(include_excluded: bool = Query(default=True), db: Session = Depends(get_db)) -> list[dict[str, object]]:
-    return products(db, include_excluded=include_excluded)
+def stats_products(scope: str = Depends(_stats_scope), db: Session = Depends(get_db)) -> list[dict[str, object]]:
+    return products(db, scope=scope)
 
 
 @app.get("/v1/stats/versions")
 def stats_versions(
     product: str | None = Query(default=None),
-    include_excluded: bool = Query(default=True),
+    scope: str = Depends(_stats_scope),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return versions(db, product=_validate_product(product), include_excluded=include_excluded)
+    return versions(db, product=_validate_product(product), scope=scope)
 
 
 @app.get("/v1/stats/countries")
 def stats_countries(
     product: str | None = Query(default=None),
-    include_excluded: bool = Query(default=True),
+    scope: str = Depends(_stats_scope),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return countries(db, product=_validate_product(product), include_excluded=include_excluded)
+    return countries(db, product=_validate_product(product), scope=scope)
 
 
 @app.get("/v1/stats/history")
 def stats_history(
     days: int = Query(default=30, ge=1, le=3650),
     product: str | None = Query(default=None),
-    include_excluded: bool = Query(default=True),
+    scope: str = Depends(_stats_scope),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return history(db, days=days, product=_validate_product(product), include_excluded=include_excluded)
+    return history(db, days=days, product=_validate_product(product), scope=scope)
 
 
 @app.get("/v1/stats/installation-history")
 def stats_installation_history(
     days: int = Query(default=7, ge=1, le=365),
-    include_excluded: bool = Query(default=True),
+    scope: str = Depends(_stats_scope),
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
-    return installation_history(db, days=days, include_excluded=include_excluded)
+    return installation_history(db, days=days, scope=scope)
 
 
 @app.get("/v1/stats/log")

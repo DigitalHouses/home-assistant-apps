@@ -223,10 +223,33 @@ def test_v2_exclusions_filter_every_statistics_endpoint():
             assert hist[-1]["total_installations"] == expected
             assert hist[-1]["active_installations"] == expected
             assert hist[-2]["total_installations"] == int(include)
+        # Explicit scope partitions the same retained statistics across all endpoints.
+        def scoped(path, scope):
+            response = dashboard.get("/v1/stats/" + path, params={"scope": scope})
+            assert response.status_code == 200, response.text
+            return response.json()
+        for endpoint in ("summary", "products", "versions", "countries", "history?days=7", "installation-history?days=7"):
+            assert scoped(endpoint, "all") == stat(endpoint, True)
+            assert scoped(endpoint, "client") == stat(endpoint, False)
+        mine = scoped("summary", "my")
+        assert mine["observed_installations"] == 1
+        assert mine["protocol_v1"] == 0
+        assert mine["protocol_v2"] == 1
+        assert mine["heartbeats"] == 2
+        assert mine["active_7d"] == 1
+        assert sum(r["observed_installations"] for r in scoped("products", "my")) == 1
+        assert sum(r["observed_installations"] for r in scoped("versions", "my")) == 1
+        assert {r["country"] for r in scoped("countries", "my")} == {"KZ"}
+        assert sum(r["heartbeats"] for r in scoped("history?days=7", "my")) == 2
+        assert scoped("installation-history?days=7", "my")[-1]["total_installations"] == 1
+        assert scoped("installation-history?days=7", "my")[-2]["total_installations"] == 1
+        assert dashboard.get("/v1/stats/summary", params={"scope": "unknown"}).status_code == 422
         assert dashboard.get("/v1/stats/summary").json() == stat("summary", True)
         assert rows() == all_rows  # Reporting never modifies raw telemetry.
         with engine.begin() as conn:
             conn.execute(text('DELETE FROM "exclude" WHERE installation_id = :id'), {"id": own})
+        assert scoped("summary", "my")["observed_installations"] == 0
+        assert scoped("summary", "my")["heartbeats"] == 0
         assert stat("summary", False)["observed_installations"] == 3
         assert stat("summary", False)["heartbeats"] == 4
         assert stat("installation-history?days=7", False)[-2]["total_installations"] == 1
@@ -270,6 +293,7 @@ def test_heartbeats_today_almaty_midnight_and_scope():
         assert summary(True)["heartbeats_today"] == 3
         assert summary(False)["heartbeats"] == 3
         assert summary(False)["heartbeats_today"] == 2
+        assert dashboard.get("/v1/stats/summary", params={"scope": "my"}).json()["heartbeats_today"] == 1
         # Simulate a day with no reports yet: total survives, today's count is zero.
         with engine.begin() as conn:
             conn.execute(text("UPDATE heartbeats SET received_at = :ts"),

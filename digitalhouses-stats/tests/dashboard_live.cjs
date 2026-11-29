@@ -26,15 +26,21 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   let count=50, extraBeats=0, today=12, lastBeat="2026-07-01T12:00:00Z", seq=0, hold=null, zone="Europe/Berlin";
   const context={document,window,Intl,console,URL,URLSearchParams,Date,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval:fn=>{intervals.push(fn);return ++seq},clearInterval(){},setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fetch:async url=>{
     const parsed=new URL(String(url),"http://test.local/"), p=parsed.pathname;calls.push(p);
-    if(p!=="/api/log/toasts")scopedCalls.push([p,parsed.searchParams.get("include_excluded")]);
+    if(p!=="/api/log/toasts")scopedCalls.push([p,parsed.searchParams.get("scope")]);
     let data;
     if(p==="/api/log/toasts")data=responses.shift();
     else {
       if(hold)await hold;
-      if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("include_excluded")==="true"?20:10),protocol_v2:parsed.searchParams.get("include_excluded")==="true"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("include_excluded")==="true"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
+      if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("scope")==="all"?20:10),protocol_v2:parsed.searchParams.get("scope")==="all"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("scope")==="all"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
+    }
+    if(parsed.searchParams.get("scope")==="my"){
+      if(p==="/api/summary")data={...data,observed_installations:1,active_24h:1,active_7d:1,active_30d:1,protocol_v1:0,protocol_v2:1,heartbeats:7,heartbeats_today:2};
+      if(p==="/api/versions")data=[{product:"own",name:"System Globals",version:"0.1.24",observed_installations:1,active_7d:1}];
+      if(p==="/api/countries")data=[{country:"KZ",observed_installations:1,products:[{product:"own",name:"System Globals",observed_installations:1,active_7d:1}]}];
+      if(p==="/api/installation-history")data=[{day:"2026-11-28",total_installations:1,active_installations:1}];
     }
     return {ok:true,json:async()=>data};
   }};
@@ -114,18 +120,33 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await intervals[1]();await flush();
   assert.equal(get("timezone").textContent,zone);
   assert.match(get("last-heartbeat-exact").textContent,/17:00:00/);
-  assert.ok(scopedCalls.every(([,scope])=>scope==="false"));
+  assert.ok(scopedCalls.every(([,scope])=>scope==="client"));
   assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
   await get("scope-all").events.click();await flush();
-  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["true","true","true","true"]);
+  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["all","all","all","all"]);
   assert.equal(get("scope-all").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"20");
   assert.equal(get("heartbeats-today").textContent,15);
   await get("scope-clients").events.click();await flush();
-  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["false","false","false","false"]);
+  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["client","client","client","client"]);
   assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"10");
   assert.equal(get("heartbeats-today").textContent,12);
+  await get("scope-my").events.click();await flush();
+  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["my","my","my","my"]);
+  assert.equal(get("scope-my").attrs["aria-pressed"],"true");
+  assert.equal(get("scope-clients").attrs["aria-pressed"],"false");
+  assert.equal(get("known").textContent,1);
+  assert.equal(get("heartbeats").textContent,7);
+  assert.equal(get("heartbeats-today").textContent,2);
+  assert.equal(get("protocol-v2-percent").textContent,"v2 100%");
+  assert.equal(get("product-donut-total").textContent,1);
+  assert.equal(get("donut-total").textContent,1);
+  assert.match(get("versions").rows[0],/System Globals/);
+  assert.match(get("chart").children[0].title,/Total: 1/);
+  await intervals[0]();await flush();
+  assert.deepEqual(scopedCalls.slice(-1)[0],["/api/summary","my"]);
+  await get("scope-clients").events.click();await flush();
   // An ordinary accepted heartbeat with no toast and no installation change.
   const probeStart=calls.length;
   await intervals[0]();
