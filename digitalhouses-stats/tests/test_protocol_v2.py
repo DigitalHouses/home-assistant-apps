@@ -233,3 +233,50 @@ def test_v2_exclusions_filter_every_statistics_endpoint():
     finally:
         with engine.begin() as conn:
             conn.execute(text('DELETE FROM "exclude"'))
+
+
+def test_heartbeats_today_almaty_midnight_and_scope():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from digitalhouses_stats.dashboard_api import app as dashboard_app
+
+    own, external = uuid8(), uuid8()
+    dashboard = TestClient(dashboard_app)
+    def summary(include):
+        response = dashboard.get("/v1/stats/summary", params={"include_excluded": include})
+        assert response.status_code == 200
+        return response.json()
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('INSERT INTO "exclude" (installation_id, comment) VALUES (:id, :comment)'),
+                         {"id": own, "comment": "Own installation"})
+        assert v2(own).status_code == 204
+        assert v2(external).status_code == 204
+        assert v2(external).status_code == 204
+        assert v2(external).status_code == 204
+        midnight = datetime.now(ZoneInfo("Asia/Almaty")).replace(hour=0, minute=0, second=0, microsecond=0)
+        with engine.begin() as conn:
+            ids = conn.execute(text("SELECT id FROM heartbeats WHERE installation_id = :id ORDER BY id"), {"id": external}).scalars().all()
+            conn.execute(text("UPDATE heartbeats SET received_at = :ts WHERE id = :id"),
+                         {"id": ids[0], "ts": midnight - timedelta(microseconds=1)})
+            conn.execute(text("UPDATE heartbeats SET received_at = :ts WHERE id = :id"),
+                         {"id": ids[1], "ts": midnight})
+            conn.execute(text("UPDATE heartbeats SET received_at = :ts WHERE id = :id"),
+                         {"id": ids[2], "ts": midnight})
+            conn.execute(text("UPDATE heartbeats SET received_at = :ts WHERE installation_id = :id"),
+                         {"id": own, "ts": midnight})
+        assert summary(True)["heartbeats"] == 4
+        assert summary(True)["heartbeats_today"] == 3
+        assert summary(False)["heartbeats"] == 3
+        assert summary(False)["heartbeats_today"] == 2
+        # Simulate a day with no reports yet: total survives, today's count is zero.
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE heartbeats SET received_at = :ts"),
+                         {"ts": midnight - timedelta(microseconds=1)})
+        assert summary(True)["heartbeats_today"] == 0
+        assert summary(False)["heartbeats_today"] == 0
+        assert summary(True)["heartbeats"] == 4
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM "exclude" WHERE installation_id = :id'), {"id": own})

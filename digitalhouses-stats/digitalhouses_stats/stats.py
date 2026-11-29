@@ -63,6 +63,13 @@ def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
                     WHERE received_at >= now() - interval '30 days'
                 ) AS active_30d,
                 (SELECT count(*) FROM scoped_heartbeats) AS heartbeats,
+                (
+                    SELECT count(*) FROM scoped_heartbeats
+                    WHERE received_at >= (
+                        date_trunc('day', now() AT TIME ZONE 'Asia/Almaty')
+                        AT TIME ZONE 'Asia/Almaty'
+                    ) AND received_at <= now()
+                ) AS heartbeats_today,
                 (SELECT max(received_at) FROM scoped_heartbeats) AS last_heartbeat
             """
         ),
@@ -78,6 +85,7 @@ def summary(db: Session, *, include_excluded: bool = True) -> dict[str, object]:
         "active_7d": int(row["active_7d"]),
         "active_30d": int(row["active_30d"]),
         "heartbeats": int(row["heartbeats"]),
+        "heartbeats_today": int(row["heartbeats_today"]),
         "last_heartbeat": (
             last_heartbeat.isoformat() if last_heartbeat is not None else None
         ),
