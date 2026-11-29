@@ -17,6 +17,10 @@ It is independent of any Home Assistant dashboard.
   Every bound target in the device list displays the full domain-qualified
   entity_id followed by its distinct HA friendly name, for all domains.
   Missing targets retain the full ID and a warning; no invented names.
+  Since 0.3.16, the Entity Picker uses pinned DH Lib UI 0.2.0
+  (see `dh-lib-ui.lock.json`). Its RU/EN and Light/Dark/Auto controls use
+  shared product-scoped browser preferences. The legacy application editor and
+  media browser remain unchanged.
   The reusable Entity Picker provides room, domain, integration and availability
   filters, search by entity/device name or ID, usage hints and multi-selection.
   Existing selections remain visible outside filters or when missing. Their

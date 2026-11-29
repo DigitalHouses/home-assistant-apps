@@ -5,6 +5,43 @@ let lightsDraft=null,lightsRevision=null,lightsBusy=false,lightsError="";
 const lightsFilter=document.querySelector("#lights-filter"), smartLightsOnly=document.querySelector("#smart-lights-only");
 const main=document.querySelector("#main"), notice=document.querySelector("#notice"), scan=document.querySelector("#scan");
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+const pickerLocale=DHLibUI.createLocale({product:"digitalhouses_actions_app",haLanguage:document.documentElement.lang,languages:["ru","en"]});
+const pickerTheme=DHLibUI.createTheme({product:"digitalhouses_actions_app"});
+const pickerLanguage=document.querySelector("#picker-language"),pickerThemeSelect=document.querySelector("#picker-theme");
+function pickerText(ru,en){return pickerLocale.language==="ru"?ru:en}
+function renderPickerPreferences(){
+  pickerLanguage.replaceChildren();
+  for(const lang of pickerLocale.languages){const o=el("option",lang.id.toUpperCase());o.value=lang.id;o.title=lang.label;pickerLanguage.append(o)}
+  pickerLanguage.value=pickerLocale.language;pickerLanguage.setAttribute("aria-label",pickerLocale.t("language"));
+  pickerThemeSelect.replaceChildren();
+  for(const [mode,key] of [["auto","system"],["light","light"],["dark","dark"]]){const o=el("option",pickerLocale.t(key));o.value=mode;pickerThemeSelect.append(o)}
+  pickerThemeSelect.value=pickerTheme.mode;pickerThemeSelect.setAttribute("aria-label",pickerLocale.t("theme"));
+}
+pickerLanguage.onchange=()=>pickerLocale.setLanguage(pickerLanguage.value);
+pickerThemeSelect.onchange=()=>pickerTheme.setMode(pickerThemeSelect.value);
+pickerLocale.subscribe(renderPickerPreferences);pickerTheme.subscribe(renderPickerPreferences);renderPickerPreferences();
+let assignmentPicker=null;
+function closeAssignmentPicker(){assignmentPicker?.close();assignmentPicker=null}
+const assignmentDomains=["light","switch","cover","climate","media_player"];
+function openAssignmentPicker({items,values=[],domains=assignmentDomains,areaId,areaHint,usage={},onConfirm,renderAction}){
+  closeAssignmentPicker();
+  const eligible=items.filter(t=>domains.includes(t.entity_id.split(".")[0])&&(!/^(cover|climate|media_player)\./.test(t.entity_id)||t.operations?.length));
+  const areaOf=t=>t.area_id||(t.area&&t.area!=="Без комнаты"?t.area:null);
+  const catalog=eligible.map(t=>({entity_id:t.entity_id,name:t.name,area_id:areaOf(t),area:areaOf(t)?t.area:undefined,device_name:t.device_name,integration:t.integration,state:liveStates[t.entity_id]??t.state}));
+  const resolvedArea=areaId||(areaHint?catalog.find(t=>t.area_id&&t.area?.toLocaleLowerCase()===areaHint.toLocaleLowerCase())?.area_id:undefined);
+  assignmentPicker=DHLibUI.openEntityPicker({items:catalog,values,domains,areaId:resolvedArea,usage,maxSelections:16,locale:pickerLocale,renderAction,
+    onConfirm:ids=>{assignmentPicker=null;onConfirm(ids)}});
+}
+function pickerTestAction(item){
+  if(item.missing)return null;
+  const id=item.entity_id,t=model.targets.find(t=>t.entity_id===id);
+  if(!t)return null;
+  const wrap=el("span",undefined,"assignment-picker-action"),ico=targetIcon(t,id);
+  ico.title=pickerText(ico.title,id.split(".")[0]);ico.setAttribute("aria-label",ico.title);
+  markIcon(ico,liveStates[id]??t.state);wrap.append(ico);
+  const test=lightTestControl(t,id);if(test){wrap.append(test);updateTestControl(test,true)}
+  return wrap;
+}
 function button(text,fn,cls){const n=el("button",text,cls);n.onclick=fn;return n}
 function icon(t,id){
   if(id.startsWith("media_player."))return ["media","plain","Медиаплеер"];
@@ -253,7 +290,7 @@ a.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open(d)}};a.
   }
 }if(d.disabled_actions?.includes(action))x.append(el("span","Ⅱ","muted"));if(!actionAllowed(d,action))x.append(el("span","⚠","problem"));b.append(x)}if(!b.children.length)b.append(el("span","Нет привязок","muted"));a.append(b);main.append(a);if(focused===d.id)a.focus({preventScroll:true})}applyLiveState()}
 function open(d){editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;renderEdit()}
-function goBack(){if(dirty&&!confirm("Отменить несохранённые изменения?"))return;editing=null;draft=null;dirty=false;renderList();load()}
+function goBack(){if(dirty&&!confirm("Отменить несохранённые изменения?"))return;closeAssignmentPicker();editing=null;draft=null;dirty=false;renderList();load()}
 function update(){dirty=true}
 function addParam(parent,t,a,key,label,min,max,step){const wrap=el("label"),check=el("input");check.type="checkbox";check.checked=Object.hasOwn(a.data,key);const input=el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a.data[key]??min;input.disabled=!check.checked;check.onchange=()=>{if(check.checked)a.data[key]=Number(input.value);else delete a.data[key];input.disabled=!check.checked;update();if(key==="color_temp_kelvin")renderEdit()};input.onchange=()=>{a.data[key]=Number(input.value);update()};wrap.append(check,document.createTextNode(label),input);parent.append(wrap)}
 const testRequests=new Map(),testErrors=new Map();
@@ -271,18 +308,19 @@ function latestTest(id){
   for(const row of journal.values())if(row.action==="TEST"&&row.targets[id]&&(!latest||row.id>latest.id))latest=row;
   return latest?.targets[id];
 }
-function updateTestControl(wrap){
+function updateTestControl(wrap,forcePicker=false){
   const id=wrap.dataset.testEntity,t=model?.targets.find(x=>x.entity_id===id);
   const state=liveStates[id]??t?.state;
   const result=latestTest(id),pending=testRequests.has(id)||["queued","sent"].includes(result?.status);
   const label=wrap.querySelector(".light-test-state"),b=wrap.querySelector("button"),note=wrap.querySelector(".light-test-result");
   label.textContent=["on","off"].includes(state)?state.toUpperCase():"—";
-  label.title=!t?"Не найдено":["on","off"].includes(state)?"Наблюдаемое состояние":"Недоступно или состояние неизвестно";
-  const row=wrap.closest(".picker-line")?.querySelector(".picker-result")||wrap.closest(".assigned");
+  const inPicker=forcePicker||!!wrap.closest(".assignment-picker-action"),tr=(ru,en)=>inPicker?pickerText(ru,en):ru;
+  label.title=!t?tr("Не найдено","Not found"):["on","off"].includes(state)?tr("Наблюдаемое состояние","Observed state"):tr("Недоступно или состояние неизвестно","Unavailable or unknown state");
+  const row=wrap.closest(".assignment-picker-action")||wrap.closest(".assigned");
   markIcon(row?.querySelector(".target-icon"),state);
   label.classList.toggle("is-on",state==="on");b.disabled=!!model?.maintenance_mode||!t||!["on","off"].includes(state)||pending;
-  b.textContent=pending?"…":"Тест";
-  note.textContent=testErrors.get(id)||({queued:"В очереди",sent:"Ожидается состояние",confirmed:"✓✓",skipped:"Не выполнено",timeout:"Нет подтверждения",superseded:"Заменено"}[result?.status]||"");
+  b.textContent=pending?"…":tr("Тест","Test");b.setAttribute("aria-label",tr("Тест ","Test ")+id);
+  note.textContent=testErrors.get(id)||({queued:tr("В очереди","Queued"),sent:tr("Ожидается состояние","Awaiting state"),confirmed:"✓✓",skipped:tr("Не выполнено","Skipped"),timeout:tr("Нет подтверждения","No confirmation"),superseded:tr("Заменено","Superseded")}[result?.status]||"");
   note.title=testErrors.get(id)||result?.reason||"";
 }
 async function requestLightTest(id){
@@ -310,8 +348,8 @@ function coverControls(action,a,t,row){
   }
   const sensors=a.data.window_sensors||[];
   p.append(button(sensors.length?"Окна ("+sensors.length+")":"+ Защита окна",()=>{
-    DHActionsEntityPicker.open({items:model.targets,values:sensors,domains:["binary_sensor"],
-      areaId:draft.area_id,areaHint:draft.room,renderIcon:targetIcon,
+    openAssignmentPicker({items:model.targets,values:sensors,domains:["binary_sensor"],
+      areaId:draft.area_id,areaHint:draft.room,renderAction:pickerTestAction,
       onConfirm:ids=>{
         if(ids.length)a.data.window_sensors=ids;else delete a.data.window_sensors;
         update();renderEdit(action);
@@ -354,8 +392,8 @@ function climateControls(a,t,row){
 }
 const mediaLabels={play_pause:"Play / Pause",play:"Play",pause:"Pause",stop:"Stop",next:"Следующий трек",previous:"Предыдущий трек",volume:"Громкость",play_media:"Воспроизвести медиа"};
 function chooseMedia(a,action){
-  const dialog=el("dialog",undefined,"entity-picker");
-  const head=el("div",undefined,"head"),list=el("div",undefined,"picker-results"),trail=[];
+  const dialog=el("dialog",undefined,"media-dialog");
+  const head=el("div",undefined,"head"),list=el("div",undefined,"media-results"),trail=[];
   const close=()=>{dialog.close();dialog.remove()};
   const back=button("← Назад",()=>{trail.pop();loadMedia(trail.at(-1))});
   head.append(el("h2","Выбор медиа"),back,button("Закрыть",close));dialog.append(head,list);
@@ -368,8 +406,8 @@ function chooseMedia(a,action){
       if(seq!==request||!dialog.isConnected)return;
       list.replaceChildren();
       for(const item of result.children){
-        const line=el("div",undefined,"picker-line");
-        line.append(el("span",item.title,"picker-info"));
+        const line=el("div",undefined,"media-line");
+        line.append(el("span",item.title,"media-info"));
         if(item.can_expand)line.append(button("Открыть",()=>{trail.push({media_content_id:item.media_content_id,media_content_type:item.media_content_type});loadMedia(trail.at(-1))}));
         if(item.can_play)line.append(button("Выбрать",()=>{
           a.data={media_content_id:item.media_content_id,media_content_type:item.media_content_type,title:item.title};
@@ -526,7 +564,7 @@ function sensorModeControls(action,a,t,row){
 }
 function assignedRow(action,a,container){const t=model.targets.find(t=>t.entity_id===a.entity_id),row=el("div",undefined,"assigned");row.append(targetIcon(t,a.entity_id),el("strong",(t?.name||a.entity_id)+" · "+a.entity_id));const op=el("select");for(const [v,n] of (editing?.sensor?[["on","ON"]]:editing?.schedule?scheduleOperations(a,t):assignmentOperations(a,t))){const o=el("option",n);o.value=v;op.append(o)}op.value=a.operation;op.onchange=()=>{a.operation=op.value;
 if(a.entity_id.startsWith("cover.")){if(op.value==="position")a.data.position=50;else delete a.data.position}
-else if(/^(climate|media_player)\./.test(a.entity_id))a.data=DHActionsEntityPicker.initialData(op.value,t);
+else if(/^(climate|media_player)\./.test(a.entity_id))a.data=DHActionsAssignments.initialData(op.value,t);
 if(op.value==="off"){delete a.off_delay_seconds;for(const k of Object.keys(a.data))if(k!=="transition")delete a.data[k];}update();renderEdit(action)};const test=lightTestControl(t,a.entity_id);if(test)row.append(test);if(!editing?.sensor)row.append(op);row.append(button("Удалить",()=>{draft.bindings[action]=draft.bindings[action].filter(x=>x.entity_id!==a.entity_id);if(!draft.bindings[action].length){delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action)}update();renderEdit(action)}));if(!t){row.append(el("span","⚠ Сущность отсутствует","problem"));container.append(row);return}if(a.entity_id.startsWith("cover."))coverControls(action,a,t,row);if(a.entity_id.startsWith("climate."))climateControls(a,t,row);if(a.entity_id.startsWith("media_player."))mediaControls(a,t,row,action);if(editing?.sensor)sensorModeControls(action,a,t,row);
 else if(a.entity_id.startsWith("light."))lightProfileControls(a,t,row,action);
 if(!editing?.sensor&&!editing?.schedule&&/^(light|switch)\./.test(a.entity_id)&&["on","toggle"].includes(a.operation)){
@@ -553,11 +591,11 @@ const allowed=actionAllowed(draft,action),detail=el("details",undefined,"action"
     const usage={};
     for(const device of model.devices)for(const [press,assignments] of Object.entries(device.bindings))
       for(const item of assignments)(usage[item.entity_id]??=[]).push(device.name+" / "+press);
-    DHActionsEntityPicker.open({items:model.targets,values:existing.map(a=>a.entity_id),
-      areaId:draft.area_id,areaHint:draft.room,usage,renderIcon:targetIcon,renderTest:lightTestControl,
+    openAssignmentPicker({items:model.targets,values:existing.map(a=>a.entity_id),
+      areaId:draft.area_id,areaHint:draft.room,usage,renderAction:pickerTestAction,
       onConfirm:ids=>{
         if(JSON.stringify(ids)===JSON.stringify(existing.map(a=>a.entity_id)))return;
-        if(ids.length){draft.bindings[action]=DHActionsEntityPicker.mergeAssignments(existing,ids,model.targets);draft.enabled=true}
+        if(ids.length){draft.bindings[action]=DHActionsAssignments.mergeAssignments(existing,ids,model.targets);draft.enabled=true}
         else{delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(a=>a!==action)}
         update();renderEdit(action);
       }});
@@ -585,7 +623,7 @@ scan.onclick=async()=>{busy=true;scan.disabled=true;try{await api("scan",{});not
 function selectSection(next){
   if(lightsBusy)return;
   if(dirty&&!confirm("Отменить несохранённые изменения?"))return;
-  section=next;editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
+  closeAssignmentPicker();section=next;editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
   lightsFilter.hidden=next!=="lights";
   document.querySelector("#devices-nav").classList.toggle("active",next==="keys");
   document.querySelector("#sensors-nav").classList.toggle("active",next==="sensors");
@@ -672,14 +710,14 @@ function renderScheduleEdit(){
   for(const a of existing)assignedRow(action,a,main);
   main.append(button(existing.length?"Изменить выбор сущностей":"+ Выбрать сущности",()=>{
     const eligible=t=>/^(light|switch)\./.test(t.entity_id)||(!draft.catch_up&&/^(cover|climate|media_player)\./.test(t.entity_id)&&(t.operations||[]).some(op=>!["toggle","play_pause","next","previous"].includes(op)));
-    DHActionsEntityPicker.open({items:model.targets.filter(t=>eligible(t)||existing.some(a=>a.entity_id===t.entity_id)),
-      values:existing.map(a=>a.entity_id),renderIcon:targetIcon,renderTest:lightTestControl,onConfirm:ids=>{
+    openAssignmentPicker({items:model.targets.filter(t=>eligible(t)||existing.some(a=>a.entity_id===t.entity_id)),
+      values:existing.map(a=>a.entity_id),renderAction:pickerTestAction,onConfirm:ids=>{
         const old=new Set(existing.map(a=>a.entity_id));
-        draft.bindings[action]=DHActionsEntityPicker.mergeAssignments(existing,ids,model.targets).map(a=>{
+        draft.bindings[action]=DHActionsAssignments.mergeAssignments(existing,ids,model.targets).map(a=>{
           if(old.has(a.entity_id))return a;
           const t=model.targets.find(t=>t.entity_id===a.entity_id);
           const op=scheduleOperations(a,t)[0]?.[0];
-          return {...a,operation:op,data:DHActionsEntityPicker.initialData(op,t)};
+          return {...a,operation:op,data:DHActionsAssignments.initialData(op,t)};
         });
         update();renderScheduleEdit();
       }});
@@ -749,11 +787,11 @@ function renderSensorEdit(){
   const action="presence",existing=draft.bindings[action]||[];
   for(const a of existing)assignedRow(action,a,main);
   main.append(button(existing.length?"Изменить выбор сущностей":"+ Выбрать сущности",()=>{
-    DHActionsEntityPicker.open({items:model.targets.filter(t=>(!t.group&&t.integration!=="group")||t.sensor_group_supported||existing.some(a=>a.entity_id===t.entity_id)),values:existing.map(a=>a.entity_id),domains:["light","switch"],
-      areaId:draft.area_id,areaHint:draft.room,renderIcon:targetIcon,renderTest:lightTestControl,
+    openAssignmentPicker({items:model.targets.filter(t=>(!t.group&&t.integration!=="group")||t.sensor_group_supported||existing.some(a=>a.entity_id===t.entity_id)),values:existing.map(a=>a.entity_id),domains:["light","switch"],
+      areaId:draft.area_id,areaHint:draft.room,renderAction:pickerTestAction,
       onConfirm:ids=>{
         const oldIds=new Set(existing.map(a=>a.entity_id));
-        draft.bindings[action]=DHActionsEntityPicker.mergeAssignments(existing,ids,model.targets).map(a=>{
+        draft.bindings[action]=DHActionsAssignments.mergeAssignments(existing,ids,model.targets).map(a=>{
           const result=sensorAssignment(a);
           if(!oldIds.has(a.entity_id)){
             for(const block of Object.values(result.modes))block.off_delay_seconds=0;

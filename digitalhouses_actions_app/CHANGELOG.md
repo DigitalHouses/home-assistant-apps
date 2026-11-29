@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.3.16
+
+- Adopt pinned DH Lib UI 0.2.0 Entity Picker for key, window guard, schedule and presence assignments. Preserve existing selection limits, eligibility, draft-only selection, assignment parameters and explicit light Test. Add shared RU/EN and Light/Dark/Auto controls for the picker; no new API requests or runtime changes.
+
 ## 0.3.15
 
 - Make the Adaptive CCT correction interval configurable in Ingress Parameters and App options (1–1440 minutes, default 30). Apply live, persist across restart and reschedule from the last scheduled correction without touching bindings, Lights selections or Day/Night state.
