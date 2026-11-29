@@ -267,8 +267,8 @@ function renderProtocol(summary) {
   const share = total ? v1 / total * 100 : 0;
   const pct1 = Math.round(share);
   const pct2 = 100 - pct1;
-  $("protocol-v1-percent").textContent = "v1 " + (total ? pct1 + "%" : "—");
-  $("protocol-v2-percent").textContent = "v2 " + (total ? pct2 + "%" : "—");
+  $("protocol-v1-percent").textContent = "v1 " + (total ? "(" + pct1 + "%)" : "—");
+  $("protocol-v2-percent").textContent = "v2 " + (total ? "(" + pct2 + "%)" : "—");
   $("protocol-v1-count").textContent = total ? String(v1) : "—";
   $("protocol-v2-count").textContent = total ? String(v2) : "—";
   $("protocol-v1-bar").style.width = share + "%";
@@ -343,6 +343,23 @@ function renderChart(points) {
       column.appendChild(segment);
     }
     bars.appendChild(column);
+    // Anchor labels to the upper edge of each segment, outside the clipped
+    // column. Separate labels when the active segment is very short.
+    if (total > 0) {
+      const inactiveTop = inactive / ceiling * 100;
+      const totalTop = total / ceiling * 100;
+      for (const [kind, count, bottom] of [
+        ["inactive", inactive, "calc(" + inactiveTop + "% + 2px)"],
+        ["active", active, "max(calc(" + totalTop + "% + 2px), calc(" + inactiveTop + "% + 13px))"]
+      ]) {
+        const value = document.createElement("span");
+        value.className = "stacked-value " + kind + "-value";
+        value.textContent = String(count);
+        value.style.bottom = bottom;
+        value.setAttribute("aria-hidden", "true");
+        bars.appendChild(value);
+      }
+    }
     day.appendChild(bars);
 
     const label = document.createElement("span");
