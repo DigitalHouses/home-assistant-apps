@@ -3,6 +3,7 @@ import importlib
 import json
 import os
 import sys
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -111,14 +112,47 @@ class TestTelemetry(unittest.TestCase):
                     "draft": draft, "prerelease": prerelease})
                 self.assertEqual(telemetry.canonical_release("0.1.34"), expected)
 
+    def test_launcher_refusal_starts_nothing_and_acceptance_reuses_workers(self):
+        launcher = APP / "rootfs/run.sh"
+        script = r"""
+bashio::config.true() { [[ "$CONSENT" == true ]]; }
+bashio::app.ingress_port() { echo 8099; }
+bashio::config() { echo 60; }
+bashio::services.available() { return 1; }
+bashio::log.error() { echo "REFUSAL: $*"; }
+bashio::log.info() { :; }
+python3() { echo "PYTHON $*"; }
+exec() { echo "EXEC $*"; wait; }
+source "$1"
+"""
+        for consent, status in (("false", 1), ("true", 0)):
+            with self.subTest(consent=consent):
+                run = subprocess.run(
+                    ["bash", "-c", script, "test", str(launcher)],
+                    env=dict(os.environ, APP_VERSION="0.1.34", CONSENT=consent),
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(run.returncode, status, run.stderr)
+                if consent == "false":
+                    self.assertIn("REFUSAL:", run.stdout)
+                    self.assertNotIn("PYTHON ", run.stdout)
+                    self.assertNotIn("EXEC ", run.stdout)
+                else:
+                    self.assertNotIn("REFUSAL:", run.stdout)
+                    for marker in ("PYTHON /app/preflight.py", "PYTHON /app/mqtt_events.py",
+                                   "PYTHON /app/telemetry.py", "EXEC /usr/local/bin/dh-network"):
+                        self.assertEqual(run.stdout.count(marker), 1, run.stdout)
+
     def test_launcher_and_consent_contract_preserved(self):
         launcher = (APP / "rootfs/run.sh").read_text()
-        self.assertIn("bashio::config.true 'telemetry_enabled'", launcher)
-        self.assertIn('export DH_TELEMETRY_ENABLED="false"', launcher)
+        gate = "if ! bashio::config.true 'telemetry_enabled'; then"
+        self.assertIn(gate, launcher)
+        self.assertIn('export DH_TELEMETRY_ENABLED="true"', launcher)
         self.assertEqual(launcher.count("python3 /app/telemetry.py &"), 1)
-        self.assertIn("Optional telemetry disabled; network discovery remains active.", launcher)
         self.assertEqual(launcher.count("python3 /app/mqtt_events.py &"), 1)
         self.assertIn("exec /usr/local/bin/dh-network", launcher)
+        self.assertLess(launcher.index(gate), launcher.index("python3 /app/preflight.py"))
+        self.assertLess(launcher.index("exit 1"), launcher.index("python3 /app/mqtt_events.py &"))
         cfg = (APP / "config.yaml").read_text()
         self.assertIn("telemetry_enabled: false", cfg)
         self.assertIn("telemetry_enabled: bool", cfg)

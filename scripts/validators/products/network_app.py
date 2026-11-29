@@ -64,7 +64,20 @@ def validate_network(root: Path, app: Path, context: dict) -> None:
                 ):
                     fail(f"Network App {language} translation for {key} requires a name and description")
     launcher = (app / "rootfs/run.sh").read_text(encoding="utf-8")
-    if (
+    if context["version"] == "0.1.34":
+        gate = "if ! bashio::config.true 'telemetry_enabled'; then"
+        if (
+            gate not in launcher
+            or "exit 1" not in launcher
+            or 'export DH_TELEMETRY_ENABLED="true"' not in launcher
+            or launcher.count("python3 /app/telemetry.py &") != 1
+            or launcher.count("python3 /app/mqtt_events.py &") != 1
+            or "exec /usr/local/bin/dh-network" not in launcher
+            or launcher.index(gate) > launcher.index("python3 /app/telemetry.py &")
+            or launcher.index("exit 1") > launcher.index("python3 /app/mqtt_events.py &")
+        ):
+            fail("Network App requires the single Policy 3 activation gate before runtime")
+    elif (
         "bashio::config.true 'telemetry_enabled'" not in launcher
         or 'export DH_TELEMETRY_ENABLED="false"' not in launcher
         or 'if [[ "${DH_TELEMETRY_ENABLED}" == "true" ]]' not in launcher
@@ -72,7 +85,7 @@ def validate_network(root: Path, app: Path, context: dict) -> None:
         or "exec /usr/local/bin/dh-network" not in launcher
         or "Statistics collection consent not granted. Stopping application." in launcher
     ):
-        fail("Network App opt-in telemetry must never block normal network discovery")
+        fail("Historical Network App opt-in telemetry must never block normal network discovery")
     require_files(root, [
         app / "icon.png", app / "logo.png",
         app / "go.mod",

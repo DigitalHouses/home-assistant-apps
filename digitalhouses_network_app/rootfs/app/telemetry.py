@@ -1,4 +1,4 @@
-"""Network App adapter for DH Lib Telemetry; uses the existing optional worker."""
+"""Network App adapter for DH Lib Telemetry; uses the existing worker."""
 from __future__ import annotations
 
 import json
@@ -30,7 +30,7 @@ def canonical_release(version: str) -> bool:
 def run_forever() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if os.environ.get("DH_TELEMETRY_ENABLED") != "true":
-        LOG.info("Optional telemetry is disabled; no heartbeat will be sent")
+        LOG.info("Telemetry consent is absent; no heartbeat will be sent")
         return
     version = os.environ["APP_VERSION"]
     if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):

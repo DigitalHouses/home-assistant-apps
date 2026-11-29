@@ -35,7 +35,7 @@ Requires Home Assistant OS. The app supports amd64 and aarch64.
 
 1. Open **Settings → Apps → App store → Repositories** in Home Assistant.
 2. Add [DigitalHouses Home Assistant Apps](https://github.com/DigitalHouses/home-assistant-apps).
-3. Install **DigitalHouses Network App** and start it.
+3. Install **DigitalHouses Network App**, read Policy 3 and explicitly enable `telemetry_enabled` in Configuration before starting it.
 4. Select **Open Web UI**; optionally enable **Show in sidebar**.
 
 Version 0.1.34 integrates the shared telemetry and Sync libraries using immutable GHCR delivery; the Ingress interface is unchanged. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
@@ -58,7 +58,7 @@ The management interface is administrator-only Supervisor Ingress. Host networki
 
 Diagnostics contain local device identifiers, addresses, notes, source details and event history. Review and redact them before sharing.
 
-Optional DH Stats telemetry remains disabled by default (`telemetry_enabled: false`). Protocol 2 / Policy 3 sends only the product, version, protocol/policy numbers, product-scoped reproducible UUID and nullable previous UUID. HAOS Machine ID is never transmitted; no network inventory, IP/MAC addresses, names, notes or credentials enter the payload. The existing identity file is reconciled only after server acceptance. Disable telemetry without affecting discovery; no in-app reset/delete operation. Read and accept the [Policy 3 terms](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) before enabling or upgrading a previously enabled installation. Existing Policy 1 consent alone does not establish Policy 3 acceptance.
+DH Stats telemetry requires explicit acceptance before activation (`telemetry_enabled: false` by default for new installations). Protocol 2 / Policy 3 sends only the product, version, protocol/policy numbers, product-scoped reproducible UUID and nullable previous UUID. HAOS Machine ID is never transmitted; no network inventory, IP/MAC addresses, names, notes or credentials enter the payload. The existing identity file is reconciled only after server acceptance. Without consent the App does not start. Telemetry service failures do not affect an activated App. There is no in-app reset/delete operation. Read and accept the [Policy 3 terms](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) before enabling or upgrading a previously enabled installation. Existing Policy 1 consent alone does not establish Policy 3 acceptance.
 
 ## Limitations
 

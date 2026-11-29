@@ -3,8 +3,8 @@
 ## 0.1.34 — shared libraries
 
 - Bundled unmodified DH Lib Telemetry 1.0.0 and DH Lib Sync 1.0.0 from their versioned upstream releases.
-- Existing optional telemetry worker and /data/telemetry.json are reused; only canonical releases can send. Protocol 2 reconciles an authenticated legacy ID with the generated UUID on HTTP 204. No deletion/reset command.
-- Existing consent checkbox stays opt-in; Policy 3 disclosure and acceptance are required before sending. Existing Policy 1 consent alone is insufficient.
+- Existing telemetry worker and /data/telemetry.json are reused; only canonical releases can send. Protocol 2 reconciles an authenticated legacy ID with the generated UUID on HTTP 204. No deletion/reset command.
+- The existing boolean consent option is the sole startup gate: false (fresh default) prevents all runtime and transmission; true permits startup after Policy 3 acceptance. Saved values are not changed by upgrades. No additional consent state or UI. Telemetry transport failures never block activated runtime.
 - Existing MQTT callback publishes the canonical retained QoS 1 announcement through DH Lib Sync; no transport or topic changes.
 - No Go, SQLite, Ingress, Presence, discovery or other event changes.
 

@@ -3,7 +3,7 @@
 ## 0.1.34
 
 - Integrate unmodified DH Lib Telemetry 1.0.0 (Protocol 2 / Policy 3) and DH Lib Sync 1.0.0 using the existing workers, MQTT client, and telemetry state file.
-- Preserve optional consent and defaults; Policy 3 must be disclosed and accepted before transmission. Remove the legacy local deletion command as required by the shared standard.
+- Apply the shared activation standard using the existing consent switch (fresh default false); without consent no runtime starts. Preserve saved values on upgrade; Policy 3 must be disclosed and accepted before transmission. Telemetry transport failures do not block activated runtime. Remove the legacy local deletion command as required by the shared standard.
 - Keep Go, Ingress, SQLite, discovery, Presence and existing MQTT event contracts unchanged.
 
 ## 0.1.33
