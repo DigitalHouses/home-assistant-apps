@@ -103,7 +103,7 @@ configuration:
             description: Switch-only off duration before power is restored.
   telemetry_enabled:
     name: Statistics collection consent
-    description: Consent to collect statistics (product name, version, installation ID).
+    description: "Statistics (Policy 3): the App sends its name, version, reproducible product-specific installation ID and previous ID for history migration. The App starts only after acceptance; turning this off prevents startup. The source HAOS Machine ID is never transmitted. Policy: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
   log_level:
     name: Log level
     description: Application logging verbosity.

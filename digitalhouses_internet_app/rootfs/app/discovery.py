@@ -21,6 +21,8 @@ OPTIONAL_COMPONENT_PLATFORMS = {
     "router_upload_rate": "sensor",
 }
 
+RETIRED_COMPONENT_PLATFORMS = {"delete_telemetry": "button"}
+
 TOPICS = {
     "availability": f"{MQTT_BASE_TOPIC}/availability",
     "state": f"{MQTT_BASE_TOPIC}/state",
@@ -50,7 +52,7 @@ def build_discovery_cleanup_payload(
     cleanup = dict(payload)
     components = dict(payload.get("components") or {})
     for component in sorted(removed_components):
-        platform = OPTIONAL_COMPONENT_PLATFORMS.get(component)
+        platform = OPTIONAL_COMPONENT_PLATFORMS.get(component) or RETIRED_COMPONENT_PLATFORMS.get(component)
         if platform is not None:
             components[component] = {"platform": platform}
     cleanup["components"] = components
@@ -575,17 +577,6 @@ def build_discovery_payload(
             "payload_off": "OFF",
             "entity_category": "diagnostic",
             "icon": "mdi:package-up",
-            "availability": availability,
-        },
-        "delete_telemetry": {
-            "platform": "button",
-            "name": "Delete telemetry data",
-            "unique_id": f"{ENTITY_PREFIX}_delete_telemetry",
-            "default_entity_id": f"button.{ENTITY_PREFIX}_delete_telemetry",
-            "command_topic": TOPICS["command"],
-            "payload_press": "DELETE_TELEMETRY",
-            "entity_category": "config",
-            "icon": "mdi:delete-outline",
             "availability": availability,
         },
         "recent_results": {
