@@ -319,9 +319,15 @@ function updateTestControl(wrap,forcePicker=false){
   const row=wrap.closest(".assignment-picker-action")||wrap.closest(".assigned");
   markIcon(row?.querySelector(".target-icon"),state);
   label.classList.toggle("is-on",state==="on");b.disabled=!!model?.maintenance_mode||!t||!["on","off"].includes(state)||pending;
-  b.textContent=pending?"…":tr("Тест","Test");b.setAttribute("aria-label",tr("Тест ","Test ")+id);
-  note.textContent=testErrors.get(id)||({queued:tr("В очереди","Queued"),sent:tr("Ожидается состояние","Awaiting state"),confirmed:"✓✓",skipped:tr("Не выполнено","Skipped"),timeout:tr("Нет подтверждения","No confirmation"),superseded:tr("Заменено","Superseded")}[result?.status]||"");
-  note.title=testErrors.get(id)||result?.reason||"";
+  b.textContent=inPicker?tr("Тест","Test"):pending?"…":tr("Тест","Test");b.setAttribute("aria-label",tr("Тест ","Test ")+id);
+  const message=testErrors.get(id)||({queued:tr("В очереди","Queued"),sent:tr("Ожидается состояние","Awaiting state"),confirmed:"✓✓",skipped:tr("Не выполнено","Skipped"),timeout:tr("Нет подтверждения","No confirmation"),superseded:tr("Заменено","Superseded")}[result?.status]||"");
+  note.textContent=inPicker?(pending?"":testErrors.has(id)||["skipped","timeout","superseded"].includes(result?.status)?"⚠":result?.status==="confirmed"?"✓✓":""):message;
+  note.title=testErrors.get(id)||result?.reason||message;
+  if(inPicker){
+    b.title=pending?tr("Ожидается состояние","Awaiting state"):tr("Тест ","Test ")+id;
+    note.setAttribute("aria-label",pending?b.title:message);
+    note.setAttribute("role","status");
+  }
 }
 async function requestLightTest(id){
   if(testRequests.has(id))return;
