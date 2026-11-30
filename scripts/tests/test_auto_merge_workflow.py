@@ -88,6 +88,32 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertIn('refs+=("$image@$digest")', text)
         self.assertIn('--cache-to', text)
 
+    def test_scope_uses_exact_tested_tree(self):
+        text = VALIDATE.read_text()
+        scope = text.split("      - name: Determine affected jobs", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("HEAD_SHA: ${{ steps.pin.outputs.merge_sha }}", scope)
+
+    def test_no_release_candidates_skip_publication(self):
+        import yaml
+        jobs = yaml.safe_load(self._text())["jobs"]
+        self.assertEqual(jobs["integrate"]["outputs"]["has_candidates"],
+                         "${{ steps.candidates.outputs.has_candidates }}")
+        self.assertIn("needs.integrate.outputs.has_candidates == 'true'", jobs["publish"]["if"])
+        self.assertIn('--github-output "$GITHUB_OUTPUT"', self._text())
+        self.assertIn("--include-pending-existing", self._text())
+
+    def test_write_permissions_are_job_scoped(self):
+        import yaml
+        workflow = yaml.safe_load(self._text())
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["integrate"]["permissions"],
+                         {"actions": "write", "contents": "write", "pull-requests": "write"})
+        self.assertEqual(jobs["build-native"]["permissions"],
+                         {"contents": "read", "packages": "write"})
+        self.assertEqual(jobs["publish"]["permissions"],
+                         {"actions": "read", "contents": "read", "packages": "write"})
+
     def test_release_credential_is_confined_to_final_publication(self):
         text = self._text()
         self.assertEqual(text.count("secrets.DH_RELEASE_TOKEN"), 1)
