@@ -267,10 +267,68 @@ function renderTech(summary,history) {
   }).join("");
   $("tech-history").innerHTML=points.length?'<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Daily accepted heartbeats" fill="#aebed1" font-size="11">'+grid+bars+'</svg>':"No data";
 }
+let activeView="products";
+let updatesScope=null;
+function renderUpdates(data) {
+  $("updates24").textContent=n(data.updates_24h);
+  $("updates7").textContent=n(data.updates_7d);
+  $("updates30").textContent=n(data.updates_30d);
+  $("updates-latest").textContent=share(n(data.latest_active),n(data.covered_active));
+  $("updates-coverage").textContent=n(data.latest_active)+"/"+n(data.covered_active)+" · coverage "+n(data.covered_active)+"/"+n(data.active_7d);
+  const catalog=data.catalog||{};
+  $("updates-catalog").textContent="GitHub stable releases · "+(catalog.status||"unavailable")+(catalog.checked_at?" · "+formatSiteTime(catalog.checked_at):"")+" · — = no release or eligible cohort";
+  tableRows("updates-products",data.products||[],r=>{
+    const pct=r.eligible?100*n(r.adopted)/r.eligible:0;
+    const adoption=r.eligible?'<span class="geo-count"><strong>'+pct.toFixed(1)+'%</strong><span class="geo-bar"><i style="width:'+pct+'%"></i></span></span>':"—";
+    const delay=r.median_hours==null?"—":r.median_hours<24?r.median_hours+"h":(r.median_hours/24).toFixed(1)+"d";
+    const release=r.release?'<strong title="'+escapeHtml(formatSiteTime(r.published_at))+'">'+escapeHtml(r.release)+'</strong>':"—";
+    return '<tr><td class="product">'+escapeHtml(r.name)+'</td><td>'+release+'</td><td>'+adoption+'</td><td>'+(r.eligible?n(r.adopted)+"/"+r.eligible:"—")+'</td><td>'+delay+'</td><td>'+n(r.updates_7d)+'</td></tr>';
+  },6);
+  tableRows("updates-recent",data.recent||[],r=>{
+    const code=String(r.country||"").toUpperCase();
+    const flag=flagCodes.has(code)?'<img class="recent-flag" src="/assets/flags/'+code.toLowerCase()+'.svg" alt="">':'';
+    return '<tr><td><span class="recent-country">'+flag+escapeHtml(countryName(code))+'</span></td><td>'+escapeHtml(r.name)+'</td><td>'+escapeHtml(r.from)+' → <strong class="update-to">'+escapeHtml(r.to)+'</strong></td><td>'+escapeHtml(formatSiteTime(r.received_at))+'</td></tr>';
+  },4);
+  const points=data.history||[], width=480,height=190,left=34,right=468,top=12,bottom=165;
+  const step=Math.max(1,Math.ceil(Math.max(0,...points.map(p=>n(p.updates)))/4)), ceiling=step*4;
+  const y=v=>bottom-(bottom-top)*v/ceiling, band=(right-left)/Math.max(1,points.length);
+  const grid=Array.from({length:5},(_,i)=>'<line x1="'+left+'" x2="'+right+'" y1="'+y(i*step)+'" y2="'+y(i*step)+'" stroke="#304154"/><text x="28" y="'+(y(i*step)+3)+'" text-anchor="end">'+i*step+'</text>').join("");
+  const bars=points.map((p,i)=>{
+    const x=left+i*band,v=n(p.updates);
+    return '<g><rect x="'+(x+band*.12)+'" y="'+y(v)+'" width="'+band*.76+'" height="'+(bottom-y(v))+'" rx="2" fill="#699bd4"/><rect x="'+x+'" y="'+top+'" width="'+band+'" height="'+(bottom-top)+'" fill="transparent"><title>'+escapeHtml(p.day)+': '+v+' updates</title></rect>'+
+      (i%5===0||i===points.length-1?'<text x="'+(x+band/2)+'" y="181" text-anchor="middle">'+escapeHtml(dayLabel(p.day))+'</text>':"")+'</g>';
+  }).join("");
+  $("updates-history").innerHTML=points.length?'<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Daily upgrades" fill="#aebed1" font-size="10">'+grid+bars+'</svg>':"No data";
+  const series=(data.products||[]).filter(r=>r.curve?.length);
+  const sx=h=>left+(right-left)*h/168, sy=p=>bottom-(bottom-top)*p/100;
+  const axes=[0,25,50,75,100].map(v=>'<line x1="'+left+'" x2="'+right+'" y1="'+sy(v)+'" y2="'+sy(v)+'" stroke="#304154"/><text x="28" y="'+(sy(v)+3)+'" text-anchor="end">'+v+'%</text>').join("")+
+    Array.from({length:8},(_,i)=>'<text x="'+sx(i*24)+'" y="181" text-anchor="middle">'+i+'d</text>').join("");
+  const legend=$("updates-legend");
+  legend.replaceChildren();
+  const lines=series.map((r,i)=>{
+    const color=productPalette[i]||"hsl("+((i*137.508)%360)+" 55% 65%)";
+    const name=document.createElement("span");name.className="update-legend-item";name.textContent=r.name;name.style.color=color;legend.append(name);
+    const line=r.curve.map(p=>sx(p.hours)+","+sy(p.percent)).join(" ");
+    return '<polyline points="'+line+'" fill="none" stroke="'+color+'" stroke-width="2"/>'+
+      r.curve.map(p=>'<circle cx="'+sx(p.hours)+'" cy="'+sy(p.percent)+'" r="3.5" fill="'+color+'"><title>'+escapeHtml(r.name)+': '+p.percent+'% · '+(p.hours/24).toFixed(2)+'d</title></circle>').join("");
+  }).join("");
+  $("updates-speed").innerHTML=series.length?'<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Release adoption by elapsed time" font-size="10" fill="#aebed1">'+axes+lines+'</svg>':"No eligible release cohorts";
+}
+function clearUpdates() {
+  for(const id of ["updates24","updates7","updates30","updates-latest"]) $(id).textContent="—";
+  $("updates-coverage").textContent="Release coverage —";
+  $("updates-catalog").textContent="Loading updates…";
+  for(const id of ["updates-products","updates-recent","updates-history","updates-speed","updates-legend"]) $(id).innerHTML="";
+}
 function setView(view) {
-  for (const name of ["products","countries","versions","tech"]) {
+  activeView=view;
+  for (const name of ["products","countries","versions","updates","tech"]) {
     $("view-"+name).hidden = name !== view;
     $("tab-"+name).setAttribute("aria-pressed",String(name===view));
+  }
+  if(view==="updates") {
+    if(updatesScope!==statsScope) clearUpdates();
+    return load();
   }
 }
 function setGeoMode(mode) {
@@ -556,6 +614,7 @@ function renderChart(points) {
 let statsScope = "client";
 function setStatsScope(scope) {
   statsScope = scope;
+  if(activeView==="updates" && updatesScope!==scope) clearUpdates();
   return load();
 }
 function scopedPath(path, scope) {
@@ -662,6 +721,14 @@ async function loadData() {
     $("updated").textContent = "Updated " + formatSiteTime(new Date());
     lastSummary = JSON.stringify(summary);
     setStatus(true, "Online");
+    if (activeView==="updates") {
+      try {
+        const data=await getJson(scopedPath("/api/updates",scope));
+        if(scope===statsScope) {renderUpdates(data); updatesScope=scope;}
+      } catch (error) {
+        if(scope===statsScope) $("updates-catalog").textContent="Updates data unavailable · "+error.message;
+      }
+    }
   } catch (error) {
     lastSummary = null;
     console.error(error);
@@ -672,7 +739,7 @@ async function loadData() {
   }
 }
 
-for (const name of ["products","countries","versions","tech"]) $("tab-"+name).addEventListener("click",()=>setView(name));
+for (const name of ["products","countries","versions","updates","tech"]) $("tab-"+name).addEventListener("click",()=>setView(name));
 for (const key of ["all","apps","agents"]) $("product-"+key).addEventListener("click",()=>setProductFilter(key));
 for (const [mode,id] of Object.entries(geoModeIds)) $(id).addEventListener("click",()=>setGeoMode(mode));
 $("geo-expand-all").addEventListener("click",()=>setAllCountriesExpanded(true));

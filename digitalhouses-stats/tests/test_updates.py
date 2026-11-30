@@ -1,0 +1,79 @@
+from datetime import datetime, timedelta, timezone
+import uuid
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from digitalhouses_stats.db import engine
+from digitalhouses_stats.updates import semver, updates
+from digitalhouses_stats.release_catalog import parse_release
+from digitalhouses_stats.dashboard_api import app
+from fastapi.testclient import TestClient
+
+PRODUCT="digitalhouses_internet_app"
+
+
+def test_semver_and_release_metadata():
+    assert semver("0.1.107") > semver("0.1.96")
+    assert semver("1.0.0") > semver("1.0.0-rc.2") > semver("1.0.0-rc.1")
+    assert semver("1.0.0+build.2") == semver("1.0.0+build.1")
+    base={"tag_name":PRODUCT+"-v0.2.0","published_at":"2026-11-01T00:00:00Z"}
+    assert parse_release(base)[0]==PRODUCT
+    assert parse_release({**base,"draft":True}) is None
+    assert parse_release({**base,"prerelease":True}) is None
+    assert parse_release({**base,"tag_name":"unknown-v1.0.0"}) is None
+    assert parse_release({**base,"published_at":"bad"}) is None
+
+
+def test_scoped_upgrades_fixed_cohort_and_baseline(monkeypatch):
+    now=datetime(2026,11,30,12,tzinfo=timezone.utc)
+    published=now-timedelta(days=3)
+    own=uuid.UUID(bytes=uuid.uuid4().bytes[:6]+bytes([0x80,0])+uuid.uuid4().bytes[8:])
+    a,b,new=uuid.uuid4(),uuid.uuid4(),uuid.uuid4()
+    catalog=({PRODUCT:{"version":"0.2.0","published_at":published.isoformat()}},
+             {"status":"fresh","checked_at":now.isoformat()})
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM heartbeats"))
+        c.execute(text("DELETE FROM installations"))
+        for key,first in [(a,now-timedelta(days=5)),(b,now-timedelta(days=31)),(new,now-timedelta(days=1)),(own,now-timedelta(days=4))]:
+            c.execute(text("INSERT INTO installations(product,installation_id,installation_token_hash,created_at) VALUES (:p,:i,:h,:t)"),{"p":PRODUCT,"i":key,"h":"a"*64,"t":first})
+        c.execute(text('INSERT INTO "exclude"(installation_id,comment) VALUES (:i,:c)'),{"i":own,"c":"updates test"})
+        for key,days,version,policy in [
+            (a,5,"0.1.9",2),(a,4,"0.1.9",3),
+            (a,2,"0.2.1",3),(a,1.5,"0.1.9",3),(a,1,"0.2.1",3),
+            (a,.8,"0.2.1+build.2",3),
+            (b,31,"0.1.9",2),(b,.25,"0.2.0",3),
+            (new,1,"0.2.0",3),
+            (own,4,"0.1.9",3),(own,.5,"0.1.9",3),
+        ]:
+            c.execute(text("INSERT INTO heartbeats(product,installation_id,version,country,telemetry_policy_version,received_at) VALUES (:p,:i,:v,'KZ',:policy,:t)"),
+                      {"p":PRODUCT,"i":key,"v":version,"policy":policy,"t":now-timedelta(days=days)})
+    try:
+        with Session(engine) as db:
+            all_data=updates(db,scope="all",catalog=catalog,now=now)
+            client=updates(db,scope="client",catalog=catalog,now=now)
+            ours=updates(db,scope="my",catalog=catalog,now=now)
+        assert all_data["updates_30d"]==3
+        assert all_data["updates_7d"]==3
+        assert all_data["updates_24h"]==2
+        assert sum(r["updates"] for r in all_data["history"])==3
+        r=all_data["products"][0]
+        assert (r["eligible"],r["adopted"],r["median_hours"])==(2,1,24.0)
+        assert r["curve"][-1]=={"hours":72.0,"percent":50.0}
+        assert (all_data["latest_active"],all_data["covered_active"])==(3,4)
+        assert (client["products"][0]["eligible"],client["products"][0]["adopted"])==(1,1)
+        assert (ours["products"][0]["eligible"],ours["products"][0]["adopted"])==(1,0)
+        assert ours["updates_30d"]==0
+        assert all(set(e)=={"name","country","from","to","received_at"} for e in all_data["recent"])
+        assert all(e["from"]=="0.1.9" for e in all_data["recent"])
+        # API contract, no live GitHub requests and no IDs in responses.
+        monkeypatch.setattr("digitalhouses_stats.updates.get_releases",lambda:catalog)
+        response=TestClient(app).get("/v1/stats/updates?scope=client")
+        assert response.status_code==200
+        assert "installation_id" not in response.text
+        assert TestClient(app).get("/v1/stats/updates?scope=invalid").status_code==422
+    finally:
+        with engine.begin() as c:
+            c.execute(text('DELETE FROM "exclude" WHERE installation_id=:i'),{"i":own})
+            c.execute(text("DELETE FROM heartbeats"))
+            c.execute(text("DELETE FROM installations"))

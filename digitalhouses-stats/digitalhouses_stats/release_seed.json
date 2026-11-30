@@ -1,0 +1,57 @@
+{
+  "checked_at": "2026-11-30T05:44:31.779433+00:00",
+  "releases": {
+    "digitalhouses_pve_agent": {
+      "version": "0.6.6",
+      "published_at": "2026-11-30T05:41:48Z"
+    },
+    "digitalhouses_recorder_app": {
+      "version": "0.2.1",
+      "published_at": "2026-11-29T13:35:39Z"
+    },
+    "digitalhouses_internet_app": {
+      "version": "0.1.29",
+      "published_at": "2026-11-29T12:51:39Z"
+    },
+    "digitalhouses_network_app": {
+      "version": "0.1.34",
+      "published_at": "2026-11-29T12:32:19Z"
+    },
+    "digitalhouses_system_globals_app": {
+      "version": "0.1.25",
+      "published_at": "2026-11-29T11:44:15Z"
+    },
+    "digitalhouses_actions_app": {
+      "version": "0.3.18",
+      "published_at": "2026-11-29T07:52:58Z"
+    },
+    "digitalhouses_sync_app": {
+      "version": "0.6.14",
+      "published_at": "2026-11-29T07:22:58Z"
+    },
+    "digitalhouses_aqara_switch_app": {
+      "version": "0.2.3",
+      "published_at": "2026-11-25T18:13:59Z"
+    },
+    "digitalhouses_pbs_agent": {
+      "version": "0.1.21",
+      "published_at": "2026-11-22T02:12:58Z"
+    },
+    "digitalhouses_backblaze_app": {
+      "version": "0.1.16",
+      "published_at": "2026-11-21T20:54:37Z"
+    },
+    "digitalhouses_presence_app": {
+      "version": "0.1.42",
+      "published_at": "2026-11-20T10:50:57Z"
+    },
+    "digitalhouses_zigbee_monitor_app": {
+      "version": "0.1.28",
+      "published_at": "2026-11-18T00:16:53Z"
+    },
+    "digitalhouses_plex_agent": {
+      "version": "0.8.24",
+      "published_at": "2026-11-17T23:10:36Z"
+    }
+  }
+}

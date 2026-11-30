@@ -12,6 +12,7 @@ from .local_timezone import zone_metadata
 from .db import get_db
 from .protocol import ALLOWED_PRODUCTS
 from .journal import APP_VERSION, dashboard_proxy, require_confirmation
+from .updates import updates
 from .stats import countries, history, installation_history, products, summary, versions
 
 
@@ -93,6 +94,11 @@ def stats_installation_history(
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
     return installation_history(db, days=days, scope=scope)
+
+
+@app.get("/v1/stats/updates")
+def stats_updates(scope: str = Depends(_stats_scope), db: Session = Depends(get_db)) -> dict[str, object]:
+    return updates(db, scope=scope)
 
 
 @app.get("/v1/stats/log")
