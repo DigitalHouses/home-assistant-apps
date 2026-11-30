@@ -232,6 +232,7 @@ def countries(
                 l.product,
                 f.first_seen,
                 count(*) AS observed_installations,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '7 days') AS new_7d,
                 count(*) FILTER (
                     WHERE l.received_at >= now() - interval '7 days'
                 ) AS active_7d,
@@ -240,6 +241,7 @@ def countries(
                 ) AS active_30d
             FROM latest AS l
             JOIN first_seen AS f ON f.country = l.country
+            JOIN scoped_installations i ON i.product = l.product AND i.installation_id = l.installation_id
             GROUP BY l.country, l.product, f.first_seen
             ORDER BY l.country, observed_installations DESC, l.product
             """
@@ -258,6 +260,7 @@ def countries(
                 "observed_installations": 0,
                 "active_7d": 0,
                 "active_30d": 0,
+                "new_7d": 0,
                 "products": [],
             },
         )
@@ -269,6 +272,7 @@ def countries(
             count = int(row[counter])
             entry[counter] = count
             group[counter] += count
+        group["new_7d"] += int(row["new_7d"])
         group["products"].append(entry)
 
     return sorted(
