@@ -1,13 +1,14 @@
 # DH PVE Technical Debt
 
-This document tracks confirmed implementation debt for `dh_pve_app`.
-Items here are follow-up work, not changes to the current production contract.
+This document tracks implementation debt, verification tasks and proposed extensions for DigitalHouses PVE Agent (`digitalhouses_pve_agent`).
+
+**Planning baseline:** released 0.6.0, documentation audit 2026-11-30 (PR #784 merged). Items here are follow-up work, not changes to the current production contract. Confirm each issue against current `main` before changing code. Proposed events are design candidates, not existing or approved public contracts.
 
 ## TD-001 — Stop unconditional legacy Device Discovery cleanup on every startup
 
-**Status:** Open  
+**Status:** Open — historical report; reverify against current main before implementation.  
 **Observed in production:** 2026-09-17 / 2026-09-18  
-**Current production release:** 0.5.1
+**Release at time of report:** 0.5.1
 
 ### Problem
 
@@ -108,13 +109,126 @@ canonical HA notification handler. Do not replace this working mechanism.
 - Coordinate shared event infrastructure with TD-002; fix only verified gaps.
   Do not intentionally cause an unsafe shutdown for acceptance testing.
 
-## Documentation audit follow-up (0.5.108)
+## TD-004 — Complete PVE diagnostic events: agent CPU overload, OOM and memory pressure
 
-- **TD-004:** complete agent CPU overload event Discovery/notification coverage; audit OOM/PSI events and decide which merit default notifications. Verify code-to-Discovery-to-canonical-package contract tests; distinguish intentional omissions.
-- **TD-005:** reconcile canonical UPS View with the guided setup backend and historical Preview v13; verify physical status versus shutdown readiness, without modifying safety policy.
-- **TD-006:** review notification examples/locale parity (backup failure and replace-battery reminders); preserve opt-in admin delivery and avoid duplicate automations.
-- **TD-007:** review View metadata and historical examples, including compatibility with installed agent versions. Capture current dashboard screenshots after visual acceptance.
+**Priority:** High. **Status:** Open — confirmed event registration gap; OOM/PSI extension requires design.
 
-These are follow-up tasks, not changes to the current production contract.
+### Agent CPU overload
 
-- **UPS event audit follow-up:** review whether loss of shutdown readiness, failed battery tests, unexpected host shutdown, guest timeout overruns and FSD execution failures merit new notifications; review first-observation behavior when starting on battery. Do not change native NUT safety or add events until the design is reviewed.
+The existing collector, problem binary and problem aggregate already detect agent CPU overload. The producer generates `agent_cpu_overload_started` and `agent_cpu_overload_cleared`, but these types are absent from the diagnostic MQTT Event Discovery and canonical notification package.
+
+- Register both existing types in Discovery and handle them in the canonical notification package and applicable locale/admin examples.
+- Preserve existing cgroup measurement, thresholds (strictly above 80% for 300 s, strictly below 40% for 120 s), sampling and debounce semantics.
+- Audit delivery across MQTT loss/reconnect; current-state reconciliation must not be confused with historical event delivery.
+- Test start, recovery, cancelled transitions, duplicate handling and event-time context.
+
+### OOM / memory pressure
+
+Host kernel OOM, LXC cgroup OOM and PSI episodes are already collected for incident history. Evaluate emitting semantic events from the same confirmed incident/episode records, without a second scanner or additional polling.
+
+Candidate types (final names and conditions require design review):
+
+- `host_oom_detected`
+- `lxc_oom_detected`
+- `memory_pressure_started`
+- `memory_pressure_cleared`
+
+Use stable incident identity, observation time, source (host or CT), relevant measured values and existing thresholds. Do not invent an OOM inside a VM from host memory usage. Avoid duplicate alerts for the same incident, historical backfill, incomplete observations and short transient pressure. Determine appropriate default notification behavior before adding recovery notifications.
+
+**Acceptance:** producer, Discovery, schema-v2 payload, locale packages and regression tests agree; existing history, retained state, collection cadence and resource consumption are preserved.
+
+## TD-005 — Finish guided UPS/NUT setup in canonical dashboards
+
+**Priority:** High. **Status:** Open — existing backend, incomplete canonical UI integration.
+
+Review the released guided USB/NUT setup backend, its existing MQTT entities and historical Preview v13. The canonical RU and EN UPS Views do not expose the full setup flow.
+
+- Reuse existing setup status, driver selector, stage action buttons and capability/permission binary sensors. Do not create another configuration mechanism.
+- Restore the agreed flow: USB detection → NUT installation → driver → Server → PRIMARY → Monitor → shutdown activation.
+- Display the exact stage state and error/reason; expose fixes only when supported and permitted. Preserve mutually exclusive operations and the existing safe activation checks.
+- Support the existing agreed OK/Problem presentation and conditional global Fix action only where the current backend can safely support it. Verify physical UPS health separately from PVE shutdown readiness; online power alone is not proof of ready protection.
+- Preserve existing shutdown budget, guest sequence, history, battery tests, policy settings, charts and accepted layout.
+- Existing SNMP/network configurations must not be overwritten by the USB setup flow.
+- Integrate both RU and EN Views and update relevant metadata, compatibility docs and tests.
+
+**Acceptance:** stage actions and visibility match backend capabilities, missing NUT/USB states are understandable, failure reasons are visible, RU/EN behavior is equivalent, and existing commissioned installations are unaffected. Hardware commissioning is a separate supervised acceptance gate. Do not change NUT shutdown policy.
+
+## TD-006 — Notification package parity and end-to-end event contract
+
+**Priority:** High. **Status:** Open — coverage audit and confirmed differences between notification examples.
+
+Audit baseline: 50 event types handled by the canonical Russian package (17 PVE, 32 UPS, one backup failure), plus an hourly Replace Battery reminder. English and opt-in admin examples differ in coverage. Recheck against current main.
+
+- Create one authoritative test/registry contract covering supported event producers → public MQTT Discovery types → canonical notification handlers → applicable RU/EN and opt-in admin examples.
+- Ensure schema-v2 machine facts remain agent-owned; localized text and delivery remain HA-owned. Use event-time facts rather than reconstructing historical events from current sensors.
+- Check Backup Failed coverage and the separate opt-in backup admin handler; ensure there is no duplicate delivery or automation ID conflict.
+- Check hourly Replace Battery reminder parity and cancellation when replacement is no longer required.
+- Ensure English alternatives and `script.write2admins` examples match the intended behavior. Keep admin delivery opt-in; do not add private script dependencies to canonical packages.
+- Explicitly document intentional non-notifying events (e.g. successful backup available for user automations), rather than treating every event as requiring an alert.
+- Preserve existing MQTT IDs, topics, QoS 1/non-retained semantics, current-state reconciliation and outbox behavior; acknowledge at-least-once duplicates and HA-offline delivery limits.
+
+**Acceptance:** tests catch missing registrations and missing required notification handlers; existing tests remain meaningful; RU/EN examples are consistent with documented policy. Coordinate TD-002, TD-003, TD-004 and TD-008 so no parallel event infrastructure is introduced.
+
+## TD-007 — Dashboard compatibility and resource maintenance
+
+**Priority:** Medium. **Status:** Open — audit.
+
+- Recheck canonical RU and English alternative Views, stable paths, metadata, localization, entity IDs, action/condition/template parity and graceful handling of missing entities on older installed agents.
+- Audit Examples/Preview resources and distinguish historical examples from current production Views; do not delete still-useful references without review.
+- Verify DH Sync independently distributes the intended canonical resources. English alternatives currently support manual import; automatic locale distribution is not assumed and is not part of this task without a separate decision.
+- Preserve accepted dashboard layout and existing Recorder behavior.
+- Update documentation and capture current real screenshots after visual acceptance; distinguish illustrative graph segments from recorded telemetry.
+
+**Acceptance:** no regression in installed-agent compatibility, RU/EN display behavior or canonical Sync delivery; links and resource metadata are consistent.
+
+## TD-008 — Advanced UPS and shutdown diagnostic events
+
+**Priority:** High. **Status:** Design required — proposed extensions, not confirmed runtime defects.
+
+The existing 32 public UPS event types already have canonical notification handlers. Preserve these and the native NUT safety path. The following additional diagnostic candidates require confirmation against actual collectors, state transitions and persisted history before implementation:
+
+| Candidate event | Purpose |
+| --- | --- |
+| `shutdown_readiness_lost` | Loss of confirmed shutdown readiness |
+| `shutdown_readiness_restored` | Recovery of confirmed readiness |
+| `battery_test_failed` | Confirmed failed battery-test result |
+| `shutdown_execution_failed` | Verified failure to initiate FSD; distinguish failure from uncertain outcome |
+| `pve_unclean_shutdown_detected` | Newly detected confirmed unclean host shutdown |
+| `guest_shutdown_timeout_exceeded` | Confirmed actual guest shutdown over its configured historical timeout |
+| `guest_shutdown_timeout_warning` | Confirmed guest shutdown close to its configured timeout |
+| `shutdown_budget_increased` | Candidate only; agree meaningful increase threshold and notification policy first |
+
+Design rules:
+
+- Reuse the existing readiness, battery-test, shutdown-history, timeout assessment and FSD execution evidence. Unknown data, first observation, failed telemetry and an unconfirmed historical result must not be misrepresented as a newly confirmed incident.
+- Preserve historical guest IDs, configured timeout and actual duration, and use the existing assessment boundaries rather than inventing new ones.
+- Check startup while already on battery, including persisted previous state, first-observation baseline and reconciliation. Decide how to notify an ongoing outage without replaying old incidents or generating duplicates.
+- Keep native Low Battery, configurable charge threshold and calculated runtime threshold (shutdown budget + reserve), shutdown ordering and NUT FSD authority unchanged.
+- Distinguish FSD commitment, native FSD status and execution failure. Never introduce additional shutdown commands or uncontrolled retries as a notification feature.
+- Select which events need default notifications, deduplication and recovery; agree names and conditions before implementing.
+- Validate using recorded/synthetic observations and mocked commands. Do not intentionally unplug mains, discharge a battery, trigger live FSD or stop production guests to test notifications.
+
+**Acceptance:** confirmed new incidents have stable identity and event-time context; repeated observations and restart/reconnect do not generate new false incidents; event contracts and notification packages match TD-006. Native shutdown behavior and existing event catalog are unchanged.
+
+## Additional candidates — not approved implementation scope
+
+- Growth of critical SMART error counters: review with TD-002; do not duplicate existing SMART failure/health notifications.
+- Persistent loss of SMART telemetry through QGA: evaluate after TD-003, avoiding transient-failure alerts.
+- VM/LXC without backup job: existing dashboard is sufficient for now.
+- Agent update errors: audit current 0.6.0 protected update/status contract first; no new notification assumed.
+- Successful backup: retain as a user-automation event, not a default notification.
+
+## Development order
+
+1. **Event infrastructure:** TD-002, TD-003, TD-004, TD-006. Start with a current-main audit, explicit event/notification coverage matrix and reuse of existing checkpoint/outbox infrastructure. Fix confirmed omissions and separate new-event design decisions from defects.
+2. **UPS setup and diagnostics:** TD-005. Integrate the existing backend into RU/EN Views.
+3. **Advanced UPS events:** TD-008. Agree design, then implement and test incrementally.
+4. **Technical cleanup:** TD-001 and TD-007. Reverify old findings and close only with evidence; dashboard compatibility checks also apply throughout earlier stages.
+
+## Shared implementation and release gates
+
+- Review current main, open PRs, current product standards, Events & Notifications, DH Sync, shared-library and Linux Agent management contracts before development.
+- Maintain stable MQTT identity, configuration/state files, existing functionality and backwards compatibility. Avoid new polling, background processes or dependencies unless specifically justified and approved.
+- Do not change the existing UPS safety path or protected installation/update/uninstall semantics as incidental work.
+- Use focused PRs, regression tests and CI; document confirmed behavior and record test evidence/status per task. Update README, detailed guides, Views, Packages and metadata when required by a verified change.
+- No production deployment, destructive tests, or changes to HOME/CORE during backlog preparation. Live acceptance and release are separate steps. No new release merely to publish this backlog.
