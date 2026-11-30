@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from .backup_coverage import collect_inventory, bounded_inventory
+from .backup_native import NativeBackupApi
 from .machine_event_outbox import MachineEventOutbox
 from .state_store import StateStore
 
@@ -195,11 +196,11 @@ def run_api(argv: list[str]) -> object:
 
 
 class BackupReader:
-    def __init__(self, node: str, api: Callable[[list[str]], object] = run_api):
+    def __init__(self, node: str, api: Callable[[list[str]], object] | None = None):
         if not _VALID_NODE.fullmatch(node) or node in {".", ".."}:
             raise ValueError("Invalid PVE node")
         self.node = node
-        self.api = api
+        self.api = api if api is not None else NativeBackupApi(node, run_api)
         self._cancel = threading.Event()
         self._logs: dict[str, dict] = {}
 

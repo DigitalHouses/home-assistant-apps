@@ -78,7 +78,7 @@ Collection cadence is App-owned and does not accelerate because a resource becom
 - `SLOW` — 60 s: storage usage, disk temperature, GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
 - `GUESTS` — startup inventory, lifecycle journal events and a 5 s follow-up; 300 s reconciliation while the journal follower is healthy, 60 s fallback otherwise. This does not change the independent UPS shutdown-budget refresh cadence;
 - `HEALTH` — 1 h: full SMART/wear and genuinely heavy health diagnostics;
-- `BACKUP` — 60 s: local-node `vzdump` task list and only newly discovered or active task logs, asynchronously;
+- `BACKUP` — 60 s: local-node `vzdump` native task indexes and only newly discovered or active task logs, asynchronously (Cache First; explicit API fallback for unsupported sources);
 - `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh is the explicit full refresh path: it rebuilds topology, rescans QGA-backed passthrough storage, and sequentially refreshes every PVE collector, including guests, host, CPU, memory, storage, fans, SMART/health, disk temperature and GPU inventory/temperature. If UPS is configured, the same main Refresh request also refreshes UPS state; the dedicated UPS Refresh remains available for UPS-only refresh.
 
 The legacy `[ups] poll_interval_seconds` configuration key is accepted only for upgrade compatibility and is ignored; UPS collection remains fixed at 10 seconds.

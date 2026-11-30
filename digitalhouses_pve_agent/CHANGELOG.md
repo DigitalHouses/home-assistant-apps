@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.4
+
+- Optimize Backup History and Backup Coverage with native read-only Proxmox job configuration, VM inventory, task indexes and logs instead of recurring Perl CLI launches. Keep the existing event/notification contracts and 60-second reconciliation. Explicit read-only API compatibility fallback for legacy cron, pools and unavailable or unsupported native data.
+
 ## 0.6.3
 
 - Integrate the existing UPS guided setup into canonical RU/EN UPS Views; separate physical UPS health and PVE protection readiness, show capability-gated stage actions and diagnostic reasons.
