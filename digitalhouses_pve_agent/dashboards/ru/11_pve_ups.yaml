@@ -1,6 +1,6 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.1
-# DH-View-Date: 2026-11-24
+# DH-View-Version: 1.0.2
+# DH-View-Date: 2026-11-30
 
 title: Электропитание
 path: dh_pve_agent_ups
@@ -100,6 +100,345 @@ sections:
         grid_options:
           columns: 12
           rows: auto
+      # BEGIN UPS GUIDED SETUP
+      - type: heading
+        heading: Защита PVE (UPS)
+        heading_style: title
+        icon: mdi:shield-check
+      - type: custom:mushroom-template-card
+        entity: sensor.dh_pve_agent_ups_setup
+        primary: '{{ ''Защита PVE · OK'' if states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' else (''Защита PVE · Problem'' if states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' else ''Состояние защиты недоступно'') }}'
+        secondary: '{% set o = state_attr(''sensor.dh_pve_agent_ups_setup'', ''operation'') or {} %}{% if o.get(''state'') == ''running'' %}Выполняется {{ o.get(''stage'', '''') }}{% elif o.get(''state'') == ''error'' %}Ошибка · {{ o.get(''stage'', '''') }} · {{ o.get(''message'', '''') }}{% elif o.get(''state'') == ''success'' %}Завершено · {{ o.get(''stage'', '''') }}{% elif states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' %}Preflight пройден; ИБП в сети{% elif states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' %}Проверьте этапы ниже. Внешний UPS — только диагностика.{% else %}Нет данных мастера; обновите агент или проверьте MQTT.{% endif %}'
+        icon: '{{ ''mdi:shield-check'' if states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' else (''mdi:shield-alert'' if states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' else ''mdi:shield-question'') }}'
+        icon_color: '{{ ''green'' if states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' else (''orange'' if states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' else ''grey'') }}'
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: sensor.dh_pve_agent_ups_setup
+            state: blocked
+        card:
+          type: vertical-stack
+          cards:
+            - type: custom:mushroom-template-card
+              entity: sensor.dh_pve_agent_ups_setup
+              primary: USB UPS
+              secondary: '{% set u = state_attr(''sensor.dh_pve_agent_ups_setup'', ''usb'') or {} %}{% set x = u.get(''selected'') or {} %}{% if state_attr(''sensor.dh_pve_agent_ups_setup'', ''transport'') == ''external'' %}Внешний/SNMP — USB не требуется; только диагностика{% elif state_attr(''sensor.dh_pve_agent_ups_setup'', ''transport'') != ''usb'' %}Тип подключения неизвестен{% elif u.get(''detected'') %}{{ x.get(''vendor'', '''') }} {{ x.get(''model'', '''') }} · Bus {{ x.get(''bus'', ''?'') }} / Device {{ x.get(''device'', ''?'') }} · {{ x.get(''vid'', ''?'') }}:{{ x.get(''pid'', ''?'') }}{% elif u.get(''count'', 0) | int(0) > 1 %}Несколько USB ИБП; требуется ручная проверка{% else %}Не обнаружен — проверьте USB-кабель{% endif %}'
+              icon: mdi:usb
+              icon_color: '{{ ''grey'' if state_attr(''sensor.dh_pve_agent_ups_setup'', ''transport'') != ''usb'' else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''usb'') or {}).get(''detected'') else ''orange'') }}'
+              multiline_secondary: true
+              tap_action:
+                action: more-info
+            - type: horizontal-stack
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.dh_pve_agent_ups_setup
+                  primary: NUT
+                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') is none else (''Установлен'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''Не установлен'') }}'
+                  icon: mdi:package-variant-closed-check
+                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''orange'') }}'
+                  multiline_secondary: true
+                  tap_action:
+                    action: more-info
+                - type: vertical-stack
+                  cards:
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_install
+                          state: 'on'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: mdi:wrench
+                            content: Установить
+                            icon_color: orange
+                            tap_action:
+                              action: perform-action
+                              perform_action: button.press
+                              target:
+                                entity_id: button.dh_pve_agent_ups_setup_install
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_install
+                          state: 'off'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''mdi:lock-outline'' }}'
+                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''Недоступно'' }}'
+                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''grey'' }}'
+                            tap_action:
+                              action: none
+            - type: conditional
+              conditions:
+                - condition: state
+                  entity: binary_sensor.dh_pve_agent_ups_setup_can_driver
+                  state: 'on'
+              card:
+                type: entities
+                show_header_toggle: false
+                entities:
+                  - entity: select.dh_pve_agent_ups_driver
+                    name: Выбрать драйвер NUT
+            - type: horizontal-stack
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.dh_pve_agent_ups_setup
+                  primary: Драйвер NUT
+                  secondary: '{% set d = state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {} %}{{ d.get(''reported'') or (''Не отвечает'' if ''responding'' in d else ''Неизвестно'') }} · {{ d.get(''service'', ''?'') }}'
+                  icon: mdi:usb
+                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''orange'') }}'
+                  multiline_secondary: true
+                  tap_action:
+                    action: more-info
+                - type: vertical-stack
+                  cards:
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_driver
+                          state: 'on'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: mdi:wrench
+                            content: Настроить
+                            icon_color: orange
+                            tap_action:
+                              action: perform-action
+                              perform_action: button.press
+                              target:
+                                entity_id: button.dh_pve_agent_ups_setup_driver
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_driver
+                          state: 'off'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''mdi:lock-outline'' }}'
+                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''Недоступно'' }}'
+                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''grey'' }}'
+                            tap_action:
+                              action: none
+            - type: horizontal-stack
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.dh_pve_agent_ups_setup
+                  primary: NUT Server
+                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') is none else (''Работает'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''Не работает'') }} · {{ (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'', ''?'') }}'
+                  icon: mdi:server
+                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''orange'') }}'
+                  multiline_secondary: true
+                  tap_action:
+                    action: more-info
+                - type: vertical-stack
+                  cards:
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_server
+                          state: 'on'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: mdi:wrench
+                            content: Исправить
+                            icon_color: orange
+                            tap_action:
+                              action: perform-action
+                              perform_action: button.press
+                              target:
+                                entity_id: button.dh_pve_agent_ups_setup_server
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_server
+                          state: 'off'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''mdi:lock-outline'' }}'
+                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''Недоступно'' }}'
+                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''grey'' }}'
+                            tap_action:
+                              action: none
+            - type: horizontal-stack
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.dh_pve_agent_ups_setup
+                  primary: NUT PRIMARY
+                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') is none else (''Настроен'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''Не готов'') }}'
+                  icon: mdi:server-security
+                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''orange'') }}'
+                  multiline_secondary: true
+                  tap_action:
+                    action: more-info
+                - type: vertical-stack
+                  cards:
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_primary
+                          state: 'on'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: mdi:wrench
+                            content: Исправить
+                            icon_color: orange
+                            tap_action:
+                              action: perform-action
+                              perform_action: button.press
+                              target:
+                                entity_id: button.dh_pve_agent_ups_setup_primary
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_primary
+                          state: 'off'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''mdi:lock-outline'' }}'
+                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''Недоступно'' }}'
+                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''grey'' }}'
+                            tap_action:
+                              action: none
+            - type: horizontal-stack
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.dh_pve_agent_ups_setup
+                  primary: NUT Monitor
+                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') is none else (''Работает'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''Не готов'') }} · {{ (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''service'', ''?'') }}'
+                  icon: mdi:shield-sync
+                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''orange'') }}'
+                  multiline_secondary: true
+                  tap_action:
+                    action: more-info
+                - type: vertical-stack
+                  cards:
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_monitor
+                          state: 'on'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: mdi:wrench
+                            content: Исправить
+                            icon_color: orange
+                            tap_action:
+                              action: perform-action
+                              perform_action: button.press
+                              target:
+                                entity_id: button.dh_pve_agent_ups_setup_monitor
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_monitor
+                          state: 'off'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''mdi:lock-outline'' }}'
+                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''Недоступно'' }}'
+                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''grey'' }}'
+                            tap_action:
+                              action: none
+            - type: horizontal-stack
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.dh_pve_agent_ups_setup
+                  primary: Shutdown PVE
+                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') is none else (''Активирован'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''Не активирован'') }}'
+                  icon: mdi:power
+                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''orange'') }}'
+                  multiline_secondary: true
+                  tap_action:
+                    action: more-info
+                - type: vertical-stack
+                  cards:
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_activate
+                          state: 'on'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: mdi:power
+                            content: Активировать
+                            icon_color: orange
+                            tap_action:
+                              action: perform-action
+                              perform_action: button.press
+                              target:
+                                entity_id: button.dh_pve_agent_ups_setup_activate
+                              confirmation:
+                                text: Активировать автоматическое выключение PVE после проверок?
+                    - type: conditional
+                      conditions:
+                        - condition: state
+                          entity: binary_sensor.dh_pve_agent_ups_setup_can_activate
+                          state: 'off'
+                      card:
+                        type: custom:mushroom-chips-card
+                        alignment: end
+                        chips:
+                          - type: template
+                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''mdi:lock-outline'' }}'
+                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''Недоступно'' }}'
+                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''grey'' }}'
+                            tap_action:
+                              action: none
+            - type: markdown
+              content: |-
+                <details>
+                <summary>Подробная диагностика ({{ (state_attr('sensor.dh_pve_agent_ups_setup', 'issues') or []) | count }})</summary>
+
+                {% set issues = state_attr('sensor.dh_pve_agent_ups_setup', 'issues') or [] %}
+                {% for issue in issues %}
+                - {{ issue }}
+                {% endfor %}
+                {% if not issues %}Нет дополнительных данных backend. Проверьте отсутствующие или заблокированные этапы выше.{% endif %}
+
+                </details>
+        grid_options:
+          columns: 12
+          rows: auto
+      # END UPS GUIDED SETUP
       - type: heading
         heading_style: title
         icon: mdi:chart-timeline-variant

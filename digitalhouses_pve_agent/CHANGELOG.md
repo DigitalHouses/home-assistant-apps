@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- Integrate the existing UPS guided setup into canonical RU/EN UPS Views; separate physical UPS health and PVE protection readiness, show capability-gated stage actions and diagnostic reasons.
+- Suppress stale setup permissions during stage execution and until a fresh post-operation inspection. Preserve NUT safety and existing shutdown/history cards.
+
 ## 0.6.2
 
 - Enable wear-increase Events for verified Samsung SSD 850 EVO 1TB ATA SMART attribute 177 (100 minus normalized value); initialize the baseline silently and ignore raw counter changes.

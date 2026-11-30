@@ -60,6 +60,10 @@ class UpsSetupManager:
     def _publish(self) -> None:
         payload = dict(self.latest)
         payload["operation"] = dict(self.operation)
+        # A busy or not-yet-refreshed snapshot must not advertise stale
+        # permissions to the dashboard. The root oneshot still revalidates.
+        if self.operation.get("state") == "running" or self.force_refresh:
+            payload["actions"] = {}
         self.bridge.publish_ups_setup_state(payload)
 
     def tick(self) -> bool:
@@ -72,6 +76,7 @@ class UpsSetupManager:
                 continue
             StateStore(self.state_dir / "ups_setup_driver.json").save({"driver": driver})
             self.force_refresh = True
+            self._publish()
 
         if self.future is not None and self.future.done():
             previous, stage, future = self.kind, self.stage, self.future
@@ -117,7 +122,7 @@ class UpsSetupManager:
             stage = self.bridge.ups_setup_requests.get_nowait()
             if stage in VALID_STAGES and requested is None:
                 requested = stage
-        if requested is not None and self.future is None:
+        if requested is not None and self.future is None and not self.force_refresh:
             allowed = (self.latest.get("actions") or {}).get(requested) is True
             if not allowed:
                 self.operation = {"state": "error", "stage": requested,

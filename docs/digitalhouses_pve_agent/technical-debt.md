@@ -59,7 +59,7 @@ unconditionally before local removal.
 
 ## TD-002 — Complete disk wearout change events and notifications
 
-**Status:** Implementation in 0.6.1 candidate; verified SMART wear increases and checkpoint/outbox tests; HOME acceptance pending.
+**Status:** Released in 0.6.1; HOME checkpoint/MQTT verified. Samsung 850 EVO 1TB support added in 0.6.2; live wear notification acceptance pending.
 
 ### Current gap
 
@@ -91,7 +91,7 @@ outbox where applicable.
 
 ## TD-003 — Audit existing unsafe shutdown counter events and notifications
 
-**Status:** Verified existing producer/discovery/transport and notifications; observation time and unique IDs after counter resets corrected in 0.6.1 candidate; HOME acceptance pending.
+**Status:** Verified existing producer/discovery/transport and notifications; observation time and unique IDs after counter resets corrected in released 0.6.1; HOME isolated SMART/MQTT acceptance passed; live HA delivery pending.
 
 The existing `disk_unsafe_shutdowns_increased` event already compares SMART
 counter values, persists pending events, publishes through MQTT and has a
@@ -111,7 +111,7 @@ canonical HA notification handler. Do not replace this working mechanism.
 
 ## TD-004 — Complete PVE diagnostic events: agent CPU overload, OOM and memory pressure
 
-**Priority:** High. **Status:** Implemented CPU Discovery/notifications, OOM and PSI start/clear in 0.6.1 candidate; HOME acceptance pending.
+**Priority:** High. **Status:** Implemented CPU Discovery/notifications, OOM and PSI start/clear in released 0.6.1; HOME runtime/checkpoint migration passed; live HA notification acceptance pending.
 
 ### Agent CPU overload
 
@@ -139,7 +139,7 @@ Use stable incident identity, observation time, source (host or CT), relevant me
 
 ## TD-005 — Finish guided UPS/NUT setup in canonical dashboards
 
-**Priority:** High. **Status:** Open — existing backend, incomplete canonical UI integration.
+**Priority:** High. **Status:** Implemented in 0.6.3: canonical RU/EN guide integrated; software tests and live visual/hardware acceptance pending. No global automatic Fix because no safe backend aggregate action exists.
 
 Review the released guided USB/NUT setup backend, its existing MQTT entities and historical Preview v13. The canonical RU and EN UPS Views do not expose the full setup flow.
 
@@ -155,7 +155,7 @@ Review the released guided USB/NUT setup backend, its existing MQTT entities and
 
 ## TD-006 — Notification package parity and end-to-end event contract
 
-**Priority:** High. **Status:** Implemented structured producer/Discovery/notification contract and RU/EN/admin parity in 0.6.1 candidate; HOME acceptance pending.
+**Priority:** High. **Status:** Implemented structured producer/Discovery/notification contract and RU/EN/admin parity in released 0.6.1; HOME runtime/checkpoint migration passed; live HA notification acceptance pending.
 
 Audit baseline: 50 event types handled by the canonical Russian package (17 PVE, 32 UPS, one backup failure), plus an hourly Replace Battery reminder. English and opt-in admin examples differ in coverage. Recheck against current main.
 

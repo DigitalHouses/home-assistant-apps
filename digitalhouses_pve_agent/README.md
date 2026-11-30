@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.2`.
+Current source version: `VERSION` is `0.6.3`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -280,7 +280,7 @@ An hourly reminder is generated while Replace Battery remains active. Normal cal
 
 ### Guided NUT setup & UPS diagnostics
 
-The released agent contains a guided USB/NUT commissioning backend with Home Assistant MQTT entities for USB identification, driver selection, NUT service/server, PRIMARY, monitor and shutdown activation checks. It provides state, readiness and error reasons, including before UPS selection. The historical [guided setup preview](docs/UPS_GUIDED_SETUP.md) exposes these controls; the current canonical Electricity View does **not yet include the full setup wizard**. Existing SNMP/network installations are not rewritten by the USB wizard.
+The released agent contains a guided USB/NUT commissioning backend with Home Assistant MQTT entities for USB identification, driver selection, NUT service/server, PRIMARY, monitor and shutdown activation checks. It provides state, readiness and error reasons, including before UPS selection. The canonical RU/EN Electricity Views expose the [guided setup](docs/UPS_GUIDED_SETUP.md) with independent protection readiness, stage-specific actions and detailed diagnostics. Existing SNMP/network installations are not rewritten by the USB wizard.
 
 UPS diagnostics distinguish NUT connectivity, source of power, battery state, overload, replacement requirement, bypass and UPS mode. Shutdown readiness is assessed separately using the Proxmox configuration and local protection path. See [safe commissioning](docs/UPS_SHUTDOWN_SETUP.md) before enabling or testing shutdown.
 
@@ -436,7 +436,7 @@ and [Unified Product Status Card Standard](../docs/standards/UNIFIED_PRODUCT_STA
 | [Events & notifications](docs/EVENTS.md) | Full event catalog, packages, limitations |
 | [CLI & installation](docs/CLI.md) | Ansible, configuration, updates, uninstall and telemetry |
 | [UPS protection](docs/UPS_PROTECTION.md) | NUT, battery tests, power history and shutdown policy |
-| [USB guided setup](docs/UPS_GUIDED_SETUP.md) | Commissioning backend and preview status |
+| [USB guided setup](docs/UPS_GUIDED_SETUP.md) | Commissioning backend and canonical dashboard |
 | [UPS shutdown setup](docs/UPS_SHUTDOWN_SETUP.md) | Safe manual setup and acceptance |
 | [DH Sync compatibility](docs/DH_SYNC_COMPATIBILITY.md) | Canonical resources and ownership |
 | [Changelog](CHANGELOG.md) | Release history |

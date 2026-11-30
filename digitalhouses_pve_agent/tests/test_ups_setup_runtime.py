@@ -86,3 +86,26 @@ def test_driver_selection_during_inspection_is_not_lost(setup):
     manager.future.set_result({"ready": False})
     manager.tick()
     assert manager.future is None
+
+
+def test_apply_permissions_hidden_until_fresh_post_apply_snapshot(setup):
+    manager, bridge, clock = setup
+    publications = []
+    bridge.publish_ups_setup_state = publications.append
+    manager.tick()
+    manager.future.set_result({"state": "blocked", "actions": {"server": True}})
+    manager.tick()
+    assert publications[-1]["actions"] == {"server": True}
+    bridge.ups_setup_requests.put("server")
+    manager.tick()
+    assert publications[-1]["operation"]["state"] == "running"
+    assert publications[-1]["actions"] == {}
+    manager.future.set_result(None)
+    bridge.ups_setup_requests.put("server")
+    manager.tick()
+    assert manager.kind == "inspect"
+    assert publications[-1]["actions"] == {}
+    manager.future.set_result({"state": "blocked", "actions": {"primary": True}})
+    manager.tick()
+    assert publications[-1]["actions"] == {"primary": True}
+    assert len(manager.worker.calls) == 3
