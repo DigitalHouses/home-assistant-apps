@@ -533,6 +533,7 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     cpu_data = cpu.get('data') if cpu_ok else None
     cpu_data = cpu_data if isinstance(cpu_data, dict) else {}
     print(f'  CPU:       {temperature(cpu_data.get("temperature_c"))} | usage {percent(cpu_data.get("usage_percent"))}' + ('' if cpu_ok else ' (STALE/UNAVAILABLE)'))
+    print(f'  CPU Power: {metric(cpu_data.get("package_power_w"), "W")}')
     agent_process_cpu = runtime.get('agent_process_cpu') if live else None
     agent_process_cpu = agent_process_cpu if isinstance(agent_process_cpu, dict) else {}
     agent_usage = agent_process_cpu.get('usage_percent')

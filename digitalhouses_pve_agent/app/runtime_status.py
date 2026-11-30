@@ -103,7 +103,7 @@ def read_status(path: Path, service: dict) -> tuple[dict, bool]:
 # Whitelist physical diagnostics. In particular never serialize UPS raw NUT
 # output, credentials, guest inventory, config or arbitrary exception messages.
 FIELDS = {
-    'cpu': ('usage_percent', 'temperature_c', 'frequency_mhz', 'load_1m', 'load_5m', 'load_15m'),
+    'cpu': ('usage_percent', 'temperature_c', 'package_power_w', 'frequency_mhz', 'load_1m', 'load_5m', 'load_15m'),
     'memory': ('total_gib', 'used_gib', 'available_gib', 'usage_percent', 'swap_used_gib'),
     'disk_temperature': ('disk_id', 'device_path', 'model', 'temperature_c', 'source', 'source_type', 'source_guest_id', 'source_guest_name', 'source_device_path', 'passthrough_hostpci', 'passthrough_pci_address', 'health_state', 'available'),
     'smart': ('disk_id', 'device_path', 'model', 'temperature_c', 'health_state', 'health_reasons', 'recommendation', 'source_type', 'source_guest_id', 'smart_passed', 'available', 'last_success_at'),

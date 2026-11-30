@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.9`.
+Current source version: `VERSION` is `0.7.0`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -48,7 +48,7 @@ Special thanks to Alex Kvazis for the inspiration and his years of contribution 
 
 The agent exposes CPU model, sockets, physical cores, logical CPUs and threads per core (Hyper-Threading / SMT), motherboard and system identification, RAM inventory and physical peripherals where the host exposes these facts.
 
-CPU frequency is a separate metric with history, alongside temperature, host usage and thermal throttling detected from hardware counters. CPU breakdown distinguishes:
+CPU frequency is a separate metric with history, alongside temperature, host usage and thermal throttling detected from hardware counters. CPU Package Power (W) is derived from read-only Linux powercap RAPL energy deltas in the existing CPU collector. The temperature/power graph uses separate axes. Unsupported hardware and invalid samples remain unavailable; package power is not wall-plug or whole-server consumption. CPU breakdown distinguishes:
 
 | User | System | Guest (KVM) | IOWait | IRQ + SoftIRQ |
 | --- | --- | --- | --- | --- |

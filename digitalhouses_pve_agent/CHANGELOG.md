@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Add CPU Package Power (W) from Linux powercap RAPL package energy counters and monotonic sample intervals; no new subprocess or timer. Sum physical package domains only, exclude subdomains and duplicate MMIO sources. Unsupported, invalid or ambiguous samples remain unavailable.
+- Publish through the existing adaptive CPU group, expose in CLI, Recorder and RU/EN temperature/power graphs. Preserve all existing entity IDs, polling, thresholds and CPU power-management settings.
+
 ## 0.6.9
 
 - Passive UPS diagnostics: when the complete fresh PVE RRD snapshot is unavailable, read local QEMU PID/process identity and LXC command socket membership directly from runtime files.
