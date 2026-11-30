@@ -1,0 +1,134 @@
+# UPS protection and shutdown analytics
+
+[Back to overview](../README.md)
+
+UPS is optional. The canonical Electricity View provides live status, load, battery charge and runtime, voltage/frequency history, monthly power events, UPS diagnostics, shutdown readiness, VM/LXC shutdown history, battery tests and policy settings.
+
+## Guest shutdown configuration
+
+In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Configure order and shutdown timeout; startup delay is a separate setting. See the [README example](../README.md#where-to-configure-guest-shutdown-in-proxmox) and the dynamic budget example.
+
+![Proxmox guest shutdown configuration](../images/guest_shutdown_order.png)
+
+## Guided setup status
+
+The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. The current canonical View does not expose all guided controls; the separate historical Preview v13 does. Do not treat the preview as the current production View. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
+
+## Optional UPS UI contract
+
+UPS monitoring is optional. The always-present PVE device exposes `binary_sensor.dh_pve_agent_ups_configured` from the persistent UPS selection state:
+
+- `off` — no UPS has been provisioned for this PVE host; the UPS dashboard should show one neutral “UPS not configured” card and hide the UPS-specific view;
+- `on` + `binary_sensor.dh_pve_agent_ups_available = off` — a UPS is provisioned but NUT cannot currently read it; this is a real availability problem and must remain visible;
+- `on` + UPS available — show the full UPS dashboard.
+
+**UPS overview:** physical UPS status and PVE shutdown readiness are separate facts. The canonical View displays readiness in its dedicated section; a healthy UPS alone does not establish a ready shutdown path. The optional [UPS protection status card](../examples/dh_pve_agent_ups_protection_status_card.yaml) combines both facts: green requires online power, ready shutdown protection and zero UPS problems; an online UPS with incomplete shutdown configuration is orange, and loss of mains with shutdown unready is red. This changes only Home Assistant rendering, not the equipment or the UPS state sensor.
+
+UPS controls that depend on hardware capabilities have stable diagnostic facts: `binary_sensor.dh_pve_agent_ups_standard_test_supported`, `binary_sensor.dh_pve_agent_ups_quick_test_supported`, `binary_sensor.dh_pve_agent_ups_deep_test_supported`, `binary_sensor.dh_pve_agent_ups_stop_test_supported`, and `binary_sensor.dh_pve_agent_ups_beeper_control_supported`. UI cards may use these facts for visibility instead of referencing an entity that the UPS does not support. The beeper binary is `on` only when both enable/disable commands are permitted and `ups.beeper.status` supplies feedback, exactly matching creation of `switch.dh_pve_agent_ups_beeper`; command inventory support alone does not imply an HA switch exists.
+
+## UPS / NUT ownership
+
+Physical ownership is:
+
+```text
+UPS -> USB or SNMP/network -> Proxmox NUT
+```
+
+See the [CyberPower RMCARD205 network UPS field case](../hardware/cyberpower-rmcard205/README.md) for NUT 2.8.5, SNMPv1 Read/Write, guest/network shutdown ordering, safe diagnostics and rollback. Monitoring is validated; a real emergency UPS output-off cycle is not yet tested. The Agent configuration and MQTT contract are transport-independent.
+
+Proxmox/NUT remains the shutdown authority. Home Assistant never decides to shut down Proxmox and does not expose generic shell, arbitrary `upscmd`, `load.*`, UPS output-off or arbitrary FSD controls.
+
+The long-running `digitalhouses_pve_agent.service` treats `/etc/nut` as read-only. Existing administrator NUT/upssched configuration may be observed for diagnostics, but the former App-managed ONBATT/upssched timer writer and root commissioning CLI are not part of the current product path.
+
+Native UPS/NUT Low Battery behavior remains authoritative. The App does not install `ignorelb` and does not rewrite/synthesize hardware Low Battery thresholds.
+
+## UPS Trigger Policy v2
+
+Software shutdown uses two independent guards joined by OR, plus native NUT Low Battery:
+
+```text
+Trigger A: OB and battery.charge <= configured charge threshold
+OR
+Trigger B: OB and battery.runtime <= shutdown_budget + runtime reserve
+OR
+native NUT Low Battery emergency path
+```
+
+Editable policy values are:
+
+- battery charge shutdown threshold: 10..30 %, step 5;
+- runtime reserve: 60..900 s, step 60.
+
+The current default runtime reserve is 180 seconds.
+
+`shutdown_budget` is calculated by the App from current PVE shutdown configuration plus comparable clean shutdown history. The active guest budget uses only VM/LXC that are currently running. The App also calculates an all-configured-guest diagnostic budget, including stopped non-template guests, without inflating the active UPS budget. The regular Trigger B path uses cheap PVE files/cache; it does not run `qm list`/`pct list` every UPS poll. Budget/configuration fingerprints prevent unrelated historical shutdown samples from being treated as comparable.
+
+PVE shutdown history stores the plan that belonged to each boot/shutdown cycle instead of reconstructing it later from current settings. Records expose App-calculated planned/actual shutdown times, the running guest set, shutdown sequence and `shutdown_status` (`correct`, `incorrect` or `unknown`). Per-guest `last_shutdown_*` facts are tracked independently, so a standalone `qm shutdown`/`pct shutdown` can update that guest's factual duration without creating a PVE shutdown-history record. The separate `next_shutdown_*` fields project that measured duration onto the guest's current PVE timeout and are used by shutdown readiness; historical facts are not rewritten when configuration changes. VM/LXC status entities also expose `onboot` for compact autostart presentation.
+
+Storage backed by a VM/NAS through NFS/CIFS/SMB can extend the final host shutdown if the provider disappears before unmount. That dependency is treated as an explicit shutdown-budget risk and is not hidden by guest-duration history.
+
+## HA policy workflow
+
+The UPS trigger controls are MQTT Discovery configuration entities:
+
+- `number.dh_pve_agent_ups_shutdown_battery_charge_threshold`;
+- `number.dh_pve_agent_ups_shutdown_runtime_reserve`;
+- `button.dh_pve_agent_ups_apply_trigger_policy`.
+
+Changing a number changes only the draft. It does **not** change the active shutdown policy.
+
+The canonical base package `packages/common/dh_pve_agent_package.yaml` and `dashboards/ru/11_pve_ups.yaml` implement a VIEW -> EDIT -> CONFIRM -> APPLY workflow. `sensor.dh_pve_agent_ups_trigger_policy` is the read-only committed-policy presentation entity; draft `number` entities are never shown as if they were active values. Opening the editor snapshots committed values, Cancel restores the draft, and only a complete validated schema-v2 `config_changed` Event closes the editor back to VIEW. UI state is validated as numeric before conversion; missing/invalid state or a draft acknowledgement timeout stops the script explicitly instead of coercing the value to zero or implying success.
+
+A real Apply is a durable transaction:
+
+1. validate draft;
+2. persist a pending target while keeping the previous active policy;
+3. request the fixed `digitalhouses_pve_agent.service` reload;
+4. handle `SIGHUP` in the main loop;
+5. promote and reread/verify the target policy;
+6. publish synchronized current state;
+7. publish `config_changed` OLD -> NEW last.
+
+A no-op Apply does not reload the service, increment the policy revision or emit an event. Reload/request/verification failure rolls back to the previous active policy. An interrupted transaction is also recovered conservatively on startup.
+
+The service reload command is fixed internally. MQTT cannot provide a service name or shell command.
+
+## Fixed FSD boundary
+
+When Trigger A or Trigger B commits, the App can only call the installed immutable helper:
+
+```text
+/opt/digitalhouses/digitalhouses_pve_agent/bin/digitalhouses-pve-agent-ups-policy-cmd dh-pve-ups-shutdown
+```
+
+The helper has one fixed action: NUT FSD through `/sbin/upsmon -c fsd`. There is no generic helper argument surface.
+
+A software-trigger shutdown reason is recorded only after the fixed helper returns successfully. Failed helper execution is not latched as a successful shutdown commitment and may be retried on a later valid UPS sample.
+
+## UPS battery tests and beeper
+
+Supported controls are capability-driven:
+
+- Refresh;
+- Standard battery test (`test.battery.start`, manual-only, device-defined duration; not treated as Quick or Deep);
+- Quick battery test;
+- Deep battery test;
+- Stop test;
+- physical beeper switch when the UPS exposes paired beeper commands.
+
+Quick and Deep schedules are independent. A scheduled test can temporarily set its configured beeper mode; the original physical beeper state is restored after completion, failure or stop. Manual tests use the current beeper state and do not apply a temporary override.
+
+## UPS / NUT setup guide
+
+For first-time UPS/NUT commissioning, driver selection, PRIMARY setup, Agent credentials, safe validation and final shutdown activation, see [UPS / NUT shutdown setup](UPS_SHUTDOWN_SETUP.md).
+
+The commissioning helpers live in `tools/ups/`. The long-running Agent remains read-only with respect to `/etc/nut`.
+
+## Monthly power history
+
+The agent records confirmed line-power outage counts and duration, online/offline/unknown periods and Boost/Trim/Bypass/Overload intervals. Voltage regulation intervals do not increase the outage counter. Unknown periods are not treated as known uptime. Current-month rows are stored in `line_power_statistics.json`; the UI displays recent rows with aggregate facts. Older aggregate-only data is not fabricated into individual incidents.
+
+## Debug logging
+
+The optional `switch.dh_pve_agent_ups_debug` records raw NUT observations every 2 seconds, defaults OFF, and expires after 72 hours including across restarts. Logs rotate at 10 MiB with five backups. It does not change shutdown guards.
+
