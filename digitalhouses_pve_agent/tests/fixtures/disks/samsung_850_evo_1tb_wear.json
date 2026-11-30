@@ -1,0 +1,11 @@
+{
+  "device": {"protocol": "ATA"},
+  "model_name": "Samsung SSD 850 EVO 1TB",
+  "serial_number": "SYNTHETIC_850_TEST",
+  "rotation_rate": 0,
+  "smart_support": {"available": true},
+  "smart_status": {"passed": true},
+  "ata_smart_attributes": {
+    "table": [{"id": 177, "name": "Wear_Leveling_Count", "value": 98, "raw": {"value": 22}}]
+  }
+}

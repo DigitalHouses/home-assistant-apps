@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- Enable wear-increase Events for verified Samsung SSD 850 EVO 1TB ATA SMART attribute 177 (100 minus normalized value); initialize the baseline silently and ignore raw counter changes.
+
 ## 0.6.1
 
 - Complete agent CPU overload start/recovery Discovery and notification coverage without changing sampling or offline reconciliation.

@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.1`.
+Current source version: `VERSION` is `0.6.2`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -105,7 +105,7 @@ PCI-passed GPUs remain identifiable with PCI address and VM owner; temperature a
 
 The dashboard recognizes disk types and adapts icons and available metrics. It distinguishes HEALTHY, WARNING, CRITICAL and unavailable telemetry. Separate temperature notification thresholds can be set for HDD, SSD and NVMe. SMART health considers error-counter growth, wear and temperature, not only the overall pass/fail flag.
 
-Wear used is recorded; 70% is WARNING and 90% CRITICAL. Verified wear increases generate notifications; ambiguous vendor-specific SMART attributes remain telemetry-only. SMART failure/recovery, temperature and unsafe-shutdown counter increase have native Events.
+Wear used is recorded; 70% is WARNING and 90% CRITICAL. Verified wear increases generate notifications; Samsung SSD 850 EVO 1TB attribute 177 is supported using its normalized remaining endurance; other ambiguous vendor-specific SMART attributes remain telemetry-only. SMART failure/recovery, temperature and unsafe-shutdown counter increase have native Events.
 
 ## Advanced fan monitoring
 
