@@ -42,6 +42,16 @@ The host collector consumes the installed pve-manager version from /var/lib/dpkg
 
 The audit retains direct QGA probes on actual guest/topology transitions, live SMART/temperature reads through passthrough owners, on-demand native Perl PCI resolution, and qm/pct in UPS policy preflight. These are not equivalent to the ordinary RRD cache. No changes to NUT, safety preflight, polling cadence, or guest execution.
 
+## 0.6.6: passive UPS and guest temperature
+
+The dashboard commissioning inspection uses the local inventory and RRD only if the node and every local guest record are at most 30 seconds old, have valid running/stopped state, and agree with the local config inventory. Missing, stale, future-dated, inconsistent or unsupported records fall back to the existing live qm/pct reader. The CLI policy preflight and independent root activation preflight keep the original live reader. NUT checks and shutdown authority are unchanged.
+
+Read-only live comparison of the candidate inventory reader: HOME PVE 8.4.21, 2 running VMs and 6 running CTs; GMKtec PVE 9.2.28, 1 running VM and no CTs. Exact running-ID parity with qm/pct on both hosts. This is not an actual UPS shutdown or activation test.
+
+Temperature-only SMART commands retain `-A -j -n standby` and are grouped in bounded batches of 2–4 paths per running guest. Each disk has an explicit output frame and exit status. A completed malformed frame permits the existing single-disk compatibility path; a transport timeout or incomplete operation reports unavailable without immediate duplicate guest work. Single-disk commands and hourly full SMART health reads remain unchanged. Multi-disk QGA behavior covered by regression tests; physical multi-disk live acceptance remains pending.
+
+HOME point measurements, whole service cgroup CPU as a percentage of one logical CPU: 0.6.1 14.2%, 0.6.4 9.8% over 784 seconds, 0.6.5 3.89% over 484 seconds. Different short observation windows including startup: preliminary, not a controlled benchmark. 0.6.6 post-release measurement is pending.
+
 ## Follow-up
 
-Measure the whole service cgroup after upgrade using equal observation windows. Audit remaining qm/pct/pveversion and QGA calls individually. Do not relax UPS protection checks to improve the CPU graph.
+Measure the whole service cgroup after upgrade using equal observation windows. Stop speculative optimization while the preliminary target is met. Shared RRD snapshots, native pool/legacy cron parsing, USB and MQTT micro-optimizations remain deferred until profiling demonstrates a material benefit. Do not relax UPS protection checks to improve the CPU graph.
