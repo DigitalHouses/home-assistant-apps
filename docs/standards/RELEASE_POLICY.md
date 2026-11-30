@@ -192,7 +192,7 @@ Source: <release tag/ref>
 Build commit: <full commit SHA>
 ```
 
-The SHA must not replace the canonical release tag in normal production instructions when the product delivery model supports direct tag-based deployment.
+The SHA is verification metadata, not a normal operator-facing deployment argument. For Linux Agents, the permanent bootstrap automatically selects the canonical stable release tag as specified below.
 
 ## 7. Production delivery contract
 
@@ -200,12 +200,12 @@ Release identity and delivery mechanism are separate concepts.
 
 ### 7.1 Linux Agents
 
-Production deployment of a Linux Agent must use the canonical release tag as the source ref.
+Production deployment of a Linux Agent must use the canonical release tag as the internal source ref. Normal installation, update and reinstall instructions must use a permanent version-independent bootstrap command that automatically selects the highest semantic version among published stable releases of the specific product. Exclude draft/prerelease releases, unrelated products and tags without releases; handle pagination and fail closed when resolution or verification fails. Never require the operator to enter a version, tag or commit for normal production use. A maintained bootstrap may be fetched from a permanent URL (including a maintained branch); only the resolver/launcher is mutable, never the installed production source. Forward installer options and protected stdin unchanged. Explicit refs are reserved for recovery, development and reproducible tests. See the [Linux Agent Management Standard](DH_LINUX_AGENT_MANAGEMENT_STANDARD.md).
 
 Normal production deployment must not use:
 
-- `main`;
-- a development branch;
+- `main` as the installed agent source;
+- a development branch as the installed agent source;
 - a temporary branch;
 - an arbitrary commit SHA as the operator-facing deployment ref.
 
@@ -217,7 +217,7 @@ Source: <release tag>
 Commit: <full commit SHA>
 ```
 
-The resolved SHA is verification metadata. The release tag remains the canonical production deployment ref.
+The resolved SHA is verification metadata. The release tag remains the canonical internal production deployment ref, selected automatically by the bootstrap.
 
 ### 7.2 Home Assistant Apps
 

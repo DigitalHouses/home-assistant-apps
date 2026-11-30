@@ -4,7 +4,21 @@
 **Applies to:** all DigitalHouses Linux/systemd agents, including PVE, PBS and Plex Agents.
 **Compliance:** documentation is not implementation. An agent release must satisfy and test this contract before claiming compliance.
 
-This is the normative shared standard for CLI commands, native configuration, the root quick reference and Linux host identity in Home Assistant. Product-specific parameters remain defined in each agent's README. Do not introduce a second config database, management daemon or API.
+This is the normative shared standard for stable installation, automatic updates, CLI commands, native configuration, the root quick reference and Linux host identity in Home Assistant. Product-specific parameters remain defined in each agent's README. Do not introduce a second config database, management daemon or API.
+
+## 0. Stable installation and automatic updates (mandatory)
+
+Each agent must publish one permanent, version-independent bootstrap command for normal installation, update and reinstall, in its README, root quick reference and operator/Ansible documentation. The operator must not supply a version, tag, commit or source ref. The bootstrap automatically resolves the newest published stable GitHub Release for the specific canonical product ID, using semantic version ordering and pagination, excluding drafts, prereleases, unrelated products and tags without a published release. Repository-wide GitHub `latest` is not a product-specific resolver. Fail closed if a stable release cannot be resolved or verified; never fall back to installing an unpinned branch. A version-independent bootstrap may be fetched from a maintained permanent URL; it is only a release resolver/launcher, not the source of the installed agent. Resolve the selected tag to its immutable commit, verify the product VERSION and tag agreement, then execute that release's installer. Retain the version, tag and commit as build metadata. Explicit version/ref selection is reserved for documented development, diagnostics, recovery or reproducible test workflows, not normal installation instructions. See [Release Policy, section 7.1](RELEASE_POLICY.md#71-linux-agents).
+
+The bootstrap passes through native installer arguments, unattended configuration and protected secret input. Installation/update/reinstallation preserve existing configuration, telemetry identity and product data; do not erase disks or unrelated state. Use the existing restart safety, validation, transactional update and rollback mechanisms where applicable. No additional updater daemon or paid CI is required.
+
+`auto-update` defaults to **ON** when no stored preference exists. Preserve an explicit persisted OFF (and ON) across upgrades and reinstalls. The existing CLI and MQTT controls share one preference. Automatic updates install stable releases only and respect product-specific safety gates, configuration and telemetry authorization. Unattended background updates are not fresh consent and must not silently activate telemetry, stop a previously functioning protective runtime due to missing new consent, or force a restart during an unsafe state. Manual and automatic mechanisms use the same stable-release eligibility rules. A failed resolution/update must be reported truthfully.
+
+## 0.1. Policy 3 consent through the CLI (mandatory target)
+
+For agents migrated to Protocol 2 / Policy 3, where lawful and with a safe product migration, activation requires recorded authorization in the existing native configuration. No legacy activation bypass in the new activation contract; do not confuse authorization with successful heartbeat delivery. An authorized agent continues working when telemetry delivery fails. Follow [Product Telemetry Policy](PRODUCT_TELEMETRY_POLICY.md), including its legal review and protective-runtime migration requirements.
+
+`status` always displays a TELEMETRY section (Protocol/Policy, consent, enabled, activation eligibility) including when stopped. If activation is blocked because acceptance is missing or withdrawn, and a controlling interactive terminal is available, disclose the current terms and ask `Accept telemetry Policy 3? [y/N]:`. Only Y/y grants acceptance. Record it atomically through the same native configuration and validation path as the installer, enable telemetry and safely activate or restart only the agent when permitted by its existing service/restart policy; never silently enable an administratively disabled unit or start an unrelated service. Report the actual resulting service and authorization states. Any other response or EOF preserves the current authorization state. A non-interactive `status` (Ansible, pipes, redirected output or monitoring) never prompts, waits for input, grants consent or modifies state; it reports the blocked state and an actionable instruction. A transient delivery failure must not prompt for consent again. Interactive acceptance, explicit unattended installation acceptance, and saved authorization must follow the same policy; do not infer new consent from a background update.
 
 ## 1. CLI
 
@@ -43,7 +57,7 @@ presentation seems equivalent.
 
 | Common action | Canonical PVE-facing behavior to reproduce |
 | --- | --- |
-| `status` | Compact, human-readable summary: `DigitalHouses <Product> Agent <installed-version> | commit <commit>` where verified; uppercase section headers; indented, aligned `Key: value` fields; stable order of applicable common sections such as `SYSTEM` and `MQTT`, followed by the relevant product monitoring blocks; explicitly distinguish LIVE from STALE/UNAVAILABLE. Read existing runtime state rather than triggering expensive probes. |
+| `status` | Compact, human-readable summary: `DigitalHouses <Product> Agent <installed-version> | commit <commit>` where verified; uppercase section headers; indented, aligned `Key: value` fields; stable order of applicable common sections such as `SYSTEM`, `TELEMETRY` and `MQTT`, followed by the relevant product monitoring blocks; explicitly distinguish LIVE from STALE/UNAVAILABLE. Read existing runtime state rather than triggering expensive probes. |
 | `update` | Emit `UP_TO_DATE <installed-version>` if current; otherwise **before** installation emit `UPDATING <installed-version> -> <target-version>` and **only after actual version verification** emit `UPDATED <installed-version>`. Use a version, not the Git tag, as the final result. Preserve stdout flushing and nonzero failure behavior. |
 | `restart` | Show `Restarted <product-systemd-unit>` only after a successful agent-only restart. Refuse to misrepresent an inactive agent as restarted. |
 | `set` | Print exactly `CHANGED` or `UNCHANGED` with PVE-equivalent atomicity, safety, secret handling and conditional restart. |
@@ -126,7 +140,8 @@ Before marking an agent compliant, test and document:
    version pair and exit status to the current PVE reference under equivalent
    fixture states. Replace only product names/paths and real domain fields;
    explicitly document genuine exceptions.
-7. No misleading live/stale values, invented installed versions, false
+7. Verify version-independent bootstrap selection (multiple products, semantic ordering, pagination, draft/prerelease exclusion, no eligible release and resolution failure); verify default ON and persistence of explicit OFF; test interactive Y/y, rejection/EOF, non-interactive read-only status, blocked activation, safe migration and continued authorized operation during delivery failure.
+8. No misleading live/stale values, invented installed versions, false
    success after a worker exits without installing, changed semantics,
    or additional dependencies solely to imitate a CLI layout.
 
