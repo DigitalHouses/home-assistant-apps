@@ -35,10 +35,9 @@ class UIContract(unittest.TestCase):
         self.assertIn("Нет связи",status["label"])
         self.assertIn("in_progress",status["label"])
         self.assertEqual(chips["type"],"custom:mushroom-chips-card")
-        refresh,version,install,restart=chips["chips"]
+        refresh,install,restart=chips["chips"]
         self.assertEqual(refresh["tap_action"]["target"]["entity_id"],
                          "button.dh_actions_app_refresh")
-        self.assertEqual(version["tap_action"]["target"]["entity_id"],"button.dh_actions_app_check_updates")
         self.assertEqual(install["type"],"conditional")
         self.assertEqual(install["conditions"][0],{
             "entity":"update.digitalhouses_actions_app_update","state":"on"})
@@ -49,7 +48,7 @@ class UIContract(unittest.TestCase):
                          "8133339d_digitalhouses_actions_app")
         for chip in (install["chip"],restart):
             self.assertIn("confirmation",chip["tap_action"])
-        self.assertIn("button.dh_actions_app_check_updates",str(card))
+        self.assertNotIn("button.dh_actions_app_check_updates",str(card))
         self.assertNotIn("button.dh_actions_app_scan",str(card))
 
     def test_diagnostics_use_real_action_states_and_tree_options(self):

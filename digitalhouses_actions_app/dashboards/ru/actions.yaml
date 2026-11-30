@@ -14,8 +14,6 @@ sections:
       triggers_update:
       - sensor.dh_actions_app_card
       - sensor.dh_actions_app_version
-      - sensor.dh_actions_app_latest_version
-      - binary_sensor.dh_actions_app_update_available
       - sensor.dh_actions_app_problems
       - update.digitalhouses_actions_app_update
       update_timer: |
@@ -34,7 +32,7 @@ sections:
           const health = states['sensor.dh_actions_app_problems']?.state;
           const problems = Number(states['sensor.dh_actions_app_problems']?.attributes?.count ?? -1);
           const upgrade =
-            states['binary_sensor.dh_actions_app_update_available']?.state === 'on';
+            states['update.digitalhouses_actions_app_update']?.state === 'on';
           const updating =
             states['update.digitalhouses_actions_app_update']?.attributes?.in_progress === true;
 
@@ -49,18 +47,8 @@ sections:
       name: |
         [[[
           const installed = states['sensor.dh_actions_app_version']?.state;
-          const latest = states['sensor.dh_actions_app_latest_version']?.state;
-          const available =
-            states['binary_sensor.dh_actions_app_update_available']?.state === 'on';
-          const valid = (v) =>
-            typeof v === 'string'
-            && /^\d+\.\d+\.\d+$/.test(v);
-          const upgrade =
-            available && valid(installed) && valid(latest) && latest !== installed;
-
-          return 'Actions App' + (valid(installed)
-            ? ' · v' + installed + (upgrade ? ' → v' + latest : '')
-            : '');
+          const valid = (v) => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
+          return 'Actions App' + (valid(installed) ? ' · v' + installed : '');
         ]]]
       label: |
         [[[
@@ -107,8 +95,7 @@ sections:
           const a = item.attributes || {};
           const operation = a.operation;
           const names = {
-            refresh: 'Обновление данных',
-            check: 'Проверка версии'
+            refresh: 'Обновление данных'
           };
 
           if (item.state === 'running') {
@@ -131,17 +118,7 @@ sections:
           }
 
           if (item.state === 'success') {
-            let message = operation === 'refresh'
-              ? 'Данные обновлены'
-              : operation === 'check'
-                ? (
-                    states['binary_sensor.dh_actions_app_update_available']?.state === 'on'
-                      ? 'Доступна новая версия'
-                      : states['binary_sensor.dh_actions_app_update_available']?.state === 'off'
-                        ? 'Версия актуальна'
-                        : 'Проверка завершена'
-                  )
-                : 'Готово';
+            const message = operation === 'refresh' ? 'Данные обновлены' : 'Готово';
             return message + ' · ' + duration(a.duration_seconds);
           }
 
@@ -149,7 +126,7 @@ sections:
           if (Number.isFinite(problems) && problems > 0) {
             return 'Проблемы: ' + problems;
           }
-          if (states['binary_sensor.dh_actions_app_update_available']?.state === 'on') {
+          if (states['update.digitalhouses_actions_app_update']?.state === 'on') {
             return 'Доступна новая версия';
           }
           if (health === 'ready') return 'Работает штатно';
@@ -176,7 +153,7 @@ sections:
               const problems =
                 Number(states['sensor.dh_actions_app_problems']?.attributes?.count ?? -1);
               const upgrade =
-                states['binary_sensor.dh_actions_app_update_available']?.state === 'on';
+                states['update.digitalhouses_actions_app_update']?.state === 'on';
               const updating =
                 states['update.digitalhouses_actions_app_update']?.attributes?.in_progress === true;
 
@@ -217,14 +194,6 @@ sections:
           perform_action: button.press
           target:
             entity_id: button.dh_actions_app_refresh
-      - type: template
-        icon: mdi:cloud-search
-        content: Версия
-        tap_action:
-          action: perform-action
-          perform_action: button.press
-          target:
-            entity_id: button.dh_actions_app_check_updates
       - type: conditional
         conditions:
         - entity: update.digitalhouses_actions_app_update

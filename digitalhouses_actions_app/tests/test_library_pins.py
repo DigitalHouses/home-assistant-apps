@@ -23,3 +23,11 @@ class LibraryPins(unittest.TestCase):
         for name, digest in lock["files"].items():
             self.assertEqual(hashlib.sha256(
                 (ROOT / "rootfs/app/dh_lib_ha" / name).read_bytes()).hexdigest(), digest)
+
+    def test_runtime_release_snapshot(self):
+        lock = json.loads((ROOT / "dh-lib-runtime.lock.json").read_text())
+        self.assertEqual(lock["tag"], "dh-lib-runtime-v1.2.0")
+        self.assertEqual(lock["commit"], "ab7e14da895bd1ed98a38a2eefc28029e2b5a2c5")
+        for name, digest in lock["files"].items():
+            self.assertEqual(hashlib.sha256(
+                (ROOT / "rootfs/app/dh_lib_runtime" / name).read_bytes()).hexdigest(), digest)

@@ -38,11 +38,12 @@ from .configuration import parse_configuration
 from .ha_registry import HARegistryClient
 from .mqtt_ui import (
     AVAILABILITY, DISCOVERY_TOPIC, ROOT, SCAN_REQUEST,
-    AUTO_DAY_NIGHT_STATE, AUTO_DAY_NIGHT_COMMAND,
+    AUTO_DAY_NIGHT_STATE, AUTO_DAY_NIGHT_COMMAND, PRODUCT_ID,
     sync_announcement, wire_payload,
 )
 from .scan import scan_once
-from .operation_ui import AppCard, ReleaseChecker
+from dh_lib_runtime import Operations, AppLifecycle
+from dh_lib_ha import SupervisorAPI
 from .supervisor import SupervisorOptions
 from .telemetry import ContractDataError, TelemetryClient, TelemetryRunner
 
@@ -211,8 +212,10 @@ class Application:
         self._subscribed: set[str] = set()
         self._scan = {"state": "idle", "started_at": None,
                       "finished_at": None, "duration_seconds": None, "error": None}
-        self._card = AppCard(lambda payload: self._publish(ROOT + "/card", payload))
-        self._release = ReleaseChecker(self.version)
+        self._operations = Operations(names=("refresh",))
+        self._operation_guard = threading.Lock()
+        token = os.environ.get("SUPERVISOR_TOKEN")
+        self.lifecycle = AppLifecycle(PRODUCT_ID, self.version, SupervisorAPI(token, timeout=10)) if token else None
         self._refresh_state = {"state":"idle","started_at":None,"finished_at":None,
                                "duration_seconds":None,"error":None}
         if hasattr(mqtt_module, "CallbackAPIVersion"):
@@ -270,7 +273,6 @@ class Application:
         self._publish_details(force=True)
         self._publish(ROOT + "/last_action", dict(self._last_action))
         self._publish_card()
-        self._publish_release()
         self._publish(ROOT + "/refresh_state", self._refresh_state)
         self._publish(ROOT + "/last_refresh", self._last_refresh or "unknown")
 
@@ -319,7 +321,7 @@ class Application:
         self._publish(ROOT + "/last_action", dict(self._last_action))
 
     def _publish_card(self):
-        self._card.publish()
+        self._publish(ROOT + "/card", self._operations.snapshot()["card"])
 
     def _publish_details(self, force=False):
         """Publish device identity/fingerprint problems without relay writes."""
@@ -494,7 +496,7 @@ class Application:
             self.readiness.reset()
             self.schedule_engine.recovery.disconnect()
         for topic in (*_FILTERS, SCAN_REQUEST, AUTO_DAY_NIGHT_COMMAND, ROOT + "/command/refresh",
-                      ROOT + "/command/check_updates", ROOT + "/command/delete_telemetry", "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
+                      ROOT + "/command/delete_telemetry", "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
             self._subscribe(topic)
         self._publish(AVAILABILITY, "online")
         self._publish(*sync_announcement(self.version))
@@ -563,11 +565,9 @@ class Application:
                 threading.Thread(target=self._delete_telemetry, daemon=True,
                                  name="dh-actions-telemetry-delete").start()
             return
-        if message.topic in (ROOT + "/command/refresh", ROOT + "/command/check_updates"):
-            operation = "refresh" if message.topic.endswith("/refresh") else "check"
-            expected = b"REFRESH" if operation == "refresh" else b"CHECK"
-            if not message.retain and bytes(message.payload) == expected:
-                self.request_operation(operation)
+        if message.topic == ROOT + "/command/refresh":
+            if not message.retain and bytes(message.payload) == b"REFRESH":
+                self.request_operation("refresh")
             return
         if message.topic == SCAN_REQUEST:
             # No startup scan; no retained command replay.
@@ -1226,6 +1226,8 @@ class Application:
     def _run_actions(self):
         """Dispatch verified Z2M lights via MQTT and HA-native lights via REST."""
         while not self._stop.is_set():
+            if self._operations.tick():
+                self._publish_card()
             try:
                 job = self._jobs.get(timeout=1)
                 base, coordinator, name, action, commands = job[:5]
@@ -1699,58 +1701,54 @@ class Application:
             self._publish(ROOT + "/scan_state", self._scan)
             self._scan_lock.release()
 
-    def _publish_release(self):
-        data = self._release.payload()
-        self._publish(ROOT + "/latest_version", data["latest_version"])
-        self._publish(ROOT + "/update_available",
-                      "unknown" if data["available"] is None else "ON" if data["available"] else "OFF")
-        self._publish(ROOT + "/release_check", data)
-
     def request_operation(self, operation):
-        if not self._card.begin(operation):
+        if operation != "refresh":
             return False
-        threading.Thread(target=self._run_operation, args=(operation,), daemon=True).start()
-        return True
+        with self._operation_guard:
+            if self.lifecycle and self.lifecycle.snapshot()["operation"] != "idle":
+                return False
+            if not self._operations.begin(operation):
+                return False
+            self._publish_card()
+            threading.Thread(target=self._run_operation, args=(operation,), daemon=True).start()
+            return True
 
     def _run_operation(self, operation):
         error = None
-        start = time.monotonic()
-        started = _iso_now()
-        if operation == "refresh":
-            self._refresh_state = {"state":"updating","started_at":started,
-                                   "finished_at":None,"duration_seconds":None,"error":None}
-            self._publish(ROOT + "/refresh_state", self._refresh_state)
+        self._refresh_state = self._operations.snapshot()["operations"]["refresh"]
+        self._publish(ROOT + "/refresh_state", self._refresh_state)
         try:
-            if operation == "refresh":
-                self.refresh_targets()
-                with self._mutex:
-                    if not verified_snapshots(self._networks):
-                        raise CatalogError("No verified Z2M inventory")
-            else:
-                if not self._release.begin():
-                    raise CatalogError("Release check already in progress")
-                _, error = self._release.complete()
-                self._publish_release()
-        except Exception as exc:
-            error = str(exc)[:250]
+            self.refresh_targets()
+            with self._mutex:
+                if not verified_snapshots(self._networks):
+                    raise CatalogError("No verified Z2M inventory")
+        except Exception:
+            LOG.exception("Actions refresh failed")
+            error = "Refresh failed"
         finally:
-            duration = round(time.monotonic()-start,3)
-            if operation == "refresh":
-                self._refresh_state = {"state":"error" if error else "idle","started_at":started,
-                                       "finished_at":_iso_now(),"duration_seconds":duration,"error":error}
-                self._publish(ROOT + "/refresh_state",self._refresh_state)
+            with self._operation_guard:
+                self._operations.finish(operation, error=error)
+                self._refresh_state = self._operations.snapshot()["operations"]["refresh"]
+                self._publish(ROOT + "/refresh_state", self._refresh_state)
                 if not error:
                     self._last_refresh = self._refresh_state["finished_at"]
-                    self._publish(ROOT + "/last_refresh",self._last_refresh)
-            self._card.finish(operation,error=error,measured_seconds=duration)
+                    self._publish(ROOT + "/last_refresh", self._last_refresh)
+                self._publish_card()
 
-    def _scheduled_release_check(self):
-        while not self._stop.wait(10):
-            if self._release.begin():
-                self._release.complete()
-                self._publish_release()
-            if self._stop.wait(86400):
-                break
+    def restart_app(self, *, confirmed):
+        if confirmed is not True:
+            raise CatalogError("Explicit restart confirmation required")
+        if self.lifecycle is None:
+            raise CatalogError("Supervisor unavailable")
+        with self._operation_guard:
+            if self._operations.snapshot()["card"]["state"] == "running":
+                raise CatalogError("Refresh is running")
+            if not self._scan_lock.acquire(blocking=False):
+                raise CatalogError("Scan or save is running")
+            try:
+                return self.lifecycle.restart(confirmed=True)
+            finally:
+                self._scan_lock.release()
 
     def refresh_targets(self, refresh_registry=True):
         from .ingress_catalog import target_catalog
@@ -1885,8 +1883,6 @@ class Application:
         web = start_ingress(self)
         threading.Thread(target=web.serve_forever, daemon=True,
                          name="dh-actions-ingress").start()
-        threading.Thread(target=self._scheduled_release_check, daemon=True,
-                         name="dh-actions-release-check").start()
         threading.Thread(target=self._watch_sensor_states, daemon=True,
                          name="dh-actions-sensor-events").start()
         threading.Thread(target=self._observe_targets, daemon=True,

@@ -102,7 +102,7 @@ def snapshot(app):
                         "enabled":row["enabled"],"disabled_actions":row.get("disabled_actions",[]),"actions":[],
                         "bindings":{k:normalize(v) for k,v in row["actions"].items()}})
     return {"lights":light_settings,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
-            "report":report,"revision":revision(rows),"version":app.version,"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
+            "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
 
 def validate_assignment(assignment, targets):
     rule = parse_rule({"assignments":[assignment]})
@@ -477,6 +477,14 @@ def start_ingress(app, port=8099):
                 if path == "/api/scan":
                     if not app.request_scan(foreground=False):
                         raise CatalogError("Сканирование уже выполняется")
+                elif path == "/api/restart":
+                    if not isinstance(payload,dict) or set(payload)!={"confirmed"} or payload["confirmed"] is not True:
+                        raise CatalogError("Explicit restart confirmation required")
+                    self.reply(200,app.restart_app(confirmed=True))
+                    return
+                elif path == "/api/refresh":
+                    if payload != {} or not app.request_operation("refresh"):
+                        raise CatalogError("Refresh not accepted")
                 elif path == "/api/parameters":
                     if isinstance(payload,dict) and set(payload)=={"adaptive_interval_minutes"}:
                         self.reply(200,app.set_adaptive_interval(payload["adaptive_interval_minutes"]))
