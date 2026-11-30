@@ -401,7 +401,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     )
     setup_manager = UpsSetupManager(bridge, config_path=config_path, state_dir=state_dir)
     telemetry_runner = TelemetryRunner(_telemetry_client(config, state_dir))
-    update_manager = UpdateManager(state_dir, _version())
+    update_manager = UpdateManager(state_dir, _version(), consent_allowed=config.telemetry.activation_allowed)
     card = AgentCard(bridge.publish_agent_card)
     runtime.collection_observer = card.collected
     # Separate read-only backup observer; never blocks UPS/NUT or the PVE scheduler.

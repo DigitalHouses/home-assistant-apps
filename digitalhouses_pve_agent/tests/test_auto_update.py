@@ -225,3 +225,51 @@ def test_default_on_installs_only_after_fresh_verified_check(tmp_path):
     manager.tick(bridge, denial_reason=lambda: None)
     manager._launch_update.assert_called_once()
     assert bridge.publish_update_state.call_args.args[0]['auto_update'] is True
+
+
+@pytest.mark.parametrize("state,extra", [
+    ("consent_required", {}),
+    ("error", {"next_attempt_at": time.time() + 86400}),
+    ("rollback_failed", {}),
+])
+def test_restart_does_not_repeat_blocked_target(tmp_path, state, extra):
+    from app.state_store import StateStore
+    tag = "digitalhouses_pve_agent-v0.6.0"
+    StateStore(tmp_path / "update_worker.json").save({
+        "state": state, "target": tag, "error": "blocked", **extra})
+    for _ in range(3):
+        manager = UpdateManager(tmp_path, "0.5.110")
+        manager._last_check = time.monotonic()
+        manager._check_result = (tag, "0.6.0")
+        manager._launch_update = Mock()
+        bridge = Mock()
+        bridge.publish_update_state.return_value = True
+        manager.tick(bridge, denial_reason=lambda: None)
+        manager._launch_update.assert_not_called()
+
+
+def test_consent_block_released_only_after_explicit_authorization(tmp_path):
+    from app.state_store import StateStore
+    tag = "digitalhouses_pve_agent-v0.6.0"
+    StateStore(tmp_path / "update_worker.json").save({"state": "consent_required", "target": tag})
+    manager = UpdateManager(tmp_path, "0.5.110", consent_allowed=True)
+    manager._last_check = time.monotonic()
+    manager._check_result = (tag, "0.6.0")
+    manager._launch_update = Mock()
+    bridge = Mock()
+    bridge.publish_update_state.return_value = True
+    manager.tick(bridge, denial_reason=lambda: None)
+    manager._launch_update.assert_called_once()
+
+
+def test_shared_queue_refuses_worker_lock_and_pending_request(tmp_path):
+    import fcntl
+    from app.update_manager import queue_update
+    tag = "digitalhouses_pve_agent-v0.6.0"
+    with (tmp_path / "update.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(RuntimeError, match="already running"):
+            queue_update(tmp_path, tag, "0.6.0")
+    queue_update(tmp_path, tag, "0.6.0")
+    with pytest.raises(RuntimeError, match="still pending"):
+        queue_update(tmp_path, tag, "0.6.0", manual=True)

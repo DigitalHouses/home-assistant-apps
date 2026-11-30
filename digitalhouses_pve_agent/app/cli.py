@@ -575,25 +575,35 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
 
 
 
-def update_agent(*, state_dir: Path = STATE_DIR, app_dir: Path = APP_ROOT) -> None:
+def update_agent(*, state_dir: Path = STATE_DIR, app_dir: Path = APP_ROOT, config_path: Path = DEFAULT_CONFIG) -> None:
     """Install the newest published stable release via the existing updater.
 
     Works without MQTT. The independent updater owns safety, backup, rollback,
     and service replacement; the CLI only checks and submits the request.
     """
     from .state_store import StateStore
-    from .update_manager import latest_release, stable_version
+    from .update_manager import latest_release, stable_version, queue_update
 
-    if service_info().get('ActiveState') != 'active':
-        raise CliError('agent service is not running; update requires an active agent')
     try:
         current = (app_dir / 'VERSION').read_text(encoding='utf-8').strip()
-        tag, version = latest_release()
+        tag, version = latest_release(state_dir=state_dir)
         if stable_version(version) <= stable_version(current):
             print(f'UP_TO_DATE {current}')
             return
     except (OSError, ValueError) as exc:
         raise CliError('unable to verify latest stable GitHub Release') from exc
+
+    consent = False
+    if not load_config(config_path).telemetry.activation_allowed:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise CliError('CONSENT_REQUIRED: run update or status interactively')
+        print(TELEMETRY_NOTICE)
+        try:
+            consent = input('Accept telemetry Policy 3? [y/N]: ') in ('Y', 'y')
+        except (EOFError, KeyboardInterrupt):
+            consent = False
+        if not consent:
+            raise CliError('CONSENT_REQUIRED: update cancelled before changes')
 
     # An active worker must not have its request overwritten.
     active = subprocess.run(
@@ -602,14 +612,11 @@ def update_agent(*, state_dir: Path = STATE_DIR, app_dir: Path = APP_ROOT) -> No
     )
     if active.returncode == 0:
         raise CliError('update already running')
-    request = StateStore(state_dir / 'update_request.json')
     worker = StateStore(state_dir / 'update_worker.json')
-    if worker.load().get('state') in {'queued', 'downloading', 'installing', 'verifying', 'rolling_back'}:
-        raise CliError('previous update still pending; check update service status')
-    request.save({'tag': tag, 'version': version,
-                  'requested_at': datetime.now(timezone.utc).isoformat()})
-    worker.save({'state': 'queued', 'error': None,
-                 'updated_at': datetime.now(timezone.utc).isoformat()})
+    try:
+        queue_update(state_dir, tag, version, manual=True, policy3_acceptance=consent)
+    except (RuntimeError, OSError) as exc:
+        raise CliError(str(exc)) from exc
     print(f'UPDATING {current} -> {version}', flush=True)
     # oneshot service blocks until verification/rollback is complete.
     try:
@@ -618,8 +625,10 @@ def update_agent(*, state_dir: Path = STATE_DIR, app_dir: Path = APP_ROOT) -> No
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError('update is still running; check systemctl status ' + UPDATE_SERVICE) from exc
     outcome = worker.load()
+    if outcome.get('state') == 'consent_required':
+        raise CliError('CONSENT_REQUIRED: ' + str(outcome.get('error') or 'run status or update interactively'))
     if result.returncode or outcome.get('state') != 'completed':
-        raise RuntimeError('update failed or rolled back; inspect systemctl status ' + UPDATE_SERVICE)
+        raise RuntimeError('update failed or rolled back: ' + str(outcome.get('error') or 'inspect systemctl status ' + UPDATE_SERVICE))
     actual = (app_dir / 'VERSION').read_text(encoding='utf-8').strip()
     if actual != version:
         raise RuntimeError('updater finished but installed version differs')

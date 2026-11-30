@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Route installed-agent manual, CLI and background updates through the protected transaction.
+- Check consent and stage configuration before creating rollback state; preserve runtime on preflight refusal.
+- Persist retry and GitHub API rate-limit gates across restarts.
+- Report actionable updater errors and preserve administratively disabled units.
+
 ## 0.5.110
 
 - Resolve the latest stable product release inside the permanent install.sh command; preserve exact release provenance and installer arguments.
