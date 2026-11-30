@@ -46,7 +46,7 @@ assert.deepEqual(merged,[old[1],old[0],{entity_id:"switch.b",operation:"toggle",
         js=(WEB/"app.js").read_text()
         self.assertLess(html.index('src="assignment_editor.js"'),html.index('src="app.js"'))
         self.assertIn("DHLibUI.openEntityPicker",js)
-        self.assertEqual(js.count("openAssignmentPicker({"),5)
+        self.assertEqual(js.count("openAssignmentPicker({"),6)
         self.assertLess(html.index('src="dh-lib-ui.js"'),html.index('src="app.js"'))
         self.assertNotIn("entity_picker.js",html)
         self.assertIn("DHActionsAssignments.mergeAssignments",js)

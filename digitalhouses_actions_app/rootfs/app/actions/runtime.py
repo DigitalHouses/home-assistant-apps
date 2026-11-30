@@ -984,13 +984,11 @@ class Application:
         if now < self._next_adaptive or self.globals["maintenance_mode"]:
             return
         if (not self.sensor_engine.ready or not self._home_profile
-                or not any(r["adaptive"] for r in self.light_settings.values())):
+                or not any(lights.has_mode(r,"adaptive") for r in self.light_settings.values())):
             return
         if not {"day","night"} <= self._home_profile.keys():
             return
-        if self.solar_clock.factor() is None and not (
-                self._home_profile.get("mode")=="night" and self.globals.get("auto_day_night")
-                and any(r["adaptive"] and r["day_night"] for r in self.light_settings.values())):
+        if self.solar_clock.factor() is None:
             return
         try:
             self._jobs.put_nowait((None,None,"Lights","ADAPTIVE_CCT",[],None,self._home_profile))
@@ -1015,43 +1013,39 @@ class Application:
                 # Presence-owned mode-specific actions are independent of global
                 # adaptation. Explicit Lights Day/Night takes precedence.
                 for eid,data in self.sensor_engine.mode_parameters(snapshot["mode"]).items():
-                    if not settings.get(eid,{}).get("day_night") and eid not in conflicts:
+                    if not lights.has_mode(settings.get(eid,{}),"day_night") and eid not in conflicts:
                         policies[eid]=data
             for eid,row in settings.items():
-                if not row["adaptive" if adaptive_only else "day_night"] or eid in conflicts:
+                phase="adaptive" if adaptive_only else "day_night"
+                if not lights.has_mode(row,phase) or eid in conflicts:
                     continue
                 target=self.target_catalog.get(eid,{})
                 try:lights.validate_target(eid,row,target)
                 except CatalogError:
                     continue
-                if adaptive_only:
-                    k=0. if row["day_night"] and self.globals.get("auto_day_night") and snapshot.get("mode")=="night" else factor
-                    data=lights.adaptive_parameters(target,snapshot,k)
-                    if data:policies[eid]=data
-                else:
-                    policies[eid]={"profile":"current",**({"color_source":row["color_source"]} if row["color_source"] else {})}
+                data=lights.parameters(row,target,snapshot,factor,phase=phase)
+                if data:policies[eid]=data
             return policies,sorted(conflicts if not adaptive_only else conflicts & settings.keys())
         def eligible(eid):
             return (self._home_profile is snapshot and (adaptive_only or self.globals.get("auto_day_night"))
                     and not self.globals["maintenance_mode"]
                     and (not adaptive_only or self.sensor_engine.ready)
-                    and (not adaptive_only or self.solar_clock.factor() is not None
-                         or (self.globals.get("auto_day_night") and snapshot.get("mode")=="night"
-                             and selected.get(eid,{}).get("day_night")))
+                    and (not adaptive_only or self.solar_clock.factor() is not None)
                     and self.light_settings.get(eid)==selected.get(eid)
                     and adaptation()[0].get(eid)==policies.get(eid)
                     and eid in policies and not self.event_log.active_target(eid,exclude=rid))
         def resolve(eid,target):
-            data=profiles.resolve(policies[eid],target,snapshot,eid.split(".")[0])
             row=self.light_settings.get(eid,{})
-            if row.get("adaptive") and (adaptive_only or (row.get("day_night") and snapshot["mode"]=="day")):
+            phase="adaptive" if adaptive_only else "day_night"
+            if lights.has_mode(row,phase):
                 lights.validate_target(eid,row,target)
-                k=0. if row.get("day_night") and self.globals.get("auto_day_night") and snapshot.get("mode")=="night" else factor
-                cct=lights.adaptive_parameters(target,snapshot,k)
-                if adaptive_only:
-                    if not cct:raise ActionError("Solar CCT unavailable")
-                    return cct
-                if cct and data.get("brightness_pct")!=0:data={**data,**cct}
+                data=lights.parameters(row,target,snapshot,factor,phase=phase)
+                if not data:raise ActionError("Lighting policy parameters unavailable")
+                return data
+            data=profiles.resolve(policies[eid],target,snapshot,eid.split(".")[0])
+            if row and eid.startswith("light."):
+                data=lights.without_managed(data,row,target)
+                if not set(data)-{"transition"}:raise ActionError("No unmanaged Day/Night parameters")
             return data
         with self._mutex:
             if (self._home_profile is not snapshot or (not adaptive_only and not self.globals.get("auto_day_night"))
@@ -1145,7 +1139,7 @@ class Application:
                         shadow=self._ha_shadows.get(eid)
                         if (not eligible(eid) or eid in self.config.get("light_routes",{})
                                 or (adaptive_only and self.sensor_engine.state(eid)!="on")
-                                or (not adaptive_only and not self.light_settings.get(eid,{}).get("day_night") and eid in self.sensor_engine.mode_parameters(snapshot["mode"]) and not self.sensor_engine.live_owned(eid,state))
+                                or (not adaptive_only and not lights.has_mode(self.light_settings.get(eid,{}),"day_night") and eid in self.sensor_engine.mode_parameters(snapshot["mode"]) and not self.sensor_engine.live_owned(eid,state))
                                 or (shadow and time.monotonic()-shadow["at"]<=HA_SHADOW_SECONDS)):
                             raise ActionError("Light route or profile changed")
                         expected=profile_feedback.ha_expected(data)
@@ -1290,8 +1284,37 @@ class Application:
                 all_commands = commands
                 with self._mutex:
                     commands,profile_skipped,unresolved_toggles=profiles.resolve_commands(commands,self.target_catalog,self._home_profile)
+                policy_lights=set()
+                if self.light_settings and not (base is None and action=="TEST"):
+                    with self._mutex:
+                        merged=[]
+                        conflicts=lights.overlaps(self.light_settings,self.config.get("light_routes",{}))
+                        factor=self.solar_clock.factor()
+                        current_refs={eid for c in all_commands if c.get("data",{}).get("profile")=="current"
+                                      for eid in c["target"]["entity_id"]}
+                        for call in commands:
+                            if call["service"] not in ("light.turn_on","light.toggle"):
+                                merged.append(call);continue
+                            for eid in call["target"]["entity_id"]:
+                                data=call.get("data",{})
+                                row=self.light_settings.get(eid)
+                                target=self.target_catalog.get(eid,{})
+                                # Never introduce an ambiguous group/member policy.
+                                if row and eid not in conflicts:
+                                    try:
+                                        lights.validate_target(eid,row,target)
+                                        params=lights.parameters(row,target,self._home_profile,factor)
+                                        explicit=lights.without_managed(data,row,target) if eid in current_refs else data
+                                        combined=lights.with_defaults(explicit,params)
+                                        if combined!=data:
+                                            data=combined;policy_lights.add(eid)
+                                    except CatalogError:
+                                        pass
+                                merged.append({**call,"target":{"entity_id":[eid]},"data":data})
+                        commands=merged
                 profile_lights={eid for c in all_commands if c["service"].startswith("light.")
                                 and "profile" in c.get("data",{}) for eid in c["target"]["entity_id"]}
+                profile_lights.update(policy_lights)
                 if sensor_job and action=="SENSOR_ON":
                     profile_lights.update(a["entity_id"] for a in coordinator["row"]["assignments"]
                         if a["entity_id"].startswith("light.") and sensor_rules.conditional(a)

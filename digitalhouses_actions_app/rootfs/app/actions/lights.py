@@ -21,6 +21,35 @@ def interval_minutes(value):
     return value
 
 
+LEGACY_FIELDS = {"day_night", "adaptive", "color_source"}
+POLICY_FIELDS = {"brightness", "cct", "rgb"}
+PARAMETERS = {"brightness": "brightness_pct", "cct": "color_temp_kelvin", "rgb": "rgb_color"}
+GLOBAL_FIELDS = {"brightness": "brightness", "cct": "color_temp_kelvin", "rgb": "rgb_color"}
+
+
+def legacy(row):
+    return set(row) == LEGACY_FIELDS
+
+
+def policy(row, target=None):
+    """Lossless semantic projection of schema 1; brightness was capability-dependent."""
+    if not legacy(row):
+        return deepcopy(row)
+    result = {}
+    if row["day_night"] and (target is None or target.get("brightness")):
+        result["brightness"] = {"mode": "day_night"}
+    color = row["color_source"]
+    if row["adaptive"]:
+        result["cct"] = {"mode": "adaptive"}
+    elif row["day_night"] and color:
+        result[color] = {"mode": "day_night"}
+    return result
+
+
+def has_mode(row, mode):
+    return any(item["mode"] == mode for item in policy(row).values())
+
+
 def validate(rows):
     if not isinstance(rows, dict):
         raise CatalogError("Lights must be a mapping")
@@ -28,16 +57,38 @@ def validate(rows):
     for eid, row in rows.items():
         if not isinstance(eid, str) or not re.fullmatch(r"light\.[a-z0-9_]+", eid):
             raise CatalogError("Invalid light entity ID")
-        if (not isinstance(row, dict) or set(row) != {"day_night", "adaptive", "color_source"}
-                or type(row["day_night"]) is not bool or type(row["adaptive"]) is not bool
-                or row["color_source"] not in (None, "cct", "rgb")):
+        if not isinstance(row, dict):
             raise CatalogError("Invalid Lights settings: " + eid)
-        if row["adaptive"] and row["color_source"] != "cct":
-            raise CatalogError("Adaptive requires CCT: " + eid)
-        if row["day_night"] or row["adaptive"]:
+        if legacy(row):
+            if (type(row["day_night"]) is not bool or type(row["adaptive"]) is not bool
+                    or row["color_source"] not in (None, "cct", "rgb")
+                    or (row["adaptive"] and row["color_source"] != "cct")):
+                raise CatalogError("Invalid legacy Lights settings: " + eid)
+            if row["day_night"] or row["adaptive"]:
+                result[eid] = deepcopy(row)
+            continue
+        if set(row) - POLICY_FIELDS or {"cct", "rgb"} <= row.keys():
+            raise CatalogError("Conflicting or unknown lighting policies: " + eid)
+        for field, item in row.items():
+            if not isinstance(item, dict):
+                raise CatalogError("Invalid lighting policy: " + eid)
+            mode = item.get("mode")
+            if mode == "day_night" or (mode == "adaptive" and field == "cct"):
+                if set(item) != {"mode"}:
+                    raise CatalogError("Unexpected lighting policy data: " + eid)
+            elif mode == "fixed" and set(item) == {"mode", "value"}:
+                value = item["value"]
+                valid = (profiles.integer(value, 0, 100) if field == "brightness" else
+                         profiles.integer(value, 1000, 20000) if field == "cct" else
+                         isinstance(value, list) and len(value) == 3 and
+                         all(profiles.integer(v, 0, 255) for v in value))
+                if not valid:
+                    raise CatalogError("Invalid fixed light value: " + eid)
+            else:
+                raise CatalogError("Invalid lighting policy mode: " + eid)
+        if row:
             result[eid] = deepcopy(row)
     return result
-
 
 def read(path):
     if not path.exists():
@@ -46,7 +97,7 @@ def read(path):
     if len(raw) > MAX_BYTES:
         raise CatalogError("Lights settings exceed 1 MiB")
     doc = decode_json(raw)
-    if not isinstance(doc, dict) or set(doc) != {"schema", "lights"} or doc["schema"] != 1:
+    if not isinstance(doc, dict) or set(doc) != {"schema", "lights"} or type(doc["schema"]) is not int or doc["schema"] not in (1, 2):
         raise CatalogError("Invalid Lights settings schema")
     return validate(doc["lights"])
 
@@ -55,7 +106,7 @@ def write(path, rows):
     # Validate existing store first; never replace a damaged file silently.
     read(path)
     rows = validate(rows)
-    encoded = json.dumps({"schema": 1, "lights": rows}, ensure_ascii=False,
+    encoded = json.dumps({"schema": 2 if any(not legacy(r) for r in rows.values()) else 1, "lights": rows}, ensure_ascii=False,
                          allow_nan=False, separators=(",", ":")).encode()
     if len(encoded) > MAX_BYTES:
         raise CatalogError("Lights settings exceed 1 MiB")
@@ -76,14 +127,81 @@ def write(path, rows):
 def validate_target(eid, row, target):
     if not target or not profiles.supported_light(target):
         raise CatalogError("Light capability unavailable: " + eid)
-    ref = {"profile": "current"}
-    if row["color_source"] is not None:
-        ref["color_source"] = row["color_source"]
-    color = profiles.light_color_source(ref, target)
-    if color != row["color_source"]:
-        raise CatalogError("Select supported color source: " + eid)
-    if row["adaptive"] and color != "cct":
-        raise CatalogError("Adaptive requires CCT: " + eid)
+    if legacy(row):
+        ref = {"profile": "current"}
+        if row["color_source"] is not None:
+            ref["color_source"] = row["color_source"]
+        color = profiles.light_color_source(ref, target)
+        if color != row["color_source"] or (row["adaptive"] and color != "cct"):
+            raise CatalogError("Select supported color source: " + eid)
+        return
+    for field, item in row.items():
+        if not target.get(field):
+            raise CatalogError("Light parameter not supported: " + eid + " / " + field)
+        if field == "cct":
+            lo, hi = target.get("min_kelvin"), target.get("max_kelvin")
+            if type(lo) is not int or type(hi) is not int or not 0 < lo <= hi:
+                raise CatalogError("Light CCT range unavailable: " + eid)
+            if item["mode"] == "fixed" and not lo <= item["value"] <= hi:
+                raise CatalogError("Fixed color temperature out of range: " + eid)
+
+
+def parameters(row, target, snapshot, factor, *, phase=None):
+    """Resolve each independent parameter; never infer solar factor from home mode."""
+    values = policy(row, target)
+    result = {}
+    current = (snapshot or {}).get((snapshot or {}).get("mode"), {})
+    for field, item in values.items():
+        mode = item["mode"]
+        if (phase is not None and mode != phase) or not target.get(field):
+            continue
+        if mode == "adaptive":
+            result.update(adaptive_parameters(target, snapshot, factor) or {})
+            continue
+        value = item["value"] if mode == "fixed" else current.get(GLOBAL_FIELDS[field])
+        if value is None:
+            continue
+        if field == "cct":
+            lo, hi = target.get("min_kelvin"), target.get("max_kelvin")
+            if type(lo) is not int or type(hi) is not int or not 0 < lo <= hi:
+                continue
+            if mode == "fixed" and not lo <= value <= hi:
+                continue
+            value = max(lo, min(hi, value))
+        result[PARAMETERS[field]] = deepcopy(value)
+    if result and any(item["mode"] == "day_night" and (phase is None or phase == "day_night")
+                      and PARAMETERS[field] in result for field, item in values.items()):
+        transition = current.get("transition_seconds")
+        if target.get("transition") and transition is not None:
+            result["transition"] = min(60, transition)
+    if result.get("brightness_pct") == 0:
+        result = {k: v for k, v in result.items() if k in ("brightness_pct", "transition")}
+    return result
+
+
+def without_managed(data, row, target):
+    """Generic current profiles must not override selected lighting policies."""
+    selected = policy(row, target)
+    result = dict(data)
+    if "brightness" in selected:
+        result.pop("brightness_pct", None)
+        result.pop("brightness_step_pct", None)
+    if "cct" in selected or "rgb" in selected:
+        for key in ("color_temp_kelvin", "rgb_color", "xy_color", "hs_color"):
+            result.pop(key, None)
+    return result
+
+
+def with_defaults(data, defaults):
+    """Explicit per-action values retain priority. No competing color modes."""
+    result = dict(defaults)
+    if "brightness_step_pct" in data or "brightness_pct" in data:
+        result.pop("brightness_pct", None)
+    if any(k in data for k in ("color_temp_kelvin", "rgb_color", "xy_color", "hs_color")):
+        result.pop("color_temp_kelvin", None)
+        result.pop("rgb_color", None)
+    result.update(data)
+    return result
 
 
 def overlaps(rows, routes):

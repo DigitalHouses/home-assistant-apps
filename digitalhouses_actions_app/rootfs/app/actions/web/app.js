@@ -2,22 +2,21 @@
 let model, editing=null, draft=null, dirty=false, busy=false, section="keys";
 let keyEditorView=null;
 let parametersBusy=false, parametersError="",intervalDraft=null;
-let lightsDraft=null,lightsRevision=null,lightsBusy=false,lightsError="";
-const lightsFilter=document.querySelector("#lights-filter"), smartLightsOnly=document.querySelector("#smart-lights-only");
+let lightsDraft=null,lightsRevision=null,lightsBusy=false,lightsError="",lightingView=null;
 const main=document.querySelector("#main"), notice=document.querySelector("#notice"), scan=document.querySelector("#scan");
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 const pickerLocale=DHLibUI.createLocale({product:"digitalhouses_actions_app",haLanguage:document.documentElement.lang,languages:["ru","en"]});
 const pickerTheme=DHLibUI.createTheme({product:"digitalhouses_actions_app"});
 function pickerText(ru,en){return pickerLocale.language==="ru"?ru:en}
 let workbench=null, shell=null, editorArea=null, explorerArea=null, editorActions=null, breadcrumbs=null, management=null, saving=false, refreshBusy=false;
-const sectionLabels={keys:["Клавиши","Keys"],sensors:["Датчики","Sensors"],schedules:["Расписания","Schedules"],lights:["Светильники","Lights"],parameters:["Настройки","Settings"]};
+const sectionLabels={keys:["Клавиши","Keys"],sensors:["Датчики","Sensors"],schedules:["Расписания","Schedules"],lights:["Освещение","Lighting"],parameters:["Настройки","Settings"]};
 const sectionLabel=id=>pickerText(...sectionLabels[id]);
 function draftProtected(){return saving||lightsBusy||parametersBusy||busy}
 function allowDiscard(){
   return !draftProtected()&&(!(dirty||intervalDraft!==null)||confirm(pickerText("Отменить несохранённые изменения?","Discard unsaved changes?")));
 }
 function clearDraft(){
-  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
+  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;dirty=false;lightsDraft=null;lightsError="";lightingView=null;intervalDraft=null;
 }
 function clearEditorChrome(){
   editorActions?.destroy();editorActions=null;
@@ -188,71 +187,171 @@ function modeControls(onlyKey=null){
   return panel;
 }
 function deviceTitle(d){return d.ha_name&&d.ha_name!==d.name?d.name+" - "+d.ha_name:d.name}
-function isSmartLight(t){
-  return Boolean(t.brightness||t.cct||t.rgb);
+const lightingFields={brightness:["Яркость","Brightness"],cct:["Цветовая температура","Color temperature"],rgb:["Цвет","Color"]};
+const lightingModes={day_night:["День / Ночь","Day / Night"],adaptive:["По положению солнца","Adaptive"],fixed:["Постоянное значение","Fixed"]};
+const fieldLabel=f=>pickerText(...lightingFields[f]), modeLabel=m=>pickerText(...lightingModes[m]);
+const fieldModes=f=>f==="cct"?["day_night","adaptive","fixed"]:["day_night","fixed"];
+const lightTarget=id=>model.targets.find(t=>t.entity_id===id);
+const lightArea=t=>t?.area_id||t?.area||"";
+const lightAreaName=t=>t?.area||pickerText("Без комнаты","No area");
+function lightingPolicy(row,t){
+  if(!row)return {};
+  if(!Object.hasOwn(row,"day_night"))return structuredClone(row);
+  const result={};
+  if(row.day_night&&(!t||t.brightness))result.brightness={mode:"day_night"};
+  if(row.adaptive)result.cct={mode:"adaptive"};
+  else if(row.day_night&&row.color_source)result[row.color_source]={mode:"day_night"};
+  return result;
 }
-smartLightsOnly.onchange=()=>{if(section==="lights"&&model)renderLights()};
-function renderLights(){
+function lightingValue(f,value){
+  if(value==null)return "—";
+  if(f==="brightness")return value+"%";
+  if(f==="cct")return value+" K";
+  return "#"+value.map(v=>Number(v).toString(16).padStart(2,"0")).join("").toUpperCase();
+}
+function lightingEligible(t,f){
+  return t.entity_id.startsWith("light.")&&t[f]&&!(t.integration==="group"&&!t.group)&&
+    (f!=="cct"||(Number.isInteger(t.min_kelvin)&&Number.isInteger(t.max_kelvin)&&t.min_kelvin>0&&t.min_kelvin<=t.max_kelvin));
+}
+function defaultLightingValue(f,t){
+  return f==="brightness"?100:f==="cct"?Math.max(t.min_kelvin,Math.min(t.max_kelvin,4000)):[255,255,255];
+}
+function startLightingDraft(){
   if(!lightsDraft){lightsDraft=structuredClone(model.lights||{});lightsRevision=model.lights_revision}
-  const panel=el("article"),table=el("div",undefined,"lights-table");
-  let targets=model.targets.filter(t=>t.entity_id.startsWith("light."));
-  for(const eid of Object.keys(lightsDraft))if(!targets.some(t=>t.entity_id===eid))targets.push({entity_id:eid,name:eid,missing:true});
-  const total=targets.length;
-  if(smartLightsOnly.checked)targets=targets.filter(isSmartLight);
-  document.querySelector("#summary").textContent="Lights ("+targets.length+" / "+total+")";
-  targets.sort((a,b)=>(a.area||"").localeCompare(b.area||"")||a.entity_id.localeCompare(b.entity_id));
-  const header=el("div",undefined,"lights-row lights-header");
-  for(const title of ["Светильник","Цвет","День/Ночь","Adaptive CCT"])header.append(el("strong",title));
-  table.append(header);
-  for(const t of targets){
-    const id=t.entity_id,stored=lightsDraft[id],dual=t.cct&&t.rgb;
-    const row=stored||{day_night:false,adaptive:false,color_source:dual?null:t.cct?"cct":t.rgb?"rgb":null};
-    const item=el("div",undefined,"lights-row"),name=el("div",undefined,"device-info");
-    const title=el("strong");title.append(targetIcon(t,id),document.createTextNode(" "+(t.name||id)));
-    name.append(title,el("div",id+(t.area?" · "+t.area:""),"muted"));
-    if(t.missing)name.append(el("div","Не найден","problem"));
-    const supported=!t.missing&&(t.brightness||t.rgb||t.cct)&&!(t.integration==="group"&&!t.group);
-    const mark=()=>{lightsDraft[id]=row;dirty=true;renderLights()};
-    let choice=el("span",row.color_source?.toUpperCase()||"—","muted");
-    if(dual){
-      choice=selectOptions([["","Выбрать"],["cct","CCT"],["rgb","RGB"]],row.color_source||"","Цвет "+id);
-      choice.disabled=lightsBusy||!supported;
-      choice.onchange=()=>{row.color_source=choice.value;if(choice.value==="rgb")row.adaptive=false;mark()};
+}
+function changeLightingPolicy(id,f,item){
+  startLightingDraft();
+  const row=lightingPolicy(lightsDraft[id],lightTarget(id));
+  if(item)row[f]=item;else delete row[f];
+  if(Object.keys(row).length)lightsDraft[id]=row;else delete lightsDraft[id];
+  dirty=true;
+}
+function lightingAdd(f,m,area){
+  const list=model.targets.filter(t=>lightingEligible(t,f)&&
+    (area===undefined||lightArea(t)===area)&&
+    lightingPolicy(model.lights?.[t.entity_id],t)[f]?.mode!==m&&
+    !(f==="cct"&&lightingPolicy(model.lights?.[t.entity_id],t).rgb)&&
+    !(f==="rgb"&&lightingPolicy(model.lights?.[t.entity_id],t).cct));
+  if(!list.length){notice.textContent=pickerText("Нет доступных светильников. Для смены типа цвета сначала удалите прежнюю политику.","No eligible lights. Remove the previous color policy before changing color type.");return}
+  beginTreeDraft(treeId("lights",f,m),()=>{
+    lightingView={f,m,area,ids:[],adding:true};
+    renderLightingEditor();
+    openAssignmentPicker({items:list,domains:["light"],onConfirm:ids=>{
+      if(!ids.length)return;
+      lightingView.ids=ids;
+      for(const id of ids){
+        const t=lightTarget(id);
+        const item=m==="fixed"?{mode:m,value:defaultLightingValue(f,t)}:{mode:m};
+        changeLightingPolicy(id,f,item);
+      }
+      renderLightingEditor();
+    }});
+  });
+}
+function openLightingView(f,m=null,area=undefined,id=null){
+  lightingView={f,m,area,ids:id?[id]:[],adding:false};
+  renderLightingEditor();
+}
+function lightingCommands(f,m,area){
+  return [{id:"add",label:pickerText("Добавить светильники","Add lights"),run:()=>lightingAdd(f,m,area)}];
+}
+function lightingRootCommands(){
+  return Object.keys(lightingFields).map(f=>({id:f,label:fieldLabel(f),children:fieldModes(f).map(m=>({id:m,label:modeLabel(m),run:()=>lightingAdd(f,m)}))}));
+}
+function lightingTree(){
+  const configured=Object.entries(model.lights||{}).map(([id,row])=>({id,t:lightTarget(id),row:lightingPolicy(row,lightTarget(id))}));
+  return Object.keys(lightingFields).map(f=>{
+    const fid=treeId("lights",f);
+    treeObjects.set(fid,()=>openLightingView(f));
+    treeActions.set(fid,fieldModes(f).map(m=>({id:m,label:modeLabel(m),run:()=>lightingAdd(f,m)})));
+    const modes=fieldModes(f).map(m=>{
+      const mid=treeId("lights",f,m),areas=new Map();
+      treeObjects.set(mid,()=>openLightingView(f,m));treeActions.set(mid,lightingCommands(f,m));
+      for(const item of configured.filter(x=>x.row[f]?.mode===m)){
+        const area=lightArea(item.t);
+        if(!areas.has(area))areas.set(area,{name:lightAreaName(item.t),items:[]});
+        areas.get(area).items.push(item);
+      }
+      const children=[...areas].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([area,group])=>{
+        const aid=treeId("lights",f,m,area);
+        treeObjects.set(aid,()=>openLightingView(f,m,area));treeActions.set(aid,lightingCommands(f,m,area));
+        return {id:aid,label:group.name,icon:"▸",children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
+          const node=assignmentNode(["lights",f,m,area],{entity_id:id},m==="fixed"?lightingValue(f,row[f].value):"");
+          node.selectable=true;
+          treeObjects.set(node.id,()=>openLightingView(f,m,area,id));
+          treeActions.set(node.id,[editMenu(node.id),{id:"remove",label:pickerText("Удалить назначение","Remove assignment"),destructive:true,run:()=>{
+            beginTreeDraft(node.id,()=>{lightingView={f,m,area,ids:[id],adding:false};changeLightingPolicy(id,f,null);renderLightingEditor()});
+          }}]);
+          return node;
+        })};
+      });
+      return {id:mid,label:modeLabel(m),icon:m==="day_night"?"◐":m==="adaptive"?"☀":"=",children};
+    });
+    return {id:fid,label:fieldLabel(f),icon:f==="brightness"?"☀":f==="cct"?"◉":"●",children:modes};
+  });
+}
+function renderLightingEditor(){
+  if(!lightingView)return;
+  const {f,m,ids,adding,area}=lightingView;
+  const panel=el("article"),title=m?fieldLabel(f)+" · "+modeLabel(m):fieldLabel(f);
+  panel.append(el("h2",title));
+  if(!m){
+    panel.append(el("p",pickerText("Выберите способ управления в проводнике.","Choose a policy in Explorer."),"muted"));
+  }else if(m!=="fixed"){
+    const field={brightness:"brightness",cct:"color_temp_kelvin",rgb:"rgb_color"}[f];
+    const profiles=model.home_profiles||{};
+    for(const mode of ["day","night"]){
+      const label=mode==="day"?pickerText("День","Day"):pickerText("Ночь","Night");
+      const line=el("p",label+" · "+lightingValue(f,profiles[mode]?.[field]));
+      panel.append(line);
     }
-    function flag(key,available){
-      if(!available&&!row[key])return el("span","—","muted");
-      const check=el("input");check.type="checkbox";check.checked=row[key];
-      check.setAttribute("aria-label",(key==="adaptive"?"Adaptive CCT":"День/Ночь")+" "+id);
-      check.disabled=lightsBusy||(!available&&!row[key]);
-      check.onchange=()=>{row[key]=check.checked;mark()};
-      return check;
+    panel.append(el("p",pickerText("Значения из System Globals · только чтение","Values from System Globals · read only"),"muted"));
+    if(m==="adaptive"){
+      const day=profiles.day?.color_temp_kelvin,night=profiles.night?.color_temp_kelvin,k=model.solar_factor;
+      panel.append(el("p",pickerText("Расчётная температура: ","Calculated temperature: ")+(Number.isFinite(day)&&Number.isFinite(night)&&Number.isFinite(k)?Math.round(night+(day-night)*k)+" K":"—")));
+      panel.append(el("p",pickerText("Коррекция по солнцу независимо от режима дома.","Solar correction independent of home mode."),"muted"));
     }
-    item.append(name,choice,flag("day_night",supported&&(!dual||!!row.color_source)),
-      flag("adaptive",supported&&t.cct&&row.color_source==="cct"));
-    table.append(item);
+  }else{
+    panel.append(el("p",pickerText("Применяется при включении через Actions, если в самом действии не задано другое значение.","Applied on turn-on through Actions unless an explicit action value is set."),"muted"));
   }
-  if(!targets.length)table.append(el("p","Нет светильников, соответствующих фильтру.","muted"));
-  panel.append(el("p","День/Ночь — глобальные параметры. Adaptive CCT — только цветовая температура по солнцу каждые "+(model.adaptive_interval_minutes??30)+" мин. Только включённые светильники.","muted"),table);
+  if(m&&ids.length){
+    for(const id of ids){
+      const t=lightTarget(id),item=lightingPolicy((lightsDraft||model.lights||{})[id],t)[f];
+      const block=el("div",undefined,"params");
+      block.append(el("strong",t?.name||id),el("small",id,"muted"));
+      if(!item){block.append(el("p",pickerText("Назначение будет удалено после сохранения.","Assignment will be removed after Save."),"muted"))}
+      else if(item.mode==="fixed"){
+        const input=el("input");input.setAttribute("aria-label",fieldLabel(f)+" "+id);
+        if(f==="rgb"){input.type="color";input.value=lightingValue(f,item.value)}
+        else{input.type="number";input.required=true;input.step=1;input.min=f==="brightness"?0:t?.min_kelvin??1000;input.max=f==="brightness"?100:t?.max_kelvin??20000;input.value=item.value}
+        input.oninput=()=>{
+          if(!input.checkValidity()){startLightingDraft();dirty=true;editorActions?.setDisabled("save",true);return}
+          const value=f==="rgb"?input.value.match(/[0-9a-f]{2}/gi).map(v=>parseInt(v,16)):Number(input.value);
+          changeLightingPolicy(id,f,{mode:"fixed",value});editorActions?.setDisabled("save",!!main.querySelector("input:invalid"));
+        };
+        block.append(input);
+      }
+      if(adding){
+        const previous=lightingPolicy(model.lights?.[id],t)[f];
+        if(previous&&previous.mode!==m)block.append(el("p",pickerText("Будет заменён режим: ","Will replace policy: ")+modeLabel(previous.mode),"muted"));
+      }else if(item){
+        block.append(button(pickerText("Удалить назначение","Remove assignment"),()=>{changeLightingPolicy(id,f,null);renderLightingEditor()}));
+      }
+      panel.append(block);
+    }
+  }else if(m){
+    panel.append(button(pickerText("Добавить светильники","Add lights"),()=>lightingAdd(f,m,area)));
+  }
   if(model.lights_error)panel.append(el("p",model.lights_error,"problem"));
   if(lightsError)panel.append(el("p",lightsError,"problem"));
-  const toolbar=el("div",undefined,"toolbar"),saveButton=button("Сохранить изменения",async()=>{
-    lightsBusy=true;lightsError="";renderLights();
-    try{
-      await api("save-lights",{revision:lightsRevision,lights:lightsDraft});
-      lightsDraft=null;dirty=false;await load();
-    }catch(e){lightsError=e.message}
-    finally{lightsBusy=false;if(section==="lights")renderLights()}
-  },"save");
-  saveButton.disabled=!dirty||lightsBusy||!!model.lights_error;
-  const cancel=button("Отменить",()=>{lightsDraft=null;dirty=false;lightsError="";renderLights()});
-  cancel.disabled=lightsBusy;
-  toolbar.append(saveButton,cancel);panel.append(toolbar);
   main.replaceChildren(panel);
+  editorChrome(title,[],[],treeId("lights",f,m));
+  editorActions?.setDisabled("save",!dirty||!!model.lights_error);
 }
 function renderParameters(){
   const panel=el("article"),label=el("label",undefined,"live-parameter"),description=el("div");
   const title="Применять параметры при переходе День/Ночь";
-  description.append(el("strong",title),el("div","Общий выключатель День/Ночь. Светильники для глобальной адаптации выбираются во вкладке Lights; Adaptive CCT работает независимо. Управление присутствием и медиаплеерами сохраняется.","muted"));
+  description.append(el("strong",title),el("div","Общий выключатель День/Ночь. Политики выбираются в разделе «Освещение»; цветовая температура по солнцу работает независимо. Управление присутствием и медиаплеерами сохраняется.","muted"));
   const check=el("input");check.type="checkbox";check.setAttribute("role","switch");check.setAttribute("aria-label",title);
   check.checked=model.auto_day_night===true;check.disabled=parametersBusy;
   check.onchange=async()=>{
@@ -266,9 +365,9 @@ function renderParameters(){
   };
   label.append(description,check);panel.append(label);
   const intervalRow=el("div",undefined,"live-parameter adaptive-interval-row"),intervalDescription=el("div"),controls=el("div",undefined,"adaptive-interval-controls");
-  intervalDescription.append(el("strong","Интервал Adaptive CCT"),el("div","Минуты между коррекциями (1–1440). Изменяется без перезапуска.","muted"));
+  intervalDescription.append(el("strong",pickerText("Интервал коррекции по солнцу","Solar correction interval")),el("div","Минуты между коррекциями (1–1440). Изменяется без перезапуска.","muted"));
   const interval=el("input");interval.type="number";interval.min="1";interval.max="1440";interval.step="1";
-  interval.setAttribute("aria-label","Интервал Adaptive CCT, мин");
+  interval.setAttribute("aria-label",pickerText("Интервал коррекции по солнцу, мин","Solar correction interval, min"));
   interval.value=intervalDraft??model.adaptive_interval_minutes??30;interval.disabled=parametersBusy;
   const apply=button("Применить",async()=>{
     const minutes=Number(interval.value);
@@ -339,6 +438,7 @@ function configuredSensor(sensor){
   return c.enabled||c.assignments.length>0||!!c.lux_entity_id||c.lux_threshold!=null;
 }
 function rootTreeActions(){
+  if(section==="lights")return lightingRootCommands();
   if(section==="schedules")return [{id:"new",label:treeText("Новое расписание","New schedule"),run:newSchedule}];
   const keys=section==="keys";
   const items=keys?model.devices.filter(d=>!configuredDevice(d)):model.sensors.filter(s=>!configuredSensor(s));
@@ -435,10 +535,10 @@ function selectTreeNode(id){
   workbench?.saveState();
 }
 function updateTree(){
-  if(!model||!explorerArea||!["keys","sensors","schedules"].includes(section))return;
+  if(!model||!explorerArea||!["keys","sensors","schedules","lights"].includes(section))return;
   if(activeTree&&treeSection!==section)closeTree();
   treeObjects.clear();treeActions.clear();
-  const nodes=section==="keys"?deviceTree():section==="sensors"?sensorTree():scheduleTree();
+  const nodes=section==="keys"?deviceTree():section==="sensors"?sensorTree():section==="lights"?lightingTree():scheduleTree();
   const memory=treeMemory.get(section)||{};
   const header=section==="schedules"?(model.schedule_timezone?treeText("Время HA: ","HA time: ")+model.schedule_timezone:treeText("Время HA не подтверждено","HA time unverified")):section==="sensors"?(model.sensor_runtime_ready?treeText("HA события: подключены","HA events: connected"):treeText("HA события: ожидание подключения","HA events: connecting")):"";
   const empty=section==="schedules"?treeText("Нет расписаний","No schedules"):section==="sensors"?treeText("Нет настроенных датчиков","No configured sensors"):treeText("Нет настроенных устройств","No configured devices");
@@ -448,7 +548,7 @@ function updateTree(){
     explorerArea.toolbar.replaceChildren(treeHeader);explorerArea.content.replaceChildren(treeHost,treeEmpty);
     treeHeader.append(el("span",header,"muted"));
     const toolbarItems=[
-      {id:"new",label:()=>section==="schedules"?treeText("Новое расписание","New schedule"):section==="keys"?treeText("Добавить устройство","Add device"):treeText("Добавить датчик","Add sensor"),iconName:"newFile",onClick:()=>section==="schedules"?newSchedule():activeTree.openActions(null,explorerArea.root.querySelector(".dh-lib-ui-explorer-tools button"))},
+      {id:"new",label:()=>section==="lights"?treeText("Добавить светильники","Add lights"):section==="schedules"?treeText("Новое расписание","New schedule"):section==="keys"?treeText("Добавить устройство","Add device"):treeText("Добавить датчик","Add sensor"),iconName:"newFile",onClick:()=>section==="schedules"?newSchedule():activeTree.openActions(null,explorerArea.root.querySelector(".dh-lib-ui-explorer-tools button"))},
       {id:"collapse",label:()=>treeText("Свернуть всё","Collapse all"),iconName:"collapse",onClick:()=>{activeTree.setExpandedIds([]);workbench?.saveState()}}
     ];
     explorerArea.setHeader({title:()=>sectionLabel(section),locale:pickerLocale,items:toolbarItems});
@@ -458,15 +558,21 @@ function updateTree(){
     activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon,getActions:id=>treeActions.get(id)||[],getRootActions:rootTreeActions});
   }
   treeHeader.firstChild.textContent=header;
-  treeHeader.hidden=section==="keys";
+  treeHeader.hidden=section==="keys"||section==="lights";
   treeEmpty.textContent=empty;treeEmpty.hidden=nodes.length>0;
-  const summary=section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+nodes.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
+  const summary=section==="lights"?treeText("Освещение","Lighting")+" ("+Object.keys(model.lights||{}).length+")":section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+nodes.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
   document.querySelector("#summary").textContent=summary;
   const signature=JSON.stringify([nodes,model.targets.map(t=>[t.entity_id,liveStates[t.entity_id]??t.state,t.rgb,t.cct,t.brightness,t.group]),pickerLocale.language]);
   if(signature!==treeSignature){activeTree.update({nodes});treeSignature=signature}
 }
 function renderList(){
-  if(section==="lights"){closeTree();if(!dirty&&!lightsBusy){lightsDraft=null;renderLights()}return}
+  if(section==="lights"){
+    updateTree();
+    if(lightingView){if(!dirty&&!saving&&!main.contains(document.activeElement))renderLightingEditor();return}
+    clearEditorChrome();
+    if(!main.querySelector(".editor-placeholder"))main.replaceChildren(el("p",pickerText("Выберите политику освещения в проводнике.","Select a lighting policy in Explorer."),"muted editor-placeholder"));
+    return
+  }
   if(section==="parameters"){closeTree();if(!parametersBusy&&intervalDraft===null&&!main.contains(document.activeElement))renderParameters();else if(!main.querySelector(".adaptive-interval-row"))renderParameters();return}
   updateTree();
   if(!editing){clearEditorChrome();if(!main.querySelector(".editor-placeholder"))main.replaceChildren(el("p",pickerText("Выберите объект в проводнике","Select an object in Explorer"),"muted editor-placeholder"));}
@@ -876,6 +982,19 @@ function renderEdit(){
 async function save(){if(saving)return;saving=true;editorActions?.setDisabled("save",true);try{
   const invalid=main.querySelector(".duration-control input:invalid")||main.querySelector(".params select:invalid");
   if(invalid){invalid.reportValidity();return}
+  if(section==="lights"){
+    if(!lightsDraft||!dirty||model.lights_error)return;
+    const invalid=main.querySelector("input:invalid");if(invalid){invalid.reportValidity();return}
+    const view=lightingView, id=view?.ids[0];
+    const selected=id&&lightingPolicy(lightsDraft[id],lightTarget(id))[view.f];
+    await api("save-lights",{revision:lightsRevision,lights:lightsDraft});
+    lightsDraft=null;lightingView=null;dirty=false;notice.textContent=pickerText("Сохранено","Saved");await load();
+    if(selected&&id&&activeTree){
+      const leaf=treeId("lights",view.f,selected.mode,lightArea(lightTarget(id)),"target",id);
+      activeTree.reveal(leaf);workbench?.saveState();
+    }
+    return;
+  }
   if(editing?.schedule){
     const config={entity_id:draft.id,name:draft.name.trim(),enabled:draft.enabled,trigger:draft.trigger,catch_up:!!draft.catch_up,assignments:draft.bindings.schedule||[]};
     await api("save-schedule",{revision:draft.revision,config});
@@ -896,7 +1015,6 @@ function selectSection(next){return workbench.navigate(next)}
 function mountSection(id,{explorer,editor,state,onDispose}){
   section=id;explorerArea=explorer;editorArea=editor;
   if(state.selectedId!==undefined||state.expandedIds!==undefined)treeMemory.set(id,state);
-  lightsFilter.hidden=id!=="lights";
   main.hidden=false;main.replaceChildren();editor.content.append(main);
   breadcrumbs=DHLibUI.mountBreadcrumbs({target:editor.breadcrumbs,locale:pickerLocale,
     items:[{id:"section",label:()=>sectionLabel(id)}],onSelect:id=>treeObjects.has(id)?selectTreeNode(id):goBack()});
@@ -927,7 +1045,7 @@ function initWorkbench(){
   workbench=DHLibUI.mountWorkbench({target:document.querySelector("#workbench-host"),product:"digitalhouses_actions_app",
     locale:pickerLocale,initialSection:"keys",defaultWidth:380,
     sections:Object.entries(sectionLabels).map(([id])=>({id,label:()=>sectionLabel(id),iconName:({keys:"keyboard",sensors:"sensor",schedules:"calendar",lights:"light",parameters:"settings"})[id],
-      placement:id==="parameters"?"bottom":"top",explorer:["keys","sensors","schedules"].includes(id),mount:ctx=>mountSection(id,ctx)})),
+      placement:id==="parameters"?"bottom":"top",explorer:["keys","sensors","schedules","lights"].includes(id),mount:ctx=>mountSection(id,ctx)})),
     onBeforeNavigate:()=>{if(!allowDiscard())return false;clearDraft();return true}});
   const navIds=["devices-nav","sensors-nav","schedules-nav","lights-nav","parameters-nav"];
   document.querySelectorAll(".dh-lib-ui-activity-item").forEach((node,i)=>node.id=navIds[i]);
@@ -937,7 +1055,7 @@ window.addEventListener("beforeunload",event=>{if(dirty||intervalDraft!==null||s
 function triggerLabel(trigger){
   if(trigger.kind==="time")return trigger.time;
   const n=trigger.offset_minutes;
-  return (trigger.kind==="sunrise"?pickerText("Рассвет","Sunrise"):pickerText("Закат","Sunset"))+(n?" "+(n>0?"+":"−")+Math.abs(n)+pickerText(" мин."," min."):"");
+  return (trigger.kind==="sunrise"?pickerText("Восход","Sunrise"):pickerText("Закат","Sunset"))+(n?" "+(n>0?"+":"−")+Math.abs(n)+pickerText(" мин."," min."):"");
 }
 
 function openSchedule(schedule,isNew=false){
@@ -958,7 +1076,7 @@ function renderScheduleEdit(){
   const enabled=el("input");enabled.type="checkbox";enabled.checked=draft.enabled;enabled.onchange=()=>{draft.enabled=enabled.checked;update()};
   const en=el("label");en.append(enabled,document.createTextNode("Включено"));
   const settings=el("div",undefined,"schedule-settings");settings.append(nl,en);
-  const trigger=selectOptions([["time","Время"],["sunrise","Рассвет"],["sunset","Закат"]],draft.trigger.kind,"Ежедневно");
+  const trigger=selectOptions([["time",pickerText("По времени","Time")],["sunrise",pickerText("По восходу","Sunrise")],["sunset",pickerText("По закату","Sunset")]],draft.trigger.kind,"Ежедневно");
   trigger.onchange=()=>{draft.trigger=trigger.value==="time"?{kind:"time",time:"08:00"}:{kind:trigger.value,offset_minutes:0};update();renderScheduleEdit()};
   const tl=el("label","Ежедневно");tl.append(trigger);settings.append(tl);
   if(draft.trigger.kind==="time"){
