@@ -37,12 +37,14 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
       else if(p==="/api/products")data=[{product:"digitalhouses_pve_agent",name:"PVE",observed_installations:count,active_24h:count-2,active_7d:count,active_30d:count,new_7d:3}];
       else if(p==="/api/updates")data={updates_24h:1,updates_7d:3,updates_30d:4,latest_active:3,covered_active:4,active_7d:5,catalog:{status:"fresh",checked_at:"2026-11-28T00:00:00Z"},products:[{name:"PVE",release:"1.0.0",published_at:"2026-11-27T00:00:00Z",eligible:4,adopted:3,median_hours:12,updates_7d:3,curve:[{hours:0,percent:0},{hours:24,percent:75}]}],history:[{day:"2026-11-28",updates:1}],recent:[{name:"PVE",country:"KZ",from:"0.9.0",to:"1.0.0",received_at:"2026-11-28T12:00:00Z"}]};
       else if(p==="/api/history")data=[{day:"2026-11-28",active_installations:count,heartbeats:17}];
+      else if(p==="/api/version-status")data={rows:[{product:"pve",name:"PVE",version:"1.1.0",latest:"1.0.0",status:"ahead",published_at:"2026-11-27T00:00:00Z",observed_installations:1,active_7d:1},{product:"pve",name:"PVE",version:"1.0.0",latest:"1.0.0",status:"current",published_at:"2026-11-27T00:00:00Z",observed_installations:count-4,active_7d:count-4},{product:"pve",name:"PVE",version:"0.9.0",latest:"1.0.0",status:"outdated",published_at:"2026-11-27T00:00:00Z",observed_installations:2,active_7d:1},{product:"other",name:"Other",version:"1.0.0",status:"unknown",observed_installations:1,active_7d:1}],catalog:{status:"fresh",checked_at:"2026-11-28T00:00:00Z"}};
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
     }
     if(parsed.searchParams.get("scope")==="my"){
       if(p==="/api/summary")data={...data,observed_installations:1,active_24h:1,active_7d:1,active_30d:1,protocol_v1:0,protocol_v2:1,heartbeats:7,heartbeats_today:2};
       if(p==="/api/products")data=[{product:"digitalhouses_system_globals_app",name:"System Globals",observed_installations:1,active_24h:1,active_7d:1,active_30d:1,new_7d:0}];
+      if(p==="/api/version-status")data={rows:[{product:"own",name:"System Globals",version:"0.1.24",status:"unknown",observed_installations:1,active_7d:1}],catalog:{status:"cached",checked_at:"2026-11-28T00:00:00Z"}};
       if(p==="/api/versions")data=[{product:"own",name:"System Globals",version:"0.1.24",observed_installations:1,active_7d:1}];
       if(p==="/api/countries")data=[{country:"KZ",observed_installations:1,products:[{product:"own",name:"System Globals",observed_installations:1,active_7d:1}]}];
       if(p==="/api/installation-history")data=[{day:"2026-11-28",total_installations:1,active_installations:1}];
@@ -63,10 +65,6 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("protocol-v1-count").textContent,"40");
   assert.equal(get("protocol-v2-count").textContent,"10");
   assert.equal(get("protocol-v1-bar").style.width,"80%");
-  assert.equal(get("distribution-column").textContent,"Version");
-  assert.equal(get("distribution-column").className,"");
-  assert.match(get("versions").rows[0], /1\.0\.0/);
-  assert.equal(get("versions").rows.length,1);
   assert.equal(get("product-count").textContent,1);
   assert.equal(get("product-donut-total").textContent,50);
   assert.equal(get("product-legend").children[0].children[1].textContent,"PVE");
@@ -74,7 +72,6 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-new").textContent,3);
   assert.equal(get("product-total").textContent,50);
   assert.equal(get("product-total-24").textContent,48);
-  assert.equal(get("version-known").textContent,50);
   assert.match(get("tech-history").rows[0],/2026-11-28: 17 heartbeats/);
   assert.equal(get("tech-donut-total").textContent,50);
   get("product-apps").events.click();
@@ -129,17 +126,6 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("geo-region-total").textContent,50);
   get("tab-products").events.click();
   assert.equal(get("view-products").hidden,false);
-  const beforeSwitch=calls.length;
-  get("show-countries").events.click();
-  assert.equal(calls.length,beforeSwitch);
-  assert.equal(get("distribution-column").textContent,"Country");
-  assert.equal(get("distribution-column").className,"distribution-country");
-  assert.equal(get("show-countries").attrs["aria-pressed"],"true");
-  assert.match(get("versions").rows[1], /class="distribution-country">Kazakhstan<\/td><td>47<\/td><td>47/);
-  assert.match(get("versions").rows[2], /class="distribution-country">Unknown<\/td><td>2<\/td><td>1/);
-  assert.match(get("versions").rows[3], /class="distribution-country">Germany<\/td><td>1<\/td><td>0/);
-  assert.equal(get("versions").rows[0], '<tr class="distribution-product-total"><td class="product">PVE</td><td></td><td>50</td><td>48</td></tr>');
-  assert.equal(get("versions").rows.length,4);
   const stack=body.children[0];assert.equal(stack.children.length,0);
   get("countries").children[0].children[0].children[0].events.click();
   assert.equal(get("countries").children[1].hidden,false);
@@ -149,14 +135,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("known").textContent,52);
   assert.equal(get("product-donut-total").textContent,52);
   assert.equal(get("geo-region-total").textContent,52);
-  assert.equal(get("distribution-column").textContent,"Country");
-  assert.equal(get("distribution-column").className,"distribution-country");
-  assert.match(get("versions").rows[1], /class="distribution-country">Kazakhstan<\/td><td>49<\/td><td>49/);
-  assert.equal(get("versions").rows[0], '<tr class="distribution-product-total"><td class="product">PVE</td><td></td><td>52</td><td>50</td></tr>');
-  get("show-versions").events.click();
-  assert.equal(get("distribution-column").textContent,"Version");
-  assert.equal(get("distribution-column").className,"");
-  assert.match(get("versions").rows[0], /1\.0\.0<\/td><td>52<\/td><td>52/);assert.equal(get("country-total").textContent,52);
+  assert.equal(get("country-total").textContent,52);
   assert.equal(get("countries").children[1].hidden,false);assert.equal(window.scrollY,240);
   assert.equal(stack.children.length,2);assert.equal(calls.filter(p=>p==="/api/summary").length,2);
   const nodes=[...stack.children], expiry=[...timers.keys()];
@@ -213,7 +192,6 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("protocol-v2-percent").textContent,"v2 (100%)");
   assert.equal(get("product-donut-total").textContent,1);
   assert.equal(get("geo-region-total").textContent,1);
-  assert.match(get("versions").rows[0],/System Globals/);
   assert.match(get("chart").children[0].title,/Known: 1/);
   await intervals[0]();await flush();
   assert.deepEqual(scopedCalls.slice(-1)[0],["/api/summary","my"]);
@@ -251,21 +229,6 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("protocol-v2-bar").style.width,"0%");
   vm.runInContext('renderProtocol({protocol_v1:0,protocol_v2:3})',context);
   assert.equal(get("protocol-v2-percent").textContent,"v2 (100%)");
-  vm.runInContext(`
-    distributionVersions = [{product:"a",name:"App A",version:"1.0.0"},{product:"b",name:"App B",version:"2.0.0"}];
-    distributionCountries = [
-      {country:"DE",products:[{product:"a",name:"App A",observed_installations:2,active_7d:1},{product:"b",name:"App B",observed_installations:3,active_7d:3}]},
-      {country:"KZ",products:[{product:"a",name:"App A",observed_installations:5,active_7d:4}]}
-    ];
-    setDistributionMode("country");
-  `,context);
-  assert.deepEqual(get("versions").rows,[
-    '<tr class="distribution-product-total"><td class="product">App A</td><td></td><td>7</td><td>5</td></tr>',
-    '<tr><td></td><td class="distribution-country">Kazakhstan</td><td>5</td><td>4</td></tr>',
-    '<tr><td></td><td class="distribution-country">Germany</td><td>2</td><td>1</td></tr>',
-    '<tr class="distribution-product-total"><td class="product">App B</td><td></td><td>3</td><td>3</td></tr>',
-    '<tr><td></td><td class="distribution-country">Germany</td><td>3</td><td>3</td></tr>'
-  ]);
   vm.runInContext(`
     renderProductChart([
       {product:"a",name:"App A",version:"1",observed_installations:3},
@@ -316,7 +279,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.deepEqual(get("chart").children[1].children[0].children.slice(1).map(v=>v.textContent),["0","1"]);
   vm.runInContext("renderChart([])",context);
   assert.equal(get("chart").textContent,"No data");
-  vm.runInContext('distributionVersions=[]; distributionCountries=[]; renderDistribution()',context);
+  vm.runInContext('renderVersionTree([],null)',context);
   assert.match(get("versions").rows[0], /No data/);
   assert.equal(calls.filter(p=>p==="/api/updates").length,0);
   await get("tab-updates").events.click();await flush();
@@ -330,5 +293,35 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.match(get("updates-speed").rows[0],/75%/);
   get("tab-products").events.click();
   assert.equal(get("view-updates").hidden,true);
+
+  assert.equal(calls.filter(p=>p==="/api/version-status").length,0);
+  await get("tab-versions").events.click();await flush();
+  assert.equal(get("view-versions").hidden,false);
+  assert.equal(get("version-known").textContent,55);
+  assert.equal(get("version-current").textContent,51);
+  assert.equal(get("version-outdated").textContent,2);
+  assert.equal(get("version-legend").children.length,4);
+  assert.equal(get("version-bars").children.length,2);
+  const tree=get("versions");
+  assert.equal(tree.children[0].children[0].children[0].textContent,"PVE");
+  assert.equal(tree.children[1].hidden,true);
+  get("version-expand-all").events.click();
+  assert.equal(tree.children.filter(r=>r.className==="country-product-row"&&!r.hidden).length,4);
+  assert.equal(tree.children[1].children[0].children[0].title,"Newer");
+  tree.children[0].children[0].children[0].events.click();
+  assert.equal(tree.children[1].hidden,true);
+  get("version-scroll").scrollTop=42;
+  await get("refresh").events.click();await flush();
+  assert.equal(tree.children[1].hidden,true);
+  assert.equal(get("version-scroll").scrollTop,42);
+  get("version-collapse-all").events.click();
+  assert.equal(tree.children.filter(r=>r.className==="country-product-row"&&!r.hidden).length,0);
+  await get("scope-my").events.click();await flush();
+  assert.equal(get("version-known").textContent,1);
+  assert.equal(get("version-current").textContent,0);
+  assert.equal(get("version-legend").children[3].children[2].textContent,1);
+  assert.equal(tree.children[0].children[0].children[0].textContent,"System Globals");
+  assert.match(get("version-catalog").textContent,/cached/);
+  assert.deepEqual(scopedCalls.slice(-1)[0],["/api/version-status","my"]);
 
 });

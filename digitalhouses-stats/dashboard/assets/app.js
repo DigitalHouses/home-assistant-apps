@@ -40,81 +40,100 @@ function countryName(code) {
   }
 }
 
-// Numeric version ordering, newest first (e.g. 0.5.107 before 0.5.96).
-const versionOrder = new Intl.Collator("en", {numeric:true, sensitivity:"base"});
-function compareVersions(a,b) {
-  return versionOrder.compare(String(b.version), String(a.version));
+// Version tree is independent of the country tree.
+const versionStatuses=[
+  {key:"current",name:"Up to date",color:"#50bba7"},
+  {key:"outdated",name:"Outdated",color:"#e0ae72"},
+  {key:"ahead",name:"Newer",color:"#699bd4"},
+  {key:"unknown",name:"Unknown",color:"#8998ab"}
+];
+let versionRows=[],versionCatalog=null,versionScope=null,versionExpandDefault=false;
+const versionOverrides=new Set();
+function versionExpanded(key) {
+  return versionExpandDefault !== versionOverrides.has(key);
 }
-
-let distributionMode = "version";
-let distributionVersions = [], distributionCountries = [];
-
-function renderDistribution() {
-  const byCountry = distributionMode === "country";
-  $("distribution-title").textContent = byCountry ? "Countries" : "Versions";
-  $("distribution-description").textContent = "Latest reported " + (byCountry ? "country" : "version") + " per installation";
-  $("distribution-column").textContent = byCountry ? "Country" : "Version";
-  $("distribution-column").className = byCountry ? "distribution-country" : "";
-  $("show-versions").setAttribute("aria-pressed", String(!byCountry));
-  $("show-countries").setAttribute("aria-pressed", String(byCountry));
-
-  const grouped = new Map();
-  // Seed product order from the existing version table.
-  for (const r of distributionVersions) {
-    const key = r.product || r.name;
-    if (!grouped.has(key)) grouped.set(key, []);
-    if (!byCountry) grouped.get(key).push(r);
+function setAllVersionsExpanded(open) {
+  versionExpandDefault=open;
+  versionOverrides.clear();
+  renderVersionTree(versionRows,versionCatalog);
+}
+function renderVersionTree(rows,catalog) {
+  versionRows=rows;versionCatalog=catalog;
+  const counts=()=>Object.fromEntries(versionStatuses.map(s=>[s.key,0]));
+  const totals=counts(), grouped=new Map();
+  let total=0,active=0;
+  for(const r of rows) {
+    const key=r.product, known=n(r.observed_installations), status=r.status||"unknown";
+    if(!grouped.has(key)) grouped.set(key,{key,name:r.name||key,latest:r.latest,published:r.published_at,known:0,active:0,counts:counts(),rows:[]});
+    const g=grouped.get(key);
+    g.known+=known;g.active+=n(r.active_7d);g.counts[status]+=known;g.rows.push(r);
+    total+=known;active+=n(r.active_7d);totals[status]+=known;
   }
-  if (byCountry) {
-    for (const c of distributionCountries) {
-      for (const r of c.products || []) {
-        const key = r.product || r.name;
-        if (!grouped.has(key)) grouped.set(key, []);
-        const group = grouped.get(key);
-        const country = countryName(c.country) === "Unknown" ? "XX" : c.country;
-        const existing = group.find(row => row.country === country);
-        if (existing) {
-          existing.observed_installations += Number(r.observed_installations) || 0;
-          existing.active_7d += Number(r.active_7d) || 0;
-        } else {
-          group.push({...r, country, observed_installations:Number(r.observed_installations) || 0, active_7d:Number(r.active_7d) || 0});
-        }
-      }
-    }
-  }
-  const compareCountries = (a,b) => b.observed_installations - a.observed_installations ||
-    countryName(a.country).localeCompare(countryName(b.country), "en");
-  if (byCountry) {
-    const rows = Array.from(grouped.values()).flatMap(group => {
-      if (!group.length) return [];
-      const totals = group.reduce((sum, r) => ({
-        observed_installations: sum.observed_installations + r.observed_installations,
-        active_7d: sum.active_7d + r.active_7d
-      }), {observed_installations:0, active_7d:0});
-      return [
-        {...totals, name:group[0].name || group[0].product, total:true},
-        ...group.sort(compareCountries)
-      ];
+  const groups=[...grouped.values()].sort((a,b)=>b.known-a.known||a.name.localeCompare(b.name));
+  $("version-product-count").textContent=groups.length;
+  $("version-known").textContent=total;
+  $("version-current").textContent=totals.current;
+  $("version-outdated").textContent=totals.outdated;
+  $("version-current-share").textContent=share(totals.current,total)+" of installations";
+  $("version-outdated-share").textContent=share(totals.outdated,total)+" of installations";
+  $("version-total").textContent=total;
+  $("version-active").textContent=active;
+  $("version-catalog").textContent=catalog?"GitHub stable releases · "+catalog.status+" · "+formatSiteTime(catalog.checked_at):"Release catalog unavailable · status unknown";
+  const body=$("versions"),scroll=$("version-scroll"),previousScroll=scroll.scrollTop||0;
+  body.innerHTML="";
+  if(!groups.length) body.innerHTML='<tr><td colspan="4" class="empty">No data</td></tr>';
+  for(const g of groups) {
+    const tr=document.createElement("tr");tr.className="country-summary-row";
+    const name=tr.insertCell(),btn=document.createElement("button");btn.type="button";btn.className="country-toggle";
+    btn.textContent=g.name;name.append(btn);
+    const release=tr.insertCell();release.textContent=g.latest||"—";
+    if(g.latest)release.title=formatSiteTime(g.published);
+    tr.insertCell().textContent=g.known;tr.insertCell().textContent=g.active;body.append(tr);
+    const children=g.rows.map(r=>{
+      const child=document.createElement("tr");child.className="country-product-row";
+      const label=child.insertCell();label.className="version-child";
+      const status=versionStatuses.find(s=>s.key===(r.status||"unknown"));
+      const dot=document.createElement("span");dot.className="version-dot";dot.style.background=status.color;dot.title=status.name;
+      const version=document.createElement("span");version.textContent=r.version;version.title=status.name;
+      label.append(dot,version);
+      child.insertCell().textContent="";child.insertCell().textContent=n(r.observed_installations);child.insertCell().textContent=n(r.active_7d);body.append(child);return child;
     });
-    tableRows("versions", rows, r => r.total
-      ? '<tr class="distribution-product-total"><td class="product">' + escapeHtml(r.name) +
-        '</td><td></td><td>' + escapeHtml(r.observed_installations) + '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>'
-      : '<tr><td></td><td class="distribution-country">' + escapeHtml(countryName(r.country)) +
-        '</td><td>' + escapeHtml(r.observed_installations) + '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
-    return;
+    const update=()=>{const open=versionExpanded(g.key);btn.setAttribute("aria-expanded",String(open));for(const child of children) child.hidden=!open;};
+    btn.addEventListener("click",()=>{if(versionOverrides.has(g.key))versionOverrides.delete(g.key);else versionOverrides.add(g.key);update();});
+    update();
   }
-  tableRows("versions", Array.from(grouped.values()).flatMap(group =>
-    group.sort(compareVersions).map((r,i) => ({...r, first:i===0}))), r =>
-    '<tr><td class="product">' + (r.first ? escapeHtml(r.name || r.product) : "") +
-    '</td><td>' + escapeHtml(r.version) + '</td><td>' + escapeHtml(r.observed_installations) +
-    '</td><td>' + escapeHtml(r.active_7d) + '</td></tr>', 4);
+  scroll.scrollTop=previousScroll;
+  const legend=$("version-legend");legend.replaceChildren();
+  const stops=[];let offset=0;
+  for(const s of versionStatuses) {
+    const count=totals[s.key],p=total?count/total*100:0;
+    if(count)stops.push(s.color+" "+offset+"% "+(offset+p)+"%");
+    offset+=p;
+    const line=document.createElement("div");line.className="legend-row";
+    const swatch=document.createElement("i");swatch.style.background=s.color;
+    const name=document.createElement("span");name.textContent=s.name;
+    const value=document.createElement("strong");value.textContent=count;
+    const pct=document.createElement("small");pct.textContent=share(count,total);
+    line.append(swatch,name,value,pct);legend.append(line);
+  }
+  const donut=$("version-donut");donut.style.background=stops.length?"conic-gradient("+stops.join(",")+")":"#304154";
+  donut.setAttribute("aria-label",versionStatuses.map(s=>s.name+": "+totals[s.key]).join("; "));
+  $("version-donut-total").textContent=share(totals.current,total);
+  const bars=$("version-bars");bars.replaceChildren();
+  for(const g of groups) {
+    const line=document.createElement("div");line.className="version-bar-row";
+    const label=document.createElement("span");label.textContent=g.name;label.title=g.name;
+    const bar=document.createElement("div");bar.className="version-bar";
+    for(const s of versionStatuses) {
+      const count=g.counts[s.key];if(!count)continue;
+      const segment=document.createElement("i");segment.style.background=s.color;segment.style.width=(count/g.known*100)+"%";
+      segment.title=s.name+": "+count+" / "+g.known;bar.append(segment);
+    }
+    const pct=document.createElement("strong");pct.textContent=share(g.counts.current,g.known);
+    line.append(label,bar,pct);bars.append(line);
+  }
+  if(!groups.length)bars.textContent="No data";
 }
-
-function setDistributionMode(mode) {
-  distributionMode = mode;
-  renderDistribution();
-}
-
 const expandedCountries = new Set();
 let countryTreeExpandedByDefault = false;
 const collapsedCountries = new Set();
@@ -325,6 +344,10 @@ function setView(view) {
   for (const name of ["products","countries","versions","updates","tech"]) {
     $("view-"+name).hidden = name !== view;
     $("tab-"+name).setAttribute("aria-pressed",String(name===view));
+  }
+  if(view==="versions") {
+    if(versionScope!==statsScope)renderVersionTree([],null);
+    return load();
   }
   if(view==="updates") {
     if(updatesScope!==statsScope) clearUpdates();
@@ -615,6 +638,7 @@ let statsScope = "client";
 function setStatsScope(scope) {
   statsScope = scope;
   if(activeView==="updates" && updatesScope!==scope) clearUpdates();
+  if(activeView==="versions" && versionScope!==scope)renderVersionTree([],null);
   return load();
 }
 function scopedPath(path, scope) {
@@ -699,18 +723,10 @@ async function loadData() {
     $("last-heartbeat").textContent = lastHeartbeat.relative;
     $("last-heartbeat-exact").textContent = lastHeartbeat.exact;
 
-    distributionVersions = versions;
-    distributionCountries = countries;
-    renderDistribution();
-
     renderCountries(countries);
     renderProductChart(versions);
     renderProductTable(products);
     $("product-new").textContent = products.reduce((sum,r)=>sum+n(r.new_7d),0);
-    $("version-product-count").textContent = new Set(versions.map(r=>r.product)).size;
-    $("version-known").textContent = versions.reduce((sum,r)=>sum+n(r.observed_installations),0);
-    $("version-count").textContent = versions.length;
-    $("version-active").textContent = versions.reduce((sum,r)=>sum+n(r.active_7d),0);
     renderTech(summary, heartbeatHistory);
 
     renderChart(history);
@@ -721,6 +737,14 @@ async function loadData() {
     $("updated").textContent = "Updated " + formatSiteTime(new Date());
     lastSummary = JSON.stringify(summary);
     setStatus(true, "Online");
+    if (activeView==="versions") {
+      try {
+        const data=await getJson(scopedPath("/api/version-status",scope));
+        if(scope===statsScope) {renderVersionTree(data.rows,data.catalog);versionScope=scope;}
+      } catch(error) {
+        if(scope===statsScope){renderVersionTree(versions,null);versionScope=scope;}
+      }
+    }
     if (activeView==="updates") {
       try {
         const data=await getJson(scopedPath("/api/updates",scope));
@@ -746,8 +770,8 @@ $("geo-expand-all").addEventListener("click",()=>setAllCountriesExpanded(true));
 $("geo-collapse-all").addEventListener("click",()=>setAllCountriesExpanded(false));
 $("geo-world").addEventListener("click",()=>setGeoArea("world"));
 $("geo-europe").addEventListener("click",()=>setGeoArea("europe"));
-$("show-versions").addEventListener("click", () => setDistributionMode("version"));
-$("show-countries").addEventListener("click", () => setDistributionMode("country"));
+$("version-expand-all").addEventListener("click",()=>setAllVersionsExpanded(true));
+$("version-collapse-all").addEventListener("click",()=>setAllVersionsExpanded(false));
 $("scope-all").addEventListener("click", () => setStatsScope("all"));
 $("scope-clients").addEventListener("click", () => setStatsScope("client"));
 $("scope-my").addEventListener("click", () => setStatsScope("my"));

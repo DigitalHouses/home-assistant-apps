@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=tabs-20261130-v2">
+  <link rel="stylesheet" href="/assets/styles.css?v=tabs-20261130-v3">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -156,27 +156,26 @@
       <section class="cards tab-kpis version-kpis" aria-label="Version summary">
         <article class="card"><span>Products</span><strong id="version-product-count">—</strong><small>Reporting versions</small></article>
         <article class="card"><span>Installations</span><strong id="version-known">—</strong><small>Latest reported versions</small></article>
-        <article class="card"><span>Product / version pairs</span><strong id="version-count">—</strong><small>Observed distribution</small></article>
-        <article class="card"><span>Active 7d</span><strong id="version-active">—</strong><small>Installations</small></article>
+        <article class="card"><span>Up to date</span><strong id="version-current" class="version-current">—</strong><small id="version-current-share">—</small></article>
+        <article class="card"><span>Outdated</span><strong id="version-outdated" class="version-outdated">—</strong><small id="version-outdated-share">—</small></article>
       </section>
-      <article class="panel">
-        <div class="panel-head">
-          <div>
-            <h2 id="distribution-title">Versions</h2>
-            <p id="distribution-description">Latest reported version per installation</p>
-          </div>
-          <div class="distribution-toggle" role="group" aria-label="Installation distribution">
-            <button id="show-versions" type="button" aria-pressed="true">Version</button>
-            <button id="show-countries" type="button" aria-pressed="false">Country</button>
-          </div>
+      <div class="analytics-grid version-grid">
+        <article class="panel version-table-panel">
+          <div class="panel-head"><div><h2>Product versions</h2><p>Latest reported version per installation</p></div></div>
+          <div class="table-wrap" id="version-scroll"><table><thead><tr><th><div class="country-column-head"><span>Product / Version</span><div class="country-tree-actions" role="group" aria-label="Version tree">
+            <button id="version-expand-all" type="button" title="Expand all products" aria-label="Expand all products"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 3 4 4 4-4M4 9l4 4 4-4"/></svg></button>
+            <button id="version-collapse-all" type="button" title="Collapse all products" aria-label="Collapse all products"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 4-4 4 4M4 13l4-4 4 4"/></svg></button>
+          </div></div></th><th>Latest stable</th><th>Known</th><th>Active 7d</th></tr></thead><tbody id="versions"></tbody>
+          <tfoot><tr class="country-total-row"><th>Total</th><td></td><td id="version-total">—</td><td id="version-active">—</td></tr></tfoot></table></div>
+          <small class="muted updates-note" id="version-catalog">Loading release catalog…</small>
+        </article>
+        <div class="version-right">
+          <article class="panel version-status-panel"><div class="panel-head"><div><h2>Version status</h2><p>All known installations</p></div></div>
+            <div class="country-chart-layout"><div id="version-donut" class="donut" role="img"><div class="donut-center"><strong id="version-donut-total">—</strong><small>Up to date</small></div></div><div id="version-legend" class="country-legend"></div></div>
+          </article>
+          <article class="panel version-status-panel"><div class="panel-head"><div><h2>Version status by product</h2><p>Share of known installations</p></div></div><div id="version-bars" class="version-bars"></div></article>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Product</th><th id="distribution-column">Version</th><th>Known</th><th>7d</th></tr></thead>
-            <tbody id="versions"></tbody>
-          </table>
-        </div>
-      </article>
+      </div>
     </section>
 
     <section id="view-updates" class="dashboard-view" hidden>
@@ -258,7 +257,7 @@
     </footer>
   </main>
   <script src="/assets/world-map.js?v=5.1.2"></script>
-  <script src="/assets/app.js?v=tabs-20261130-v2"></script>
+  <script src="/assets/app.js?v=tabs-20261130-v3"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>

@@ -163,3 +163,15 @@ history uses UTC boundaries; today's KPI remains Almaty time.
 - All scopes apply to history and cohort. Recent events expose product,
   country, versions and reception time, never installation IDs or tokens.
   Daily history shows 30 UTC calendar dates; rolling KPIs use elapsed time.
+
+### Versions (0.4.28)
+
+Version distribution uses latest received heartbeat per installation, scoped
+to All / Clients / Ours. The Versions view compares these versions with the
+same stable GitHub release catalog used by Updates. The four mutually exclusive
+statuses are Up to date (equal SemVer precedence), Outdated (lower), Newer
+(higher) and Unknown (no verified release metadata). KPI and donut percentages
+use all known installations as denominator, including Newer and Unknown.
+Cached catalog status and timestamp remain visible. The existing versions
+API remains unchanged; version-status is additive and requested only while
+Versions is open. Expand/collapse state and table scroll survive refresh.

@@ -72,6 +72,15 @@ def test_scoped_upgrades_fixed_cohort_and_baseline(monkeypatch):
         assert response.status_code==200
         assert "installation_id" not in response.text
         assert TestClient(app).get("/v1/stats/updates?scope=invalid").status_code==422
+        monkeypatch.setattr("digitalhouses_stats.dashboard_api.get_releases",lambda:catalog)
+        status_rows=TestClient(app).get("/v1/stats/version-status?scope=client").json()["rows"]
+        assert {r["status"]:r["observed_installations"] for r in status_rows}=={"ahead":1,"current":2}
+        own_rows=TestClient(app).get("/v1/stats/version-status?scope=my").json()["rows"]
+        assert len(own_rows)==1 and own_rows[0]["status"]=="outdated"
+        monkeypatch.setattr("digitalhouses_stats.dashboard_api.get_releases",lambda:({},catalog[1]))
+        unknown=TestClient(app).get("/v1/stats/version-status?scope=my").json()["rows"]
+        assert unknown[0]["status"]=="unknown" and unknown[0]["latest"] is None
+
     finally:
         with engine.begin() as c:
             c.execute(text('DELETE FROM "exclude" WHERE installation_id=:i'),{"i":own})

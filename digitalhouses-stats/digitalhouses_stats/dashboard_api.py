@@ -12,7 +12,8 @@ from .local_timezone import zone_metadata
 from .db import get_db
 from .protocol import ALLOWED_PRODUCTS
 from .journal import APP_VERSION, dashboard_proxy, require_confirmation
-from .updates import updates
+from .updates import updates, semver
+from .release_catalog import get_releases
 from .stats import countries, history, installation_history, products, summary, versions
 
 
@@ -66,6 +67,23 @@ def stats_versions(
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
     return versions(db, product=_validate_product(product), scope=scope)
+
+
+@app.get("/v1/stats/version-status")
+def stats_version_status(scope: str = Depends(_stats_scope), db: Session = Depends(get_db)) -> dict[str, object]:
+    releases, metadata = get_releases()
+    rows = versions(db, scope=scope)
+    for row in rows:
+        release = releases.get(row["product"])
+        row["latest"] = release["version"] if release else None
+        row["published_at"] = release["published_at"] if release else None
+        if not release:
+            row["status"] = "unknown"
+        else:
+            observed, latest = semver(row["version"]), semver(release["version"])
+            row["status"] = "current" if observed == latest else "outdated" if observed < latest else "ahead"
+    rows.sort(key=lambda row: (row["product"], semver(row["version"])), reverse=True)
+    return {"rows": rows, "catalog": metadata}
 
 
 @app.get("/v1/stats/countries")
