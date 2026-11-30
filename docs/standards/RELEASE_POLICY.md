@@ -217,7 +217,7 @@ Source: <release tag>
 Commit: <full commit SHA>
 ```
 
-The resolved SHA is verification metadata. The release tag remains the canonical internal production deployment ref, selected automatically by the bootstrap.
+The resolved SHA is verification metadata. The release tag remains the canonical internal production deployment ref, selected automatically by the bootstrap. All Linux Agent installation/update entry points must share the protected transaction and durable retry/rate-limit contract defined in the [Linux Agent Management Standard](DH_LINUX_AGENT_MANAGEMENT_STANDARD.md#01-unified-update-transaction-mandatory). Never publish a lower version to reset a large patch number: increment the minor version and reset patch to zero, preserving semantic ordering and immutable historical tags.
 
 ### 7.2 Home Assistant Apps
 
