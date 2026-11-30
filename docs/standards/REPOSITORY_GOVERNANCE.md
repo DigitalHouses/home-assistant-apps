@@ -12,18 +12,11 @@ Changes should reach `main` through a pull request. Direct development on `main`
 
 ## 2. Required validation
 
-A pull request is ready to merge only when all current repository checks pass:
+A pull request is ready to merge only when the GitHub Actions check **CI PASS** succeeds. It is the single required status enforced by the active main ruleset.
 
-```text
-Repository contract
-PVE Agent
-Plex Agent
-Recorder App
-Speedtest App
-Backblaze App
-```
+CI PASS requires successful validation scope, repository contract, applicable release readiness, and every selected product check. A failed, cancelled, missing or unexpectedly skipped required check fails CI PASS. Unaffected product jobs may be skipped only by the conservative CI scope defined in the [Release Policy](RELEASE_POLICY.md).
 
-The checks may evolve as products are added or removed, but the rule remains: the complete repository contract must be green before merge.
+The aggregate replaces individual product check requirements; it does not replace or weaken the underlying tests. Keep the existing automatic owner-PR integration and exact-revision provenance. If GitHub cannot establish a current synthetic merge ref, update the PR branch using the native GitHub Update branch mechanism and revalidate; never bypass the check.
 
 ## 3. Merge strategy
 
@@ -49,7 +42,7 @@ The repository owner is not part of the normal mechanical validation, merge, or 
 Repository settings should enforce the following controls for `main`:
 
 - require a pull request before merge;
-- require the repository CI checks to pass;
+- require the single aggregate GitHub Actions status `CI PASS`;
 - prevent force pushes;
 - prevent deletion of `main`;
 - keep the branch up to date with its intended merge base when required by GitHub;
