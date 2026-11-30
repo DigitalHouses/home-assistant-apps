@@ -121,7 +121,9 @@ function renderVersionTree(rows,catalog) {
   $("version-donut-total").textContent=share(totals.current,total);
   const bars=$("version-bars");bars.replaceChildren();
   for(const g of groups) {
-    const line=document.createElement("div");line.className="version-bar-row";
+    const line=document.createElement("button");line.type="button";line.className="version-bar-row version-bar-trigger";
+    line.title="Release adoption history · "+g.name;line.setAttribute("aria-label","Release adoption history for "+g.name);
+    line.addEventListener("click",()=>openReleaseDetail(g.key,g.name));
     const label=document.createElement("span");label.textContent=g.name;label.title=g.name;
     const bar=document.createElement("div");bar.className="version-bar";
     for(const s of versionStatuses) {
@@ -133,6 +135,100 @@ function renderVersionTree(rows,catalog) {
     line.append(label,bar,pct);bars.append(line);
   }
   if(!groups.length)bars.textContent="No data";
+}
+let releaseSelection=null,releaseEpoch=0,releaseFetchedAt=0;
+function durationLabel(ms) {
+  const minutes=Math.max(0,Math.floor(ms/60000)), days=Math.floor(minutes/1440),
+        hours=Math.floor(minutes%1440/60), mins=minutes%60;
+  return (days?days+"d ":"")+(hours||days?hours+"h ":"")+mins+"m";
+}
+function clearReleaseDetail(message) {
+  for(const id of ["release-updated","release-percent","release-duration","release-start","release-completed","release-now"]) $(id).textContent="—";
+  $("release-duration-label").textContent="Elapsed time";
+  $("release-completed-marker").hidden=true;
+  $("release-chart").innerHTML="";
+  $("release-note").textContent=message;
+}
+function openReleaseDetail(product,name) {
+  releaseSelection={product,name};releaseEpoch++;releaseFetchedAt=0;
+  $("release-title").textContent=name;
+  $("release-subtitle").textContent="Release adoption · "+({all:"All",client:"Clients",my:"Ours"}[statsScope]);
+  clearReleaseDetail("Loading release history…");
+  const dialog=$("release-dialog");
+  if(!dialog.open) dialog.showModal();
+  return load();
+}
+function closeReleaseDetail() {
+  releaseSelection=null;releaseEpoch++;releaseFetchedAt=0;
+  const dialog=$("release-dialog");
+  if(dialog.open) dialog.close();
+}
+function renderReleaseDetail(data) {
+  $("release-title").textContent=data.name+(data.release?" · v"+data.release:"");
+  $("release-subtitle").textContent="Release adoption · "+({all:"All",client:"Clients",my:"Ours"}[data.scope]);
+  $("release-zone").textContent=timezoneLabel();
+  $("release-note").textContent="First heartbeat at or above release · new installations excluded · "+(data.catalog?.status||"catalog unavailable");
+  $("release-start").textContent=formatSiteTime(data.published_at);
+  $("release-now").textContent=formatSiteTime(data.now);
+  $("release-completed-marker").hidden=!data.completed_at;
+  $("release-completed").textContent=formatSiteTime(data.completed_at);
+  $("release-duration-label").textContent=data.completed_at?"Time to complete":"Elapsed time";
+  $("release-updated").textContent=data.eligible==null?"—":n(data.adopted)+" / "+n(data.eligible);
+  $("release-percent").textContent=share(n(data.adopted),n(data.eligible));
+  const start=Date.parse(data.published_at),end=Date.parse(data.now);
+  const completed=Date.parse(data.completed_at);
+  $("release-duration").textContent=Number.isFinite(start)&&Number.isFinite(end)?durationLabel((Number.isFinite(completed)?completed:end)-start):"—";
+  const chart=$("release-chart");
+  if(!data.release || !data.eligible || !Number.isFinite(start) || !Number.isFinite(end)) {
+    chart.innerHTML="";
+    chart.textContent=!data.release?"No verified stable release":"No eligible installations before release";
+    return;
+  }
+  // Actual timestamps on a linear time axis; keep the complete release-to-now span.
+  const width=820,height=335,left=52,right=794,top=28,bottom=275;
+  const x=t=>left+(right-left)*Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start)));
+  const y=count=>bottom-(bottom-top)*count/data.eligible;
+  const grid=[0,25,50,75,100].map(p=>{
+    const yy=bottom-(bottom-top)*p/100;
+    return '<line x1="'+left+'" x2="'+right+'" y1="'+yy+'" y2="'+yy+'" stroke="#304154" stroke-dasharray="3 4"/><text x="44" y="'+(yy+4)+'" text-anchor="end">'+p+'%</text>';
+  }).join("");
+  const points=(data.points||[]).map(p=>({time:Date.parse(p.at),count:n(p.updated)})).filter(p=>Number.isFinite(p.time)&&p.time>=start&&p.time<=end);
+  let line="M"+left+" "+bottom;
+  for(const p of points)line+=" H"+x(p.time)+" V"+y(p.count);
+  line+=" H"+right;
+  const area=line+" L"+right+" "+bottom+" Z";
+  const ticks=Array.from({length:5},(_,i)=>{
+    const date=new Date(start+(end-start)*i/4),xx=left+(right-left)*i/4;
+    const day=new Intl.DateTimeFormat("en-GB",{timeZone:siteTimezone,day:"2-digit",month:"short"}).format(date);
+    const clock=new Intl.DateTimeFormat("en-GB",{timeZone:siteTimezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(date);
+    return '<text x="'+xx+'" y="296" text-anchor="middle">'+escapeHtml(day)+'</text><text x="'+xx+'" y="311" text-anchor="middle">'+escapeHtml(clock)+'</text>';
+  }).join("");
+  const marker=(xx,color,label,anchor)=>'<line x1="'+xx+'" x2="'+xx+'" y1="'+top+'" y2="'+bottom+'" stroke="'+color+'" stroke-width="1.5" stroke-dasharray="5 4"/><text x="'+xx+'" y="17" text-anchor="'+anchor+'" fill="'+color+'">'+label+'</text>';
+  const completion=Number.isFinite(completed)?'<line class="release-completion-line" x1="'+x(completed)+'" x2="'+x(completed)+'" y1="'+top+'" y2="'+bottom+'" stroke="#82efc7" stroke-width="2" stroke-dasharray="5 4"><title>'+escapeHtml("Completed · "+formatSiteTime(data.completed_at))+'</title></line><circle cx="'+x(completed)+'" cy="'+top+'" r="4" fill="#82efc7"><title>'+escapeHtml("Completed · "+formatSiteTime(data.completed_at))+'</title></circle>':"";
+  const completedX=x(completed), completeAnchor=completedX>right-175?"end":"start";
+  const completeLabel=Number.isFinite(completed)?'<text x="'+(completedX+(completeAnchor==="end"?-8:8))+'" y="'+(top+20)+'" text-anchor="'+completeAnchor+'" fill="#82efc7" font-weight="600">Completed</text><text x="'+(completedX+(completeAnchor==="end"?-8:8))+'" y="'+(top+35)+'" text-anchor="'+completeAnchor+'" fill="#82efc7" font-size="11">'+escapeHtml(formatSiteTime(data.completed_at))+'</text>':"";
+
+  // Every jump has the exact observation time and count; keyboard and pointer access.
+  const dots=points.map(p=>{
+    const label=formatSiteTime(p.time)+" · "+p.count+" / "+data.eligible+" · "+share(p.count,data.eligible);
+    return '<circle class="release-point" tabindex="0" cx="'+x(p.time)+'" cy="'+y(p.count)+'" r="4" fill="#82efc7" aria-label="'+escapeHtml(label)+'"><title>'+escapeHtml(label)+'</title></circle>';
+  }).join("");
+  chart.innerHTML='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Cumulative release adoption from publication to now" font-size="12" fill="#aebed1">'+grid+ticks+'<path d="'+area+'" fill="#50bba7" opacity=".12"/><path class="release-step-line" d="'+line+'" fill="none" stroke="#50bba7" stroke-width="2.5" stroke-linejoin="round"/>'+marker(left,"#699bd4","Release","start")+marker(right,"#aebed1","Now","end")+completion+completeLabel+dots+'<circle cx="'+right+'" cy="'+y(n(data.adopted))+'" r="4" fill="#82efc7"><title>'+escapeHtml("Now · "+share(n(data.adopted),data.eligible))+'</title></circle></svg>';
+}
+async function refreshReleaseDetail(scope) {
+  if(!releaseSelection || !$("release-dialog").open)return;
+  const product=releaseSelection.product,epoch=releaseEpoch;
+  try {
+    const data=await getJson(scopedPath("/api/release-detail?product="+encodeURIComponent(product),scope));
+    if(epoch===releaseEpoch&&scope===statsScope&&releaseSelection?.product===product&&$("release-dialog").open){
+      renderReleaseDetail(data);releaseFetchedAt=Date.now();
+    }
+  } catch(error) {
+    if(epoch===releaseEpoch&&scope===statsScope&&releaseSelection?.product===product){
+      $("release-note").textContent="Release history unavailable · "+error.message;
+      releaseFetchedAt=Date.now();
+    }
+  }
 }
 const expandedCountries = new Set();
 let countryTreeExpandedByDefault = false;
@@ -340,6 +436,7 @@ function clearUpdates() {
   for(const id of ["updates-products","updates-recent","updates-history","updates-speed","updates-legend"]) $(id).innerHTML="";
 }
 function setView(view) {
+  if(view!=="versions"&&releaseSelection)closeReleaseDetail();
   activeView=view;
   for (const name of ["products","countries","versions","updates","tech"]) {
     $("view-"+name).hidden = name !== view;
@@ -637,6 +734,7 @@ function renderChart(points) {
 let statsScope = "client";
 function setStatsScope(scope) {
   statsScope = scope;
+  if(releaseSelection){releaseEpoch++;clearReleaseDetail("Loading release history…");}
   if(activeView==="updates" && updatesScope!==scope) clearUpdates();
   if(activeView==="versions" && versionScope!==scope)renderVersionTree([],null);
   return load();
@@ -659,6 +757,7 @@ async function pollSummary() {
       await load();
     } else {
       $("last-heartbeat").textContent = formatLastHeartbeat(summary.last_heartbeat).relative;
+      if(releaseSelection&&Date.now()-releaseFetchedAt>=30000)await load();
     }
   } catch (error) {
     if (scope === statsScope && !refreshRunning && previous === lastSummary) {
@@ -745,6 +844,7 @@ async function loadData() {
         if(scope===statsScope){renderVersionTree(versions,null);versionScope=scope;}
       }
     }
+    if (activeView==="versions" && scope===statsScope) await refreshReleaseDetail(scope);
     if (activeView==="updates") {
       try {
         const data=await getJson(scopedPath("/api/updates",scope));
@@ -770,6 +870,14 @@ $("geo-expand-all").addEventListener("click",()=>setAllCountriesExpanded(true));
 $("geo-collapse-all").addEventListener("click",()=>setAllCountriesExpanded(false));
 $("geo-world").addEventListener("click",()=>setGeoArea("world"));
 $("geo-europe").addEventListener("click",()=>setGeoArea("europe"));
+$("release-close").addEventListener("click",closeReleaseDetail);
+$("release-dialog").addEventListener("cancel",event=>{event.preventDefault();closeReleaseDetail();});
+$("release-dialog").addEventListener("click",event=>{
+  const dialog=$("release-dialog");
+  if(event.target!==dialog)return;
+  const rect=dialog.getBoundingClientRect();
+  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeReleaseDetail();
+});
 $("version-expand-all").addEventListener("click",()=>setAllVersionsExpanded(true));
 $("version-collapse-all").addEventListener("click",()=>setAllVersionsExpanded(false));
 $("scope-all").addEventListener("click", () => setStatsScope("all"));
