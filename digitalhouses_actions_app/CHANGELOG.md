@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.3
+
+- Update DH Lib UI to 0.8.2: all Tree indent guides remain visible; active guide has stronger contrast. No other interface or runtime changes.
+
 ## 0.4.2
 
 - Correct Explorer indent guides with DH Lib UI 0.8.1.
