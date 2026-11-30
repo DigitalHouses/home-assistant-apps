@@ -83,6 +83,18 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("geo-region-total").textContent,50);
   get("tab-countries").events.click();
   assert.equal(get("view-countries").hidden,false);
+  get("geo-expand-all").events.click();
+  assert.equal(get("countries").children.filter(r=>r.className==="country-product-row"&&!r.hidden).length,4);
+  get("countries").children[0].children[0].children[0].events.click();
+  assert.equal(get("countries").children[1].hidden,true);
+  get("geo-active-mode").events.click();
+  assert.equal(get("countries").children[1].hidden,true);
+  get("geo-expand-all").events.click();
+  assert.equal(get("countries").children.filter(r=>r.className==="country-product-row"&&!r.hidden).length,4);
+  get("geo-collapse-all").events.click();
+  assert.equal(get("countries").children.filter(r=>r.className==="country-product-row"&&!r.hidden).length,0);
+  get("geo-known-mode").events.click();
+
   assert.equal(get("view-products").hidden,true);
   get("geo-new-mode").events.click();
   assert.equal(get("geo-map-max").textContent,2);

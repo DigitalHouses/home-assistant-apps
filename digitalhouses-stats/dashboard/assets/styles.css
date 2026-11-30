@@ -283,3 +283,8 @@ th.distribution-country, td.distribution-country { text-align:left; }
 .geo-trend-tooltip { visibility:hidden; }
 .geo-trend-hit:hover .geo-trend-tooltip,.geo-trend-hit:focus .geo-trend-tooltip { visibility:visible; }
 .geo-trend-hit:focus { outline:none; }
+
+/* Expand/collapse controls belong to the country tree column header. */
+.country-column-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.country-tree-actions { display:inline-flex; align-items:center; gap:4px; }
+.country-tree-actions button { display:grid; place-items:center; padding:3px; width:24px; height:24px; border-radius:4px; color:#b4d8ff; }

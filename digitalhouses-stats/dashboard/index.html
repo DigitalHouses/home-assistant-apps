@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=countries-20261130-v2">
+  <link rel="stylesheet" href="/assets/styles.css?v=countries-20261130-v3">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -154,7 +154,10 @@
         </div>
         <div class="table-wrap">
           <table class="country-table">
-            <thead><tr><th>Country / App or Agent</th><th>Installations</th><th>Share</th><th>Active 7d</th><th>New 7d</th></tr></thead>
+            <thead><tr><th><div class="country-column-head"><span>Country / App or Agent</span><div class="country-tree-actions" role="group" aria-label="Country tree">
+              <button id="geo-expand-all" type="button" title="Expand all countries" aria-label="Expand all countries"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 3 4 4 4-4M4 9l4 4 4-4"/></svg></button>
+              <button id="geo-collapse-all" type="button" title="Collapse all countries" aria-label="Collapse all countries"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 4-4 4 4M4 13l4-4 4 4"/></svg></button>
+            </div></div></th><th>Installations</th><th>Share</th><th>Active 7d</th><th>New 7d</th></tr></thead>
             <tbody id="countries"></tbody>
             <tfoot><tr class="country-total-row"><th scope="row">Total</th><td id="country-total">—</td><td id="geo-total-share">—</td><td id="geo-total-active">—</td><td id="geo-total-new">—</td></tr></tfoot>
           </table>
@@ -205,7 +208,7 @@
     </footer>
   </main>
   <script src="/assets/world-map.js?v=5.1.2"></script>
-  <script src="/assets/app.js?v=countries-20261130-v2"></script>
+  <script src="/assets/app.js?v=countries-20261130-v3"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>
