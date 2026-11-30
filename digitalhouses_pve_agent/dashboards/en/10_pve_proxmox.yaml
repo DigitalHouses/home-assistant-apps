@@ -52,9 +52,9 @@ sections:
               {% elif id.startswith('disk_') and id.endswith('_temperature') %}
                 • {{ name }} — high temperature{% if average is number and threshold is number %}: {{ average | round(1) }} °C · threshold {{ threshold | round(0) }} °C{% endif %}
               {% elif id.startswith('disk_') and id.endswith('_smart') %}
-                • {{ name }} — failure SMART
+                • {{ name }} — SMART failure
               {% elif id.startswith('gpu_') and id.endswith('_temperature') %}
-                • {{ name }} — high temperature GPU{% if average is number and threshold is number %}: {{ average | round(1) }} °C · threshold {{ threshold | round(0) }} °C{% endif %}
+                • {{ name }} — high GPU temperature{% if average is number and threshold is number %}: {{ average | round(1) }} °C · threshold {{ threshold | round(0) }} °C{% endif %}
               {% elif id.startswith('fan_') and id.endswith('_control_restore') %}
                 • {{ name }} — fan control restore failed
               {% else %}
@@ -939,7 +939,7 @@ sections:
                 result += '</div></details>';
               }
               if (a.details_limited) {
-                result += '<div style="opacity:.7;padding-top:4px">Some details hidden due to attribute limits Home Assistant</div>';
+                result += '<div style="opacity:.7;padding-top:4px">Some details are hidden due to Home Assistant attribute limits</div>';
               }
               result += '</div>';
               return result;
@@ -994,7 +994,7 @@ sections:
 
           {% if events -%}
             {% set ns.lines = ns.lines + [
-              '| № | Time | PVE / LXC | Event |',
+              '| No. | Time | PVE / LXC | Event |',
               '|:--:|:--|:--|:--|'
             ] -%}
 
@@ -1919,11 +1919,11 @@ sections:
           CPU throttling ({{ model }})
         secondary: |-
           {% if is_state(entity, 'on') %}
-            Detected CPU throttling.
+            CPU throttling detected.
           {% elif is_state(entity, 'off') %}
             CPU throttling not detected.
           {% else %}
-            Status of CPU throttling unavailable.
+            CPU throttling status unavailable.
           {% endif %}
         icon: |-
           {% if is_state(entity, 'on') %}
