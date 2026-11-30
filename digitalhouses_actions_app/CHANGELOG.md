@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.4
+
+- Restore button presses, command dispatch, observed confirmations and skipped/timeout results in common LOG. Preserve the separate execution ledger, no replay, no Toast notifications or extra polling.
+
 ## 0.4.3
 
 - Update DH Lib UI to 0.8.2: all Tree indent guides remain visible; active guide has stronger contrast. No other interface or runtime changes.

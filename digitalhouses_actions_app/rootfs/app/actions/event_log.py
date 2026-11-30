@@ -28,7 +28,7 @@ class EventLog:
     MAX_AGE = 86400
     CONFIRM_SECONDS = 90
 
-    def __init__(self,path=None):
+    def __init__(self,path=None, *, on_change=None):
         self.lock = RLock()
         self.rows = OrderedDict()
         self.pending = {}  # one latest command per transport identity
@@ -37,6 +37,8 @@ class EventLog:
         self.timezone = None
         self.storage=None
         self.storage_error=False
+        self._on_change=None  # never replay restored history
+        self._published={}
         if path is not None:
             try:
                 self.storage=LogStorage(path)
@@ -62,6 +64,7 @@ class EventLog:
                 self._storage_failed(exc)
                 self.rows.clear()
                 self.seq=0
+        self._on_change=on_change
 
     def _storage_failed(self,exc):
         LOG.error("SQLite action log unavailable; using volatile memory: %s",exc)
@@ -84,6 +87,19 @@ class EventLog:
             try:self.storage.put(row,datetime.fromisoformat(row["at"]).timestamp())
             except (sqlite3.Error,OSError,ValueError,TypeError) as exc:self._storage_failed(exc)
 
+        if self._on_change is not None:
+            rid=row["id"]
+            previous=self._published.get(rid)
+            current=(row.get("reason"),{eid:t["status"] for eid,t in row["targets"].items()})
+            # Only meaningful changes; no snapshot/observation polling events.
+            if previous!=current:
+                self._published[rid]=current
+                try:
+                    self._on_change(row,previous)
+                except Exception:
+                    # Diagnostic delivery must not affect command execution.
+                    pass
+
     def _prune(self, now):
         for key, (rid, eid, started) in list(self.pending.items()):
             row = self.rows.get(rid)
@@ -100,6 +116,7 @@ class EventLog:
                 now-next(iter(self.rows.values()))["_created"] >= self.MAX_AGE):
             rid, _ = self.rows.popitem(last=False)
             removed.append(rid)
+            self._published.pop(rid,None)
             for key, p in list(self.pending.items()):
                 if p[0] == rid:
                     del self.pending[key]

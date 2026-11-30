@@ -21,6 +21,7 @@ from .catalog import (CatalogError, candidate_from_mqtt, decode_bridge_devices,
                       resolve_hardware, has_event_actions, has_device_power)
 from .actions import ActionError
 from .event_log import EventLog
+from .diagnostics import record_action_change
 from .sensor_engine import SensorEngine
 from .relay_timers import RelayTimers
 from .schedule_engine import ScheduleEngine
@@ -163,7 +164,9 @@ class Application:
         self._stop = threading.Event()
         self._ha_client = ha_client
         self._jobs = queue.Queue(maxsize=64)
-        self.event_log = EventLog(event_log_path)
+        self.event_log = EventLog(event_log_path, on_change=(
+            lambda row, previous: record_action_change(journal, row, previous))
+            if journal is not None else None)
         self.journal = journal
         self._diagnostic_mqtt = None
         self._diagnostic_scan = None
