@@ -363,3 +363,29 @@ th.distribution-country, td.distribution-country { text-align:left; }
   .updates-chart { min-height:180px; }
 }
 @media(max-width:620px) { .update-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.version-current { color:#82efc7; }
+.version-outdated { color:#e0ae72; }
+.version-table-panel,.version-status-panel { display:flex; flex-direction:column; min-height:0; }
+.version-table-panel .table-wrap { flex:1; min-height:0; overflow:auto; }
+.version-table-panel thead,.version-table-panel tfoot { position:sticky; background:#202b39; z-index:1; }
+.version-table-panel thead { top:0; }
+.version-table-panel tfoot { bottom:0; }
+.version-table-panel td,.version-table-panel th { padding:7px 6px; }
+.version-child { padding-left:27px!important; }
+.version-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; }
+.version-right { display:grid; grid-template-rows:minmax(0,.85fr) minmax(0,1.15fr); min-height:0; gap:8px; }
+.version-status-panel .country-chart-layout { flex:1; min-height:0; }
+.version-bars { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+.version-bar-row { display:grid; grid-template-columns:minmax(100px,1fr) minmax(70px,1.4fr) 48px; gap:8px; align-items:center; font-size:12px; }
+.version-bar-row > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.version-bar-row > strong { text-align:right; font-variant-numeric:tabular-nums; }
+.version-bar { display:flex; height:13px; background:#304154; border-radius:4px; overflow:hidden; }
+.version-bar i { display:block; height:100%; }
+@media(min-width:1251px) and (min-height:720px) { .version-grid { flex:1; } }
+@media(max-width:1250px), (max-height:719px) {
+  .version-right { grid-template-rows:auto auto; }
+  .version-table-panel .table-wrap { max-height:540px; }
+  .version-status-panel .country-chart-layout { min-height:190px; }
+  .version-bars { max-height:480px; }
+}
