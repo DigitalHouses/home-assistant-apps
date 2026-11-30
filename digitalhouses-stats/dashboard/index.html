@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=tabs-20261130-v1">
+  <link rel="stylesheet" href="/assets/styles.css?v=tabs-20261130-v2">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -31,6 +31,7 @@
       <button id="tab-products" type="button" aria-pressed="true">Products</button>
       <button id="tab-countries" type="button" aria-pressed="false">Countries</button>
       <button id="tab-versions" type="button" aria-pressed="false">Versions</button>
+      <button id="tab-updates" type="button" aria-pressed="false">Updates</button>
       <button id="tab-tech" type="button" aria-pressed="false">Tech</button>
     </nav>
     <section id="view-products" class="dashboard-view">
@@ -178,6 +179,42 @@
       </article>
     </section>
 
+    <section id="view-updates" class="dashboard-view" hidden>
+      <section class="cards tab-kpis update-kpis" aria-label="Update summary">
+        <article class="card"><span>Updates 24h</span><strong id="updates24">—</strong><small>Observed upgrades</small></article>
+        <article class="card"><span>Updates 7d</span><strong id="updates7">—</strong><small>Observed upgrades</small></article>
+        <article class="card"><span>Updates 30d</span><strong id="updates30">—</strong><small>Observed upgrades</small></article>
+        <article class="card"><span>Latest version · active 7d</span><strong id="updates-latest">—</strong><small id="updates-coverage">Release coverage —</small></article>
+      </section>
+      <div class="analytics-grid updates-grid">
+        <div class="updates-column">
+          <article class="panel update-panel">
+            <div class="panel-head"><div><h2>Release adoption by product</h2><p>Active before release · fixed cohort · first reported upgrade</p></div></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Product</th><th>Latest stable</th><th>Adoption</th><th>Updated / eligible</th><th>Median delay</th><th>Updates 7d</th></tr></thead>
+              <tbody id="updates-products"></tbody>
+            </table></div>
+            <small id="updates-catalog" class="muted updates-note">Loading release catalog…</small>
+          </article>
+          <article class="panel update-panel">
+            <div class="panel-head"><div><h2>Recent updates</h2><p>Last 30 detected upgrades · local time</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Country</th><th>Product</th><th>From → To</th><th>Detected</th></tr></thead><tbody id="updates-recent"></tbody></table></div>
+          </article>
+        </div>
+        <div class="updates-column">
+          <article class="panel update-panel">
+            <div class="panel-head"><div><h2>Updates history</h2><p>Last 30 calendar days · UTC · upgrade events</p></div></div>
+            <div class="updates-chart" id="updates-history"></div>
+          </article>
+          <article class="panel update-panel">
+            <div class="panel-head"><div><h2>Adoption speed</h2><p>First 7 days since release · % of eligible installations</p></div></div>
+            <div class="updates-chart" id="updates-speed"></div>
+            <div class="updates-legend" id="updates-legend"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section id="view-tech" class="dashboard-view" hidden>
       <section class="cards tab-kpis tech-kpis" aria-label="Technical summary">
       <article class="card">
@@ -221,7 +258,7 @@
     </footer>
   </main>
   <script src="/assets/world-map.js?v=5.1.2"></script>
-  <script src="/assets/app.js?v=tabs-20261130-v1"></script>
+  <script src="/assets/app.js?v=tabs-20261130-v2"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>

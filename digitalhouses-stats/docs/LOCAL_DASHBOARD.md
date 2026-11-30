@@ -137,3 +137,29 @@ distribution (not a release-adoption estimate). Tech shows the heartbeat
 counters, latest heartbeat, protocol split and daily accepted heartbeat
 history. All views use the same scope and refresh queue. Daily heartbeat
 history uses UTC boundaries; today's KPI remains Almaty time.
+
+### Updates (0.4.27)
+
+- Updates 24h/7d/30d count strictly increasing Semantic Version transitions,
+  observed at heartbeat reception. First observations, repeated heartbeats,
+  build metadata changes, protocol-only changes and downgrades are not upgrades.
+  A subsequent upgrade after a rollback counts as another event.
+- Include the last heartbeat before the 30-day window so its first transition
+  is not mistaken for a new registration.
+- The release catalog uses public GitHub stable release tags and publication
+  timestamps; the packaged snapshot is a fallback. The dashboard exposes
+  freshness/coverage, not a fabricated date for products lacking metadata.
+  GitHub receives no installation information. Cache refresh is bounded and
+  requested only when Updates is open. No background process or DB migration.
+- For each latest stable release, the fixed cohort is installations with a
+  heartbeat in the 7 days before publication, reporting a lower version at
+  that time. Adoption is first observed heartbeat at or above the release,
+  including skipped versions. No new registrations are added to that cohort.
+  Median delay covers observed adopters only, not unobserved installs.
+- The speed chart uses elapsed hours through day 7, never future points.
+  Current latest-version KPI is a separate snapshot: active 7d installations
+  at or above the latest stable release divided by active 7d installations
+  with known release metadata. Coverage is reported explicitly.
+- All scopes apply to history and cohort. Recent events expose product,
+  country, versions and reception time, never installation IDs or tokens.
+  Daily history shows 30 UTC calendar dates; rolling KPIs use elapsed time.

@@ -35,6 +35,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
       if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("scope")==="all"?20:10),protocol_v2:parsed.searchParams.get("scope")==="all"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("scope")==="all"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,active_7d:0,new_7d:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,active_7d:count-3,new_7d:2,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/products")data=[{product:"digitalhouses_pve_agent",name:"PVE",observed_installations:count,active_24h:count-2,active_7d:count,active_30d:count,new_7d:3}];
+      else if(p==="/api/updates")data={updates_24h:1,updates_7d:3,updates_30d:4,latest_active:3,covered_active:4,active_7d:5,catalog:{status:"fresh",checked_at:"2026-11-28T00:00:00Z"},products:[{name:"PVE",release:"1.0.0",published_at:"2026-11-27T00:00:00Z",eligible:4,adopted:3,median_hours:12,updates_7d:3,curve:[{hours:0,percent:0},{hours:24,percent:75}]}],history:[{day:"2026-11-28",updates:1}],recent:[{name:"PVE",country:"KZ",from:"0.9.0",to:"1.0.0",received_at:"2026-11-28T12:00:00Z"}]};
       else if(p==="/api/history")data=[{day:"2026-11-28",active_installations:count,heartbeats:17}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
@@ -86,6 +87,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("view-products").hidden,true);
   get("tab-products").events.click();
   assert.equal(get("view-tech").hidden,true);
+
 
   const countryButton=get("countries").children[0].children[0].children[0];
   assert.equal(countryButton.children[1].children[0].src,"/assets/flags/kz.svg");
@@ -316,4 +318,17 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("chart").textContent,"No data");
   vm.runInContext('distributionVersions=[]; distributionCountries=[]; renderDistribution()',context);
   assert.match(get("versions").rows[0], /No data/);
+  assert.equal(calls.filter(p=>p==="/api/updates").length,0);
+  await get("tab-updates").events.click();await flush();
+  assert.equal(get("view-updates").hidden,false);
+  assert.equal(get("view-products").hidden,true);
+  assert.equal(get("updates7").textContent,3);
+  assert.equal(get("updates-latest").textContent,"75.0%");
+  assert.match(get("updates-products").rows.join(""),/3\/4/);
+  assert.match(get("updates-recent").rows.join(""),/flags\/kz.svg/);
+  assert.match(get("updates-history").rows[0],/2026-11-28: 1 updates/);
+  assert.match(get("updates-speed").rows[0],/75%/);
+  get("tab-products").events.click();
+  assert.equal(get("view-updates").hidden,true);
+
 });
