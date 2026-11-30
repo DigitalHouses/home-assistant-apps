@@ -2,10 +2,10 @@
 const assert=require("node:assert/strict"),http=require("node:http"),fs=require("node:fs"),path=require("node:path");
 const puppeteer=require(process.env.DH_PUPPETEER||"puppeteer");
 const web=path.resolve(__dirname,"../rootfs/app/actions/web");
-const targets=[{entity_id:"light.rgb",name:"Lamp",state:"off",rgb:true,area:"Room",area_id:"room"}];
+const targets=[{entity_id:"light.rgb",name:"Lamp",state:"off",rgb:true,area:"Room",area_id:"room"},{entity_id:"switch.relay",name:"Relay",state:"off",area:"Room",area_id:"room"}];
 const actions=["hold_left","5_click_left","double_left","single_left","tripple_left","quadruple_left","6_click_left","single_right"];
 const assignment={entity_id:"light.rgb",operation:"toggle",data:{}};
-const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment]},disabled_actions:[]}];
+const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment,{entity_id:"switch.relay",operation:"toggle",data:{}}]},disabled_actions:[]}];
 devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z2m",status:"same",enabled:false,actions:["single"],bindings:{},disabled_actions:[],key_modes:{}});
 const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
 sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
@@ -22,7 +22,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.1",targets,devices,sensors,schedules,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.2",targets,devices,sensors,schedules,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -69,7 +69,8 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>goBack());
     await context("Room Panel");await menuClick("Add assignment");await menuClick("hold_left");
     assert.equal(await page.evaluate(()=>editing.id),"switch.panel");
-    assert.equal(await page.evaluate(()=>[...document.querySelectorAll("details.action")].find(x=>x.querySelector("summary").textContent.startsWith("hold_left")).open),true);
+    assert.equal(await page.$eval(".action-editor",x=>x.dataset.action),"hold_left");
+    assert.equal(await page.$$eval(".action-editor",xs=>xs.length),1);
     assert.equal((await labels()).includes("hold_left"),false);
     assert.deepEqual(posts,[]);
     await page.evaluate(()=>{goBack();pickerLocale.setLanguage("ru")});
@@ -86,9 +87,25 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.$eval('[data-highlight="true"] .dh-lib-ui-tree-label',x=>x.textContent),"double_left");
     assert.equal(await page.$$eval(".actions-tree .target-icon.is-on",x=>x.length),2);
     await page.evaluate(()=>{recent.clear();applyLiveState()});assert.equal(await page.$$eval('[data-highlight="true"]',x=>x.length),0);
-    await clickLabel("single_left");await page.waitForSelector("details.action");
+    await clickLabel("Room Panel");assert.equal(await page.$$eval(".action-editor",xs=>xs.length),0);
+    await clickLabel("Клавиша Левая");assert.equal(await page.$$eval(".action-editor",xs=>xs.length),0);
+    await clickLabel("single_left");await page.waitForSelector(".action-editor");
     assert.ok(await page.$(".dh-lib-ui-explorer-content .dh-lib-ui-tree"));
-    assert.ok(await page.$(".dh-lib-ui-editor-content details.action"));
+    assert.ok(await page.$(".dh-lib-ui-editor-content .action-editor"));
+    assert.equal(await page.$$eval(".action-editor",xs=>xs.length),1);
+    assert.equal(await page.$eval(".action-editor",x=>x.dataset.action),"single_left");
+    assert.equal(await page.$$eval(".action-editor .assigned",xs=>xs.length),2);
+    await clickLabel("Relay");
+    assert.equal(await page.$$eval(".action-editor .assigned",xs=>xs.length),1);
+    assert.match(await page.$eval(".action-editor .assigned",x=>x.textContent),/switch.relay/);
+    await page.$eval(".action-editor .assigned select",x=>{x.value="off";x.dispatchEvent(new Event("change"))});
+    assert.equal(await page.$$eval(".action-editor .assigned",xs=>xs.length),1);
+    assert.equal(await page.evaluate(()=>keyEditorView.entity),"switch.relay");
+    assert.equal(await page.evaluate(()=>draft.bindings.single_left[0].operation),"toggle");
+    await page.evaluate(()=>{window.confirm=()=>true});
+    await page.evaluate(()=>[...document.querySelectorAll(".dh-lib-ui-breadcrumb-link")].find(b=>b.textContent==="single_left").click());
+    assert.equal(await page.evaluate(()=>draft.bindings.single_left[1].operation),"toggle");
+    assert.equal(await page.$$eval(".action-editor .assigned",xs=>xs.length),2);
     assert.equal(await page.$$eval(".dh-lib-ui-action-bar button",xs=>xs.length),2);
     assert.match(await page.$eval(".dh-lib-ui-editor-context",x=>x.textContent),/Panel/);
     const separator=".dh-lib-ui-split-separator";
@@ -101,7 +118,8 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.evaluate(()=>dirty),true);
     await page.evaluate(()=>{dirty=false;window.confirm=()=>true});
 
-    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("details.action summary")].map(x=>x.textContent.split(" · ")[0])),["single_left","double_left","tripple_left","quadruple_left","5_click_left","6_click_left","hold_left","single_right"]);
+    assert.deepEqual(await page.evaluate(()=>orderedActions(draft)),["single_left","double_left","tripple_left","quadruple_left","5_click_left","6_click_left","hold_left","single_right"]);
+    assert.equal(await page.$$eval("details.action",xs=>xs.length),0);
     await page.evaluate(()=>{dirty=true;window.confirm=()=>false});
     await page.click("#sensors-nav");assert.equal(await page.evaluate(()=>section),"keys");
     await page.evaluate(()=>{window.confirm=()=>true});await page.click("#sensors-nav");await page.waitForSelector(row);
@@ -151,6 +169,13 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>save());
     assert.deepEqual(posts,["/api/save"]);
     assert.equal((await labels()).includes("Spare"),true);
+    await clickLabel("Relay");
+    await page.$eval(".action-editor .assigned select",x=>{x.value="off";x.dispatchEvent(new Event("change"))});
+    await page.evaluate(()=>save());
+    assert.deepEqual(posts,["/api/save","/api/save"]);
+    assert.equal(devices[0].bindings.single_left[1].operation,"off");
+    assert.deepEqual(devices[0].bindings.double_left,[assignment]);
+    assert.deepEqual(devices[0].bindings.single_left[0],assignment);
     await page.click('.dh-lib-ui-explorer-tools button[aria-label="Collapse all"]');
     assert.equal((await labels()).includes("single_left"),false);
     assert.deepEqual(errors,[]);

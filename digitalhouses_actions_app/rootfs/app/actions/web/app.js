@@ -1,5 +1,6 @@
 "use strict";
 let model, editing=null, draft=null, dirty=false, busy=false, section="keys";
+let keyEditorView=null;
 let parametersBusy=false, parametersError="",intervalDraft=null;
 let lightsDraft=null,lightsRevision=null,lightsBusy=false,lightsError="";
 const lightsFilter=document.querySelector("#lights-filter"), smartLightsOnly=document.querySelector("#smart-lights-only");
@@ -16,15 +17,15 @@ function allowDiscard(){
   return !draftProtected()&&(!(dirty||intervalDraft!==null)||confirm(pickerText("Отменить несохранённые изменения?","Discard unsaved changes?")));
 }
 function clearDraft(){
-  closeAssignmentPicker();editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
+  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
 }
 function clearEditorChrome(){
   editorActions?.destroy();editorActions=null;
   breadcrumbs?.update([{id:"section",label:()=>sectionLabel(section)}]);
 }
-function editorChrome(title,extra=[]){
+function editorChrome(title,extra=[],path=[],objectId="object"){
   editorActions?.destroy();
-  breadcrumbs?.update([{id:"section",label:()=>sectionLabel(section)},{id:"object",label:title}]);
+  breadcrumbs?.update([{id:"section",label:()=>sectionLabel(section)},{id:objectId,label:title},...path]);
   editorActions=DHLibUI.mountActionBar({target:editorArea.actions,locale:pickerLocale,items:[
     ...extra,{id:"cancel",label:()=>pickerText("Отменить","Cancel"),onClick:goBack},
     {id:"save",label:()=>pickerText("Сохранить","Save"),primary:true,disabled:saving,onClick:save}]});
@@ -155,9 +156,10 @@ function durationControl(title,value,minimum,onChange){
   box.append(caption,clear,status,error);
   return box;
 }
-function modeControls(){
+function modeControls(onlyKey=null){
   const panel=el("div",undefined,"key-modes");
   for(const key of Object.keys(draft.key_modes||{})){
+    if(onlyKey!==null&&key!==onlyKey)continue;
     const row=el("div",undefined,"key-mode");
     const policy=draft.keep_mode?.[key]||"";
     const select=selectOptions([["","Выберите тип"],["control_relay","Физическая"],["decoupled","Логическая"]],
@@ -364,7 +366,10 @@ function deviceTree(){
       groups.get(group).push({id:aid,label:action,
         highlight:(recent.get(JSON.stringify([d.network,d.name,action]))||0)>Date.now(),
         status:!allowed?treeStatus("warning","Сохранённое недоступное назначение","Saved unavailable assignment"):d.disabled_actions?.includes(action)?treeStatus("disabled","Назначение отключено","Assignment disabled"):undefined,
-        children:(d.bindings[action]||[]).map(t=>assignmentNode(ap,t,delayLabel(t.off_delay_seconds,d.key_deadlines?.[action]?.[t.entity_id])))});
+        children:(d.bindings[action]||[]).map(t=>{
+          const node=assignmentNode(ap,t,delayLabel(t.off_delay_seconds,d.key_deadlines?.[action]?.[t.entity_id]));
+          node.selectable=true;treeObjects.set(node.id,()=>open(d,action,t.entity_id));treeActions.set(node.id,[editMenu(node.id)]);return node;
+        })});
     }
     for(const key of Object.keys(d.key_modes||{}))if(!groups.has(key)&&(d.keep_mode?.[key]||d.relay_timers?.[key]!=null))groups.set(key,[]);
     treeActions.set(id,[editMenu(id),...availableActionMenu(d,id)]);
@@ -375,7 +380,7 @@ function deviceTree(){
       const label=key==="Нажатия"?treeText("Нажатия","Presses"):treeText("Клавиша ","Key ")+(labels[key]?treeText(...labels[key]):key);
       const modes={"":["Не настроена","Not configured"],control_relay:["Физическая","Physical"],decoupled:["Логическая","Logical"],"decoupled/ON":["Логическая · ON","Logical · ON"],"decoupled/OFF":["Логическая · OFF","Logical · OFF"]};
       const keyId=treeId(...path,"key",key);
-      treeObjects.set(keyId,()=>open(d));
+      treeObjects.set(keyId,()=>open(d,null,null,key));
       treeActions.set(keyId,[editMenu(keyId),...availableActionMenu(d,keyId,key)]);
       return [{id:keyId,label,icon:"⌨",description:mode!==undefined&&modes[mode]?treeText(...modes[mode]):"",
         value:[seconds?"Auto-OFF "+formatDuration(seconds):"",remaining!=null?treeText("Осталось ","Remaining ")+formatDuration(remaining):""].filter(Boolean).join(" · "),children:actions}];
@@ -467,7 +472,7 @@ function renderList(){
   if(!editing){clearEditorChrome();if(!main.querySelector(".editor-placeholder"))main.replaceChildren(el("p",pickerText("Выберите объект в проводнике","Select an object in Explorer"),"muted editor-placeholder"));}
 }
 
-function open(d,expand){editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;renderEdit(expand)}
+function open(d,action=null,entity=null,key=null){editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;keyEditorView={action,entity,key};renderEdit()}
 function goBack(){if(!allowDiscard())return;clearDraft();clearEditorChrome();renderList();load()}
 function update(){dirty=true}
 function addParam(parent,t,a,key,label,min,max,step){const wrap=el("label"),check=el("input");check.type="checkbox";check.checked=Object.hasOwn(a.data,key);const input=el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a.data[key]??min;input.disabled=!check.checked;check.onchange=()=>{if(check.checked)a.data[key]=Number(input.value);else delete a.data[key];input.disabled=!check.checked;update();if(key==="color_temp_kelvin")renderEdit()};input.onchange=()=>{a.data[key]=Number(input.value);update()};wrap.append(check,document.createTextNode(label),input);parent.append(wrap)}
@@ -787,17 +792,9 @@ function orderedActions(d){
   return [...new Set([...possible.filter(a=>actionAllowed(d,a)),...Object.keys(d.bindings||{})])].sort((a,b)=>compareActions(a,b,d));
 }
 
-function renderEdit(expand){if(editing?.schedule){renderScheduleEdit();return}if(editing?.sensor){renderSensorEdit();return}main.replaceChildren();editorChrome(deviceTitle(draft));main.append(el("h2",deviceTitle(draft)+" · "+draft.room));const enabled=el("input");enabled.type="checkbox";enabled.checked=draft.enabled;enabled.onchange=()=>{draft.enabled=enabled.checked;update()};const l=el("label");l.append(enabled,document.createTextNode("Включено"));const controls=el("div",undefined,"editor-controls");controls.append(l);main.append(controls);
-if(Object.keys(draft.key_modes||{}).length)main.append(modeControls());
-let group=null;const ordered=orderedActions(draft);for(const action of ordered){const next=actionGroup(action,draft);if(next!==group){main.append(el("h2",next==="Нажатия"?next:"Клавиша "+next));group=next;}if(physicalAction(draft,action)){
-  const row=el("div",undefined,"assigned");
-  row.append(el("span",action+" · удалите прежнее назначение перед сохранением","problem"),
-    button("Удалить назначение",()=>{delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action);update();renderEdit()}));
-  main.append(row);continue;
-}
-const allowed=actionAllowed(draft,action),detail=el("details",undefined,"action");detail.open=action===expand||(!expand&&!!draft.bindings[action]);detail.append(el("summary",action+" · "+(draft.bindings[action]||[]).map(a=>targetLabel(a.entity_id,model.targets.find(t=>t.entity_id===a.entity_id))).join(", ")+(allowed?"":" ⚠")));if(draft.bindings[action]){const c=el("input");c.type="checkbox";c.checked=!draft.disabled_actions.includes(action);c.onchange=()=>{draft.disabled_actions=c.checked?draft.disabled_actions.filter(x=>x!==action):[...draft.disabled_actions,action];update()};const l=el("label");l.append(c,document.createTextNode("Назначение активно"));detail.append(l)}for(const a of draft.bindings[action]||[])assignedRow(action,a,detail);if(allowed){
+function keyAssignmentPicker(action,container){
   const existing=draft.bindings[action]||[];
-  detail.append(button(existing.length?"Изменить выбор сущностей":"+ Выбрать сущности",()=>{
+  container.append(button(existing.length?"Изменить выбор сущностей":"+ Выбрать сущности",()=>{
     const usage={};
     for(const device of model.devices)for(const [press,assignments] of Object.entries(device.bindings))
       for(const item of assignments)(usage[item.entity_id]??=[]).push(device.name+" / "+press);
@@ -810,7 +807,72 @@ const allowed=actionAllowed(draft,action),detail=el("details",undefined,"action"
         update();renderEdit(action);
       }});
   }));
-}main.append(detail)}}
+
+}
+function keyEditorCommand(container,actions){
+  if(!actions.length)return;
+  const choose=selectOptions([["",pickerText("Добавить назначение","Add assignment")],...actions.map(a=>[a,a])],"",pickerText("Добавить назначение","Add assignment"));
+  choose.onchange=()=>{
+    if(!choose.value)return;
+    const invalid=main.querySelector("input:invalid,select:invalid");if(invalid){invalid.reportValidity();choose.value="";return}
+    keyEditorView={action:choose.value,entity:null,key:null};renderEdit();
+  };
+  container.append(choose);
+}
+function renderEdit(){
+  if(editing?.schedule){renderScheduleEdit();return}
+  if(editing?.sensor){renderSensorEdit();return}
+  const view=keyEditorView??{action:null,entity:null,key:null};
+  const {action,entity,key}=view;
+  const target=entity?model.targets.find(t=>t.entity_id===entity):null;
+  const keyTitle=key===null?null:pickerText("Клавиша ","Key ")+(keyNames[key]||key);
+  const base=["keys",draft.id],group=action===null?key:actionGroup(action,draft),groupId=group===null?null:treeId(...base,"key",group),actionId=action===null?null:treeId(...base,"key",group,"action",action);
+  const path=[];
+  if(keyTitle)path.push({id:groupId,label:keyTitle});
+  else if(groupId&&treeObjects.has(groupId))path.push({id:groupId,label:pickerText("Клавиша ","Key ")+(keyNames[group]||group)});
+  if(actionId)path.push({id:actionId,label:action});
+  if(entity)path.push({id:treeId(...base,"key",group,"action",action,"target",entity),label:target?.name||entity});
+  main.replaceChildren();editorChrome(deviceTitle(draft),[],path,treeId(...base));
+  const title=entity?(target?.name||entity):action||keyTitle||deviceTitle(draft);
+  main.append(el("h2",title+(path.length?"":" · "+draft.room)));
+  if(entity)main.append(el("p",entity,"muted"));
+  if(action===null){
+    if(key===null){
+      const enabled=el("input");enabled.type="checkbox";enabled.checked=draft.enabled;
+      enabled.onchange=()=>{draft.enabled=enabled.checked;update()};
+      const l=el("label");l.append(enabled,document.createTextNode(pickerText("Включено","Enabled")));
+      const controls=el("div",undefined,"editor-controls");controls.append(l);main.append(controls);
+      if(Object.keys(draft.key_modes||{}).length){
+        const keys=Object.keys(draft.key_modes);
+        const choose=selectOptions([["",pickerText("Настроить клавишу","Configure key")],...keys.map(k=>[k,keyNames[k]||k])],"",pickerText("Настроить клавишу","Configure key"));
+        choose.onchange=()=>{if(choose.value){keyEditorView={action:null,entity:null,key:choose.value};renderEdit()}};
+        main.append(choose);
+      }
+    }else if(Object.hasOwn(draft.key_modes||{},key)){
+      main.append(modeControls(key));
+    }
+    keyEditorCommand(main,orderedActions(draft).filter(a=>actionAllowed(draft,a)&&!(draft.bindings[a]||[]).length&&(key===null||actionGroup(a,draft)===key)));
+    return;
+  }
+  if(physicalAction(draft,action)){
+    const row=el("div",undefined,"assigned");
+    row.append(el("span",action+pickerText(" · удалите прежнее назначение перед сохранением"," · remove the previous assignment before saving"),"problem"),
+      button(pickerText("Удалить назначение","Remove assignment"),()=>{delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action);update();renderEdit()}));
+    main.append(row);return;
+  }
+  const allowed=actionAllowed(draft,action),existing=draft.bindings[action]||[];
+  const panel=el("section",undefined,"action action-editor");panel.dataset.action=action;
+  if(entity===null&&existing.length){
+    const c=el("input");c.type="checkbox";c.checked=!draft.disabled_actions.includes(action);
+    c.onchange=()=>{draft.disabled_actions=c.checked?draft.disabled_actions.filter(x=>x!==action):[...draft.disabled_actions,action];update()};
+    const l=el("label");l.append(c,document.createTextNode(pickerText("Назначение активно","Assignment enabled")));panel.append(l);
+  }
+  for(const a of existing)if(entity===null||a.entity_id===entity)assignedRow(action,a,panel);
+  if(entity!==null&&!existing.some(a=>a.entity_id===entity))panel.append(el("p",pickerText("Назначение удалено в черновике. Сохраните или отмените изменения.","Assignment removed in draft. Save or cancel changes."),"muted"));
+  if(entity===null&&allowed)keyAssignmentPicker(action,panel);
+  if(!allowed)panel.append(el("p",pickerText("Действие недоступно","Action unavailable"),"problem"));
+  main.append(panel);
+}
 async function save(){if(saving)return;saving=true;editorActions?.setDisabled("save",true);try{
   const invalid=main.querySelector(".duration-control input:invalid")||main.querySelector(".params select:invalid");
   if(invalid){invalid.reportValidity();return}
@@ -828,7 +890,7 @@ async function save(){if(saving)return;saving=true;editorActions?.setDisabled("s
   for(const [key,policy] of Object.entries(draft.keep_mode||{}))
     if(policy==="decoupled"&&editing.keep_mode?.[key]!=="decoupled")
       throw Error("Выберите, удерживать ON или OFF: "+(keyNames[key]||key));
-  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});dirty=false;editing=null;notice.textContent="Сохранено";await load()}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",false)}}
+  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});dirty=false;editing=null;keyEditorView=null;notice.textContent="Сохранено";await load()}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",false)}}
 scan.onclick=async()=>{busy=true;scan.disabled=true;try{await api("scan",{});notice.textContent="Сканирование запущено"}catch(e){notice.textContent=e.message}finally{busy=false;await load()}};
 function selectSection(next){return workbench.navigate(next)}
 function mountSection(id,{explorer,editor,state,onDispose}){
@@ -837,7 +899,7 @@ function mountSection(id,{explorer,editor,state,onDispose}){
   lightsFilter.hidden=id!=="lights";
   main.hidden=false;main.replaceChildren();editor.content.append(main);
   breadcrumbs=DHLibUI.mountBreadcrumbs({target:editor.breadcrumbs,locale:pickerLocale,
-    items:[{id:"section",label:()=>sectionLabel(id)}],onSelect:goBack});
+    items:[{id:"section",label:()=>sectionLabel(id)}],onSelect:id=>treeObjects.has(id)?selectTreeNode(id):goBack()});
   if(id==="parameters"){
     const target=el("div",undefined,"management-host");
     editor.content.append(target);

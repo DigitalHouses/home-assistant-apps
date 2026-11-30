@@ -2,6 +2,11 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.2
+
+- Correct Explorer indent guides with DH Lib UI 0.8.1.
+- Keys Editor Area shows only the selected device, physical key, action or assignment; preserve explicit Save and draft guards.
+
 ## 0.4.1
 
 - Adopt the official DH Lib UI 0.8.0 Tree and Explorer Toolbar with compact VS Code-style hierarchy, contextual guides and nested menus.

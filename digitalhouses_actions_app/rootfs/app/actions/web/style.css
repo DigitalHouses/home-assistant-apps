@@ -226,3 +226,7 @@ body{height:100dvh;display:flex;flex-direction:column;background:var(--dh-lib-ui
 .log-row{border-color:var(--dh-lib-ui-border)}
 .log-check{color:var(--dh-lib-ui-success)}.log-check.sent{color:var(--dh-lib-ui-muted)}.log-check.problem{color:var(--dh-lib-ui-warning)}
 @media(max-width:640px){#main{padding:8px}#workbench-tools .header-tools{margin:0;gap:4px}.workspace.log-open{flex-direction:column}#log-panel{flex:0 0 35%;width:100%;min-height:0}}
+
+/* A single selected action owns the Editor Area; no nested accordion chrome. */
+.action.action-editor{border:0;background:transparent;padding:0;margin:12px 0;border-radius:0}
+.action-editor>.assigned:first-child{border-top:0}
