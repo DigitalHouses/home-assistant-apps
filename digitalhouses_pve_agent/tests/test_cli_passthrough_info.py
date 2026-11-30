@@ -57,11 +57,11 @@ def test_cli_uses_cache_for_gpu_and_disk_owner(tmp_path):
     config.write_text('[mqtt]\nhost=broker\n')
     disk={'model':'Samsung SSD 850 EVO 1TB','temperature_c':43,
           'available':True,'fresh':True,'source_type':'guest',
-          'source_guest_id':'2223','passthrough_hostpci':'hostpci0',
+          'source_guest_id':'2223','source_guest_name':'mediaserver','passthrough_hostpci':'hostpci0',
           'passthrough_pci_address':'0000:00:17.0'}
     gpu={'model':'Intel Corporation Alder Lake-N [UHD Graphics]',
          'connection':'passthrough_pci', 'source_type':'vm',
-         'source_id':'2223', 'pci_address':'0000:00:02.0','temperature_c':None}
+         'source_id':'2223', 'source_name':'mediaserver', 'pci_address':'0000:00:02.0','temperature_c':None}
     cached={'samples':{
         'gpu':{'available':True,'data':{'pci_0000_00_02_0':gpu}},
         'disk_temperature':{'available':True,'data':{'disk1':disk}},
@@ -75,9 +75,9 @@ def test_cli_uses_cache_for_gpu_and_disk_owner(tmp_path):
          contextlib.redirect_stdout(io.StringIO()) as output:
         cli.print_status(config)
     text=output.getvalue()
-    assert 'GPU Intel Corporation Alder Lake-N [UHD Graphics]: PCI Passthrough | 0000:00:02.0 | VM 2223' in text
-    assert 'Samsung SSD 850 EVO 1TB: 43.0°C | SMART HEALTHY' in text
-    assert 'PCI Passthrough (controller) | 0000:00:17.0 | VM 2223' in text
+    assert 'Intel Corporation Alder Lake-N [UHD Graphics]\n  └─ PCI Passthrough · 0000:00:02.0\n     └─ VM 2223 · mediaserver' in text
+    assert 'Samsung SSD 850 EVO 1TB\n  ├─ 43.0°C | SMART HEALTHY' in text
+    assert '└─ PCI Passthrough (controller) · 0000:00:17.0\n     └─ VM 2223 · mediaserver' in text
     assert 'GPU Intel Corporation Alder Lake-N [UHD Graphics]: unavailable' not in text
 
 

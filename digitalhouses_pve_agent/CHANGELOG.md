@@ -6,6 +6,7 @@
 - Check consent and stage configuration before creating rollback state; preserve runtime on preflight refusal.
 - Persist retry and GitHub API rate-limit gates across restarts.
 - Report actionable updater errors and preserve administratively disabled units.
+- Simplify interactive status with MQTT health details only when needed, GPU/disk passthrough trees, auto-update state, and local quick-reference regeneration; retain --help for full CLI syntax.
 - Replace duplicate root guides with one compact English CLI quick reference, generated from actual build metadata; safely retire verified legacy duplicates.
 
 ## 0.5.110

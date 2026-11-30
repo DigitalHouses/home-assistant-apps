@@ -31,6 +31,7 @@ SERVICE = 'digitalhouses_pve_agent.service'
 REFERENCE = 'https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_pve_agent'
 UPDATE_SERVICE = 'digitalhouses_pve_agent-update.service'
 STATE_DIR = Path('/var/lib/digitalhouses_pve_agent')
+QUICK_REFERENCE = Path('/root/dh-pve-agent.txt')
 
 class CliError(ValueError):
     """An administrator-facing error containing no untrusted input."""
@@ -174,7 +175,7 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
     for pair in pairs:
         key, separator, value = pair.partition('=')
         if key not in KEYS:
-            raise CliError('unknown configuration key (see help)')
+            raise CliError('unknown configuration key (see --help)')
         if KEYS[key] in SECRETS:
             if hidden_values is not None and KEYS[key] in hidden_values:
                 if separator:
@@ -333,6 +334,8 @@ def physical_disk_vm_assignments(
         except (OSError, UnicodeError):
             continue
         for line in lines:
+            if line.startswith('['):
+                break
             match = re.match(r'^(?:scsi|sata|virtio|ide)[0-9]+:\s*(/dev/[^,\s]+)', line)
             if not match:
                 continue
@@ -376,6 +379,95 @@ def disk_vm_passthrough(info: Mapping[str, object], direct: Mapping[str, tuple[s
     if assigned is None:
         return None
     return f'Disk Passthrough | {assigned[1]} | VM {assigned[0]}'
+
+
+def local_time(value: object) -> str:
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+            if parsed.tzinfo is not None:
+                return parsed.astimezone().strftime('%Y-%m-%d %H:%M:%S')
+        except (ValueError, OverflowError, OSError):
+            pass
+    return 'unknown'
+
+
+def print_mqtt_status(config, mqtt: Mapping[str, object]) -> None:
+    state = mqtt.get('state') or 'UNKNOWN'
+    publication = mqtt.get('publication_state') or 'unknown'
+    error = mqtt.get('last_error')
+    print(f'  Broker:    {config.mqtt.host}:{config.mqtt.port}')
+    print(f'  State:     {state}')
+    if state == 'CONNECTED':
+        print(f'  Connected: {local_time(mqtt.get("last_connected"))}')
+    # TCP/MQTT connection alone is not proof of broker acknowledgement.
+    if state == 'CONNECTED' and publication == 'acknowledged' and not error and mqtt.get('last_ack'):
+        return
+    if state != 'CONNECTED':
+        print('  Retry:     60s | timeout 5s')
+    print(f'  Last PUBACK: {local_time(mqtt.get("last_ack"))}')
+    print(f'  Publish:   {publication}')
+    if error:
+        print(f'  Error:     {error}')
+
+
+def guest_label(kind: str, guest_id: object, name: object = None) -> str:
+    ident = str(guest_id)
+    if not ident.isdigit():
+        return f'{kind} unknown'
+    if not isinstance(name, str) or not name.strip():
+        # Read only the current VM/LXC config, not snapshots or pending sections.
+        folder = 'qemu-server' if kind == 'VM' else 'lxc'
+        try:
+            for line in (Path('/etc/pve') / folder / (ident + '.conf')).read_text().splitlines():
+                if line.startswith('['):
+                    break
+                if line.startswith(('name:', 'hostname:')):
+                    name = line.split(':', 1)[1].strip()
+                    break
+        except (OSError, UnicodeError):
+            pass
+    clean = ''.join(c for c in name if c.isprintable()).strip()[:120] if isinstance(name, str) else ''
+    return f'{kind} {ident}' + (f' · {clean}' if clean else '')
+
+
+def print_disk_tree(name: str, metrics: str, attachment: str | None, info: Mapping[str, object]) -> None:
+    print(f'  {name}')
+    if not attachment:
+        print(f'  └─ {metrics}')
+        return
+    print(f'  ├─ {metrics}')
+    # disk_vm_passthrough returns only proven owners; do not infer a mapping.
+    parts = attachment.split(' | ')
+    owner = next((part[3:] for part in parts if re.fullmatch(r'VM [0-9]+', part)), None)
+    label = ' · '.join(part for part in parts if not re.fullmatch(r'VM [0-9]+', part))
+    print(f'  └─ {label}')
+    if owner:
+        print(f'     └─ {guest_label("VM", owner, info.get("source_guest_name"))}')
+
+
+def refresh_quick_reference(app_dir: Path, destination: Path) -> None:
+    """Recreate the local guide with no runtime mutation or network access."""
+    build = load_build_info(app_dir)
+    if not re.fullmatch(r'[0-9a-f]{40}', build.commit):
+        raise CliError('installed build commit unavailable; cannot generate verified quick reference')
+    metadata = dict(line.split(' = ', 1) for line in (app_dir / 'BUILD_INFO').read_text().splitlines() if ' = ' in line)
+    source = metadata.get('source', '')
+    if not source or build.version != (app_dir / 'VERSION').read_text().strip():
+        raise CliError('installed build metadata incomplete; cannot generate quick reference')
+    body = (app_dir / 'dh-pve-agent.txt').read_text(encoding='utf-8')
+    content = (f'DIGITALHOUSES PVE AGENT\n======================\nVersion : {build.version}\n'
+               f'Source  : {source}\nCommit  : {build.commit}\n\n' + body)
+    fd, filename = tempfile.mkstemp(prefix='.dh-pve-agent-guide.', dir=destination.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(filename, destination)
+    finally:
+        Path(filename).unlink(missing_ok=True)
 
 
 def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
@@ -423,25 +515,20 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
         return f'{value:g} {unit}' if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else 'unavailable'
 
     print(f'DigitalHouses PVE Agent {build.version} | commit {build.commit}')
-    print('SYSTEM')
+    print('\nSYSTEM')
     print(f'  Service:   {active}/{service.get("SubState", "unknown")} | uptime {uptime}')
     print(f'  Hostname:  {identity.get("hostname") or "unknown"}')
     print(f'  IP:        {identity.get("ip") or "unknown"}')
-    print('TELEMETRY')
+    print('\nTELEMETRY')
     print('  Protocol:  2 | Policy 3')
     print('  Consent:   ' + ('ACCEPTED' if config.telemetry.policy3_accepted else 'NOT ACCEPTED'))
     print('  Enabled:   ' + ('YES' if config.telemetry.enabled else 'NO'))
     print('  Activation: ' + ('ALLOWED' if config.telemetry.activation_allowed else 'BLOCKED'))
     if not config.telemetry.activation_allowed:
         print('  Action:    run status interactively or use the installer')
-    print('MQTT')
-    print(f'  Broker:    {config.mqtt.host}:{config.mqtt.port}')
-    print(f'  State:     {mqtt.get("state", "UNKNOWN")} | retry 60s, connect timeout 5s')
-    print(f'  Connected: {mqtt.get("last_connected") or "unknown"}')
-    print(f'  PUBACK:    {mqtt.get("last_ack") or "unknown"}')
-    print(f'  Publish:   {mqtt.get("publication_state") or "unknown"}')
-    print(f'  Error:     {mqtt.get("last_error") or "none known"}')
-    print('HARDWARE')
+    print('\nMQTT')
+    print_mqtt_status(config, mqtt)
+    print('\nHARDWARE')
     cpu, cpu_ok = sample('cpu')
     cpu_data = cpu.get('data') if cpu_ok else None
     cpu_data = cpu_data if isinstance(cpu_data, dict) else {}
@@ -460,9 +547,12 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     else:
         print('  RAM:       STALE/UNAVAILABLE')
 
+    print('\nGPU')
     gpu, gpu_ok = sample('gpu')
     gpu_data = gpu.get('data') if gpu_ok else None
-    if isinstance(gpu_data, dict):
+    if not isinstance(gpu_data, dict) or not gpu_data:
+        print('  No detected GPUs' if gpu_ok else '  STALE/UNAVAILABLE')
+    else:
         for gpu_id, gpu_info in sorted(gpu_data.items()):
             if not isinstance(gpu_info, dict):
                 continue
@@ -470,18 +560,28 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
             connection = gpu_info.get('connection')
             source_id = gpu_info.get('source_id')
             pci = gpu_info.get('pci_address')
-            valid_pci = pci if isinstance(pci, str) and re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]', pci) else None
+            valid_pci = pci if isinstance(pci, str) and re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', pci) else 'PCI unknown'
             temp = gpu_info.get('temperature_c')
-            temp_suffix = f' | {temperature(temp)}' if temp is not None else ''
+            print(f'  {name}')
             if connection == 'passthrough_pci' and gpu_info.get('source_type') == 'vm' and str(source_id).isdigit():
-                print(f'  GPU {name}: PCI Passthrough | {valid_pci or "PCI unknown"} | VM {source_id}{temp_suffix}')
+                if temp is not None:
+                    print(f'  ├─ {temperature(temp)}')
+                print(f'  └─ PCI Passthrough · {valid_pci}')
+                print(f'     └─ {guest_label("VM", source_id, gpu_info.get("source_name"))}')
             elif connection == 'passthrough_or_reserved':
-                print(f'  GPU {name}: {temperature(temp)} | {valid_pci or "PCI unknown"} | VFIO (VM unknown)')
+                if temp is not None:
+                    print(f'  ├─ {temperature(temp)}')
+                print(f'  └─ VFIO (VM unknown) · {valid_pci}')
             elif connection == 'shared_dri' and gpu_info.get('source_type') == 'lxc':
-                print(f'  GPU {name}: {temperature(temp)} | Shared DRI | {valid_pci or "PCI unknown"} | LXC {source_id}')
+                print(f'  ├─ {temperature(temp)}')
+                print(f'  └─ Shared DRI · {valid_pci}')
+                ids = [item.strip() for item in str(source_id).split(',')]
+                verified = [item for item in ids if item.isdigit()]
+                for index, ident in enumerate(verified):
+                    branch = '└─' if index == len(verified)-1 else '├─'
+                    print(f'     {branch} {guest_label("LXC", ident, gpu_info.get("source_name") if len(ids)==1 else None)}')
             else:
-                identifier = f' | PCI {valid_pci}' if valid_pci else ''
-                print(f'  GPU {name}: {temperature(temp)}{identifier}')
+                print(f'  └─ {temperature(temp)} · {valid_pci}')
 
     disk, disk_ok = sample('disk_temperature')
     smart, smart_ok = sample('smart')
@@ -489,7 +589,7 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     disk_data = disk_data if isinstance(disk_data, dict) else {}
     smart_data = smart.get('data') if smart_ok else {}
     smart_data = smart_data if isinstance(smart_data, dict) else {}
-    print('DISKS')
+    print('\nDISKS')
     direct_disk_map = physical_disk_vm_assignments() if disk_ok else {}
     if not disk_data:
         print('  STALE/UNAVAILABLE' if not disk_ok else '  No detected disks')
@@ -503,15 +603,12 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
             health = smart_data.get(disk_id) if smart_ok else None
             health = health if isinstance(health, dict) else {}
             health_str = str(health.get('health_state')) if health.get('fresh') is not False and health.get('health_state') else 'unknown'
-            print(f'  {name}: {label} | SMART {health_str}')
-            attachment = disk_vm_passthrough(info, direct_disk_map)
-            if attachment:
-                print(f'    {attachment}')
+            print_disk_tree(name, f'{label} | SMART {health_str}', disk_vm_passthrough(info, direct_disk_map), info)
 
     fans, fan_ok = sample('fans')
     fan_data = fans.get('data') if fan_ok else {}
     fan_data = fan_data if isinstance(fan_data, dict) else {}
-    print('FANS')
+    print('\nFANS')
     fan_lines = 0
     for fan_id, info in sorted(fan_data.items()):
         if not isinstance(info, dict) or 'rpm' not in info:
@@ -523,7 +620,7 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     if not fan_lines:
         print('  STALE/UNAVAILABLE' if not fan_ok else '  No detected fans')
 
-    print('UPS')
+    print('\nUPS')
     ups, ups_ok = sample('ups')
     ups_data = ups.get('data') if ups_ok else None
     if config.ups.enabled or ups_ok:
@@ -555,7 +652,7 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     else:
         print('  STALE/UNAVAILABLE')
 
-    print('MONITORING')
+    print('\nMONITORING')
     pve, pve_ok = sample('pve_problems')
     pve_data = pve.get('data') if pve_ok else None
     if isinstance(pve_data, list):
@@ -572,6 +669,12 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     latest = timestamp(runtime.get('updated_at')) if runtime else 0
     age = time.time() - latest if latest else None
     print('  Data:      ' + (f'LIVE, {age:.0f}s old' if live and age is not None else 'STALE/UNAVAILABLE'))
+    print('\nAUTO UPDATE')
+    try:
+        enabled = 'YES' if AutoUpdatePreference(STATE_DIR).enabled() else 'NO'
+    except (RuntimeError, OSError):
+        enabled = 'UNKNOWN'
+    print(f'  Enabled:   {enabled}')
 
 
 
@@ -661,22 +764,26 @@ def status_with_consent(path: Path) -> None:
     print_status(path)
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return
-    if load_config(path).telemetry.activation_allowed:
-        return
-    print(TELEMETRY_NOTICE)
+    if not load_config(path).telemetry.activation_allowed:
+        print(TELEMETRY_NOTICE)
+        try:
+            answer = input('Accept telemetry Policy 3? [y/N]: ')
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ''
+        if answer in ('Y', 'y'):
+            set_config(path, ['telemetry_enabled=true'], accept_policy3=True)
+            print_status(path)
     try:
-        answer = input('Accept telemetry Policy 3? [y/N]: ')
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return
-    if answer not in ('Y', 'y'):
-        return
-    set_config(path, ['telemetry_enabled=true'], accept_policy3=True)
-    print_status(path)
+        refresh_quick_reference(APP_ROOT, QUICK_REFERENCE)
+    except (OSError, ValueError):
+        print('\nQUICK REFERENCE\n  Unable to refresh quick reference; use --help')
+    else:
+        print(f'\nQUICK REFERENCE\n  cat {QUICK_REFERENCE}')
 
 
 def print_help() -> None:
-    print('Usage: /usr/local/bin/dh-pve-agent status | update | auto-update on|off|status | restart | help | set key=value [key=value ...]')
+    print('Usage: /usr/local/bin/dh-pve-agent status | update | auto-update on|off|status | restart | set key=value [key=value ...]')
     print('Run status/update/restart/set as root or through sudo. Config: ' + str(DEFAULT_CONFIG))
     print('set validates the entire batch, updates atomically, and restarts once only when running.')
     print('auto-update changes the local persistent preference without restarting the agent; default ON.')
@@ -700,7 +807,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if os.geteuid() != 0:
             raise CliError('run as root or through sudo')
-        if args in ([], ['help'], ['--help'], ['-h']):
+        if args in ([], ['--help'], ['-h']):
             print_help()
             return 0
         if args == ['status']:
@@ -726,7 +833,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args[0] == 'set':
             print('CHANGED' if set_config(DEFAULT_CONFIG, args[1:]) else 'UNCHANGED')
         else:
-            raise CliError('unknown command or arguments; use help')
+            raise CliError('unknown command or arguments; use --help')
         return 0
     except (CliError, RuntimeError) as exc:
         print('ERROR: ' + str(exc))

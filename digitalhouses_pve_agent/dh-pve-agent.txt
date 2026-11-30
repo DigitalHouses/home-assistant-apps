@@ -3,7 +3,6 @@ MANAGEMENT
 /usr/local/bin/dh-pve-agent status
 /usr/local/bin/dh-pve-agent restart
 /usr/local/bin/dh-pve-agent update
-/usr/local/bin/dh-pve-agent help
 
 INSTALL / REINSTALL
 -------------------

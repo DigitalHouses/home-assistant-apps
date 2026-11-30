@@ -54,7 +54,7 @@ class NativeManagementTests(unittest.TestCase):
             cli.print_status(self.path)
         summary = output.getvalue()
         for expected in ('SYSTEM', 'MQTT', 'HARDWARE', 'DISKS', 'FANS', 'UPS', 'MONITORING',
-                         '61.2°C', 'NVMe 1TB: 42.0°C', 'HDD 4TB: STALE/UNAVAILABLE', 'FAN 3: 3033 RPM'):
+                         '61.2°C', 'NVMe 1TB\n  └─ 42.0°C', 'HDD 4TB\n  └─ STALE/UNAVAILABLE', 'FAN 3: 3033 RPM'):
             self.assertIn(expected, summary)
         self.assertNotIn('{"', summary)
 
@@ -89,7 +89,7 @@ class NativeManagementTests(unittest.TestCase):
     def test_interactive_status_accepts_and_starts_enabled_unit(self):
         from types import SimpleNamespace
         from app.config import POLICY3_ACCEPTANCE
-        with patch.object(cli, 'print_status') as status, patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', return_value='Y'), patch.object(cli, 'service_info', return_value={'ActiveState': 'inactive'}), patch.object(cli, 'guard_restart') as guard, patch.object(cli.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout='enabled'), SimpleNamespace(returncode=0)]) as systemctl:
+        with patch.object(cli, 'refresh_quick_reference'), patch.object(cli, 'print_status') as status, patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', return_value='Y'), patch.object(cli, 'service_info', return_value={'ActiveState': 'inactive'}), patch.object(cli, 'guard_restart') as guard, patch.object(cli.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout='enabled'), SimpleNamespace(returncode=0)]) as systemctl:
             cli.status_with_consent(self.path)
         self.assertEqual(status.call_count, 2)
         self.assertTrue(load_config(self.path).telemetry.activation_allowed)
@@ -102,7 +102,7 @@ class NativeManagementTests(unittest.TestCase):
     def test_status_noninteractive_and_refusal_are_read_only(self):
         original = self.path.read_bytes()
         for stdin, stdout, reply in [(False, True, 'Y'), (True, False, 'Y'), (True, True, 'N'), (True, True, 'yes'), (True, True, ''), (True, True, 'Y ')]:
-            with self.subTest(stdin=stdin, stdout=stdout, reply=reply), patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=stdin), patch('sys.stdout.isatty', return_value=stdout), patch('builtins.input', return_value=reply) as ask, patch.object(cli, 'service_info', side_effect=AssertionError('mutation')):
+            with self.subTest(stdin=stdin, stdout=stdout, reply=reply), patch.object(cli, 'refresh_quick_reference'), patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=stdin), patch('sys.stdout.isatty', return_value=stdout), patch('builtins.input', return_value=reply) as ask, patch.object(cli, 'service_info', side_effect=AssertionError('mutation')):
                 cli.status_with_consent(self.path)
                 if not (stdin and stdout):
                     ask.assert_not_called()
@@ -110,11 +110,11 @@ class NativeManagementTests(unittest.TestCase):
 
     def test_status_eof_and_already_accepted(self):
         original = self.path.read_bytes()
-        with patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', side_effect=EOFError):
+        with patch.object(cli, 'refresh_quick_reference'), patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', side_effect=EOFError):
             cli.status_with_consent(self.path)
         self.assertEqual(original, self.path.read_bytes())
         self.path.write_text(cli.telemetry_acceptance_text(self.path.read_text()))
-        with patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', side_effect=AssertionError('already accepted')):
+        with patch.object(cli, 'refresh_quick_reference'), patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', side_effect=AssertionError('already accepted')):
             cli.status_with_consent(self.path)
 
     def test_status_consent_does_not_enable_disabled_unit(self):

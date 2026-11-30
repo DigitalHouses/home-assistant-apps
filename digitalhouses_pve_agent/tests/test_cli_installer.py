@@ -76,7 +76,7 @@ class InstallerManagementTests(unittest.TestCase):
 
     def test_guide_and_updater_artifacts(self):
         guide = (ROOT / 'dh-pve-agent.txt').read_text()
-        for command in ('status', 'restart', 'update', 'help', 'set mqtt_host='):
+        for command in ('status', 'restart', 'update', 'set mqtt_host='):
             self.assertIn('/usr/local/bin/dh-pve-agent ' + command, guide)
         self.assertNotIn('cat /etc/', guide)
         updater = (ROOT / 'bin/digitalhouses-pve-agent-update-runner').read_text()

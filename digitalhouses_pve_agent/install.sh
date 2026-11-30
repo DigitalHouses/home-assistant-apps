@@ -43,7 +43,7 @@ while [[ $# -gt 0 ]]; do
         --ups-command-password-stdin) CONFIG_SETTINGS+=("ups_command_password=-"); shift ;;
         --help|-h)
             echo 'Usage: install.sh [--non-interactive] [--set key=value ...] [--mqtt-password-stdin] [--ups-command-password-stdin]'
-            echo 'Secrets: one stdin line per password flag, in argument order. Native INI keys/aliases: /usr/local/bin/dh-pve-agent help'
+            echo 'Secrets: one stdin line per password flag, in argument order. Native INI keys/aliases: /usr/local/bin/dh-pve-agent --help'
             exit 0 ;;
         *) echo "ERROR: unknown installer argument" >&2; exit 2 ;;
     esac
