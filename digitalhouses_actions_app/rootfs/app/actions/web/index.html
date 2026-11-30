@@ -8,34 +8,23 @@
   <link rel="stylesheet" href="dh-lib-ui.css">
 </head>
 <body>
-  <header class="app-header">
-    <div class="brand">
-      <h1>DigitalHouses Actions App</h1>
-      <small>Физические и логические клавиши · <span id="app-version">v…</span></small>
+  <div id="app-header"></div>
+  <div id="workbench-tools" hidden>
+    <div class="devices-tools"><h2 id="summary">Клавиши (—)</h2><label id="lights-filter" hidden><input id="smart-lights-only" type="checkbox" checked> Только умные светильники</label>
+      <div class="header-tools">
+        <button id="scan" type="button">⟳ Сканировать</button>
+        <button id="export" type="button">Сохранить JSON</button>
+        <button id="import" type="button">Загрузить JSON</button>
+        <input id="import-file" type="file" accept=".json,application/json" hidden>
+        <button id="view-json" type="button">JSON</button>
+        <button id="toggle-log" type="button" aria-expanded="false">Actions</button>
+      </div>
     </div>
-    <nav aria-label="Разделы приложения">
-      <button id="devices-nav" class="active" type="button">Клавиши</button>
-      <button id="sensors-nav" type="button">Датчики</button>
-      <button id="schedules-nav" type="button">Расписания</button>
-      <button id="lights-nav" type="button">Lights</button>
-      <button id="parameters-nav" type="button">Параметры</button>
-    </nav>
-    <div class="header-tools">
-      <button id="scan" type="button">⟳ Сканировать</button>
-      <button id="export" type="button">Сохранить</button>
-      <button id="import" type="button">Загрузить</button>
-      <input id="import-file" type="file" accept=".json,application/json" hidden>
-      <button id="view-json" type="button">JSON</button>
-      <div class="picker-preference"><span>Entity Picker</span><select id="picker-language" aria-label="Entity Picker language"></select><select id="picker-theme" aria-label="Entity Picker theme"></select></div>
-      <button id="toggle-log" type="button" aria-expanded="false">Actions</button><a id="diagnostic-log" href="log">LOG</a>
-    </div>
-  </header>
-  <div class="workspace" id="workspace">
-  <main>
-    <div class="devices-tools"><h2 id="summary">Клавиши (—)</h2><label id="lights-filter" hidden><input id="smart-lights-only" type="checkbox" checked> Только умные светильники</label></div>
     <div id="notice" class="scan-notice" role="status" aria-live="polite"></div>
-    <section id="main">Загрузка…</section>
-  </main>
+  </div>
+  <section id="main" hidden>Загрузка…</section>
+  <div class="workspace" id="workspace">
+    <div id="workbench-host"></div>
   <aside id="log-panel" hidden aria-label="Журнал нажатий">
     <div class="log-header"><strong>Actions</strong><small id="log-info">Подключение…</small><button id="export-log" type="button" title="Выгрузить весь журнал в JSON">Выгрузить</button></div>
     <div class="log-legend">✓ отправлено · ✓✓ подтверждение · ⚠ нет подтверждения</div>

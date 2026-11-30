@@ -103,7 +103,8 @@ def snapshot(app):
                         "status":"missing","reason":"Не найден в каталоге","relay_timers":row.get("relay_timers",{}),
                         "enabled":row["enabled"],"disabled_actions":row.get("disabled_actions",[]),"actions":[],
                         "bindings":{k:normalize(v) for k,v in row["actions"].items()}})
-    return {"lights":light_settings,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
+    zone, fallback = app.ha_timezone.snapshot() if getattr(app,"ha_timezone",None) else (None,True)
+    return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
             "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
 
 def validate_assignment(assignment, targets):

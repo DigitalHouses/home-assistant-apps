@@ -8,17 +8,16 @@ Baseline: Actions 0.3.18, repository commit 6d58b435. This branch is not a relea
 - HA 1.1.0: shared Core API and WebSocket helpers, existing domain authorization and subscription owner.
 - Runtime 1.2.0: shared Operations/AppLifecycle; native HAOS updates, explicit restart endpoint; removed own update discovery.
 - Telemetry 1.1.0: Protocol 2 / Policy 3, existing state file and worker, no deletion MQTT command. Activation requires the existing consent switch; delivery errors do not stop an activated runtime.
-- UI 0.7.0: exact upstream assets pinned; existing screens not yet converted to Workbench.
+- UI 0.7.0: exact upstream assets pinned; shared Header, Workbench, Explorer, Editor Area, Breadcrumbs, Action Bar and App Management integrated. Existing product forms and domain behavior retained.
+- Journal 2.1.0: append-only diagnostic LOG in /data/journal.sqlite3; existing action ledger and /data/actions_log.sqlite3 retained. Diagnostic clear never clears the action ledger. Existing live action polling remains unchanged in cadence; diagnostic LOG is a separate page. HA-authoritative timezone uses the shared cache.
 
 ## Release blockers
 
-- Journal 2.1.0: current action log is also the mutable delivery/confirmation and pending-command interlock, not merely a diagnostic journal. Preserve action state and command safety; design a compatible event projection and migrate history without overwriting the existing SQLite database or introducing a duplicate diagnostic polling loop.
-- Workbench: common shell, persistent explorer, editor, action bar, settings and native restart/refresh integration; verify draft preservation, localization, themes and responsive UI.
 - Confirm Policy 3 acceptance migration before enabling v2 reporting for an upgraded installation. Existing false consent disables startup under the new activation gate; an existing true setting alone is not proof of acceptance of new terms.
 - Verify HA timezone authority/cache and obsolete update discovery cleanup in HAOS.
-- Browser suites require a working Chrome executable. Python and JS checks passed; full repository validator blocked by missing paho dependency in System Globals tests.
+- Full repository validator was blocked by missing paho dependency in System Globals tests (previous DEV run).
 - Run integration and live HOME acceptance before release. No HOME/CORE changes or real telemetry transmission have been made by this migration.
 
 ## Verification
 
-Final Actions Python regression suite: 345 passed. Python compile and JS syntax checks passed. No version bump, tag, merge or deployment.
+Actions Python regression suite: 349 passed. Chromium 158: Tree/Workbench and Entity Picker browser scenarios passed, including draft guard, resize, persistence, live updates, mobile and theme changes. Browser installed in a temporary DEV directory with extracted runtime dependencies; no system package installation. No version bump, tag, merge or deployment.

@@ -12,7 +12,7 @@ class IngressStyleTests(TestCase):
         self.assertIn('id="lights-filter" hidden',html)
         self.assertIn('id="smart-lights-only" type="checkbox" checked',html)
         self.assertIn('targets=targets.filter(isSmartLight)',js)
-        self.assertIn('lightsFilter.hidden=next!=="lights"',js)
+        self.assertIn('lightsFilter.hidden=id!=="lights"',js)
         self.assertIn('lights:lightsDraft',js)
         if shutil.which("node"):
             source=js[js.index("function isSmartLight("):js.index("smartLightsOnly.onchange=")]
@@ -25,16 +25,19 @@ assert.equal(isSmartLight({brightness:false,cct:false,rgb:false}),false);
 assert.equal(isSmartLight({missing:true}),false);
 """],check=True)
 
-    def test_network_reference_palette_and_header(self):
+    def test_shared_header_workbench_and_theme_tokens(self):
         html=(WEB/"index.html").read_text()
+        js=(WEB/"app.js").read_text()
         css=(WEB/"style.css").read_text()
-        for item in ("app-header","brand","app-version","devices-nav","scan"):
+        for item in ('id="app-header"','id="workbench-host"','id="scan"'):
             self.assertIn(item,html)
-        for color in ("#111b29","#192b41","#284059","#536e83","#137b78","#26b6a5","#82efc7","#ffd094"):
-            self.assertIn(color,css)
-        self.assertIn("main{padding:14px 22px 22px;width:100%",css)
+        for component in ("DHLibUI.mount(","DHLibUI.mountWorkbench(","DHLibUI.mountActionBar(","DHLibUI.mountBreadcrumbs(","DHLibUI.mountAppManagement("):
+            self.assertIn(component,js)
+        self.assertIn('layout:"workbench"',js)
+        self.assertNotIn("onCheck:",js)
+        self.assertIn("var(--dh-lib-ui-surface)",css)
+        self.assertIn("var(--dh-lib-ui-text)",css)
         self.assertIn(".bindings{display:flex;gap:8px 16px;flex-wrap:wrap",css)
-        self.assertNotIn("max-width:1250px",css)
 
     def test_target_type_icons_and_existing_actions(self):
         js=(WEB/"app.js").read_text()
@@ -215,7 +218,7 @@ assert.equal(disabled.children[2].textContent,'Отключён');
     def test_schedule_editor_uses_existing_assignment_picker(self):
         js=(WEB/"app.js").read_text()
         html=(WEB/"index.html").read_text()
-        self.assertIn('id="schedules-nav"',html)
+        self.assertIn('"schedules-nav"',js)
         self.assertIn('function renderScheduleEdit()',js)
         self.assertIn('["time","Время"],["sunrise","Рассвет"],["sunset","Закат"]',js)
         self.assertIn('n.min=-720;n.max=720;n.step=1',js)
