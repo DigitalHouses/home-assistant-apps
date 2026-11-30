@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.109
+
+- Fix Policy 3 activation: remove the legacy authorization bypass; deny startup without acceptance.
+- Display telemetry consent and activation state in native CLI status.
+- Require explicit acceptance on manual unattended installations and migrations; abort unaccepted background upgrades before host changes.
+
 ## 0.5.108
 
 - Bundle DH Lib Telemetry 1.1.0 (Protocol 2 / Policy 3) and DH Lib Sync 1.1.0.

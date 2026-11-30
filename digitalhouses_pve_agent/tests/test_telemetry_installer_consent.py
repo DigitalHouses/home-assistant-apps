@@ -9,14 +9,15 @@ SOURCE = (Path(__file__).resolve().parents[1] / "install.sh").read_text()
 BLOCK = SOURCE[SOURCE.index("# Product Telemetry Policy 3: consent"):SOURCE.index("need_apt=0")]
 
 
-def run_consent(tmp_path, *, response=None, non_interactive=False, existing=False, explicit=()):
+def run_consent(tmp_path, *, response=None, non_interactive=False, existing=False, accepted=False, enabled=True, explicit=()):
     app = tmp_path / "app"
     app.mkdir(parents=True)
     config = tmp_path / "native.conf"
     unit = tmp_path / "agent.service"
     if existing:
         (app / "VERSION").write_text("0.5.107\n")
-        config.touch()
+        config.write_text("[telemetry]\nenabled=" + str(enabled).lower() + "\n"
+                          + ("# DigitalHouses Telemetry Policy 3 accepted via installer\n" if accepted else ""))
         unit.touch()
     args = " ".join(shlex.quote(s) for s in explicit)
     shell = "\n".join([
@@ -30,7 +31,7 @@ def run_consent(tmp_path, *, response=None, non_interactive=False, existing=Fals
         f"LEGACY_APP_DIR={shlex.quote(str(tmp_path / 'old-app'))}",
         f"CONFIG_SETTINGS=({args})",
         BLOCK,
-        'printf "RESULT=%s,%s\\n" "$TELEMETRY_MODE" "$LEGACY_RUNTIME"',
+        'printf "RESULT=%s\\n" "$TELEMETRY_MODE"',
     ])
     script = tmp_path / "consent.sh"
     script.write_text(shell)
@@ -54,14 +55,21 @@ def test_interactive_refusal_before_changes(tmp_path, response):
 def test_only_y_accepts(tmp_path, response):
     result = run_consent(tmp_path, response=response)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "RESULT=accept,0" in result.stdout
+    assert "RESULT=accept" in result.stdout
 
 
 def test_unattended_fresh_and_automatic_legacy(tmp_path):
     fresh = run_consent(tmp_path / "fresh", non_interactive=True)
-    assert fresh.returncode == 0 and "RESULT=accept,0" in fresh.stdout
+    assert fresh.returncode == 0 and "RESULT=accept" in fresh.stdout
     old = run_consent(tmp_path / "old", existing=True)
-    assert old.returncode == 0 and "RESULT=preserve,1" in old.stdout
+    assert old.returncode != 0 and "RESULT=" not in old.stdout
+    assert "Existing service was not stopped" in old.stderr
+    accepted = run_consent(tmp_path / "accepted", existing=True, accepted=True)
+    assert accepted.returncode == 0 and "RESULT=preserve" in accepted.stdout
+    disabled = run_consent(tmp_path / "disabled", existing=True, accepted=True, enabled=False)
+    assert disabled.returncode != 0
+    explicit = run_consent(tmp_path / "explicit", existing=True, non_interactive=True, enabled=False)
+    assert explicit.returncode == 0 and "RESULT=accept" in explicit.stdout
 
 
 def test_missing_terminal_and_explicit_refusal(tmp_path):

@@ -225,6 +225,9 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
                 old = None
         finally:
             candidate.unlink(missing_ok=True)
+        if (not prepare and changes.get(('telemetry', 'enabled'), '').strip().lower() == 'true'
+                and not config.telemetry.activation_allowed):
+            raise CliError('Policy 3 acceptance required; run the installer')
         if config == old:
             return False
         active = False if prepare else service_info().get('ActiveState') == 'active'
@@ -233,7 +236,12 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
         try:
             _atomic_write(path, proposed, metadata)
             if active:
-                restart_service()
+                if changes.get(('telemetry', 'enabled'), '').strip().lower() == 'false':
+                    result = subprocess.run(['systemctl', 'stop', SERVICE], capture_output=True, timeout=120)
+                    if result.returncode:
+                        raise RuntimeError('service stop failed after withdrawal')
+                else:
+                    restart_service()
         except Exception as exc:
             try:
                 if path.read_bytes() != original:
@@ -396,6 +404,13 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     print(f'  Service:   {active}/{service.get("SubState", "unknown")} | uptime {uptime}')
     print(f'  Hostname:  {identity.get("hostname") or "unknown"}')
     print(f'  IP:        {identity.get("ip") or "unknown"}')
+    print('TELEMETRY')
+    print('  Protocol:  2 | Policy 3')
+    print('  Consent:   ' + ('ACCEPTED' if config.telemetry.policy3_accepted else 'NOT ACCEPTED'))
+    print('  Enabled:   ' + ('YES' if config.telemetry.enabled else 'NO'))
+    print('  Activation: ' + ('ALLOWED' if config.telemetry.activation_allowed else 'BLOCKED'))
+    if not config.telemetry.activation_allowed:
+        print('  Action:    accept Policy 3 using the installer')
     print('MQTT')
     print(f'  Broker:    {config.mqtt.host}:{config.mqtt.port}')
     print(f'  State:     {mqtt.get("state", "UNKNOWN")} | retry 60s, connect timeout 5s')
@@ -605,6 +620,7 @@ def print_help() -> None:
     print('Run status/update/restart/set as root or through sudo. Config: ' + str(DEFAULT_CONFIG))
     print('set validates the entire batch, updates atomically, and restarts once only when running.')
     print('auto-update changes the local persistent preference without restarting the agent; default OFF.')
+    print('Telemetry: activation requires Policy 3 acceptance through the installer; set telemetry_enabled=false withdraws consent and stops the agent when safe.')
     print('Keys (native INI mapping):')
     for key, (section, field) in KEYS.items():
         print(f'  {key}: [{section}] {field}')
@@ -636,6 +652,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args == ['restart']:
             if service_info().get('ActiveState') != 'active':
                 raise CliError('service is not running; restart never starts an inactive service')
+            if not load_config(DEFAULT_CONFIG).telemetry.activation_allowed:
+                raise CliError('Policy 3 acceptance required; run the installer')
             guard_restart(load_config(DEFAULT_CONFIG))
             restart_service()
             print('Restarted ' + SERVICE)

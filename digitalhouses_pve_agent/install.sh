@@ -96,20 +96,8 @@ case "${INSTALL_MODE}" in
 esac
 
 # Product Telemetry Policy 3: consent before any package, file or service mutation.
-# The existing updater invokes this installer without a terminal or flags.
+# The automatic updater has no terminal and passes no explicit acceptance flag.
 TELEMETRY_MODE=accept
-LEGACY_RUNTIME=0
-EXISTING_RUNTIME=0
-if [[ -f "${CONFIG_FILE}" && -f "${UNIT_FILE}" && -f "${APP_DIR}/VERSION" ]]; then
-    EXISTING_RUNTIME=1
-    installed_version="$(tr -d '[:space:]' <"${APP_DIR}/VERSION")"
-    if dpkg --compare-versions "${installed_version}" lt 0.5.108; then
-        LEGACY_RUNTIME=1
-    fi
-elif [[ -f "${LEGACY_CONFIG_FILE}" && -f "${LEGACY_UNIT_FILE}" && -d "${LEGACY_APP_DIR}" ]]; then
-    EXISTING_RUNTIME=1
-    LEGACY_RUNTIME=1
-fi
 
 telemetry_notice() {
     cat <<'NOTICE'
@@ -120,15 +108,12 @@ configuration and monitored data are never sent. HTTPS heartbeat at startup and
 every 24 hours; retry after one hour on failure. Country is derived server-side;
 history is retained under the policy. Privacy requests: see the operator policy.
 https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md
-New installations require acceptance. Existing protective runtime is preserved.
+Policy 3 acceptance is required for agent activation.
 NOTICE
 }
 
 if [[ "${NON_INTERACTIVE}" -eq 1 ]]; then
     telemetry_notice
-    if [[ "${EXISTING_RUNTIME}" -eq 1 ]]; then
-        TELEMETRY_MODE=accept-existing
-    fi
 elif { : </dev/tty; } 2>/dev/null; then
     telemetry_notice >/dev/tty
     printf 'Accept telemetry Policy 3? [y/N]: ' >/dev/tty
@@ -137,21 +122,35 @@ elif { : </dev/tty; } 2>/dev/null; then
         echo "Telemetry Policy 3 not accepted; installation cancelled before changes." >&2
         exit 1
     fi
-elif [[ "${EXISTING_RUNTIME}" -eq 1 ]]; then
-    TELEMETRY_MODE=preserve
 else
-    echo "Interactive installation requires a terminal; use --non-interactive to accept the disclosed terms." >&2
-    exit 1
+    # No implicit consent during background updates. Check the existing native
+    # configuration before apt, download, NUT changes or stopping the service.
+    if [[ ! -f "${CONFIG_FILE}" || ! -f "${UNIT_FILE}" || ! -f "${APP_DIR}/VERSION" ]] || ! python3 - "${CONFIG_FILE}" <<'PYCONSENT'
+import configparser
+from pathlib import Path
+import sys
+try:
+    text = Path(sys.argv[1]).read_text(encoding="utf-8")
+    config = configparser.ConfigParser(interpolation=None)
+    config.read_string(text)
+    accepted = "# DigitalHouses Telemetry Policy 3 accepted via installer" in {line.strip() for line in text.splitlines()}
+    enabled = config.get("telemetry", "enabled", fallback="false").strip().lower() == "true"
+    sys.exit(0 if accepted and enabled else 1)
+except (OSError, ValueError, configparser.Error):
+    sys.exit(1)
+PYCONSENT
+    then
+        echo "Policy 3 acceptance required. Rerun the installer interactively or explicitly with --non-interactive after reviewing the policy. Existing service was not stopped." >&2
+        exit 1
+    fi
+    TELEMETRY_MODE=preserve
 fi
 
-# Reject an explicit refusal before even package installation.
 for setting in "${CONFIG_SETTINGS[@]}"; do
     case "${setting,,}" in
         telemetry.enabled=false|telemetry_enabled=false)
-            if [[ "${EXISTING_RUNTIME}" -eq 0 || "${TELEMETRY_MODE}" == accept ]]; then
-                echo "Telemetry Policy 3 not accepted; installation cancelled." >&2
-                exit 1
-            fi ;;
+            echo "Telemetry Policy 3 not accepted; installation cancelled." >&2
+            exit 1 ;;
     esac
 done
 
@@ -250,7 +249,7 @@ else
 fi
 PREPARE_FLAGS=()
 [[ "${NON_INTERACTIVE}" -eq 1 ]] && PREPARE_FLAGS+=(--non-interactive)
-DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" DH_INSTALL_LEGACY_RUNTIME="${LEGACY_RUNTIME}" \
+DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" \
     PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config \
     "${PREPARED_CONFIG}" "${PREPARE_FLAGS[@]}" "${CONFIG_SETTINGS[@]}"
 

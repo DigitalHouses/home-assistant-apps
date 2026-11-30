@@ -56,7 +56,7 @@ The installed `/root/dh-pve-agent.txt` guide is mode `0600`. The existing MQTT D
 
 The canonical product and runtime identity is **DigitalHouses PVE Agent** / `digitalhouses_pve_agent`: systemd service `digitalhouses_pve_agent.service`, filesystem roots under `/opt/digitalhouses/digitalhouses_pve_agent`, `/etc/digitalhouses_pve_agent` and `/var/lib/digitalhouses_pve_agent`, MQTT base `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`, and Home Assistant entity prefix `dh_pve_agent_*`. Version 0.5.30 performs the corrected one-time controlled migration from the former `dh_pve_app` / `dh_app_pve_*` runtime, including deterministic cleanup of retained data owned by the legacy MQTT instance namespace.
 
-Current source version: `VERSION` is `0.5.108`.
+Current source version: `VERSION` is `0.5.109`.
 Proxmox VE 9.0 RRD key prefixes for node/VM/storage are supported alongside the PVE 8 prefixes (see changelog 0.5.94). A physical PVE 9.2 installation still needs live acceptance testing.
 See [GMKtec K15 and PVE 8/9 acceptance checklist](docs/GMKTEC_K15_PVE8_PVE9.md) for exact DMI/EC read-only handling, regression requirements, and the remaining live-host verification.
 DH Sync 0.6.0 uses the existing instance-qualified retained MQTT `/sync` topic to identify the product and GitHub source only. Dashboard placement, order and access are controlled by DH Sync YAML; see [PVE Agent resources](docs/DH_SYNC_COMPATIBILITY.md) and the [developer standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
@@ -392,14 +392,14 @@ Event data is read directly from `trigger.to_state.attributes`. Events remain tr
 
 ## Product telemetry
 
-DH Lib Telemetry 1.1.0 implements Protocol 2 / Policy 3. Read the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) before installing. A fresh interactive install asks for acceptance `[y/N]`; only Y/y proceeds. Explicit `--non-interactive` accepts the disclosed terms of a new installation and sets:
+DH Lib Telemetry 1.1.0 implements Protocol 2 / Policy 3. Read the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) before installing. A fresh interactive install asks for acceptance `[y/N]`; only Y/y proceeds. Explicit `--non-interactive` accepts the disclosed terms for a new installation or an explicitly initiated migration and sets:
 
 ```ini
 [telemetry]
 enabled = true
 ```
 
-The existing INI remains the only configuration store. An installer-managed comment records Policy 3 acceptance; do not create or edit that comment manually. Refusal aborts before package, configuration or service changes. The existing automatic updater runs without a terminal: it preserves the old operator choice and the previously installed protective runtime, without treating a previous Policy 1 setting as Policy 3 acceptance. For an existing installation, rerun the installer interactively and answer Y to accept Policy 3; for an explicit unattended migration from disabled telemetry, pass `--non-interactive --set telemetry_enabled=true` after reviewing the policy. A legacy installation without new acceptance continues PVE/UPS operation but does not send product telemetry.
+The existing INI remains the only configuration store. An installer-managed comment records Policy 3 acceptance; do not create or edit that comment manually. Refusal aborts before package, configuration or service changes. Policy 3 acceptance is mandatory for activation of this version. The old legacy-runtime exception is removed. The automatic updater never infers consent: without existing Policy 3 acceptance it aborts before changing the host or stopping the currently installed service. To migrate, explicitly run the installer interactively and answer Y, or use `--non-interactive` after reviewing the policy. Existing NUT protection is not reconfigured by this gate. CLI `dh-pve-agent status` displays TELEMETRY consent, enabled state and activation eligibility. Withdrawal via `dh-pve-agent set telemetry_enabled=false` stops the agent after the existing UPS safety guard permits it; the user must arrange alternative protection where needed.
 
 Only canonical releases with valid authorization report. The product-specific ID and credential are derived locally using `/etc/machine-id`; the raw machine ID never leaves the host. The six protocol fields are schema, telemetry_policy_version, product, version, generated_id and file_id. The existing `/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json` is reconciled only after HTTP 204 using its existing credential; authenticated migration preserves DH Stats history. No reset/deletion command is provided. Privacy/erasure requests remain separate under the policy.
 
@@ -540,7 +540,7 @@ Production install/update is release-tag only. Version 0.5.30 is the corrected c
 For the canonical runtime, install/update/reinstall never clears the current canonical MQTT namespace. Canonical retained MQTT cleanup is owned exclusively by the supported uninstaller.
 
 ```bash
-TAG=digitalhouses_pve_agent-v0.5.108
+TAG=digitalhouses_pve_agent-v0.5.109
 DIGITALHOUSES_SOURCE_REF="$TAG" \
   bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
 ```
