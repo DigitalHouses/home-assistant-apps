@@ -263,7 +263,7 @@ test('NEW badge lasts exactly 24h from first positive evidence and never renews 
  assert.equal(vm.runInContext('isNewDevice(__devices[1],'+now+')',ctx),false);
  assert.match(vm.runInContext('newBadge(__devices[2])',ctx),/NEW|^$/);
  assert.match(html,/class="tag new-device"/);
- assert.match(script,/deviceBirths=await read\('device-births'\)/);
+ assert.match(script,/const births=await read\('device-births'\)/);
  vm.runInContext('deviceBirths={}',ctx);
 });
 

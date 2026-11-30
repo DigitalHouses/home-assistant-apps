@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.37
+
+- Edit custom device names inline with Save/Cancel and Enter/Escape, preserving the draft during background refreshes. Keep the existing UUID-based note API and show save errors in the row.
+- Separate delivery status and attempt count in the Event log with a stable vertical layout.
+- No backend, data, discovery, Presence, telemetry or MQTT changes.
+
 ## 0.1.36
 
 - Use the available Ingress width on Devices, Sources and Event log; Settings and Help retain readable widths.

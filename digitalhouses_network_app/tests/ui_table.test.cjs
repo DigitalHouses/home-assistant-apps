@@ -142,3 +142,67 @@ test('tabular pages use the available Ingress width and settings/help retain the
  assert.match(html,/\.devices-table\{[^}]*min-width:100%/);
  assert.match(script,/setAttribute\('data-page',page\)/);
 });
+
+test('inline name edit uses the UUID note endpoint, persists only after success, supports clear and cancel',async()=>{
+ const calls=[];
+ ctx.fetch=async(url,opts)=>{calls.push([url,opts]);return {ok:true}};
+ vm.runInContext("devices=watchData;filter='';deviceFilter='all';edit('a')",ctx);
+ assert.match(body.innerHTML,/class="name-editor" data-edit-id="a"/);
+ assert.match(body.innerHTML,/class="name-input"[^>]*value="Отдельный этаж"/);
+ vm.runInContext("nameEdit.draft='New label'",ctx);
+ await vm.runInContext('saveNameEdit()',ctx);
+ assert.equal(calls[0][0],'api/devices/a/note');
+ assert.equal(calls[0][1].method,'PUT');
+ assert.deepEqual(JSON.parse(calls[0][1].body),{note:'New label'});
+ assert.equal(watches[0].note,'New label');
+ assert.equal(vm.runInContext('nameEdit',ctx),null);
+ vm.runInContext("edit('a');nameEdit.draft='Discard';cancelNameEdit()",ctx);
+ assert.equal(calls.length,1);
+ assert.equal(watches[0].note,'New label');
+ vm.runInContext("edit('a');nameEdit.draft='  '",ctx);
+ await vm.runInContext('saveNameEdit()',ctx);
+ assert.deepEqual(JSON.parse(calls[1][1].body),{note:''});
+ assert.equal(watches[0].note,'');
+ assert.match(body.innerHTML,/U7 Pro 1 floor/);
+ watches[0].note='Отдельный этаж';
+});
+test('failed save keeps draft and error; a second save while pending is ignored',async()=>{
+ let done,calls=0;
+ ctx.fetch=()=>{calls++;return new Promise(resolve=>{done=resolve})};
+ vm.runInContext("edit('a');nameEdit.draft='Retry me'",ctx);
+ const pending=vm.runInContext('saveNameEdit()',ctx);
+ await vm.runInContext('saveNameEdit()',ctx);
+ assert.equal(calls,1);
+ assert.equal(vm.runInContext('nameEdit.saving',ctx),true);
+ done({ok:false,status:500,text:async()=> 'database unavailable'});
+ await pending;
+ assert.equal(vm.runInContext('nameEdit.draft',ctx),'Retry me');
+ assert.equal(vm.runInContext('nameEdit.saving',ctx),false);
+ assert.ok(vm.runInContext('nameEdit.error',ctx));
+ assert.equal(watches[0].note,'Отдельный этаж');
+ vm.runInContext('cancelNameEdit()',ctx);
+});
+test('background refresh cannot recreate or erase inline editor; escaped draft and keyboard handlers',async()=>{
+ vm.runInContext("edit('a');nameEdit.draft='<new & name>'",ctx);
+ const draftMarkup=vm.runInContext('nameEditor(watchData[0])',ctx);
+ assert.match(draftMarkup,/&lt;new &amp; name&gt;/);
+ const before=body.innerHTML;
+ const original=body.querySelector;
+ body.querySelector=selector=>selector==='.name-editor'?{}:null;
+ vm.runInContext('renderTable()',ctx);
+ assert.equal(body.innerHTML,before);
+ body.querySelector=original;
+ let requests=0;ctx.fetch=()=>{requests++;throw Error('unexpected')};
+ await vm.runInContext('load()',ctx);
+ assert.equal(requests,0);
+ assert.match(script,/e.key==='Enter'.*saveNameEdit\(\)/);
+ assert.match(script,/e.key==='Escape'.*cancelNameEdit\(\)/);
+ assert.doesNotMatch(script,/prompt\(tr\('custom_name_for'\)/);
+ vm.runInContext('cancelNameEdit()',ctx);
+});
+test('delivery badge and attempt count use distinct flow boxes',()=>{
+ assert.match(html,/\.event-delivery\{display:flex;flex-direction:column;align-items:flex-start;gap:6px;line-height:1.4\}/);
+ assert.match(html,/\.event-delivery \.tag\{display:inline-block/);
+ assert.match(script,/class="event-delivery"><span class="tag /);
+ assert.match(script,/<\/span><small>.*tr\('attempts'\)/);
+});
