@@ -56,7 +56,7 @@ Root/admin commands after installing a release that includes the feature:
 /usr/local/bin/dh-pve-agent update
 /usr/local/bin/dh-pve-agent set mqtt_ip=192.168.11.242 mqtt_port=1883
 /usr/local/bin/dh-pve-agent set mqtt_password  # hidden terminal prompt
-/usr/local/bin/dh-pve-agent help
+/usr/local/bin/dh-pve-agent --help
 cat /root/dh-pve-agent.txt
 ```
 
@@ -81,7 +81,7 @@ The CLI reads the single existing INI at `/etc/digitalhouses_pve_agent/digitalho
 
 The UPS battery-test and beeper controls use bounded native NUT protocol messages, not upscmd -p arguments, to avoid exposing the NUT command password via the process list. Only previously allowed actions remain available.
 
-The installed `/root/dh-pve-agent.txt` guide is mode `0600`. The existing MQTT Discovery device adds `sensor.dh_pve_agent_hostname` and `sensor.dh_pve_agent_ip` without renaming existing entities. If MQTT is unavailable, local PVE collectors and UPS/NUT protection continue; Paho retries every 60 seconds, with a 5-second connection timeout. Local `status` uses an atomic volatile snapshot under `/run/digitalhouses_pve_agent`, never launches QGA/SMART reads, and visibly marks unavailable or stale values. An agent release is not ready until live Proxmox/NUT acceptance checks pass.
+The installed `/root/dh-pve-agent.txt` guide is mode `0600` and is recreated by interactive status; non-interactive status remains read-only. The existing MQTT Discovery device adds `sensor.dh_pve_agent_hostname` and `sensor.dh_pve_agent_ip` without renaming existing entities. If MQTT is unavailable, local PVE collectors and UPS/NUT protection continue; Paho retries every 60 seconds, with a 5-second connection timeout. Local `status` uses an atomic volatile snapshot under `/run/digitalhouses_pve_agent`, never launches QGA/SMART reads, and visibly marks unavailable or stale values. An agent release is not ready until live Proxmox/NUT acceptance checks pass.
 
 [Changelog](../CHANGELOG.md) · [Engineering docs](../../docs/digitalhouses_pve_agent/)
 

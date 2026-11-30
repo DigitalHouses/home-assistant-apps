@@ -313,58 +313,86 @@ See [UPS protection and shutdown policy](docs/UPS_PROTECTION.md), [complete even
 
 ## Native CLI & Ansible
 
-The CLI operates locally, even if MQTT or HA is down. Status reads a cached snapshot and explicitly reports stale/unavailable data. Real output from 0.5.107, with private addresses and commit abbreviated:
+The CLI operates locally, even if MQTT or HA is down. Status reads a cached snapshot and explicitly reports stale/unavailable data. Actual output verified after installation and quick-reference regeneration on a running Proxmox host. Network addresses and VM name below are replaced with documentation examples; measurements are a point-in-time snapshot.
 
 ```text
 root@pve:~# dh-pve-agent status
-DigitalHouses PVE Agent 0.5.107 | commit 25b2b96...
+DigitalHouses PVE Agent 0.6.0 | commit f40676823b40d93481a7b96d7af4dc127705edb1
+
 SYSTEM
-  Service:   active/running | uptime 22464s
+  Service:   active/running | uptime 332s
   Hostname:  pve
-  IP:        192.0.2.10
+  IP:        192.0.2.20
+
+TELEMETRY
+  Protocol:  2 | Policy 3
+  Consent:   ACCEPTED
+  Enabled:   YES
+  Activation: ALLOWED
+
 MQTT
-  Broker:    192.0.2.20:1883
-  State:     CONNECTED | retry 60s, connect timeout 5s
-  Connected: 2026-11-29T17:40:36.739490+00:00
-  PUBACK:    2026-11-29T23:52:24.736487+00:00
-  Publish:   acknowledged
-  Error:     none known
+  Broker:    192.0.2.22:1883
+  State:     CONNECTED
+  Connected: 2026-11-30 07:10:24
+
 HARDWARE
-  CPU:       41.1°C | usage 0%
-  Agent CPU: 0% | overload OFF
-  RAM:       10.12 GiB / 62.72 GiB (16%)
-  GPU Intel Corporation DG2 [Arc A310]: PCI Passthrough | 0000:2f:00.0 | VM 2243
+  CPU:       57.0°C | usage 16%
+  Agent CPU: 37% | overload OFF
+  RAM:       12.57 GiB / 15.4 GiB (82%)
+
+GPU
+  Intel Corporation Alder Lake-N [UHD Graphics]
+  └─ PCI Passthrough · 0000:00:02.0
+     └─ VM 2223 · mediaserver
+
 DISKS
-  Samsung SSD 990 EVO Plus 1TB: 32.0°C | SMART HEALTHY
-  Hitachi HDS724040ALE640: 35.0°C | SMART HEALTHY
-    PCI Passthrough (controller) | 0000:2b:00.0 | VM 2243
+  Samsung SSD 990 EVO 1TB
+  └─ 54.0°C | SMART HEALTHY
+  Samsung SSD 850 EVO 1TB
+  ├─ 39.0°C | SMART HEALTHY
+  └─ PCI Passthrough (controller) · 0000:00:17.0
+     └─ VM 2223 · mediaserver
+
 FANS
-  FAN 1: 1700 RPM
-  FAN 3: 700 RPM
+  FAN 2: 4115 RPM
+
 UPS
   NUT:       ups@127.0.0.1:3493
-  Device:    CPS PR3000ELCDSL
+  Link:      SNMP v1 -> 192.0.2.10 (configured)
+  Device:    CYBERPOWER PR3000ELCDSL
   Status:    online (OL)
-  Battery:   100% | runtime 76 min
+  Battery:   100% | runtime 65 min
   Load:      9%
+
 MONITORING
   PVE problems: 0
   UPS problems: 0
-  Data:      LIVE, 26s old
+  Data:      LIVE, 22s old
+
+AUTO UPDATE
+  Enabled:   YES
+
+QUICK REFERENCE
+  cat /root/dh-pve-agent.txt
 ```
+
+- **MQTT:** healthy acknowledged publication uses the compact display; pending or failed delivery, disconnected or unknown states expand diagnostics with the last PUBACK, publication state, retry/timeout where applicable, and reported error. Connection timestamps use host-local time.
+- **GPU / DISKS:** verified passthrough and shared device ownership are shown as branches under the physical device, with VM/LXC ID and name when available. Direct disk passthrough and PCI controller passthrough are distinct. Unresolved ownership is not guessed.
+- **AUTO UPDATE:** the actual persisted preference is shown, including OFF or UNKNOWN if applicable; agent CPU usage is measured against one logical CPU core, not total host capacity.
+- **QUICK REFERENCE:** interactive status recreates the English `/root/dh-pve-agent.txt` with installed Version, Source and Commit, even if it was deleted. Regeneration needs neither MQTT nor GitHub and does not itself restart the service. Non-interactive status remains read-only. Use `--help` for full CLI syntax and configuration keys.
 
 | Command | Purpose |
 | --- | --- |
 | `dh-pve-agent status` | Local status |
 | `dh-pve-agent update` | Stable release update with verification/rollback |
 | `dh-pve-agent restart` | Restart agent only, subject to UPS safety |
-| `dh-pve-agent auto-update on/off/status` | Manage optional auto-update (default OFF) |
+| `dh-pve-agent auto-update on/off/status` | Manage auto-update (default ON) |
 | `dh-pve-agent set key=value` | Validate and apply configuration |
-| `dh-pve-agent help` | Command reference |
+| `dh-pve-agent --help` | Full CLI syntax and configuration keys |
 
-Version 0.5.109 additionally reports a `TELEMETRY` section with Protocol/Policy, Consent, Enabled and Activation. A permitted activation is shown as `Consent: ACCEPTED`, `Enabled: YES`, `Activation: ALLOWED`; this is not proof of successful delivery to the telemetry server.
+The TELEMETRY section reports Policy 3 acceptance and activation eligibility, not proof of successful delivery to the statistics server. Interactive status regenerates the English quick reference; non-interactive status remains read-only.
 
-Non-interactive installation was designed specifically for **Ansible deployments**: repeated configuration parameters, passwords over stdin, a single native INI, protected logs and explicit version control. See [CLI and Ansible examples](docs/CLI.md). The installed operational reference is generated from `digitalhouses_pve_agent/digitalhouses_pve_agent.txt`.
+Non-interactive installation was designed specifically for **Ansible deployments**: repeated configuration parameters, passwords over stdin, a single native INI, protected logs and explicit version control. See [CLI and Ansible examples](docs/CLI.md). The installed operational reference is `/root/dh-pve-agent.txt`. Delete it if desired; interactive status recreates it.
 
 ## Quick start
 
@@ -375,9 +403,7 @@ Read the [Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) first
 Run on the Proxmox host:
 
 ```bash
-TAG=digitalhouses_pve_agent-v0.5.109
-DIGITALHOUSES_SOURCE_REF="$TAG" \
-  bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
+bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
 ```
 
 After installation, check `dh-pve-agent status`. MQTT Discovery creates entities with the `dh_pve_agent_*` prefix. The MQTT base is `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`.
