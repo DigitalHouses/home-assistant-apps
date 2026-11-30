@@ -50,6 +50,7 @@ Install the product's executable in `/usr/local/bin/`:
 | --- | --- | --- | --- |
 | Plex Agent | `/usr/local/bin/dh-plex-agent` | `/root/dh-plex-agent.txt` | `/etc/digitalhouses_plex_agent/digitalhouses_plex_agent.conf` |
 | PVE Agent | `/usr/local/bin/dh-pve-agent` | `/root/dh-pve-agent.txt` | `/etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf` |
+| PBS Agent | `/usr/local/bin/dh-pbs-agent` | `/root/dh-pbs-agent.txt` | `/etc/digitalhouses_pbs_agent/digitalhouses_pbs_agent.conf` |
 
 Mandatory subcommands (using the product's full executable path):
 
@@ -117,24 +118,85 @@ Secrets: don't accept password values exposed in process arguments or shell hist
 
 The installer must support fully unattended provisioning using the already native configuration or installing CLI before configuration and activation; an interactive MQTT prompt must not be the only first-install path. Do not create a third installer-specific settings contract.
 
-## 3. Root quick-reference TXT
+## 3. Root quick-reference TXT (mandatory)
 
-The installer **must create/update** the product's `/root/dh-*-agent.txt` on each install or update. Keep it short and copy/paste friendly. **All agent commands have absolute executable paths.** Include `status`, `restart`, `help`, a native Linux `cat` command for the actual config, a few everyday `set` examples (MQTT host, port, log level), one multiple-key example and a GitHub link to the complete product configuration/CLI documentation. Do not list every key, include live credentials or create a large login banner. The `cat` command is native Linux; no CLI `cat` subcommand is required. Warn that the config may contain secrets.
+Each Linux Agent installs **exactly one product-owned operator quick reference**, in English, as plain text. The canonical repository template is `<product_dir>/dh-<product>-agent.txt`; the installed file is `/root/dh-<product>-agent.txt`. PVE, PBS and Plex use the exact paths listed in section 1. The installer creates or refreshes this file on every successful installation, update or reinstall, using actual verified build metadata (Version, Source and full Commit), never a hard-coded release version or placeholder in the installed header.
 
-Example for Plex (example IP is not installation configuration):
+Use the following common section names and order. Keep the file compact, copy/paste friendly and CLI-first. Use absolute executable paths for agent commands, as in the existing CLI contract; shorter command names may be used in other operator-facing documentation. Normal operations use the CLI; native Linux commands are reserved for diagnostics.
+
+| Section | Required contents |
+| --- | --- |
+| Header | DIGITALHOUSES <PRODUCT> AGENT; Version, Source, Commit from installed build. |
+| MANAGEMENT | status, restart, update, help. |
+| INSTALL / REINSTALL | One permanent version-independent stable installer command; no operator-selected version, tag or SHA. |
+| AUTO UPDATE | auto-update status/on/off, default ON (explicit OFF remains preserved). |
+| CONFIGURATION | Everyday set examples for MQTT host/port/username/password and log level where supported. Use only genuine configurable keys. Password example invokes hidden interactive entry without a literal value. Examples use documentation-only values, not site IPs or live credentials. |
+| TELEMETRY | Applicable actual Protocol/Policy and CLI status command for consent/activation. Do not claim a newer policy before the product implements it. |
+| DIAGNOSTICS | systemctl status and journalctl recent/live logs for the agent, plus recent logs for its independent updater. Use real installed unit names. |
+| PATHS | Agent installation, native configuration and state paths. |
+| DOCUMENTATION | Full product GitHub documentation URL. |
+
+Canonical presentation (PVE example; build header is populated at installation, not copied literally):
 
 ```text
-DIGITALHOUSES PLEX AGENT
-/usr/local/bin/dh-plex-agent status
-/usr/local/bin/dh-plex-agent restart
-cat /etc/digitalhouses_plex_agent/digitalhouses_plex_agent.conf
-/usr/local/bin/dh-plex-agent set mqtt_ip=192.168.11.242
-/usr/local/bin/dh-plex-agent set mqtt_port=1883
-/usr/local/bin/dh-plex-agent set log_level=info
-/usr/local/bin/dh-plex-agent set mqtt_ip=192.168.11.242 mqtt_port=1883
-/usr/local/bin/dh-plex-agent help
-Full reference: https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_plex_agent
+DIGITALHOUSES PVE AGENT
+======================
+Version : <installed version>
+Source  : <installed source ref>
+Commit  : <installed full commit SHA>
+
+MANAGEMENT
+----------
+/usr/local/bin/dh-pve-agent status
+/usr/local/bin/dh-pve-agent restart
+/usr/local/bin/dh-pve-agent update
+/usr/local/bin/dh-pve-agent help
+
+INSTALL / REINSTALL
+-------------------
+bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
+
+AUTO UPDATE
+-----------
+/usr/local/bin/dh-pve-agent auto-update status
+/usr/local/bin/dh-pve-agent auto-update on
+/usr/local/bin/dh-pve-agent auto-update off
+Default: ON
+
+CONFIGURATION
+-------------
+/usr/local/bin/dh-pve-agent set mqtt_host=broker.example
+/usr/local/bin/dh-pve-agent set mqtt_port=1883
+/usr/local/bin/dh-pve-agent set mqtt_username=user
+/usr/local/bin/dh-pve-agent set mqtt_password
+/usr/local/bin/dh-pve-agent set log_level=info
+
+TELEMETRY
+---------
+Protocol 2 / Policy 3
+/usr/local/bin/dh-pve-agent status
+
+DIAGNOSTICS
+-----------
+systemctl status digitalhouses_pve_agent --no-pager
+journalctl -u digitalhouses_pve_agent -n 100 --no-pager
+journalctl -u digitalhouses_pve_agent -f
+journalctl -u digitalhouses_pve_agent-update -n 100 --no-pager
+
+PATHS
+-----
+App:    /opt/digitalhouses/digitalhouses_pve_agent/
+Config: /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf
+State:  /var/lib/digitalhouses_pve_agent/
+
+DOCUMENTATION
+-------------
+https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_pve_agent
 ```
+
+PBS, Plex and future agents follow the same layout, substituting product name, actual executable, unit and paths, permanent installer URL and supported product-specific settings. Do not copy example protocol versions or commands that a product does not implement. Do not add a second long guide, historical release notes, hardware instructions, site-specific IPs, live credentials, commands dumping the native configuration or other secrets, or destructive maintenance examples. Full configuration reference, hardware/UPS instructions, recovery procedures and uninstall documentation belong in the product repository, not the root quick reference.
+
+Migration: stop installing known duplicate product-owned legacy quick-reference files. Remove an existing legacy duplicate only when its ownership is established, after a successful installation/update, as part of the protected update transaction with appropriate rollback. Never remove arbitrary user TXT files. Preserve useful technical content in the product's GitHub documentation before retiring the duplicate. Update the displayed Guide path, README, installer, uninstall and backup/rollback contract consistently. Do not change runtime behavior or MQTT contracts to implement a documentation layout.
 
 ## 4. Host identity in MQTT Discovery
 
@@ -153,7 +215,7 @@ Before marking an agent compliant, test and document:
 1. `status`, `restart`, `help` with MQTT online/offline and service running/stopped; `status` does not misrepresent stale state.
 2. Every native configurable key is supported by `set`; single/batch changes, input validation, atomic rollback on invalid input, idempotence, secret handling, exactly one restart for changed/running service, none for stopped/unchanged service.
 3. Direct native configuration edits and unattended Ansible bootstrap; settings survive service/host restarts.
-4. Short installed `/root` TXT with fully qualified commands and correct GitHub link.
+4. Exactly one compact English installed `/root/dh-<product>-agent.txt`, correct verified build metadata, canonical section order, fully qualified commands, permanent stable install command, no secrets/config dump or site-specific values, correct documentation link; verify refresh on update/reinstall and safe retirement of owned duplicate guides with rollback.
 5. Correct host Linux hostname/IP diagnostic sensors, no new HA device identity, and accurate updates after IP changes and MQTT reconnect.
 6. PVE-parity CLI **golden-output tests** for the applicable `status`,
    `update` (up-to-date, new version, completed, failed/rollback),
