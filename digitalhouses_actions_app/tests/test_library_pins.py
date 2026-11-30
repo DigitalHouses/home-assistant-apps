@@ -15,3 +15,11 @@ class LibraryPins(unittest.TestCase):
         for name, digest in lock["files"].items():
             self.assertEqual(hashlib.sha256(
                 (ROOT / "rootfs/app/dh_lib_sync" / name).read_bytes()).hexdigest(), digest)
+
+    def test_ha_release_snapshot(self):
+        lock = json.loads((ROOT / "dh-lib-ha.lock.json").read_text())
+        self.assertEqual(lock["tag"], "dh-lib-ha-v1.1.0")
+        self.assertEqual(lock["commit"], "11e1a289390fe0b30059e1abae63a4a5e68befc8")
+        for name, digest in lock["files"].items():
+            self.assertEqual(hashlib.sha256(
+                (ROOT / "rootfs/app/dh_lib_ha" / name).read_bytes()).hexdigest(), digest)

@@ -181,6 +181,7 @@ class SmartLightTests(TestCase):
             status=200
             def __enter__(self): return self
             def __exit__(self,*a): pass
+            def read(self, size): return b"[]"
         def opener(request,timeout):
             requests.append((request.full_url,json.loads(request.data)))
             return Response()
@@ -189,7 +190,8 @@ class SmartLightTests(TestCase):
             _save_profiles(path,profiles())
             sw=current({"switches":yaml_for(rule)},path)["rooms"][0]["switches"][0]
             commands=light_commands(sw,"single")
-            with patch("urllib.request.urlopen",side_effect=opener):
+            with patch("dh_lib_ha.api.request.build_opener") as builder:
+                builder.return_value.open = opener
                 client=HAClient("dummy-token")
                 for cmd in commands: client.execute(cmd)
         self.assertEqual(requests,[
@@ -205,11 +207,13 @@ class SmartLightTests(TestCase):
             status=200
             def __enter__(self):return self
             def __exit__(self,*a):pass
+            def read(self, size): return b"[]"
         def opener(request,timeout):
             requests.append((request.full_url,json.loads(request.data)))
             return Response()
-        client=HAClient("dummy-token")
-        with patch("urllib.request.urlopen",side_effect=opener):
+        with patch("dh_lib_ha.api.request.build_opener") as builder:
+            builder.return_value.open = opener
+            client=HAClient("dummy-token")
             client.execute({"service":"light.turn_on",
                             "target":{"entity_id":[LIGHT,L2]},
                             "data":{"brightness_pct":70,"color_temp_kelvin":3300}})
