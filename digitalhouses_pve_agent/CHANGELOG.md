@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Route agent CPU self-monitoring through the existing adaptive publication mechanism: NORMAL 15-minute averages, DETAIL 5-minute averages, independent 60-second rolling decision average with strict 5% entry / 3% recovery hysteresis.
+- Keep 10-second cgroup acquisition, local CLI status, sustained overload detection and immediate problem transitions unchanged. Publish availability/overload edges and profile changes immediately; coalesce reconnect and failed publication into the next acquisition, without stale sample replay.
+- Preserve MQTT topic, fields, entity IDs, Recorder configuration and existing resource profiles. No new polling or subprocesses.
+
 ## 0.7.0
 
 - Add CPU Package Power (W) from Linux powercap RAPL package energy counters and monotonic sample intervals; no new subprocess or timer. Sum physical package domains only, exclude subdomains and duplicate MMIO sources. Unsupported, invalid or ambiguous samples remain unavailable.
