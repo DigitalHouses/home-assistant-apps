@@ -8,6 +8,7 @@ SERVICE_NAME="${PRODUCT_ID}.service"
 REPO_URL="https://github.com/DigitalHouses/home-assistant-apps.git"
 INSTALL_MODE="${DIGITALHOUSES_INSTALL_MODE:-production}"
 SOURCE_REF="${DIGITALHOUSES_SOURCE_REF:-}"
+INSTALL_ARGS=("$@")
 
 APP_DIR="/opt/digitalhouses/${PRODUCT_ID}"
 CONFIG_DIR="/etc/${PRODUCT_ID}"
@@ -51,7 +52,7 @@ done
 
 if [[ "${EUID}" -ne 0 ]]; then
     echo "Установщик должен быть запущен от root."
-    echo "Production installer должен запускаться из canonical release tag."
+    echo "Run the installer as root to install the latest stable release."
     exit 1
 fi
 
@@ -75,8 +76,75 @@ fi
 case "${INSTALL_MODE}" in
     production)
         if [[ -z "${SOURCE_REF}" ]]; then
-            echo "Ошибка: production install требует DIGITALHOUSES_SOURCE_REF=<canonical release tag>."
-            exit 2
+            # main is only a release resolver; run the selected release installer.
+            if ! SOURCE_REF="$(python3 - "${PRODUCT_ID}" "${APP_DIR}/VERSION" <<'PYRELEASE'
+import json
+from pathlib import Path
+import re
+import sys
+import urllib.request
+
+product, installed_path = sys.argv[1:]
+pattern = re.compile(re.escape(product) + r"-v(\d+)\.(\d+)\.(\d+)")
+base = "https://api.github.com/repos/DigitalHouses/home-assistant-apps/releases"
+selected = None
+try:
+    for page in range(1, 101):
+        request = urllib.request.Request(
+            f"{base}?per_page=100&page={page}",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "DigitalHouses-Agent-Installer"},
+        )
+        with urllib.request.urlopen(request, timeout=15) as response:
+            releases = json.load(response)
+        if not isinstance(releases, list):
+            raise ValueError("invalid response")
+        for release in releases:
+            if not isinstance(release, dict):
+                continue
+            if release.get("draft") is not False or release.get("prerelease") is not False or not release.get("published_at"):
+                continue
+            tag = release.get("tag_name")
+            match = pattern.fullmatch(tag) if isinstance(tag, str) else None
+            if match:
+                candidate = (tuple(map(int, match.groups())), tag)
+                if selected is None or candidate > selected:
+                    selected = candidate
+        if len(releases) < 100:
+            break
+    else:
+        raise ValueError("pagination limit")
+    if selected is None:
+        raise ValueError("no stable release")
+    installed = Path(installed_path)
+    if installed.is_file():
+        version = installed.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"\d+\.\d+\.\d+", version) and tuple(map(int, version.split("."))) > selected[0]:
+            raise ValueError("installed version is newer than latest stable release; explicit recovery required")
+    print(selected[1])
+except Exception as exc:
+    print("ERROR: cannot resolve latest stable release: " + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__), file=sys.stderr)
+    sys.exit(1)
+PYRELEASE
+            )"; then
+                exit 2
+            fi
+            if [[ ! "${SOURCE_REF}" =~ ^digitalhouses_pve_agent-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "ERROR: invalid resolved release tag" >&2
+                exit 2
+            fi
+            bootstrap_dir="$(mktemp -d)"
+            trap 'rm -rf -- "$bootstrap_dir"' EXIT
+            curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+                "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/refs/tags/${SOURCE_REF}/${SOURCE_PRODUCT_DIR}/install.sh" \
+                -o "${bootstrap_dir}/install.sh"
+            if [[ "$(head -n 1 "${bootstrap_dir}/install.sh")" != '#!/usr/bin/env bash' ]]; then
+                echo "ERROR: invalid release installer" >&2
+                exit 2
+            fi
+            echo "Latest stable release: ${SOURCE_REF}"
+            DIGITALHOUSES_SOURCE_REF="${SOURCE_REF}" DIGITALHOUSES_INSTALL_MODE=production \
+                bash "${bootstrap_dir}/install.sh" "${INSTALL_ARGS[@]}"
+            exit $?
         fi
         if [[ ! "${SOURCE_REF}" =~ ^digitalhouses_pve_agent-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "Ошибка: production source ref должен быть canonical release tag digitalhouses_pve_agent-v<version>."
@@ -207,7 +275,11 @@ if [[ "${SOURCE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
     SOURCE_SHA="${SOURCE_REF}"
 else
     git clone --quiet --filter=blob:none --no-checkout "${REPO_URL}" "${tmp_dir}/repo"
-    git -C "${tmp_dir}/repo" fetch --quiet --depth 1 origin "${SOURCE_REF}"
+    FETCH_REF="${SOURCE_REF}"
+    if [[ "${INSTALL_MODE}" == production ]]; then
+        FETCH_REF="refs/tags/${SOURCE_REF}"
+    fi
+    git -C "${tmp_dir}/repo" fetch --quiet --depth 1 origin "${FETCH_REF}"
     git -C "${tmp_dir}/repo" checkout --quiet --detach FETCH_HEAD
     SOURCE_SHA="$(git -C "${tmp_dir}/repo" rev-parse HEAD)"
 fi

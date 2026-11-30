@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.110
+
+- Resolve the latest stable product release inside the permanent install.sh command; preserve exact release provenance and installer arguments.
+- Offer Policy 3 acceptance in interactive CLI status, with safe agent-only activation and read-only non-interactive status.
+- Default automatic updates to ON when no persisted preference exists; preserve explicit OFF.
+
 ## 0.5.109
 
 - Fix Policy 3 activation: remove the legacy authorization bypass; deny startup without acceptance.

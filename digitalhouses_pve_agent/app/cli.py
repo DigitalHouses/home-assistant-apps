@@ -21,7 +21,7 @@ from typing import Mapping, Sequence
 
 from .runtime_status import load_build_info
 from .restart_safety import guard_restart
-from .config import ConfigError, POLICY3_ACCEPTANCE, load_config
+from .config import ConfigError, POLICY3_ACCEPTANCE, LEGACY_RUNTIME, load_config
 from .auto_update import AutoUpdatePreference
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -155,8 +155,19 @@ def _validate(path: Path):
     return config
 
 
+def telemetry_acceptance_text(text: str) -> str:
+    """Shared installer/interactive CLI transformation; caller has obtained consent."""
+    text = ''.join(line for line in text.splitlines(keepends=True)
+                   if line.strip() != LEGACY_RUNTIME)
+    text = _edit_ini(text, {('telemetry', 'enabled'): 'true'})
+    if POLICY3_ACCEPTANCE not in {line.strip() for line in text.splitlines()}:
+        text = text.rstrip() + '\n' + POLICY3_ACCEPTANCE + '\n'
+    return text
+
+
 def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
-               hidden_values: Mapping[tuple[str, str], str] | None = None) -> bool:
+               hidden_values: Mapping[tuple[str, str], str] | None = None,
+               accept_policy3: bool = False) -> bool:
     if not pairs:
         raise CliError('set requires key=value arguments')
     changes: dict[tuple[str, str], str] = {}
@@ -210,6 +221,10 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
         if changes.get(('telemetry', 'enabled'), '').strip().lower() == 'false':
             proposed_text = ''.join(line for line in proposed_text.splitlines(keepends=True)
                                     if line.strip() != POLICY3_ACCEPTANCE)
+        if accept_policy3:
+            if prepare or changes != {('telemetry', 'enabled'): 'true'}:
+                raise CliError('invalid internal consent transaction')
+            proposed_text = telemetry_acceptance_text(proposed_text)
         proposed = proposed_text.encode('utf-8')
         # Validate a private candidate using the exact native loader, before writing.
         candidate_fd, candidate_name = tempfile.mkstemp(prefix='.validate-', dir=path.parent)
@@ -231,7 +246,11 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
         if config == old:
             return False
         active = False if prepare else service_info().get('ActiveState') == 'active'
-        if active:
+        start_after_consent = False
+        if accept_policy3 and not active:
+            unit = subprocess.run(['systemctl', 'is-enabled', SERVICE], text=True, capture_output=True, timeout=15)
+            start_after_consent = unit.returncode == 0 and unit.stdout.strip() in ('enabled', 'enabled-runtime')
+        if active or start_after_consent:
             guard_restart(old if old is not None else config)
         try:
             _atomic_write(path, proposed, metadata)
@@ -242,6 +261,10 @@ def set_config(path: Path, pairs: Sequence[str], *, prepare: bool = False,
                         raise RuntimeError('service stop failed after withdrawal')
                 else:
                     restart_service()
+            elif start_after_consent:
+                result = subprocess.run(['systemctl', 'start', SERVICE], capture_output=True, timeout=120)
+                if result.returncode:
+                    raise RuntimeError('service start failed after acceptance')
         except Exception as exc:
             try:
                 if path.read_bytes() != original:
@@ -410,7 +433,7 @@ def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     print('  Enabled:   ' + ('YES' if config.telemetry.enabled else 'NO'))
     print('  Activation: ' + ('ALLOWED' if config.telemetry.activation_allowed else 'BLOCKED'))
     if not config.telemetry.activation_allowed:
-        print('  Action:    accept Policy 3 using the installer')
+        print('  Action:    run status interactively or use the installer')
     print('MQTT')
     print(f'  Broker:    {config.mqtt.host}:{config.mqtt.port}')
     print(f'  State:     {mqtt.get("state", "UNKNOWN")} | retry 60s, connect timeout 5s')
@@ -615,12 +638,40 @@ def auto_update_cli(action: str, *, state_dir: Path = STATE_DIR) -> None:
         raise CliError('auto-update requires on, off or status')
 
 
+TELEMETRY_NOTICE = """DigitalHouses Product Telemetry Policy 3 / Protocol 2
+Purpose: installation/version/country statistics. A product-specific pseudonymous
+ID and token are derived locally from /etc/machine-id; the raw ID, hostnames,
+configuration and monitored data are never sent. HTTPS heartbeat at startup and
+every 24 hours; retry after one hour on failure. Country is derived server-side;
+history is retained under the policy. Privacy requests: see the operator policy.
+https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md
+Policy 3 acceptance is required for agent activation."""
+
+
+def status_with_consent(path: Path) -> None:
+    print_status(path)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    if load_config(path).telemetry.activation_allowed:
+        return
+    print(TELEMETRY_NOTICE)
+    try:
+        answer = input('Accept telemetry Policy 3? [y/N]: ')
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return
+    if answer not in ('Y', 'y'):
+        return
+    set_config(path, ['telemetry_enabled=true'], accept_policy3=True)
+    print_status(path)
+
+
 def print_help() -> None:
     print('Usage: /usr/local/bin/dh-pve-agent status | update | auto-update on|off|status | restart | help | set key=value [key=value ...]')
     print('Run status/update/restart/set as root or through sudo. Config: ' + str(DEFAULT_CONFIG))
     print('set validates the entire batch, updates atomically, and restarts once only when running.')
-    print('auto-update changes the local persistent preference without restarting the agent; default OFF.')
-    print('Telemetry: activation requires Policy 3 acceptance through the installer; set telemetry_enabled=false withdraws consent and stops the agent when safe.')
+    print('auto-update changes the local persistent preference without restarting the agent; default ON.')
+    print('Telemetry: activation requires Policy 3 acceptance through interactive status or the installer; set telemetry_enabled=false withdraws consent and stops the agent when safe.')
     print('Keys (native INI mapping):')
     for key, (section, field) in KEYS.items():
         print(f'  {key}: [{section}] {field}')
@@ -644,7 +695,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print_help()
             return 0
         if args == ['status']:
-            print_status(DEFAULT_CONFIG)
+            status_with_consent(DEFAULT_CONFIG)
         elif args == ['update']:
             update_agent()
         elif len(args) == 2 and args[0] == 'auto-update':

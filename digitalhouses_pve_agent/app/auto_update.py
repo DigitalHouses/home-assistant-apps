@@ -17,7 +17,7 @@ class AutoUpdatePreference:
         self.store = StateStore(state_dir / "auto_update.json")
 
     def enabled(self) -> bool:
-        value = self.store.load().get("enabled", False)
+        value = self.store.load().get("enabled", True)
         if not isinstance(value, bool):
             raise StateStoreError("invalid auto-update preference")
         return value

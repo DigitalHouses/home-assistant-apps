@@ -13,10 +13,9 @@ Installer добавляет выше этой памятки фактическ
 Установка
 ---------
 
-Production установка выполняется только из canonical release tag:
+Production установка автоматически выбирает последний стабильный релиз:
 
-  TAG=digitalhouses_pve_agent-v0.5.109
-  DIGITALHOUSES_SOURCE_REF="$TAG" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
+  bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
 
 При первой установке installer запросит MQTT-параметры.
 
@@ -38,7 +37,7 @@ Branch/main/arbitrary SHA не являются production-путём. Они д
 через штатный отдельный сервис с резервной копией и откатом. MQTT не требуется.
 Если новой версии нет, команда ничего не меняет.
 
-Автоматическое обновление (по умолчанию OFF):
+Автоматическое обновление (по умолчанию ON; явный OFF сохраняется):
 
   dh-pve-agent auto-update on
   dh-pve-agent auto-update off
@@ -50,11 +49,10 @@ Branch/main/arbitrary SHA не являются production-путём. Они д
 Используется уже существующая проверка GitHub Releases каждые 24 часа.
 Установка выполняется штатным сервисом с UPS-проверкой и откатом.
 
-Ручное обновление конкретным release tag также поддерживается.
+Ручная переустановка/обновление до последнего стабильного релиза:
 Существующие config/state сохраняются.
 
-  TAG=digitalhouses_pve_agent-v0.5.109
-  DIGITALHOUSES_SOURCE_REF="$TAG" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
+  bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
 
 После обновления проверить:
 
@@ -226,7 +224,8 @@ Policy 3 / Protocol 2: при новой установке требуется Y
 
 Без согласия Policy 3 агент не активируется. Автообновление без ранее
 принятого Policy 3 останавливается до изменения хоста или остановки старой
-версии. Для принятия условий запустите установщик и ответьте Y либо явно
+версии. Для принятия условий запустите dh-pve-agent status интерактивно
+или установщик и ответьте Y либо явно
 используйте --non-interactive. CLI status показывает блок TELEMETRY.
 set telemetry_enabled=false отзывает согласие и останавливает агент
 после проверки безопасности UPS.

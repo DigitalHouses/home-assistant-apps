@@ -6,7 +6,7 @@ from typing import Any
 
 from validators.common import fail, require_files
 
-EXPECTED_VERSION = "0.5.109"
+EXPECTED_VERSION = "0.5.110"
 EXPECTED_TOPIC_PREFIX = "DigitalHouses/Global/digitalhouses_pve_agent"
 EXPECTED_DEVICE_NAME = "DH PVE"
 EXPECTED_REFRESH_ENTITY = "button.dh_pve_agent_refresh"
@@ -1106,8 +1106,7 @@ def validate_digitalhouses_pve_agent(
         (
             "Установка",
             "Обновление",
-            f"TAG=digitalhouses_pve_agent-v{EXPECTED_VERSION}",
-            'DIGITALHOUSES_SOURCE_REF="$TAG"',
+            "main/digitalhouses_pve_agent/install.sh",
             "digitalhouses_pve_agent/digitalhouses_pve_agent.txt",
             "DIGITALHOUSES_INSTALL_MODE=development",
             "systemctl status digitalhouses_pve_agent",
@@ -1120,13 +1119,14 @@ def validate_digitalhouses_pve_agent(
     )
     guide = guide_path.read_text(encoding="utf-8")
     for forbidden in (
+        "TAG=digitalhouses_pve_agent-v",
         "Обычная установка из main",
         "<reviewed-ref-or-sha>",
         "<reviewed-sha>",
         "digitalhouses_pve_agent/dh_pve_agent.txt",
     ):
         if forbidden in guide:
-            fail(f"DH PVE operational guide violates release-tag-only production contract: {forbidden}")
+            fail(f"DH PVE operational guide violates stable bootstrap production contract: {forbidden}")
 
     hardware_guide = (app / "hardware/beelink/README.md").read_text(encoding="utf-8")
     for required in (
@@ -1146,13 +1146,13 @@ def validate_digitalhouses_pve_agent(
     readme = (app / "README.md").read_text(encoding="utf-8")
     for required in (
         f"Current source version: `VERSION` is `{EXPECTED_VERSION}`.",
-        f"TAG=digitalhouses_pve_agent-v{EXPECTED_VERSION}",
+        "main/digitalhouses_pve_agent/install.sh",
         "digitalhouses_pve_agent/digitalhouses_pve_agent.txt",
     ):
         if required not in readme:
             fail(f"DH PVE README release documentation changed: {required}")
     for forbidden in (
-        "TAG=digitalhouses_pve_agent-v0.5.30",
+        "TAG=digitalhouses_pve_agent-v",
         "digitalhouses_pve_agent/dh_pve_agent.txt",
     ):
         if forbidden in readme:

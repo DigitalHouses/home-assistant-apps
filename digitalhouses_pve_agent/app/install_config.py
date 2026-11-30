@@ -10,8 +10,8 @@ import os
 from pathlib import Path
 import sys
 
-from .cli import KEYS, SECRETS, CliError, _atomic_write, _edit_ini, _validate, set_config
-from .config import POLICY3_ACCEPTANCE, LEGACY_RUNTIME
+from .cli import KEYS, SECRETS, CliError, _atomic_write, _validate, set_config, telemetry_acceptance_text
+from .config import LEGACY_RUNTIME
 
 
 def prepare_telemetry(path: Path, mode: str, *, pairs: list[str]) -> None:
@@ -30,9 +30,7 @@ def prepare_telemetry(path: Path, mode: str, *, pairs: list[str]) -> None:
     text = ''.join(line for line in text.splitlines(keepends=True)
                    if line.strip() != LEGACY_RUNTIME)
     if mode == 'accept':
-        text = _edit_ini(text, {('telemetry', 'enabled'): 'true'})
-        if POLICY3_ACCEPTANCE not in {line.strip() for line in text.splitlines()}:
-            text = text.rstrip() + '\n' + POLICY3_ACCEPTANCE + '\n'
+        text = telemetry_acceptance_text(text)
     if text != path.read_text(encoding='utf-8'):
         _atomic_write(path, text.encode('utf-8'), path.stat())
     if not _validate(path).telemetry.activation_allowed:

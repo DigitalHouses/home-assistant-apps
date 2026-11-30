@@ -27,14 +27,14 @@ def _topics():
     return mqtt, identity, build_topics(mqtt, identity)
 
 
-def test_persistent_off_by_default_and_idempotent_cli(tmp_path):
+def test_persistent_on_by_default_and_idempotent_cli(tmp_path):
     preference = AutoUpdatePreference(tmp_path)
-    assert preference.enabled() is False
+    assert preference.enabled() is True
     with redirect_stdout(io.StringIO()) as output:
         cli.auto_update_cli('status', state_dir=tmp_path)
         cli.auto_update_cli('on', state_dir=tmp_path)
         cli.auto_update_cli('on', state_dir=tmp_path)
-    assert output.getvalue().splitlines() == ['OFF', 'CHANGED ON', 'UNCHANGED ON']
+    assert output.getvalue().splitlines() == ['ON', 'UNCHANGED ON', 'UNCHANGED ON']
     assert AutoUpdatePreference(tmp_path).enabled() is True
     with redirect_stdout(io.StringIO()) as output:
         cli.auto_update_cli('off', state_dir=tmp_path)
@@ -70,6 +70,7 @@ def test_mqtt_switch_uses_existing_update_state_and_rejects_retained_commands():
 
 
 def test_autoinstall_only_after_new_verified_check_and_only_once(tmp_path):
+    AutoUpdatePreference(tmp_path).set(False)
     manager = UpdateManager(tmp_path, '0.5.89')
     manager._last_check = time.monotonic()
     # Keep the asynchronous checker deterministic; verified results below are
@@ -130,6 +131,7 @@ def test_check_error_and_invalid_preference_never_install(tmp_path):
 
 def test_enabling_after_old_check_requests_fresh_release_check_immediately(tmp_path):
     """CLI and MQTT both persist the same flag; tick must not wait 24 hours."""
+    AutoUpdatePreference(tmp_path).set(False)
     manager = UpdateManager(tmp_path, '0.5.93')
     manager._last_check = time.monotonic()
     manager.tag, manager.latest, manager.known = (
@@ -153,6 +155,7 @@ def test_enabling_after_old_check_requests_fresh_release_check_immediately(tmp_p
 
 
 def test_enable_while_check_running_does_not_duplicate_and_auto_installs(tmp_path):
+    AutoUpdatePreference(tmp_path).set(False)
     manager = UpdateManager(tmp_path, '0.5.93')
     manager._last_check = time.monotonic()
     manager._checking = True
@@ -171,6 +174,7 @@ def test_enable_while_check_running_does_not_duplicate_and_auto_installs(tmp_pat
 
 
 def test_enabling_retries_check_when_updater_was_busy(tmp_path):
+    AutoUpdatePreference(tmp_path).set(False)
     manager = UpdateManager(tmp_path, '0.5.93')
     manager._last_check = time.monotonic()
     manager.start_check = Mock(side_effect=[False, True])
@@ -187,6 +191,7 @@ def test_enabling_retries_check_when_updater_was_busy(tmp_path):
 
 
 def test_disabling_cancels_pending_enable_check_and_reenable_triggers_again(tmp_path):
+    AutoUpdatePreference(tmp_path).set(False)
     manager = UpdateManager(tmp_path, '0.5.93')
     manager._last_check = time.monotonic()
     manager.start_check = Mock(return_value=False)
@@ -204,3 +209,19 @@ def test_disabling_cancels_pending_enable_check_and_reenable_triggers_again(tmp_
     preference.set(True)
     manager.tick(bridge)
     manager.start_check.assert_called_once_with()
+
+def test_default_on_installs_only_after_fresh_verified_check(tmp_path):
+    manager = UpdateManager(tmp_path, '0.5.109')
+    manager._last_check = time.monotonic()
+    manager.start_check = Mock(return_value=True)
+    manager._launch_update = Mock()
+    bridge = Mock()
+    bridge.publish_update_state.return_value = True
+    manager.tick(bridge, denial_reason=lambda: None)
+    manager._launch_update.assert_not_called()
+    manager._check_result = ('digitalhouses_pve_agent-v0.5.110', '0.5.110')
+    manager.tick(bridge, denial_reason=lambda: None)
+    manager._launch_update.assert_called_once()
+    manager.tick(bridge, denial_reason=lambda: None)
+    manager._launch_update.assert_called_once()
+    assert bridge.publish_update_state.call_args.args[0]['auto_update'] is True

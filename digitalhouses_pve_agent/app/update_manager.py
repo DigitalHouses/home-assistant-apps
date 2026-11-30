@@ -36,7 +36,7 @@ def latest_release(*, opener=urllib.request.urlopen) -> tuple[str, str]:
     """Find the newest published stable PVE Release, never main or a tag alone."""
     latest: tuple[int, int, int] | None = None
     selected: tuple[str, str] | None = None
-    for page in range(1, 11):
+    for page in range(1, 101):
         request = urllib.request.Request(
             f"{RELEASES_URL}?per_page=100&page={page}",
             headers={"Accept": "application/vnd.github+json", "User-Agent": "DigitalHouses-PVE-Agent"},
@@ -46,7 +46,7 @@ def latest_release(*, opener=urllib.request.urlopen) -> tuple[str, str]:
         if not isinstance(releases, list):
             raise ValueError("Unexpected GitHub Releases response")
         for release in releases:
-            if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
                 continue
             tag = release.get("tag_name")
             match = STABLE_TAG.fullmatch(tag) if isinstance(tag, str) else None
@@ -70,7 +70,10 @@ class UpdateManager:
         self.request = StateStore(state_dir / "update_request.json")
         self.worker = StateStore(state_dir / "update_worker.json")
         self.auto_update_preference = AutoUpdatePreference(state_dir)
-        self.auto_update = False
+        try:
+            self.auto_update = self.auto_update_preference.enabled()
+        except (StateStoreError, OSError):
+            self.auto_update = False
         self._auto_install_pending = False
         self._check_on_enable_pending = False
         self._auto_preference_error: str | None = None
