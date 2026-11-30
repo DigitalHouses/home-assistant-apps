@@ -20,8 +20,8 @@ sections:
         entity: binary_sensor.dh_pve_agent_ups_configured
         primary: UPS not configured
         secondary: >-
-          Monitoring UPS is not configured on this server. Core monitoring of
-          Proxmox continues to operate.
+          UPS monitoring is not configured on this server. Proxmox
+          monitoring continues to operate.
         icon: mdi:power-plug-off-outline
         icon_color: grey
         multiline_secondary: true
@@ -454,7 +454,7 @@ sections:
           {%- set caption = '## Power events — ' ~ months.get(month[5:7],
           'current month') -%}
 
-          {%- set header = '| № | Event | From | To | Duration
+          {%- set header = '| No. | Event | From | To | Duration
           |\n|:---:|:---|:---|:---|---:|\n' -%}
 
           {%- if events | count > 0 -%}
@@ -468,7 +468,7 @@ sections:
           ~ total_time }}
 
           {%- if omitted > 0 -%}
-            {{ '\n\n_Showing the latest 10 events, another ' ~ omitted ~ ' are stored on PVE._' }}
+            {{ '\n\n_Showing the latest 10 events; ' ~ omitted ~ ' more are stored on PVE._' }}
           {%- endif -%}
 
           {%- if since -%}
@@ -813,9 +813,9 @@ sections:
           {{ loop.index }}. ⚠️ PVE · not configured as the primary server for UPS (NUT
           PRIMARY)
             {% elif issue == 'nut_monitor_not_active' %}
-          {{ loop.index }}. ⚠️ NUT · service monitor not running
+          {{ loop.index }}. ⚠️ NUT · monitor service not running
             {% elif issue == 'shutdown_disabled' %}
-          {{ loop.index }}. ⚠️ PVE · shutdown command from UPS not enabled
+          {{ loop.index }}. ⚠️ PVE · UPS shutdown command not enabled
             {% elif issue == 'power_restore_delay_unreadable' %}
           {{ loop.index }}. ⚠️ UPS · unable to determine restart delay
           after line power returns
@@ -840,8 +840,8 @@ sections:
           {{ loop.index }}. 🔴 LXC {{ issue.split(':')[1] }} · exceeded shutdown
           timeout
             {% elif issue.startswith('vm:') and issue.endswith(':forced') %}
-          {{ loop.index }}. 🔴 VM {{ issue.split(':')[1] }} · required
-          forced stop
+          {{ loop.index }}. 🔴 VM {{ issue.split(':')[1] }} · forced stop
+          required
             {% elif issue.startswith('lxc:') and issue.endswith(':forced') %}
           {{ loop.index }}. 🔴 LXC {{ issue.split(':')[1] }} · required
           forced stop
@@ -873,8 +873,8 @@ sections:
 
           ---
 
-          📖 [Guide to UPS/NUT setup and safe shutdown
-          PVE](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_pve_agent/docs/UPS_SHUTDOWN_SETUP.md)
+          📖 [Guide to UPS/NUT setup and safe PVE
+          shutdown](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_pve_agent/docs/UPS_SHUTDOWN_SETUP.md)
       - type: heading
         heading: VM / LXC
         heading_style: subtitle
@@ -1402,7 +1402,7 @@ sections:
              ~ '** |'
           }}
 
-          *This table shows VM/LXC with onboot; the history tree contains guests, that actually participated in shutdown.*
+          *This table shows VM/LXC with onboot enabled; the history tree lists guests that actually participated in shutdown.*
         grid_options:
           columns: 12
           rows: auto
@@ -1912,7 +1912,7 @@ sections:
                   Draft: charge {{ charge | round(0) | int }} %
                   · reserve {{ (reserve | float / 60) | round(1) }} min
                 {% else %}
-                  Changes, pending application
+                  Changes pending application
                 {% endif %}
               icon: mdi:check-decagram-outline
               icon_color: orange
@@ -2025,8 +2025,8 @@ sections:
           runtime | float | round(1) }} min**{% else %}no data{% endif %} |
 
 
-          Estimated runtime shows, how long the UPS can power the current
-          load, if line power fails now.
+          Estimated runtime shows how long the UPS can power the current
+          load if line power fails now.
 
 
           ---
@@ -2058,19 +2058,19 @@ sections:
 
           {% if budget_ok %}
 
-          To shut down the current Proxmox configuration gracefully, up to
-          **{{ (budget | float / 60) | round(1) }} min**.
+          The current Proxmox configuration requires up to
+          **{{ (budget | float / 60) | round(1) }} min** for a graceful shutdown.
 
           {% else %}
 
-          The time, required for a graceful shutdown, cannot currently be determined.
+          The time required for a graceful shutdown cannot currently be determined.
 
           {% endif %}
 
 
           {% if guest_ok %}
 
-          Of this, for stopping VM / LXC the reserved time is up to **{{ (guest | float /
+          Of this, the time reserved for stopping VM / LXC is up to **{{ (guest | float /
           60) | round(1) }} min**.
 
           {% endif %}
@@ -2090,7 +2090,7 @@ sections:
           = {{ shutdown_threshold_min | round(1) }} min**
 
 
-          Therefore, the system should start shutdown, when the UPS estimates about
+          Therefore, the system should start shutdown when the UPS estimates about
           **{{ shutdown_threshold_min | round(1) }} min of remaining runtime**.
 
 
@@ -2117,7 +2117,7 @@ sections:
           ## ⚡ When emergency shutdown starts
 
 
-          Shutdown starts, if **any one** of the following
+          Shutdown starts if **any one** of the following
           events occurs:
 
 
@@ -2202,7 +2202,7 @@ sections:
           ---
 
 
-          ## 🔄 After shutdown of Proxmox
+          ## 🔄 After Proxmox shuts down
 
 
           | | |
@@ -2222,8 +2222,8 @@ sections:
           | VM / LXC startup | according to startup settings in Proxmox |
 
 
-          Time to switch off and restore the output of UPS **is not included** in the
-          time, required Proxmox for a graceful shutdown.
+          Time to switch off and restore the UPS output **is not included** in the
+          time Proxmox requires for a graceful shutdown.
         grid_options:
           columns: 12
           rows: auto
