@@ -175,3 +175,18 @@ use all known installations as denominator, including Newer and Unknown.
 Cached catalog status and timestamp remain visible. The existing versions
 API remains unchanged; version-status is additive and requested only while
 Versions is open. Expand/collapse state and table scroll survive refresh.
+
+### Release detail (0.4.31)
+
+Click a product name or status bar in Versions → Version status by product.
+The centered modal shows the latest stable release, the same fixed eligible
+cohort as Updates, and the exact cumulative first qualifying heartbeat times
+from release publication to the current server time (no seven-day cutoff).
+A Completed marker is shown only when every eligible installation has reported
+the target version or higher; the last first-qualifying heartbeat defines the
+completion time, not the actual upgrade execution time. If the cohort is empty,
+completion is undefined. Subsequent rollbacks do not undo historical adoption.
+The scope is inherited. The modal stays open during data refresh and refreshes
+its current endpoint even without new heartbeats, at most every 30 seconds
+through the existing summary poll. Close with Escape, X, or backdrop click.
+No identifiers are returned by the read-only release-detail endpoint.

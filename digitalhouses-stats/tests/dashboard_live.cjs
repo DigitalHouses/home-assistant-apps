@@ -10,6 +10,8 @@ class Element {
   prepend(node){node.parent=this;this.children.unshift(node)}
   appendChild(node){this.append(node);return node}
   replaceChildren(){this.children=[]}
+  showModal(){this.open=true}
+  close(){this.open=false}
   insertCell(){const e=new Element();this.append(e);return e}
   setAttribute(k,v){this.attrs[k]=v}
   addEventListener(k,cb){this.events[k]=cb}
@@ -37,6 +39,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
       else if(p==="/api/products")data=[{product:"digitalhouses_pve_agent",name:"PVE",observed_installations:count,active_24h:count-2,active_7d:count,active_30d:count,new_7d:3}];
       else if(p==="/api/updates")data={updates_24h:1,updates_7d:3,updates_30d:4,latest_active:3,covered_active:4,active_7d:5,catalog:{status:"fresh",checked_at:"2026-11-28T00:00:00Z"},products:[{name:"PVE",release:"1.0.0",published_at:"2026-11-27T00:00:00Z",eligible:4,adopted:3,median_hours:12,updates_7d:3,curve:[{hours:0,percent:0},{hours:24,percent:75}]}],history:[{day:"2026-11-28",updates:1}],recent:[{name:"PVE",country:"KZ",from:"0.9.0",to:"1.0.0",received_at:"2026-11-28T12:00:00Z"}]};
       else if(p==="/api/history")data=[{day:"2026-11-28",active_installations:count,heartbeats:17}];
+      else if(p==="/api/release-detail")data={name:"PVE",scope:parsed.searchParams.get("scope"),release:"1.0.0",published_at:"2026-11-20T00:00:00Z",now:"2026-11-30T12:00:00Z",eligible:2,adopted:2,completed_at:"2026-11-22T03:00:00Z",points:[{at:"2026-11-20T01:00:00Z",updated:1},{at:"2026-11-22T03:00:00Z",updated:2}],catalog:{status:"fresh"}};
       else if(p==="/api/version-status")data={rows:[{product:"pve",name:"PVE",version:"1.1.0",latest:"1.0.0",status:"ahead",published_at:"2026-11-27T00:00:00Z",observed_installations:1,active_7d:1},{product:"pve",name:"PVE",version:"1.0.0",latest:"1.0.0",status:"current",published_at:"2026-11-27T00:00:00Z",observed_installations:count-4,active_7d:count-4},{product:"pve",name:"PVE",version:"0.9.0",latest:"1.0.0",status:"outdated",published_at:"2026-11-27T00:00:00Z",observed_installations:2,active_7d:1},{product:"other",name:"Other",version:"1.0.0",status:"unknown",observed_installations:1,active_7d:1}],catalog:{status:"fresh",checked_at:"2026-11-28T00:00:00Z"}};
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
@@ -328,5 +331,34 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(tree.children[0].children[0].children[0].textContent,"System Globals");
   assert.match(get("version-catalog").textContent,/cached/);
   assert.deepEqual(scopedCalls.slice(-1)[0],["/api/version-status","my"]);
+
+  assert.equal(calls.filter(p=>p==="/api/release-detail").length,0);
+  await get("scope-clients").events.click();await flush();
+  await get("version-bars").children[0].events.click();await flush();
+  assert.equal(get("release-dialog").open,true);
+  assert.equal(get("release-title").textContent,"PVE · v1.0.0");
+  assert.equal(get("release-updated").textContent,"2 / 2");
+  assert.equal(get("release-percent").textContent,"100.0%");
+  assert.equal(get("release-duration").textContent,"2d 3h 0m");
+  assert.equal(get("release-duration-label").textContent,"Time to complete");
+  assert.equal(get("release-completed-marker").hidden,false);
+  assert.match(get("release-completed").textContent,/22 Nov 2026.*08:00:00/);
+  assert.match(get("release-chart").rows[0],/class="release-completion-line"/);
+  assert.match(get("release-chart").rows[0],/class="release-step-line" d="M52 275 H[^ ]+ V[^ ]+ H[^ ]+ V28 H794"/);
+  assert.match(get("release-chart").rows[0],/1 \/ 2 · 50.0%/);
+  const beforeDetail=calls.filter(p=>p==="/api/release-detail").length;
+  await get("refresh").events.click();await flush();
+  assert.equal(get("release-dialog").open,true);
+  assert.equal(calls.filter(p=>p==="/api/release-detail").length,beforeDetail+1);
+  vm.runInContext('renderReleaseDetail({name:"PVE",scope:"client",release:"1.0.0",published_at:"2026-11-20T00:00:00Z",now:"2026-11-30T12:00:00Z",eligible:2,adopted:1,completed_at:null,points:[{at:"2026-11-20T01:00:00Z",updated:1}]})',context);
+  assert.equal(get("release-completed-marker").hidden,true);
+  assert.equal(get("release-duration-label").textContent,"Elapsed time");
+  assert.equal(get("release-duration").textContent,"10d 12h 0m");
+  assert.doesNotMatch(get("release-chart").rows[0],/release-completion-line/);
+  get("release-close").events.click();
+  assert.equal(get("release-dialog").open,false);
+  const afterClose=calls.filter(p=>p==="/api/release-detail").length;
+  await get("refresh").events.click();await flush();
+  assert.equal(calls.filter(p=>p==="/api/release-detail").length,afterClose);
 
 });

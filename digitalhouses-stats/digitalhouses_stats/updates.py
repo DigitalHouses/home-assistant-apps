@@ -19,6 +19,61 @@ def semver(value: str):
     ) if prerelease else ())
 
 
+def release_cohort(db: Session, *, scope: str, product: str, published: datetime, target, now: datetime):
+    """Shared fixed cohort and first qualifying heartbeat, used by both views."""
+    params = {"scope": scope, "product": product, "published": published, "now": now}
+    # Cohort: previously active installations below the target at publication.
+    candidates = _rows(db.execute(_scoped_query("""
+        SELECT DISTINCT ON (installation_id) installation_id, version
+        FROM scoped_heartbeats WHERE product=:product
+          AND received_at >= :published - interval '7 days' AND received_at < :published
+        ORDER BY installation_id, received_at DESC, id DESC
+    """), params))
+    eligible = {r["installation_id"] for r in candidates if semver(r["version"]) < target}
+    first = {}
+    if eligible:
+        seen = _rows(db.execute(_scoped_query("""
+            SELECT installation_id, version, min(received_at) AS first_seen
+            FROM scoped_heartbeats WHERE product=:product
+              AND received_at >= :published AND received_at <= :now
+            GROUP BY installation_id, version
+        """), params))
+        for r in seen:
+            key = r["installation_id"]
+            if key in eligible and semver(r["version"]) >= target:
+                first[key] = min(first.get(key,r["first_seen"]),r["first_seen"])
+    return len(eligible), sorted(first.values())
+
+
+def release_detail(db: Session, *, product: str, scope: str = "all", catalog=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    releases, metadata = catalog if catalog is not None else get_releases()
+    release = releases.get(product)
+    result = {"product": product, "name": product_name(product), "scope": scope,
+              "release": None, "published_at": None, "now": now.isoformat(),
+              "eligible": None, "adopted": None, "completed_at": None,
+              "points": [], "catalog": metadata}
+    if not release:
+        return result
+    published = datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
+    if published > now:
+        return result
+    eligible, first = release_cohort(db, scope=scope, product=product,
+                                     published=published, target=semver(release["version"]), now=now)
+    result.update(release=release["version"], published_at=published.isoformat(),
+                  eligible=eligible, adopted=len(first))
+    if not eligible:
+        return result
+    # Aggregate simultaneous observations; never expose installation IDs.
+    count = 0
+    for timestamp, increment in sorted(Counter(first).items()):
+        count += increment
+        result["points"].append({"at": timestamp.isoformat(), "updated": count})
+    if len(first) == eligible:
+        result["completed_at"] = first[-1].isoformat()
+    return result
+
+
 def updates(db: Session, *, scope: str = "all", catalog=None, now=None):
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=30)
@@ -81,33 +136,15 @@ def updates(db: Session, *, scope: str = "all", catalog=None, now=None):
                 row["latest_active"] = sum(v["active"] for v in versions if semver(v["version"]) >= target)
                 covered_active += row["active_7d"]
                 latest_active += row["latest_active"]
-                # Cohort: previously active installations below the target at publication.
-                candidates = _rows(db.execute(_scoped_query("""
-                    SELECT DISTINCT ON (installation_id) installation_id, version
-                    FROM scoped_heartbeats WHERE product=:product
-                      AND received_at >= :published - interval '7 days' AND received_at < :published
-                    ORDER BY installation_id, received_at DESC, id DESC
-                """), {**params,"product":product,"published":published}))
-                eligible = {r["installation_id"] for r in candidates if semver(r["version"]) < target}
-                first = {}
-                if eligible:
-                    seen = _rows(db.execute(_scoped_query("""
-                        SELECT installation_id, version, min(received_at) AS first_seen
-                        FROM scoped_heartbeats WHERE product=:product
-                          AND received_at >= :published AND received_at <= :now
-                        GROUP BY installation_id, version
-                    """), {**params,"product":product,"published":published}))
-                    for r in seen:
-                        key = r["installation_id"]
-                        if key in eligible and semver(r["version"]) >= target:
-                            first[key] = min(first.get(key,r["first_seen"]),r["first_seen"])
-                delays = [(t-published).total_seconds()/3600 for t in first.values()]
-                row.update(eligible=len(eligible), adopted=len(first),
+                eligible, first = release_cohort(db, scope=scope, product=product,
+                                                  published=published, target=target, now=now)
+                delays = [(t-published).total_seconds()/3600 for t in first]
+                row.update(eligible=eligible, adopted=len(first),
                            median_hours=round(median(delays),1) if delays else None)
                 if eligible:
                     age = min(168, (now-published).total_seconds()/3600)
                     checkpoints = sorted(set([0, *range(24,int(age)+1,24), age]))
-                    row["curve"] = [{"hours":round(h,4),"percent":round(100*sum(d<=h for d in delays)/len(eligible),1)}
+                    row["curve"] = [{"hours":round(h,4),"percent":round(100*sum(d<=h for d in delays)/eligible,1)}
                                     for h in checkpoints]
         rows.append(row)
     rows.sort(key=lambda r:(-r["updates_7d"],-r["active_7d"],r["name"]))

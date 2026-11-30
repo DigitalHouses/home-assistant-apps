@@ -5,7 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from digitalhouses_stats.db import engine
-from digitalhouses_stats.updates import semver, updates
+from digitalhouses_stats.updates import semver, updates, release_detail
 from digitalhouses_stats.release_catalog import parse_release
 from digitalhouses_stats.dashboard_api import app
 from fastapi.testclient import TestClient
@@ -53,6 +53,24 @@ def test_scoped_upgrades_fixed_cohort_and_baseline(monkeypatch):
             all_data=updates(db,scope="all",catalog=catalog,now=now)
             client=updates(db,scope="client",catalog=catalog,now=now)
             ours=updates(db,scope="my",catalog=catalog,now=now)
+            full_detail=release_detail(db,product=PRODUCT,scope="all",catalog=catalog,now=now)
+            client_detail=release_detail(db,product=PRODUCT,scope="client",catalog=catalog,now=now)
+            later_detail=release_detail(db,product=PRODUCT,scope="client",catalog=catalog,now=now+timedelta(days=10))
+            own_detail=release_detail(db,product=PRODUCT,scope="my",catalog=catalog,now=now)
+            no_release=release_detail(db,product=PRODUCT,scope="all",catalog=({},catalog[1]),now=now)
+            no_cohort=release_detail(db,product="digitalhouses_pve_agent",scope="all",catalog=({"digitalhouses_pve_agent":catalog[0][PRODUCT]},catalog[1]),now=now)
+        assert (full_detail["eligible"],full_detail["adopted"],full_detail["completed_at"])==(2,1,None)
+        assert (client_detail["eligible"],client_detail["adopted"])==(1,1)
+        assert client_detail["completed_at"]==(now-timedelta(days=2)).isoformat()
+        assert client_detail["points"]==[{"at":client_detail["completed_at"],"updated":1}]
+        assert client_detail["published_at"]==published.isoformat()
+        assert later_detail["points"]==client_detail["points"]
+        assert later_detail["completed_at"]==client_detail["completed_at"]
+        assert later_detail["now"]==(now+timedelta(days=10)).isoformat()
+        assert (own_detail["adopted"],own_detail["completed_at"],own_detail["points"])==(0,None,[])
+        assert no_release["release"] is None and no_release["eligible"] is None
+        assert no_cohort["eligible"]==0 and no_cohort["completed_at"] is None
+
         assert all_data["updates_30d"]==3
         assert all_data["updates_7d"]==3
         assert all_data["updates_24h"]==2
@@ -72,6 +90,12 @@ def test_scoped_upgrades_fixed_cohort_and_baseline(monkeypatch):
         assert response.status_code==200
         assert "installation_id" not in response.text
         assert TestClient(app).get("/v1/stats/updates?scope=invalid").status_code==422
+        detail=TestClient(app).get("/v1/stats/release-detail",params={"product":PRODUCT,"scope":"client"})
+        assert detail.status_code==200 and "installation_id" not in detail.text
+        assert detail.json()["completed_at"]==client_detail["completed_at"]
+        assert TestClient(app).get("/v1/stats/release-detail?product=unknown").status_code==400
+        assert TestClient(app).get("/v1/stats/release-detail").status_code==422
+
         monkeypatch.setattr("digitalhouses_stats.dashboard_api.get_releases",lambda:catalog)
         status_rows=TestClient(app).get("/v1/stats/version-status?scope=client").json()["rows"]
         assert {r["status"]:r["observed_installations"] for r in status_rows}=={"ahead":1,"current":2}

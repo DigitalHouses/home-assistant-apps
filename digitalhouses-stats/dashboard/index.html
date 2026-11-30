@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=tabs-20261130-v3">
+  <link rel="stylesheet" href="/assets/styles.css?v=release-detail-1">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -173,7 +173,7 @@
           <article class="panel version-status-panel"><div class="panel-head"><div><h2>Version status</h2><p>All known installations</p></div></div>
             <div class="country-chart-layout"><div id="version-donut" class="donut" role="img"><div class="donut-center"><strong id="version-donut-total">—</strong><small>Up to date</small></div></div><div id="version-legend" class="country-legend"></div></div>
           </article>
-          <article class="panel version-status-panel"><div class="panel-head"><div><h2>Version status by product</h2><p>Share of known installations</p></div></div><div id="version-bars" class="version-bars"></div></article>
+          <article class="panel version-status-panel"><div class="panel-head"><div><h2>Version status by product</h2><p>Share of known installations · click a product for release history</p></div></div><div id="version-bars" class="version-bars"></div></article>
         </div>
       </div>
     </section>
@@ -256,8 +256,23 @@
       <button id="refresh" type="button">Refresh</button>
     </footer>
   </main>
+  <dialog id="release-dialog" class="release-dialog" aria-labelledby="release-title">
+    <div class="release-dialog-head"><div><h2 id="release-title">Release adoption</h2><p id="release-subtitle" class="muted"></p></div><button id="release-close" type="button" aria-label="Close release history" autofocus>×</button></div>
+    <div class="release-summary">
+      <article class="card"><span>Updated / eligible</span><strong id="release-updated">—</strong><small>Existing installations</small></article>
+      <article class="card"><span>Adoption</span><strong id="release-percent">—</strong><small>Since release</small></article>
+      <article class="card"><span id="release-duration-label">Elapsed time</span><strong id="release-duration">—</strong><small>Observed adoption</small></article>
+    </div>
+    <div class="release-markers">
+      <div><span class="release-marker-start">Release</span><strong id="release-start">—</strong></div>
+      <div id="release-completed-marker" hidden><span class="release-marker-complete">✓ Completed</span><strong id="release-completed">—</strong></div>
+      <div><span>Now</span><strong id="release-now">—</strong></div>
+    </div>
+    <div id="release-chart" class="release-chart" aria-live="off"></div>
+    <div class="release-foot"><span id="release-note" role="status"></span><span id="release-zone"></span></div>
+  </dialog>
   <script src="/assets/world-map.js?v=5.1.2"></script>
-  <script src="/assets/app.js?v=tabs-20261130-v4"></script>
+  <script src="/assets/app.js?v=release-detail-1"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>
