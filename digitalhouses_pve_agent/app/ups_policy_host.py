@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import subprocess
+import json
+import platform
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from .config import UpsConfig
+from .pve_cache import parse_pve_vmlist, read_pve_rrd
 from .ups_policy import (
     GuestShutdownTask,
     PolicySafetyFacts,
@@ -185,6 +189,12 @@ def read_policy_safety_facts(
     qemu_running = _running_ids(_run_text(runner, ["qm", "list"]))
     lxc_running = _running_ids(_run_text(runner, ["pct", "list"]))
 
+    return _policy_facts(config, qemu_dir, lxc_dir, datacenter_path, runner,
+                         shutdown_policy_reader, qemu_running, lxc_running)
+
+
+def _policy_facts(config, qemu_dir, lxc_dir, datacenter_path, runner,
+                  shutdown_policy_reader, qemu_running, lxc_running):
     tasks = _guest_tasks(qemu_dir, qemu_running)
     tasks.extend(_guest_tasks(lxc_dir, lxc_running))
     workers = _max_workers(datacenter_path, runner)
@@ -204,3 +214,63 @@ def read_policy_safety_facts(
         finaldelay_seconds=finaldelay,
         ups_poweroff_delay_seconds=_ups_poweroff_delay(config, runner),
     )
+
+def _cached_running_ids(*, pve_root: Path, node_name: str, now_epoch: float,
+                        qemu_dir: Path, lxc_dir: Path) -> tuple[set[int], set[int]]:
+    """Only a complete, fresh local inventory can support passive diagnostics."""
+    raw = json.loads((pve_root / ".vmlist").read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not isinstance(raw.get("ids"), dict):
+        raise ValueError("invalid VM inventory")
+    inventory = parse_pve_vmlist(raw)
+    if len(inventory.guests) != len(raw["ids"]):
+        raise ValueError("unsupported VM inventory")
+    runtime = read_pve_rrd(pve_root / ".rrd", node_name=node_name,
+                           now_epoch=now_epoch, stale_after_seconds=30)
+    if runtime.node is None or not 0 <= now_epoch - runtime.node.ctime <= 30:
+        raise ValueError("node RRD is unavailable")
+    local = {i.vmid: i for i in inventory.guests.values() if i.node == node_name}
+    # Check membership against local config files to catch migration/removal
+    # races. Never interpret a missing or stale guest sample as stopped.
+    expected = {kind: {i.vmid for i in local.values() if i.kind == kind}
+                for kind in ("vm", "lxc")}
+    for kind, directory in (("vm", qemu_dir), ("lxc", lxc_dir)):
+        entries = {f.stem for f in directory.iterdir()
+                   if f.suffix == ".conf" and f.stem.isdigit()}
+        if entries != expected[kind]:
+            raise ValueError("guest configuration inventory changed")
+        for vmid in entries:
+            # Reject unreadable files rather than accepting an empty config.
+            (directory / f"{vmid}.conf").read_text(encoding="utf-8")
+    running = {"vm": set(), "lxc": set()}
+    for vmid, item in local.items():
+        guest = runtime.guests.get(vmid)
+        if (guest is None or guest.status not in {"running", "stopped"}
+                or not 0 <= now_epoch - guest.ctime <= 30):
+            raise ValueError("guest RRD incomplete or stale")
+        if guest.status == "running":
+            running[item.kind].add(int(vmid))
+    # Detect concurrent changes during the read.
+    if json.loads((pve_root / ".vmlist").read_text(encoding="utf-8")) != raw:
+        raise ValueError("guest inventory changed during read")
+    return running["vm"], running["lxc"]
+
+
+def read_passive_policy_facts(
+    config: UpsConfig, *, pve_root: Path = Path("/etc/pve"),
+    node_name: str | None = None, now_epoch: Callable[[], float] = time.time,
+    qemu_dir: Path = DEFAULT_QEMU_DIR, lxc_dir: Path = DEFAULT_LXC_DIR,
+    datacenter_path: Path = DEFAULT_DATACENTER_PATH,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    shutdown_policy_reader: Callable[[], UpsShutdownPolicy] = read_shutdown_policy,
+) -> PolicySafetyFacts:
+    """Dashboard-only estimate. The root apply/CLI path remains live."""
+    try:
+        qemu, lxc = _cached_running_ids(pve_root=pve_root,
+            node_name=node_name or platform.node(), now_epoch=now_epoch(),
+            qemu_dir=qemu_dir, lxc_dir=lxc_dir)
+    except (OSError, ValueError, UnicodeError):
+        return read_policy_safety_facts(config, qemu_dir=qemu_dir, lxc_dir=lxc_dir,
+            datacenter_path=datacenter_path, runner=runner,
+            shutdown_policy_reader=shutdown_policy_reader)
+    return _policy_facts(config, qemu_dir, lxc_dir, datacenter_path, runner,
+                         shutdown_policy_reader, qemu, lxc)

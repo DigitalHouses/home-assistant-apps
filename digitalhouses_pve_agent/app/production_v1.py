@@ -137,6 +137,10 @@ def _metric(value: object, policy: str) -> MetricValue:
     return MetricValue(value=value, policy=policy)
 
 
+class GuestTemperatureBatchFormatError(ValueError):
+    """A completed QGA result has invalid frame syntax."""
+
+
 class ResilientProductionCollectors(ProductionCollectors):
     """Production collectors with isolated SMART health and disk temperature paths.
 
@@ -286,6 +290,55 @@ class ResilientProductionCollectors(ProductionCollectors):
             raise ValueError("guest smartctl temperature returned no data")
         return raw
 
+    def _guest_temperature_batch(self, guest_id: str, paths: list[str]) -> dict[str, str | Exception]:
+        """One bounded synchronous QGA execution for several disks; preserve per-disk status."""
+        if not 2 <= len(paths) <= 4 or any(not p.startswith("/dev/") for p in paths):
+            raise ValueError("invalid guest temperature batch")
+        commands = []
+        for index, path in enumerate(paths):
+            commands.append(
+                f"printf '%s\\n' DH_TEMP_BEGIN_{index}; "
+                f"smartctl -A -j -n standby {shlex.quote(path)}; "
+                f"rc=$?; printf '\\nDH_TEMP_END_{index}:%s\\n' \"$rc\""
+            )
+        command = "; ".join(commands)
+        timeout = 12 * len(paths)
+        guest_exec = getattr(self.topology, "guest_exec", None)
+        if callable(guest_exec):
+            raw = guest_exec(guest_id, command, timeout=float(timeout))
+        else:
+            response = json.loads(_run(
+                ["qm", "guest", "exec", guest_id, "--timeout", str(timeout),
+                 "--", "/bin/sh", "-c", command], timeout=timeout + 3))
+            if (not isinstance(response, Mapping) or type(response.get("exitcode")) is not int
+                    or response["exitcode"] != 0 or response.get("out-truncated")):
+                raise RuntimeError("guest temperature batch did not complete")
+            raw = response.get("out-data")
+        if not isinstance(raw, str):
+            raise GuestTemperatureBatchFormatError("invalid guest temperature batch output")
+        lines = iter(raw.splitlines())
+        result: dict[str, str | Exception] = {}
+        for index, path in enumerate(paths):
+            first = next(lines, None)
+            if first != f"DH_TEMP_BEGIN_{index}":
+                raise GuestTemperatureBatchFormatError("missing guest temperature batch frame")
+            frame = []
+            marker = f"DH_TEMP_END_{index}:"
+            for line in lines:
+                if line.startswith(marker):
+                    rc = line[len(marker):]
+                    if not rc.isdigit():
+                        raise GuestTemperatureBatchFormatError("invalid guest temperature exit status")
+                    result[path] = ("\n".join(frame) if int(rc) == 0 else
+                                    ValueError(f"guest smartctl temperature failed: exitcode={rc}"))
+                    break
+                frame.append(line)
+            else:
+                raise GuestTemperatureBatchFormatError("incomplete guest temperature batch frame")
+        if any(line.strip() for line in lines):
+            raise GuestTemperatureBatchFormatError("unexpected guest temperature batch output")
+        return result
+
     @staticmethod
     def _daily_from_mapping(value: object) -> DailyDiskStats | None:
         if not isinstance(value, Mapping):
@@ -339,6 +392,40 @@ class ResilientProductionCollectors(ProductionCollectors):
         inventory = dict(inventory_raw) if isinstance(inventory_raw, Mapping) else {}
         last_data = dict(last_data_raw) if isinstance(last_data_raw, Mapping) else {}
 
+        # Group only current, accessible guest disks. Keep single-disk requests
+        # unchanged and avoid storing temperature results beyond this scan.
+        groups: dict[str, set[str]] = {}
+        if self.topology is not None:
+            for raw_id, item in inventory.items():
+                prev = last_data.get(raw_id, last_data.get(str(raw_id)))
+                if not isinstance(item, Mapping) or not isinstance(prev, Mapping):
+                    continue
+                if (item.get("source_type") or prev.get("source_type")) != "guest":
+                    continue
+                guest, path = prev.get("source_guest_id"), prev.get("source_device_path")
+                if (isinstance(guest, str) and isinstance(path, str) and path.startswith("/dev/")
+                        and self.topology.guest_status(guest) == "running"
+                        and self.topology.qga_state(guest) == "available"):
+                    groups.setdefault(guest, set()).add(path)
+        batch_results: dict[tuple[str, str], str | Exception] = {}
+        for guest, paths in groups.items():
+            ordered = sorted(paths)
+            for offset in range(0, len(ordered), 4):
+                chunk = ordered[offset:offset + 4]
+                if len(chunk) < 2:
+                    continue
+                try:
+                    batch = self._guest_temperature_batch(guest, chunk)
+                    batch_results.update({(guest, path): result for path, result in batch.items()})
+                except GuestTemperatureBatchFormatError:
+                    # A completed but incompatible output can safely use the
+                    # previous per-disk reader.
+                    pass
+                except Exception as exc:
+                    # A timeout may leave the guest process running. Never
+                    # immediately retry the same devices after that failure.
+                    batch_results.update({(guest, path): exc for path in chunk})
+
         output: dict[str, dict[str, object]] = {}
         metrics: dict[str, MetricValue] = {}
         for raw_disk_id, raw_inventory in sorted(inventory.items(), key=lambda item: str(item[0])):
@@ -368,7 +455,11 @@ class ResilientProductionCollectors(ProductionCollectors):
                     error = f"QEMU Guest Agent for {guest_id} is unavailable"
                 else:
                     try:
-                        raw = self._guest_temperature_read(guest_id, device_path)
+                        raw = batch_results.get((guest_id, device_path))
+                        if isinstance(raw, Exception):
+                            raise raw
+                        if raw is None:
+                            raw = self._guest_temperature_read(guest_id, device_path)
                         temperature = parse_smart_temperature(raw)
                         if temperature is not None:
                             source = "guest_smartctl"

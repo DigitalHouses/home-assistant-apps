@@ -395,3 +395,71 @@ def test_samsung_850_wear_upgrade_baseline_and_growth(tmp_path, monkeypatch):
     assert events[0]["delta"] == 1
     c.smart()
     assert c.disk_state_store.load()["pending_unsafe_shutdown_events"] == events
+
+
+def test_guest_temperature_batch_preserves_individual_errors(tmp_path, monkeypatch):
+    topology = FakeTopology()
+    collector = _collector(tmp_path, topology=topology)
+    paths = ["/dev/sdb", "/dev/sdc", "/dev/sdd"]
+    collector.disk_state_store.save({
+        "inventory": {str(n): {"source_type": "guest"} for n in range(3)},
+        "last_data": {str(n): {"source_type": "guest", "source_guest_id": "700",
+                              "source_device_path": path} for n, path in enumerate(paths)},
+    })
+    calls = []
+    def run(guest_id, command, *, timeout):
+        calls.append(command)
+        assert guest_id == "700"
+        assert timeout == 36.0
+        assert all(f"smartctl -A -j -n standby {path}" in command for path in paths)
+        return ("DH_TEMP_BEGIN_0\n{\"temperature\":{\"current\":36}}\nDH_TEMP_END_0:0\n"
+                "DH_TEMP_BEGIN_1\n{}\nDH_TEMP_END_1:2\n"
+                "DH_TEMP_BEGIN_2\n{\"temperature\":{\"current\":42}}\nDH_TEMP_END_2:0\n")
+    monkeypatch.setattr(topology, "guest_exec", run)
+    sample = collector.disk_temperature()
+    assert len(calls) == 1
+    assert [sample.data[str(n)]["temperature_c"] for n in range(3)] == [36.0, None, 42.0]
+    assert "exitcode=2" in sample.data["1"]["error"]
+    assert not sample.data["1"]["available"]
+
+
+def test_guest_temperature_batch_framing_failure_uses_single_disk_fallback(tmp_path, monkeypatch):
+    topology = FakeTopology()
+    collector = _collector(tmp_path, topology=topology)
+    collector.disk_state_store.save({
+        "inventory": {str(n): {"source_type": "guest"} for n in range(2)},
+        "last_data": {str(n): {"source_type": "guest", "source_guest_id": "700",
+                              "source_device_path": path} for n, path in enumerate(["/dev/sdb", "/dev/sdc"])},
+    })
+    calls = []
+    def run(guest_id, command, *, timeout):
+        calls.append(command)
+        if "DH_TEMP_BEGIN" in command:
+            return "truncated"
+        return '{"temperature":{"current":35}}'
+    monkeypatch.setattr(topology, "guest_exec", run)
+    result = collector.disk_temperature()
+    assert len(calls) == 3
+    assert all(r["temperature_c"] == 35 for r in result.data.values())
+    topology.status = "stopped"
+    calls.clear()
+    assert not any(r["available"] for r in collector.disk_temperature().data.values())
+    assert calls == []
+
+
+def test_guest_temperature_batch_timeout_does_not_repeat_guest_work(tmp_path, monkeypatch):
+    topology = FakeTopology()
+    collector = _collector(tmp_path, topology=topology)
+    collector.disk_state_store.save({
+        "inventory": {str(n): {"source_type": "guest"} for n in range(2)},
+        "last_data": {str(n): {"source_type": "guest", "source_guest_id": "700",
+                              "source_device_path": path} for n, path in enumerate(["/dev/sdb", "/dev/sdc"])},
+    })
+    calls = []
+    def run(guest_id, command, *, timeout):
+        calls.append(command)
+        raise TimeoutError("guest command did not complete")
+    monkeypatch.setattr(topology, "guest_exec", run)
+    result = collector.disk_temperature()
+    assert len(calls) == 1
+    assert all(not r["available"] and "TimeoutError" in r["error"] for r in result.data.values())

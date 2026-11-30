@@ -170,3 +170,47 @@ def test_template_guests_are_excluded_even_if_onboot_is_present(tmp_path):
     )
 
     assert facts.guest_shutdown_budget_seconds == 280
+
+
+def test_passive_policy_uses_complete_fresh_cache_and_live_fallback(tmp_path):
+    import json
+    from app.ups_policy_host import read_passive_policy_facts
+    qemu, lxc, datacenter = _topology(tmp_path)
+    runner = _runner()
+    calls = []
+    def tracked(command, **kwargs):
+        calls.append(command[0])
+        return runner(command, **kwargs)
+    ids = {}
+    live_ids = {"110", "501", "700", "101", "149", "200", "333", "1011", "10001", "10004"}
+    now = 1796000000
+    for directory, kind in ((qemu, "qemu"), (lxc, "lxc")):
+        for file in directory.glob("*.conf"):
+            ids[file.stem] = {"node": "pve", "type": kind, "version": 1}
+    (tmp_path / ".vmlist").write_text(json.dumps({"version": 1, "ids": ids}))
+    for node_key, vm_key in (("pve2-node", "pve2.3-vm"),
+                             ("pve-node-9.0", "pve-vm-9.0")):
+        lines = [f"{node_key}/pve:100:pve:{now}:0:4:0:0:1000:200:0:0:100:10:0:0"]
+        for vmid in ids:
+            status = "running" if vmid in live_ids else "stopped"
+            lines.append(f"{vm_key}/{vmid}:100:guest:{status}:0:{now}:1:0:100:10:10:0:0:0:0:0")
+        rrd = tmp_path / ".rrd"
+        rrd.write_text("\n".join(lines))
+        kwargs = dict(pve_root=tmp_path, node_name="pve", now_epoch=lambda: now,
+                      qemu_dir=qemu, lxc_dir=lxc, datacenter_path=datacenter,
+                      runner=tracked, shutdown_policy_reader=_shutdown_policy)
+        calls.clear()
+        cached = read_passive_policy_facts(_ups_config(), **kwargs)
+        assert cached.guest_shutdown_budget_seconds == 280
+        assert calls == ["nproc", "upsc"]
+        for broken in ("\n".join(lines[:-1]), "\n".join(lines).replace(str(now), str(now - 31)),
+                       "\n".join(lines).replace(str(now), str(now + 1))):
+            rrd.write_text(broken)
+            calls.clear()
+            assert read_passive_policy_facts(_ups_config(), **kwargs) == cached
+            assert calls == ["qm", "pct", "nproc", "upsc"]
+    # The critical/default reader still uses direct live commands.
+    calls.clear()
+    assert read_policy_safety_facts(_ups_config(), qemu_dir=qemu, lxc_dir=lxc,
+        datacenter_path=datacenter, runner=tracked, shutdown_policy_reader=_shutdown_policy) == cached
+    assert calls == ["qm", "pct", "nproc", "upsc"]
