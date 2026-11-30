@@ -4,6 +4,7 @@ App-local operation and configuration commands; no arbitrary HA calls.
 """
 from __future__ import annotations
 import json
+from dh_lib_sync import build_announcement
 
 PREFIX = "dh_actions_app"
 ROOT = "DigitalHouses/Global/" + PREFIX
@@ -16,16 +17,12 @@ PRODUCT_ID = "digitalhouses_actions_app"
 SYNC_TOPIC = "DigitalHouses/Global/" + PRODUCT_ID + "/sync"
 
 
-def sync_payload(version: str) -> dict:
-    """DH Sync product identity. Dashboard placement lives in DH Sync YAML."""
-    return {
-        "schema": 1,
-        "product_id": PRODUCT_ID,
-        "type": "app",
-        "version": version,
-        "repository": "https://github.com/DigitalHouses/home-assistant-apps",
-        "product_path": PRODUCT_ID,
-    }
+def sync_announcement(version: str) -> tuple[str, dict]:
+    return build_announcement(
+        product_id=PRODUCT_ID, version=version,
+        repository="https://github.com/DigitalHouses/home-assistant-apps",
+        product_path=PRODUCT_ID,
+    )
 
 
 def configuration(version: str) -> dict:
@@ -80,17 +77,6 @@ def configuration(version: str) -> dict:
             "state_topic": ROOT + "/version",
             "entity_category": "diagnostic",
         },
-        "latest_version": {
-            "platform":"sensor","name":"Последняя версия",
-            "unique_id":PREFIX+"_latest_version","default_entity_id":"sensor."+PREFIX+"_latest_version",
-            "state_topic":ROOT+"/latest_version","entity_category":"diagnostic",
-        },
-        "update_available": {
-            "platform":"binary_sensor","name":"Доступна новая версия",
-            "unique_id":PREFIX+"_update_available","default_entity_id":"binary_sensor."+PREFIX+"_update_available",
-            "state_topic":ROOT+"/update_available","payload_on":"ON","payload_off":"OFF",
-            "entity_category":"diagnostic",
-        },
         "refresh_state": sensor("refresh_state","Обновление данных","refresh_state",True),
         "last_refresh": {
             "platform":"sensor","name":"Последнее обновление",
@@ -100,7 +86,6 @@ def configuration(version: str) -> dict:
     }
     for key, name, command, payload in (
         ("refresh","Обновить","refresh","REFRESH"),
-        ("check_updates","Версия","check_updates","CHECK"),
     ):
         components[key] = {"platform":"button","name":name,
             "unique_id":PREFIX+"_"+key,"default_entity_id":"button."+PREFIX+"_"+key,

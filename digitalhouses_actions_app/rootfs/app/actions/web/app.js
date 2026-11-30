@@ -7,19 +7,39 @@ const main=document.querySelector("#main"), notice=document.querySelector("#noti
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 const pickerLocale=DHLibUI.createLocale({product:"digitalhouses_actions_app",haLanguage:document.documentElement.lang,languages:["ru","en"]});
 const pickerTheme=DHLibUI.createTheme({product:"digitalhouses_actions_app"});
-const pickerLanguage=document.querySelector("#picker-language"),pickerThemeSelect=document.querySelector("#picker-theme");
 function pickerText(ru,en){return pickerLocale.language==="ru"?ru:en}
-function renderPickerPreferences(){
-  pickerLanguage.replaceChildren();
-  for(const lang of pickerLocale.languages){const o=el("option",lang.id.toUpperCase());o.value=lang.id;o.title=lang.label;pickerLanguage.append(o)}
-  pickerLanguage.value=pickerLocale.language;pickerLanguage.setAttribute("aria-label",pickerLocale.t("language"));
-  pickerThemeSelect.replaceChildren();
-  for(const [mode,key] of [["auto","system"],["light","light"],["dark","dark"]]){const o=el("option",pickerLocale.t(key));o.value=mode;pickerThemeSelect.append(o)}
-  pickerThemeSelect.value=pickerTheme.mode;pickerThemeSelect.setAttribute("aria-label",pickerLocale.t("theme"));
+let workbench=null, shell=null, editorArea=null, explorerArea=null, editorActions=null, breadcrumbs=null, management=null, saving=false, refreshBusy=false;
+const sectionLabels={keys:["Клавиши","Keys"],sensors:["Датчики","Sensors"],schedules:["Расписания","Schedules"],lights:["Светильники","Lights"],parameters:["Настройки","Settings"]};
+const sectionLabel=id=>pickerText(...sectionLabels[id]);
+function draftProtected(){return saving||lightsBusy||parametersBusy||busy}
+function allowDiscard(){
+  return !draftProtected()&&(!(dirty||intervalDraft!==null)||confirm(pickerText("Отменить несохранённые изменения?","Discard unsaved changes?")));
 }
-pickerLanguage.onchange=()=>pickerLocale.setLanguage(pickerLanguage.value);
-pickerThemeSelect.onchange=()=>pickerTheme.setMode(pickerThemeSelect.value);
-pickerLocale.subscribe(renderPickerPreferences);pickerTheme.subscribe(renderPickerPreferences);renderPickerPreferences();
+function clearDraft(){
+  closeAssignmentPicker();editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
+}
+function clearEditorChrome(){
+  editorActions?.destroy();editorActions=null;
+  breadcrumbs?.update([{id:"section",label:()=>sectionLabel(section)}]);
+}
+function editorChrome(title,extra=[]){
+  editorActions?.destroy();
+  breadcrumbs?.update([{id:"section",label:()=>sectionLabel(section)},{id:"object",label:title}]);
+  editorActions=DHLibUI.mountActionBar({target:editorArea.actions,locale:pickerLocale,items:[
+    ...extra,{id:"cancel",label:()=>pickerText("Отменить","Cancel"),onClick:goBack},
+    {id:"save",label:()=>pickerText("Сохранить","Save"),primary:true,disabled:saving,onClick:save}]});
+}
+function updateShell(){
+  if(!model||!shell)return;
+  shell.setVersion(model.version);
+  shell.setStatuses({mqtt:model.mqtt_status==="connected"?"ok":model.mqtt_status==="disconnected"||model.mqtt_status==="failed"?"error":"unknown",
+    ha:model.sensor_runtime_ready?"ok":"unknown",telemetry:model.telemetry_status==="ok"?"ok":model.telemetry_status==="warning"?"warning":model.telemetry_status==="disabled"?"disabled":"unknown"});
+  shell.setRefreshDisabled(refreshBusy||model.refresh_state==="updating");
+  if(management){
+    management.update(model.app_management??{installed_version:model.version,operation:"idle"});
+    management.setTimeZone(model.ha_timezone);
+  }
+}
 let assignmentPicker=null;
 function closeAssignmentPicker(){assignmentPicker?.close();assignmentPicker=null}
 const assignmentDomains=["light","switch","cover","climate","media_player"];
@@ -80,7 +100,7 @@ function knownState(state){return typeof state==="string"&&!["unknown","unavaila
 function targetLabel(id,t){return t?.name&&t.name!==id?id+" - "+t.name:id}
 
 async function api(path,data,raw=false){const r=await fetch("api/"+path,data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:raw?data:JSON.stringify(data)});const v=await r.json();if(!r.ok)throw Error(v.error||"Ошибка");return v}
-async function load(){try{model=await api("state");document.querySelector("#app-version").textContent="v"+model.version;document.querySelector("#summary").textContent=section==="lights"?document.querySelector("#summary").textContent:section==="parameters"?"Параметры":section==="schedules"?"Расписания ("+(model.schedules||[]).length+")":section==="sensors"?"Датчики ("+(model.sensors||[]).length+")":"Клавиши · устройства ("+model.devices.length+") · Сети Z2M ("+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")";notice.classList.toggle("error",!!model.scan.error);scan.disabled=model.scan.state==="updating"||busy;scan.textContent=model.scan.state==="updating"?"Сканирование…":"⟳ Сканировать";if(!editing)renderList();if(!editing&&!busy){if(model.scan.error)notice.textContent=model.scan.error;else if(model.scan.state==="updating")notice.textContent="Сканирование…";else if(model.report){const p=model.report.problems||[];notice.textContent="Последний Scan: "+(model.report.scanned??0)+" устройств · "+p.length+" проблем";notice.title=p.map(x=>x.name+": "+x.reason).join("\n")}}}catch(e){notice.textContent=e.message}}
+async function load(){try{model=await api("state");updateShell();document.querySelector("#summary").textContent=section==="lights"?document.querySelector("#summary").textContent:section==="parameters"?"Параметры":section==="schedules"?"Расписания ("+(model.schedules||[]).length+")":section==="sensors"?"Датчики ("+(model.sensors||[]).length+")":"Клавиши · устройства ("+model.devices.length+") · Сети Z2M ("+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")";notice.classList.toggle("error",!!model.scan.error);scan.disabled=model.scan.state==="updating"||busy;scan.textContent=model.scan.state==="updating"?"Сканирование…":"⟳ Сканировать";if(!editing)renderList();else updateTree();if(!editing&&!busy){if(model.scan.error)notice.textContent=model.scan.error;else if(model.scan.state==="updating")notice.textContent="Сканирование…";else if(model.report){const p=model.report.problems||[];notice.textContent="Последний Scan: "+(model.report.scanned??0)+" устройств · "+p.length+" проблем";notice.title=p.map(x=>x.name+": "+x.reason).join("\n")}}}catch(e){notice.textContent=e.message}}
 const keyNames={main:"Основная",left:"Левая",right:"Правая",center:"Центральная"};
 const modeNames={"":"Не настроена",control_relay:"Физическая",decoupled:"Логическая","decoupled/ON":"Логическая · ON","decoupled/OFF":"Логическая · OFF"};
 const logicalPolicy=p=>["decoupled","decoupled/ON","decoupled/OFF"].includes(p);
@@ -347,17 +367,20 @@ function sensorTree(){
 function closeTree(){
   if(!activeTree)return;
   const old=treeMemory.get(treeSection)||{};
-  treeMemory.set(treeSection,{...old,expandedIds:activeTree.getExpandedIds()});
+  treeMemory.set(treeSection,{...old,...activeTree.getState()});
   activeTree.destroy();activeTree=null;treeSection=null;treeSignature=null;
 }
 function selectTreeNode(id){
   const callback=treeObjects.get(id);
-  if(!callback||editing||dirty)return;
+  if(!callback||!allowDiscard())return;
+  clearDraft();
   treeMemory.set(section,{...treeMemory.get(section),selectedId:id});
-  closeTree();callback();
+  activeTree.update({selectedId:id});
+  callback();
+  workbench?.saveState();
 }
 function updateTree(){
-  if(editing||!model||!["keys","sensors","schedules"].includes(section))return;
+  if(!model||!explorerArea||!["keys","sensors","schedules"].includes(section))return;
   if(activeTree&&treeSection!==section)closeTree();
   treeObjects.clear();
   const nodes=section==="keys"?deviceTree():section==="sensors"?sensorTree():scheduleTree();
@@ -367,16 +390,16 @@ function updateTree(){
   if(!activeTree){
     treeSection=section;treeHost=el("div",undefined,"actions-tree");
     treeHeader=el("div",undefined,"head");treeEmpty=el("p",undefined,"muted");
-    main.replaceChildren(treeHeader,treeHost,treeEmpty);
+    explorerArea.toolbar.replaceChildren(treeHeader);explorerArea.content.replaceChildren(treeHost,treeEmpty);
     treeHeader.append(el("span",header,"muted"));
     if(section==="schedules")treeHeader.append(button(treeText("+ Добавить расписание","+ Add schedule"),()=>{
       const id="schedule."+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
-      closeTree();openSchedule({entity_id:id,name:"",enabled:false,trigger:{kind:"time",time:"08:00"},assignments:[]},true);
+      if(!allowDiscard())return;clearDraft();activeTree.update({selectedId:null});openSchedule({entity_id:id,name:"",enabled:false,trigger:{kind:"time",time:"08:00"},assignments:[]},true);
     }));
     const expandedIds=[];
     const walk=items=>{for(const item of items)if(item.children?.length){expandedIds.push(item.id);walk(item.children)}};
     walk(nodes);
-    activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,onSelect:selectTreeNode,renderIcon:treeIcon});
+    activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon});
   }
   treeHeader.firstChild.textContent=header;
   if(section==="schedules")treeHeader.lastChild.textContent=treeText("+ Добавить расписание","+ Add schedule");
@@ -391,10 +414,11 @@ function renderList(){
   if(section==="lights"){closeTree();if(!dirty&&!lightsBusy){lightsDraft=null;renderLights()}return}
   if(section==="parameters"){closeTree();if(!parametersBusy&&intervalDraft===null&&!main.contains(document.activeElement))renderParameters();else if(!main.querySelector(".adaptive-interval-row"))renderParameters();return}
   updateTree();
+  if(!editing){clearEditorChrome();if(!main.querySelector(".editor-placeholder"))main.replaceChildren(el("p",pickerText("Выберите объект в проводнике","Select an object in Explorer"),"muted editor-placeholder"));}
 }
 
-function open(d,expand){closeTree();editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;renderEdit(expand)}
-function goBack(){if(dirty&&!confirm("Отменить несохранённые изменения?"))return;closeAssignmentPicker();editing=null;draft=null;dirty=false;renderList();load()}
+function open(d,expand){editing=d;draft=structuredClone(d);draft.disabled_actions??=[];draft.revision=model.revision;dirty=false;renderEdit(expand)}
+function goBack(){if(!allowDiscard())return;clearDraft();clearEditorChrome();renderList();load()}
 function update(){dirty=true}
 function addParam(parent,t,a,key,label,min,max,step){const wrap=el("label"),check=el("input");check.type="checkbox";check.checked=Object.hasOwn(a.data,key);const input=el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.value=a.data[key]??min;input.disabled=!check.checked;check.onchange=()=>{if(check.checked)a.data[key]=Number(input.value);else delete a.data[key];input.disabled=!check.checked;update();if(key==="color_temp_kelvin")renderEdit()};input.onchange=()=>{a.data[key]=Number(input.value);update()};wrap.append(check,document.createTextNode(label),input);parent.append(wrap)}
 const testRequests=new Map(),testErrors=new Map();
@@ -713,7 +737,7 @@ function orderedActions(d){
   return [...new Set([...possible.filter(a=>actionAllowed(d,a)),...Object.keys(d.bindings||{})])].sort((a,b)=>compareActions(a,b,d));
 }
 
-function renderEdit(expand){if(editing?.schedule){renderScheduleEdit();return}if(editing?.sensor){renderSensorEdit();return}main.replaceChildren();const h=el("div",undefined,"head");h.append(button("← Клавиши",goBack),el("h2",deviceTitle(draft)+" · "+draft.room),button("Сохранить",save,"save"));main.append(h);const enabled=el("input");enabled.type="checkbox";enabled.checked=draft.enabled;enabled.onchange=()=>{draft.enabled=enabled.checked;update()};const l=el("label");l.append(enabled,document.createTextNode("Включено"));const controls=el("div",undefined,"editor-controls");controls.append(l);main.append(controls);
+function renderEdit(expand){if(editing?.schedule){renderScheduleEdit();return}if(editing?.sensor){renderSensorEdit();return}main.replaceChildren();editorChrome(deviceTitle(draft));main.append(el("h2",deviceTitle(draft)+" · "+draft.room));const enabled=el("input");enabled.type="checkbox";enabled.checked=draft.enabled;enabled.onchange=()=>{draft.enabled=enabled.checked;update()};const l=el("label");l.append(enabled,document.createTextNode("Включено"));const controls=el("div",undefined,"editor-controls");controls.append(l);main.append(controls);
 if(Object.keys(draft.key_modes||{}).length)main.append(modeControls());
 let group=null;const ordered=orderedActions(draft);for(const action of ordered){const next=actionGroup(action,draft);if(next!==group){main.append(el("h2",next==="Нажатия"?next:"Клавиша "+next));group=next;}if(physicalAction(draft,action)){
   const row=el("div",undefined,"assigned");
@@ -737,7 +761,7 @@ const allowed=actionAllowed(draft,action),detail=el("details",undefined,"action"
       }});
   }));
 }main.append(detail)}}
-async function save(){try{
+async function save(){if(saving)return;saving=true;editorActions?.setDisabled("save",true);try{
   const invalid=main.querySelector(".duration-control input:invalid")||main.querySelector(".params select:invalid");
   if(invalid){invalid.reportValidity();return}
   if(editing?.schedule){
@@ -754,25 +778,50 @@ async function save(){try{
   for(const [key,policy] of Object.entries(draft.keep_mode||{}))
     if(policy==="decoupled"&&editing.keep_mode?.[key]!=="decoupled")
       throw Error("Выберите, удерживать ON или OFF: "+(keyNames[key]||key));
-  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});dirty=false;editing=null;notice.textContent="Сохранено";await load()}catch(e){notice.textContent=e.message}}
+  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});dirty=false;editing=null;notice.textContent="Сохранено";await load()}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",false)}}
 scan.onclick=async()=>{busy=true;scan.disabled=true;try{await api("scan",{});notice.textContent="Сканирование запущено"}catch(e){notice.textContent=e.message}finally{busy=false;await load()}};
-function selectSection(next){
-  if(lightsBusy)return;
-  if(dirty&&!confirm("Отменить несохранённые изменения?"))return;
-  closeAssignmentPicker();if(section!==next)closeTree();section=next;editing=null;draft=null;dirty=false;lightsDraft=null;lightsError="";intervalDraft=null;
-  lightsFilter.hidden=next!=="lights";
-  document.querySelector("#devices-nav").classList.toggle("active",next==="keys");
-  document.querySelector("#sensors-nav").classList.toggle("active",next==="sensors");
-  document.querySelector("#schedules-nav").classList.toggle("active",next==="schedules");
-  document.querySelector("#lights-nav").classList.toggle("active",next==="lights");
-  document.querySelector("#parameters-nav").classList.toggle("active",next==="parameters");
-  if(model)renderList();load();
+function selectSection(next){return workbench.navigate(next)}
+function mountSection(id,{explorer,editor,state,onDispose}){
+  section=id;explorerArea=explorer;editorArea=editor;
+  if(state.selectedId!==undefined||state.expandedIds!==undefined)treeMemory.set(id,state);
+  lightsFilter.hidden=id!=="lights";
+  main.hidden=false;main.replaceChildren();editor.content.append(main);
+  breadcrumbs=DHLibUI.mountBreadcrumbs({target:editor.breadcrumbs,locale:pickerLocale,
+    items:[{id:"section",label:()=>sectionLabel(id)}],onSelect:goBack});
+  if(id==="parameters"){
+    const target=el("div",undefined,"management-host");
+    editor.content.append(target);
+    management=DHLibUI.mountAppManagement({target,product:"digitalhouses_actions_app",locale:pickerLocale,
+      state:model?.app_management??{installed_version:model?.version,operation:"idle"},timeZone:model?.ha_timezone,
+      onRestart:async()=>{
+        if(dirty||intervalDraft!==null||draftProtected())return false;
+        return api("restart",{confirmed:true});
+      }});
+  }
+  if(model)renderList();else main.append(el("p",pickerText("Загрузка…","Loading…"),"muted"));
+  onDispose(()=>{closeTree();clearEditorChrome();breadcrumbs?.destroy();breadcrumbs=null;management?.destroy();management=null;main.remove();editorArea=explorerArea=null});
+  return {getState:()=>activeTree?.getState()??treeMemory.get(id)??{}};
 }
-document.querySelector("#devices-nav").onclick=()=>selectSection("keys");
-document.querySelector("#sensors-nav").onclick=()=>selectSection("sensors");
-document.querySelector("#schedules-nav").onclick=()=>selectSection("schedules");
-document.querySelector("#lights-nav").onclick=()=>selectSection("lights");
-document.querySelector("#parameters-nav").onclick=()=>selectSection("parameters");
+function initWorkbench(){
+  shell=DHLibUI.mount({target:document.querySelector("#app-header"),title:"DH Actions",locale:pickerLocale,theme:pickerTheme,layout:"workbench",
+    items:[{id:"log",href:"log",labelKey:"log"}],onRefresh:async()=>{
+      if(refreshBusy)return;refreshBusy=true;updateShell();
+      try{await api("refresh",{});await load()}catch(e){notice.textContent=e.message}finally{refreshBusy=false;updateShell()}
+    }});
+  document.querySelector(".dh-lib-ui-language").id="picker-language";
+  document.querySelector(".dh-lib-ui-theme-select").id="picker-theme";
+  document.querySelector(".dh-lib-ui-version").id="app-version";
+  document.querySelector(".dh-lib-ui-nav-log").addEventListener("click",event=>{if(!allowDiscard())event.preventDefault();else clearDraft()});
+  workbench=DHLibUI.mountWorkbench({target:document.querySelector("#workbench-host"),product:"digitalhouses_actions_app",
+    locale:pickerLocale,initialSection:"keys",defaultWidth:380,
+    sections:Object.entries(sectionLabels).map(([id])=>({id,label:()=>sectionLabel(id),iconName:({keys:"keyboard",sensors:"sensor",schedules:"calendar",lights:"light",parameters:"settings"})[id],
+      placement:id==="parameters"?"bottom":"top",explorer:["keys","sensors","schedules"].includes(id),mount:ctx=>mountSection(id,ctx)})),
+    onBeforeNavigate:()=>{if(!allowDiscard())return false;clearDraft();return true}});
+  const navIds=["devices-nav","sensors-nav","schedules-nav","lights-nav","parameters-nav"];
+  document.querySelectorAll(".dh-lib-ui-activity-item").forEach((node,i)=>node.id=navIds[i]);
+  const tools=document.querySelector("#workbench-tools");tools.hidden=false;workbench.summary.append(tools);
+}
+window.addEventListener("beforeunload",event=>{if(dirty||intervalDraft!==null||saving||lightsBusy){event.preventDefault();event.returnValue=""}});
 function triggerLabel(trigger){
   if(trigger.kind==="time")return trigger.time;
   const n=trigger.offset_minutes;
@@ -787,12 +836,10 @@ function openSchedule(schedule,isNew=false){
 }
 function renderScheduleEdit(){
   main.replaceChildren();
-  const h=el("div",undefined,"head");h.append(button("← Расписания",goBack),el("h2","Расписание"),button("Сохранить",save,"save"));
-  if(!editing.isNew)h.append(button("Удалить",async()=>{
-    if(!confirm("Удалить расписание "+editing.name+"?"))return;
-    try{await api("delete-schedule",{revision:draft.revision,entity_id:draft.id});editing=null;draft=null;dirty=false;await load()}catch(e){notice.textContent=e.message}
-  }));
-  main.append(h);
+  editorChrome(draft.name||pickerText("Новое расписание","New schedule"),editing.isNew?[]:[{id:"delete",label:()=>pickerText("Удалить","Delete"),destructive:true,onClick:async()=>{
+    if(draftProtected()||!confirm("Удалить расписание "+editing.name+"?"))return;
+    try{await api("delete-schedule",{revision:draft.revision,entity_id:draft.id});clearDraft();clearEditorChrome();await load()}catch(e){notice.textContent=e.message}
+  }}]);
   const name=el("input");name.type="text";name.maxLength=100;name.value=draft.name;name.placeholder="Например: Шторы утром";
   name.oninput=()=>{draft.name=name.value;update()};
   const nl=el("label","Название");nl.append(name);
@@ -846,8 +893,7 @@ function openSensor(sensor){
 }
 function renderSensorEdit(){
   main.replaceChildren();
-  const h=el("div",undefined,"head");
-  h.append(button("← Датчики",goBack),el("h2",targetLabel(editing.entity_id,editing)),button("Сохранить",save,"save"));main.append(h);
+  editorChrome(targetLabel(editing.entity_id,editing));
   main.append(el("p","Автоматическое включение при обнаружении. Таймер запускается после отсутствия.","muted"));
   const enable=el("input");enable.type="checkbox";enable.checked=draft.enabled;enable.onchange=()=>{draft.enabled=enable.checked;update()};
   const l=el("label");l.append(enable,document.createTextNode("Включено"));main.append(l);
@@ -960,7 +1006,7 @@ function renderAllLog(){
 async function pollLog(){
   if(logBusy)return;logBusy=true;
   try{
-    const data=await api("log?cursor="+cursor+"&generation="+encodeURIComponent(generation||""));
+    const data=await api("action-log?cursor="+cursor+"&generation="+encodeURIComponent(generation||""));
     const changedZone=data.timezone!==logTimezone;
     logTimezone=data.timezone;liveStates=data.states||{};
     if(data.reset){
@@ -1000,7 +1046,7 @@ logButton.onclick=()=>{
 };
 document.querySelector("#export-log").onclick=async()=>{
   try{
-    const doc=await api("log/export"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
+    const doc=await api("action-log/export"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob),a=el("a");
     a.href=url;a.download="dh-actions-log-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
@@ -1040,8 +1086,5 @@ fileInput.onchange=async()=>{
     editing=null;draft=null;dirty=false;await load();notice.textContent="Привязки загружены.";
   }catch(e){notice.textContent=e.message;notice.classList.add("error")}
 };
-pickerLocale.subscribe(()=>{
-  for(const [id,ru,en] of [["devices-nav","Клавиши","Keys"],["sensors-nav","Датчики","Sensors"],["schedules-nav","Расписания","Schedules"]])document.getElementById(id).textContent=pickerText(ru,en);
-  if(!editing)updateTree();
-});
-load();pollLog();setInterval(load,5000);setInterval(pollLog,1000);
+pickerLocale.subscribe(()=>{if(!editing)renderList();else updateTree()});
+initWorkbench();load();pollLog();setInterval(load,5000);setInterval(pollLog,1000);

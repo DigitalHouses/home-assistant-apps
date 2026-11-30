@@ -37,14 +37,15 @@ from .mode_keeper import (capabilities, global_policy, maintained_switch,
 from .configuration import parse_configuration
 from .ha_registry import HARegistryClient
 from .mqtt_ui import (
-    AVAILABILITY, DISCOVERY_TOPIC, ROOT, SCAN_REQUEST, SYNC_TOPIC,
-    AUTO_DAY_NIGHT_STATE, AUTO_DAY_NIGHT_COMMAND,
-    sync_payload, wire_payload,
+    AVAILABILITY, DISCOVERY_TOPIC, ROOT, SCAN_REQUEST,
+    AUTO_DAY_NIGHT_STATE, AUTO_DAY_NIGHT_COMMAND, PRODUCT_ID,
+    sync_announcement, wire_payload,
 )
 from .scan import scan_once
-from .operation_ui import AppCard, ReleaseChecker
+from dh_lib_runtime import Operations, AppLifecycle
+from dh_lib_ha import SupervisorAPI, HATimezone
 from .supervisor import SupervisorOptions
-from .telemetry import ContractDataError, TelemetryClient, TelemetryRunner
+from .telemetry import TelemetryClient, TelemetryRunner
 
 LOG = logging.getLogger(__name__)
 _IEEE = re.compile(r"^0x[0-9a-f]{16}$")
@@ -132,7 +133,7 @@ class Application:
                  registry: HARegistryClient | None = None,
                  last_scan_path: Path = Path("/data/last_scan.json"),
                  version: str | None = None, ha_client: HAClient | None = None,
-                 event_log_path: Path | None = None):
+                 event_log_path: Path | None = None, journal=None, telemetry_authorized=None):
         self.version = version if version is not None else os.environ["APP_VERSION"]
         self.options = options or SupervisorOptions()
         self.registry = registry or HARegistryClient(os.environ.get("SUPERVISOR_TOKEN", ""))
@@ -140,16 +141,15 @@ class Application:
         self.config = parse_configuration(options_snapshot)
         self.globals = global_policy(options_snapshot)
         self.auto_scan_interval = options_snapshot.get("auto_scan_interval", 60)
-        # Staged migration: existing lighting controls continue with the new
-        # HAOS telemetry switch unset/false. No identity or network request
-        # is created without explicit opt-in.
+        # The activation gate is at the App entry point. The runtime keeps
+        # telemetry failure independent of equipment control.
         self.telemetry = None
         self.telemetry_runner = None
-        if options_snapshot.get("telemetry_enabled") is True:
+        if options_snapshot.get("telemetry_enabled") is True and telemetry_authorized is not False:
             try:
-                self.telemetry = TelemetryClient(enabled=True, version=self.version)
+                self.telemetry = TelemetryClient(product=PRODUCT_ID, enabled=True, version=self.version, released=False)
                 self.telemetry_runner = TelemetryRunner(self.telemetry)
-            except (ContractDataError, OSError, ValueError) as exc:
+            except (OSError, ValueError) as exc:
                 # A failed telemetry identity must never interrupt light
                 # control or be silently replaced with a fresh identifier.
                 LOG.error(
@@ -164,6 +164,14 @@ class Application:
         self._ha_client = ha_client
         self._jobs = queue.Queue(maxsize=64)
         self.event_log = EventLog(event_log_path)
+        self.journal = journal
+        self._diagnostic_mqtt = None
+        self._diagnostic_scan = None
+        self.ha_timezone = HATimezone(last_scan_path.with_name("ha_timezone")) if journal is not None else None
+        if self.ha_timezone is not None:
+            zone, fallback = self.ha_timezone.snapshot()
+            if not fallback:
+                self.event_log.set_timezone(zone)
         self._last_action = {"state": "idle", "at": None, "switch": None,
                              "action": None, "target": None, "error": None}
         self._last_action_at = {}
@@ -211,8 +219,10 @@ class Application:
         self._subscribed: set[str] = set()
         self._scan = {"state": "idle", "started_at": None,
                       "finished_at": None, "duration_seconds": None, "error": None}
-        self._card = AppCard(lambda payload: self._publish(ROOT + "/card", payload))
-        self._release = ReleaseChecker(self.version)
+        self._operations = Operations(names=("refresh",))
+        self._operation_guard = threading.Lock()
+        token = os.environ.get("SUPERVISOR_TOKEN")
+        self.lifecycle = AppLifecycle(PRODUCT_ID, self.version, SupervisorAPI(token, timeout=10)) if token else None
         self._refresh_state = {"state":"idle","started_at":None,"finished_at":None,
                                "duration_seconds":None,"error":None}
         if hasattr(mqtt_module, "CallbackAPIVersion"):
@@ -270,7 +280,6 @@ class Application:
         self._publish_details(force=True)
         self._publish(ROOT + "/last_action", dict(self._last_action))
         self._publish_card()
-        self._publish_release()
         self._publish(ROOT + "/refresh_state", self._refresh_state)
         self._publish(ROOT + "/last_refresh", self._last_refresh or "unknown")
 
@@ -319,7 +328,7 @@ class Application:
         self._publish(ROOT + "/last_action", dict(self._last_action))
 
     def _publish_card(self):
-        self._card.publish()
+        self._publish(ROOT + "/card", self._operations.snapshot()["card"])
 
     def _publish_details(self, force=False):
         """Publish device identity/fingerprint problems without relay writes."""
@@ -468,11 +477,31 @@ class Application:
                 if self._publish(ROOT + "/problems",diagnostic):
                     self._last_problems_payload = diagnostic
 
+    def diagnostic(self, level, code, **params):
+        if self.journal is not None:
+            try:
+                self.journal.record(level, code, **params)
+            except Exception:
+                LOG.warning("Actions diagnostic journal unavailable")
+
+    def _mqtt_diagnostic(self, state, rc=None):
+        if state == self._diagnostic_mqtt:
+            return
+        self._diagnostic_mqtt = state
+        if state == "connected":
+            self.diagnostic("success", "mqtt_connected")
+        elif state == "disconnected":
+            self.diagnostic("warning", "mqtt_disconnected")
+        else:
+            self.diagnostic("warning", "mqtt_connect_failed", rc=int(rc))
+
     def _on_connect(self, client, userdata, flags, rc):
         del client, userdata, flags
         if rc != 0:
             LOG.error("MQTT connect failed: %s", rc)
+            self._mqtt_diagnostic("failed", rc)
             return
+        self._mqtt_diagnostic("connected")
         with self._mutex:
             self._subscribed.clear()
             self._networks.clear()
@@ -494,10 +523,10 @@ class Application:
             self.readiness.reset()
             self.schedule_engine.recovery.disconnect()
         for topic in (*_FILTERS, SCAN_REQUEST, AUTO_DAY_NIGHT_COMMAND, ROOT + "/command/refresh",
-                      ROOT + "/command/check_updates", ROOT + "/command/delete_telemetry", "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
+                      "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
             self._subscribe(topic)
         self._publish(AVAILABILITY, "online")
-        self._publish(SYNC_TOPIC, sync_payload(self.version))
+        self._publish(*sync_announcement(self.version))
         self._publish_all()
 
     def _on_disconnect(self, client, userdata, rc):
@@ -505,6 +534,7 @@ class Application:
         del client, userdata
         if rc:
             LOG.warning("MQTT disconnected: %s", rc)
+            self._mqtt_diagnostic("disconnected")
         with self._mutex:
             self._subscribed.clear()
             self._networks.clear()
@@ -557,17 +587,9 @@ class Application:
                     LOG.warning("Day/Night setting rejected: action queue full")
                     self._publish_auto_day_night()
             return
-        if message.topic == ROOT + "/command/delete_telemetry":
-            if (self.telemetry is not None and not message.retain
-                    and bytes(message.payload) == b"DELETE"):
-                threading.Thread(target=self._delete_telemetry, daemon=True,
-                                 name="dh-actions-telemetry-delete").start()
-            return
-        if message.topic in (ROOT + "/command/refresh", ROOT + "/command/check_updates"):
-            operation = "refresh" if message.topic.endswith("/refresh") else "check"
-            expected = b"REFRESH" if operation == "refresh" else b"CHECK"
-            if not message.retain and bytes(message.payload) == expected:
-                self.request_operation(operation)
+        if message.topic == ROOT + "/command/refresh":
+            if not message.retain and bytes(message.payload) == b"REFRESH":
+                self.request_operation("refresh")
             return
         if message.topic == SCAN_REQUEST:
             # No startup scan; no retained command replay.
@@ -1226,6 +1248,8 @@ class Application:
     def _run_actions(self):
         """Dispatch verified Z2M lights via MQTT and HA-native lights via REST."""
         while not self._stop.is_set():
+            if self._operations.tick():
+                self._publish_card()
             try:
                 job = self._jobs.get(timeout=1)
                 base, coordinator, name, action, commands = job[:5]
@@ -1661,6 +1685,8 @@ class Application:
         self._scan = {"state": "updating", "started_at": now,
                       "finished_at": None, "duration_seconds": None, "error": None}
         self._publish(ROOT + "/scan_state", self._scan)
+        error = None
+        report = {}
         try:
             if not snapshots:
                 raise CatalogError("No confirmed Zigbee2MQTT network snapshot available")
@@ -1698,59 +1724,63 @@ class Application:
                           "error": error}
             self._publish(ROOT + "/scan_state", self._scan)
             self._scan_lock.release()
-
-    def _publish_release(self):
-        data = self._release.payload()
-        self._publish(ROOT + "/latest_version", data["latest_version"])
-        self._publish(ROOT + "/update_available",
-                      "unknown" if data["available"] is None else "ON" if data["available"] else "OFF")
-        self._publish(ROOT + "/release_check", data)
+            outcome = ("failed",) if error else ("ok", report.get("scanned", 0), len(report.get("problems", [])))
+            if foreground or outcome != self._diagnostic_scan:
+                self._diagnostic_scan = outcome
+                if error:
+                    self.diagnostic("warning", "scan_failed")
+                else:
+                    self.diagnostic("success", "scan_completed", count=outcome[1], problems=outcome[2])
 
     def request_operation(self, operation):
-        if not self._card.begin(operation):
+        if operation != "refresh":
             return False
-        threading.Thread(target=self._run_operation, args=(operation,), daemon=True).start()
-        return True
+        with self._operation_guard:
+            if self.lifecycle and self.lifecycle.snapshot()["operation"] != "idle":
+                return False
+            if not self._operations.begin(operation):
+                return False
+            self._publish_card()
+            threading.Thread(target=self._run_operation, args=(operation,), daemon=True).start()
+            return True
 
     def _run_operation(self, operation):
         error = None
-        start = time.monotonic()
-        started = _iso_now()
-        if operation == "refresh":
-            self._refresh_state = {"state":"updating","started_at":started,
-                                   "finished_at":None,"duration_seconds":None,"error":None}
-            self._publish(ROOT + "/refresh_state", self._refresh_state)
+        self._refresh_state = self._operations.snapshot()["operations"]["refresh"]
+        self._publish(ROOT + "/refresh_state", self._refresh_state)
         try:
-            if operation == "refresh":
-                self.refresh_targets()
-                with self._mutex:
-                    if not verified_snapshots(self._networks):
-                        raise CatalogError("No verified Z2M inventory")
-            else:
-                if not self._release.begin():
-                    raise CatalogError("Release check already in progress")
-                _, error = self._release.complete()
-                self._publish_release()
-        except Exception as exc:
-            error = str(exc)[:250]
+            self.refresh_targets()
+            with self._mutex:
+                if not verified_snapshots(self._networks):
+                    raise CatalogError("No verified Z2M inventory")
+        except Exception:
+            LOG.exception("Actions refresh failed")
+            error = "Refresh failed"
         finally:
-            duration = round(time.monotonic()-start,3)
-            if operation == "refresh":
-                self._refresh_state = {"state":"error" if error else "idle","started_at":started,
-                                       "finished_at":_iso_now(),"duration_seconds":duration,"error":error}
-                self._publish(ROOT + "/refresh_state",self._refresh_state)
+            with self._operation_guard:
+                self._operations.finish(operation, error=error)
+                self._refresh_state = self._operations.snapshot()["operations"]["refresh"]
+                self._publish(ROOT + "/refresh_state", self._refresh_state)
                 if not error:
                     self._last_refresh = self._refresh_state["finished_at"]
-                    self._publish(ROOT + "/last_refresh",self._last_refresh)
-            self._card.finish(operation,error=error,measured_seconds=duration)
+                    self._publish(ROOT + "/last_refresh", self._last_refresh)
+                self._publish_card()
+            self.diagnostic("warning" if error else "success", "refresh_failed" if error else "refresh_completed")
 
-    def _scheduled_release_check(self):
-        while not self._stop.wait(10):
-            if self._release.begin():
-                self._release.complete()
-                self._publish_release()
-            if self._stop.wait(86400):
-                break
+    def restart_app(self, *, confirmed):
+        if confirmed is not True:
+            raise CatalogError("Explicit restart confirmation required")
+        if self.lifecycle is None:
+            raise CatalogError("Supervisor unavailable")
+        with self._operation_guard:
+            if self._operations.snapshot()["card"]["state"] == "running":
+                raise CatalogError("Refresh is running")
+            if not self._scan_lock.acquire(blocking=False):
+                raise CatalogError("Scan or save is running")
+            try:
+                return self.lifecycle.restart(confirmed=True)
+            finally:
+                self._scan_lock.release()
 
     def refresh_targets(self, refresh_registry=True):
         from .ingress_catalog import target_catalog
@@ -1764,14 +1794,19 @@ class Application:
                 self._temperature_unit = None
         states = self.registry.fetch_states()
         self.event_log.ha_observations(states)
-        if self.event_log.timezone is None and hasattr(self.registry,"fetch_timezone"):
+        zone = None
+        if refresh_registry or self.event_log.timezone is None or self.config.get("schedules"):
             try:
-                self.event_log.set_timezone(self.registry.fetch_timezone())
+                zone = self.registry.fetch_timezone()
             except Exception:
-                pass  # HA unavailable: keep UTC explicitly labelled in UI.
+                pass
+            if self.ha_timezone is not None:
+                effective, fallback = self.ha_timezone.update(zone)
+                if not fallback:
+                    self.event_log.set_timezone(effective)
+            elif isinstance(zone, str):
+                self.event_log.set_timezone(zone)
         if self.config.get("schedules"):
-            try:zone=self.registry.fetch_timezone()
-            except Exception:zone=None
             with self._mutex:
                 engine=self.schedule_engine
                 if zone!=getattr(engine.zone,"key",None) or (zone is not None and not engine.ready):
@@ -1858,19 +1893,6 @@ class Application:
                 LOG.exception("Automatic Actions scan scheduling failed")
                 self._stop.wait(30)
 
-    def _delete_telemetry(self) -> None:
-        if self.telemetry is None:
-            return
-        try:
-            deleted = self.telemetry.delete()
-        except (ContractDataError, OSError, ValueError) as exc:
-            LOG.error("Actions telemetry deletion state error: %s", exc)
-            return
-        if deleted:
-            LOG.info("Actions telemetry installation and history deleted; identity rotated")
-        else:
-            LOG.warning("Actions telemetry deletion failed")
-
     def run(self) -> None:
         host, port = os.environ["MQTT_HOST"], int(os.environ["MQTT_PORT"])
         LOG.info("Starting DigitalHouses Actions App %s: MQTT input, Mode Keeper, verified Z2M and HA control", self.version)
@@ -1885,8 +1907,6 @@ class Application:
         web = start_ingress(self)
         threading.Thread(target=web.serve_forever, daemon=True,
                          name="dh-actions-ingress").start()
-        threading.Thread(target=self._scheduled_release_check, daemon=True,
-                         name="dh-actions-release-check").start()
         threading.Thread(target=self._watch_sensor_states, daemon=True,
                          name="dh-actions-sensor-events").start()
         threading.Thread(target=self._observe_targets, daemon=True,
@@ -1894,8 +1914,7 @@ class Application:
         threading.Thread(target=self._auto_scan, daemon=True,
                          name="dh-actions-auto-scan").start()
         if self.telemetry_runner is None:
-            LOG.info('DigitalHouses telemetry disabled (consent not enabled); '
-                     'legacy lighting runtime remains active during migration')
+            LOG.warning('Telemetry unavailable; equipment runtime remains active')
         else:
             self.telemetry_runner.start()
         try:

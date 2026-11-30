@@ -126,11 +126,12 @@ class LabTests(unittest.TestCase):
             status=200
             def __enter__(self):return self
             def __exit__(self,*a):pass
-            def read(self):return b'{"entity_id":"light.dh_aqara_lab_night_light","state":"off"}'
+            def read(self, size):return b'{"entity_id":"light.dh_aqara_lab_night_light","state":"off"}'
         def urlopen(req,timeout):
             calls.append((req.full_url,req.get_header("Authorization"),req.get_method()))
             return Response()
-        with patch("urllib.request.urlopen",side_effect=urlopen):
+        with patch("dh_lib_ha.api.request.build_opener") as builder:
+            builder.return_value.open = urlopen
             state=HAClient("token").read_lab_state(LAB)
         self.assertEqual(state,"off")
         self.assertEqual(calls,[(

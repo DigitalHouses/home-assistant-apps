@@ -15,7 +15,7 @@ const server=http.createServer((req,res)=>{
     res.setHeader("Content-Type","application/json");
     if(req.method==="POST"){posts.push(pathname);return res.end("{}")}
     if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.3.18",targets,devices,sensors,schedules,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
-    if(pathname==="/api/log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
+    if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
   const file=path.join(web,pathname==="/"?"/index.html":pathname);
@@ -54,6 +54,20 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.$$eval(".actions-tree .target-icon.is-on",x=>x.length),2);
     await page.evaluate(()=>{recent.clear();applyLiveState()});assert.equal(await page.$$eval('[data-highlight="true"]',x=>x.length),0);
     await clickLabel("single_left");await page.waitForSelector("details.action");
+    assert.ok(await page.$(".dh-lib-ui-explorer-content .dh-lib-ui-tree"));
+    assert.ok(await page.$(".dh-lib-ui-editor-content details.action"));
+    assert.equal(await page.$$eval(".dh-lib-ui-action-bar button",xs=>xs.length),2);
+    assert.match(await page.$eval(".dh-lib-ui-editor-context",x=>x.textContent),/Panel/);
+    const separator=".dh-lib-ui-split-separator";
+    const width=Number(await page.$eval(separator,x=>x.getAttribute("aria-valuenow")));
+    await page.focus(separator);await page.keyboard.press("ArrowRight");
+    assert.equal(Number(await page.$eval(separator,x=>x.getAttribute("aria-valuenow"))),width+10);
+    await page.evaluate(()=>{dirty=true;window.confirm=()=>false});
+    await clickLabel("double_left");
+    assert.equal(await page.$eval('[aria-selected="true"] .dh-lib-ui-tree-label',x=>x.textContent),"single_left");
+    assert.equal(await page.evaluate(()=>dirty),true);
+    await page.evaluate(()=>{dirty=false;window.confirm=()=>true});
+
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("details.action summary")].map(x=>x.textContent.split(" · ")[0])),["single_left","double_left","tripple_left","quadruple_left","5_click_left","6_click_left","hold_left","single_right"]);
     await page.evaluate(()=>{dirty=true;window.confirm=()=>false});
     await page.click("#sensors-nav");assert.equal(await page.evaluate(()=>section),"keys");
@@ -75,6 +89,16 @@ const server=http.createServer((req,res)=>{
     await page.click("#devices-nav");await page.waitForSelector(row);
     assert.equal(await page.$eval('[aria-selected="true"] .dh-lib-ui-tree-label',x=>x.textContent),"single_left");
     assert.equal(await page.evaluate(()=>JSON.stringify(model.devices[0].bindings)),JSON.stringify(devices[0].bindings));
+    await page.setViewport({width:1200,height:800});
+    await page.click("#parameters-nav");
+    assert.ok(await page.$(".dh-lib-ui-app-management"));
+    assert.equal(await page.$$eval(".dh-lib-ui-app-management-actions button",xs=>xs.length),1);
+    assert.equal(await page.$(".dh-lib-ui-explorer"),null);
+    await page.click("#devices-nav");
+    assert.equal(Number(await page.$eval(".dh-lib-ui-split-separator",x=>x.getAttribute("aria-valuenow"))),width+10);
+    await page.reload();await page.waitForSelector(row);
+    assert.equal(await page.$eval('[aria-selected="true"] .dh-lib-ui-tree-label',x=>x.textContent),"single_left");
+    assert.equal(Number(await page.$eval(".dh-lib-ui-split-separator",x=>x.getAttribute("aria-valuenow"))),width+10);
     assert.deepEqual(posts,[]);assert.deepEqual(errors,[]);
     console.log("PASS: Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes");
   }finally{await browser.close();server.close()}

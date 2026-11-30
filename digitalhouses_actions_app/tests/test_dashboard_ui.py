@@ -89,7 +89,7 @@ class DashboardTests(unittest.TestCase):
         text = (ROOT / "dh_actions_app_dashboard_ru.yaml").read_text()
         self.assertNotIn("tojson", text)
         self.assertIn("button.dh_actions_app_refresh", text)
-        self.assertIn("button.dh_actions_app_check_updates", text)
+        self.assertNotIn("button.dh_actions_app_check_updates", text)
         self.assertNotIn("light.toggle", text)
         for entity in (
             "sensor.dh_actions_app_card",
