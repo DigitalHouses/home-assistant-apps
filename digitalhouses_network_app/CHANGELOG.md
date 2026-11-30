@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.36
+
+- Use the available Ingress width on Devices, Sources and Event log; Settings and Help retain readable widths.
+- Expand the Devices table to fill available space while preserving column resizing and horizontal scrolling on narrow displays.
+- Rename the not-observed status and filter to Offline in the UI with an evidence caveat; Unknown remains separate. No changes to discovery, SQLite, Presence, telemetry or MQTT contracts.
+
 ## 0.1.35
 
 - Streamline Devices: prioritize editable custom names above discovered names using the existing note field; remove the separate Note column without changing stored data.

@@ -24,14 +24,14 @@ h1{font-size:20px;margin:0 0 3px}h2{font-size:18px;margin:18px 0}
 .devices-tools #filterarea{flex:0 1 380px;min-width:160px}
 .devices-tools #search{width:100%;min-width:0}
 .devices-tools+.grid-scroll{margin-top:0}
-small,.muted{color:#aebed1} main{padding:14px 22px 22px;max-width:1250px;margin:auto}
+small,.muted{color:#aebed1} main{padding:14px 22px 22px;width:100%;margin:auto}main[data-page="settings"],main[data-page="help"]{max-width:1250px}
 nav{display:flex;gap:10px;margin:20px 0;flex-wrap:wrap}.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 20px}.export{background:#176761;border-color:#3aa99d}a.export{display:inline-block;color:#f1f7fb;text-decoration:none;padding:9px 13px;border:1px solid #3aa99d;border-radius:8px;cursor:pointer}a.export:hover{filter:brightness(1.16)}#diagnostic-json-preview[hidden]{display:none}#diagnostic-json-preview textarea{width:100%;max-width:100%;height:300px;box-sizing:border-box;font:12px/1.5 monospace;resize:vertical;background:#0d1e31;color:#eef7fb;border:1px solid #536e83;border-radius:7px;padding:10px}.source-tag{display:inline-block;margin:3px 4px 3px 0}button{cursor:pointer;padding:9px 13px;background:#284059;color:#f1f7fb;border:1px solid #536e83;border-radius:8px}
 button.active{background:#137b78;border-color:#26b6a5}button:hover{filter:brightness(1.16)}
 .notice{padding:12px 16px;border:1px solid #76673b;background:#34301f;border-radius:9px}
 .stats{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.stat{background:#223349;border-radius:8px;padding:12px 18px;min-width:155px}
 .stat strong{display:block;font-size:24px}.stat span{font-size:12px;color:#b9c5d3}
 table{width:100%;border-collapse:collapse;margin:12px 0}
-.devices-table{table-layout:fixed;width:1160px;min-width:0}
+.devices-table{table-layout:fixed;width:1160px;min-width:100%}
 .devices-table th{position:relative;padding-right:13px}
 .devices-table .col-resizer{position:absolute;right:0;top:0;bottom:0;width:10px;cursor:col-resize;touch-action:none;z-index:1}
 .devices-table .col-resizer::after{content:"";position:absolute;left:4px;top:25%;bottom:25%;width:2px;background:#60788b;border-radius:2px}
@@ -211,6 +211,7 @@ const messages={
  "edit_custom_name":["Изменить пользовательское имя", "Edit custom name"],
  "custom_name_for":["Пользовательское имя для ", "Custom name for "],
  "custom_name_search":["Поиск по имени, MAC, IP…", "Search by name, MAC or IP…"],
+ "offline_evidence":["Сейчас устройство не наблюдается доступными источниками. Это не подтверждает, что оно выключено.", "Currently not observed by available network sources. This does not prove the device is powered off."],
  "filter_all":["Все", "All"],
  "filter_new":["Новые", "New"],
  "filter_tracked":["Под наблюдением", "Tracked"],
@@ -396,7 +397,7 @@ const messages={
 const statuses={
  "ready":["Готова", "Ready"],
  "online":["В сети", "Online"],
- "not_observed":["Не обнаружено", "Not observed"],
+ "not_observed":["Не в сети", "Offline"],
  "unknown":["Неизвестно", "Unknown"],
  "ok":["Работает", "Working"],
  "empty":["Нет наблюдений", "No observations"],
@@ -530,8 +531,10 @@ function enableColumnResize(){
    event.preventDefault();
    event.stopPropagation();
    const origin=event.clientX,initial=columnWidths[key],pointer=event.pointerId;
+   const table=body.querySelector('.devices-table');
+   const expansion=Math.max(1,(table?.getBoundingClientRect().width||columnTotalWidth())/columnTotalWidth());
    document.body.classList.add('table-resizing');
-   const move=e=>{if(e.pointerId===pointer)updateColumnWidth(key,initial+e.clientX-origin,false)};
+   const move=e=>{if(e.pointerId===pointer)updateColumnWidth(key,initial+(e.clientX-origin)/expansion,false)};
    const end=e=>{
     if(e.pointerId!==pointer)return;
     window.removeEventListener('pointermove',move);
@@ -611,7 +614,7 @@ function formatTime(t, fallback){
   :tr(fallback);
 }
 function onlineTooltip(d){
- return tr('last_positive_online_observation')+exactTime(d.last_seen)+
+ return (d.presence==='not_observed'?tr('offline_evidence')+'\n':'')+tr('last_positive_online_observation')+exactTime(d.last_seen)+
   tr('source_arp_and_or_home')+
   tr('this_is_the_time_of');
 }
@@ -737,7 +740,7 @@ function renderDeviceFilters(){
  el.hidden=false;
  const now=Date.now();
  const items=[['all',tr('filter_all')],['online',statusTitle('online')],['not_observed',statusTitle('not_observed')],['unknown',statusTitle('unknown')],['new',tr('filter_new')],['tracked',tr('filter_tracked')],['unnamed',tr('filter_unnamed')]];
- el.innerHTML=items.map(([key,label])=>'<button type="button" data-filter="'+key+'" class="'+(deviceFilter===key?'active':'')+'" aria-pressed="'+(deviceFilter===key)+'"'+(key==='new'?' title="'+esc(tr('first_discovered_in_the_last'))+'"':'')+'>'+esc(label)+' · '+devices.filter(d=>deviceMatchesFilter(d,key,now)).length+'</button>').join('');
+ el.innerHTML=items.map(([key,label])=>'<button type="button" data-filter="'+key+'" class="'+(deviceFilter===key?'active':'')+'" aria-pressed="'+(deviceFilter===key)+'"'+(key==='new'?' title="'+esc(tr('first_discovered_in_the_last'))+'"':key==='not_observed'?' title="'+esc(tr('offline_evidence'))+'"':'')+'>'+esc(label)+' · '+devices.filter(d=>deviceMatchesFilter(d,key,now)).length+'</button>').join('');
  el.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{deviceFilter=b.dataset.filter;renderTable()}));
 }
 function sortedDeviceRows(){
@@ -1042,6 +1045,7 @@ function showEventLog(){
 }
 async function load(){
  try{
+  document.querySelector?.('main')?.setAttribute('data-page',page);
   settingsOverview.hidden=page!=='settings';
   const status=await read('status');appStatus=status;health.textContent='SQLite: '+statusTitle(status.database);
   document.getElementById('app-version').textContent=status.version?'v'+status.version:tr('version_unavailable');

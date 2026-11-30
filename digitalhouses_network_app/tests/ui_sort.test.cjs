@@ -318,3 +318,14 @@ test('known errors, status, dates and destructive reset text translate while RES
 });
 
 }
+
+test('Offline maps only to not_observed and retains evidence caveat in both languages',()=>{
+ vm.runInContext("language='en'",ctx);
+ assert.equal(vm.runInContext("statusTitle('not_observed')",ctx),'Offline');
+ assert.equal(vm.runInContext("statusTitle('unknown')",ctx),'Unknown');
+ assert.equal(vm.runInContext("deviceMatchesFilter({presence:'unknown'},'not_observed')",ctx),false);
+ assert.equal(vm.runInContext("deviceMatchesFilter({presence:'not_observed'},'not_observed')",ctx),true);
+ assert.match(vm.runInContext("onlineTooltip({presence:'not_observed',last_seen:''})",ctx),/does not prove the device is powered off/);
+ vm.runInContext("language='ru'",ctx);
+ assert.equal(vm.runInContext("statusTitle('not_observed')",ctx),'Не в сети');
+});
