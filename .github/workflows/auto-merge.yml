@@ -12,14 +12,15 @@ concurrency:
   queue: max
 
 permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  packages: write
+  contents: read
 
 jobs:
   integrate:
     name: Merge or reconcile validated main
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       (github.event.workflow_run.event == 'pull_request' ||
@@ -31,6 +32,7 @@ jobs:
       merged: ${{ steps.merge.outputs.merged }}
       merge_sha: ${{ steps.merge.outputs.merge_sha }}
       candidates: ${{ steps.candidates.outputs.candidates }}
+      has_candidates: ${{ steps.candidates.outputs.has_candidates }}
       matrix: ${{ steps.candidates.outputs.matrix }}
       has_apps: ${{ steps.candidates.outputs.has_apps }}
 
@@ -199,14 +201,17 @@ jobs:
             --head "$MERGE_SHA" \
             --include-pending-existing \
             --validate \
-            --json-output release-candidates.json
+            --json-output release-candidates.json \
+            --github-output "$GITHUB_OUTPUT"
 
           cat release-candidates.json
-          echo "candidates=$(jq -c . release-candidates.json)" >> "$GITHUB_OUTPUT"
           python scripts/release_build_matrix.py release-candidates.json >> "$GITHUB_OUTPUT"
 
   build-native:
     name: Build ${{ matrix.product }} / ${{ matrix.arch }}
+    permissions:
+      contents: read
+      packages: write
     needs: integrate
     if: needs.integrate.outputs.merged == 'true' && needs.integrate.outputs.has_apps == 'true'
     strategy:
@@ -300,11 +305,16 @@ jobs:
 
   publish:
     name: Publish verified product releases
+    permissions:
+      actions: read
+      contents: read
+      packages: write
     needs: [integrate, build-native]
     if: >-
       always() && !cancelled() &&
       needs.integrate.result == 'success' &&
       needs.integrate.outputs.merged == 'true' &&
+      needs.integrate.outputs.has_candidates == 'true' &&
       ((needs.integrate.outputs.has_apps == 'true' && needs.build-native.result == 'success') ||
        (needs.integrate.outputs.has_apps == 'false' && needs.build-native.result == 'skipped'))
     runs-on: ubuntu-latest

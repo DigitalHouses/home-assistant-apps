@@ -2,6 +2,12 @@
 
 This directory separates ecosystem-wide standards from product-specific engineering records.
 
+## Engineering philosophy
+
+**Occam's Razor · Native First · Minimal Sufficient Architecture.**
+
+Prefer the simplest design that preserves the required behavior, reliability, security and reproducibility. Remove redundant checks, processes, dependencies and abstractions; use native platform capabilities before introducing custom infrastructure. Keep tests with the product, check only affected components where the scope is known, and build a verified release artifact once. Do not weaken contracts to make CI faster. See the [Repository Governance](standards/REPOSITORY_GOVERNANCE.md) and [Release Policy](standards/RELEASE_POLICY.md) for normative requirements.
+
 ## Shared standards
 
 - [DigitalHouses Application Standard](standards/DIGITALHOUSES_APP_STANDARD.md) — common contract for DigitalHouses Home Assistant Apps and Linux agents.
