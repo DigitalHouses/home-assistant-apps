@@ -34,11 +34,14 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
       if(hold)await hold;
       if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("scope")==="all"?20:10),protocol_v2:parsed.searchParams.get("scope")==="all"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("scope")==="all"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,active_7d:0,new_7d:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,active_7d:count-3,new_7d:2,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
+      else if(p==="/api/products")data=[{product:"digitalhouses_pve_agent",name:"PVE",observed_installations:count,active_24h:count-2,active_7d:count,active_30d:count,new_7d:3}];
+      else if(p==="/api/history")data=[{day:"2026-11-28",active_installations:count,heartbeats:17}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
     }
     if(parsed.searchParams.get("scope")==="my"){
       if(p==="/api/summary")data={...data,observed_installations:1,active_24h:1,active_7d:1,active_30d:1,protocol_v1:0,protocol_v2:1,heartbeats:7,heartbeats_today:2};
+      if(p==="/api/products")data=[{product:"digitalhouses_system_globals_app",name:"System Globals",observed_installations:1,active_24h:1,active_7d:1,active_30d:1,new_7d:0}];
       if(p==="/api/versions")data=[{product:"own",name:"System Globals",version:"0.1.24",observed_installations:1,active_7d:1}];
       if(p==="/api/countries")data=[{country:"KZ",observed_installations:1,products:[{product:"own",name:"System Globals",observed_installations:1,active_7d:1}]}];
       if(p==="/api/installation-history")data=[{day:"2026-11-28",total_installations:1,active_installations:1}];
@@ -67,6 +70,23 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-donut-total").textContent,50);
   assert.equal(get("product-legend").children[0].children[1].textContent,"PVE");
   assert.equal(get("geo-country-count").textContent,2);
+  assert.equal(get("product-new").textContent,3);
+  assert.equal(get("product-total").textContent,50);
+  assert.equal(get("product-total-24").textContent,48);
+  assert.equal(get("version-known").textContent,50);
+  assert.match(get("tech-history").rows[0],/2026-11-28: 17 heartbeats/);
+  assert.equal(get("tech-donut-total").textContent,50);
+  get("product-apps").events.click();
+  assert.equal(get("product-total").textContent,0);
+  get("product-agents").events.click();
+  assert.equal(get("product-total").textContent,50);
+  get("product-all").events.click();
+  get("tab-tech").events.click();
+  assert.equal(get("view-tech").hidden,false);
+  assert.equal(get("view-products").hidden,true);
+  get("tab-products").events.click();
+  assert.equal(get("view-tech").hidden,true);
+
   const countryButton=get("countries").children[0].children[0].children[0];
   assert.equal(countryButton.children[1].children[0].src,"/assets/flags/kz.svg");
   assert.equal(countryButton.children[2].textContent,"Kazakhstan");
@@ -126,7 +146,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await intervals[1]();await flush();
   assert.equal(get("known").textContent,52);
   assert.equal(get("product-donut-total").textContent,52);
-  assert.equal(get("donut-total").textContent,52);
+  assert.equal(get("geo-region-total").textContent,52);
   assert.equal(get("distribution-column").textContent,"Country");
   assert.equal(get("distribution-column").className,"distribution-country");
   assert.match(get("versions").rows[1], /class="distribution-country">Kazakhstan<\/td><td>49<\/td><td>49/);
@@ -172,17 +192,17 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("status-text").textContent,"Online");
   assert.equal(get("status-dot").className,"dot ok");
   hold=null;releaseScope();await scopeRequest;await flush();
-  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["all","all","all","all"]);
+  assert.deepEqual(scopedCalls.slice(-6).map(([,scope])=>scope),Array(6).fill("all"));
   assert.equal(get("scope-all").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"20");
   assert.equal(get("heartbeats-today").textContent,15);
   await get("scope-clients").events.click();await flush();
-  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["client","client","client","client"]);
+  assert.deepEqual(scopedCalls.slice(-6).map(([,scope])=>scope),Array(6).fill("client"));
   assert.equal(get("scope-clients").attrs["aria-pressed"],"true");
   assert.equal(get("protocol-v2-count").textContent,"10");
   assert.equal(get("heartbeats-today").textContent,12);
   await get("scope-my").events.click();await flush();
-  assert.deepEqual(scopedCalls.slice(-4).map(([,scope])=>scope),["my","my","my","my"]);
+  assert.deepEqual(scopedCalls.slice(-6).map(([,scope])=>scope),Array(6).fill("my"));
   assert.equal(get("scope-my").attrs["aria-pressed"],"true");
   assert.equal(get("scope-clients").attrs["aria-pressed"],"false");
   assert.equal(get("known").textContent,1);
@@ -190,7 +210,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("heartbeats-today").textContent,2);
   assert.equal(get("protocol-v2-percent").textContent,"v2 (100%)");
   assert.equal(get("product-donut-total").textContent,1);
-  assert.equal(get("donut-total").textContent,1);
+  assert.equal(get("geo-region-total").textContent,1);
   assert.match(get("versions").rows[0],/System Globals/);
   assert.match(get("chart").children[0].title,/Known: 1/);
   await intervals[0]();await flush();
