@@ -26,9 +26,11 @@ Special thanks to Alex Kvazis for the inspiration and his years of contribution 
 
 ## Home Assistant overview
 
-![DigitalHouses PVE Agent — Home Assistant dashboard](images/digitalhouses_pve_agent_dashboard_ru.png)
+[![DigitalHouses PVE Agent — English Proxmox monitoring dashboard](images/pve_dashboard_en.webp)](images/pve_dashboard_en.webp)
 
-*Existing dashboard screenshot; some newer sections are illustrated below with text examples. Current canonical Views are [Proxmox](dashboards/ru/10_pve_proxmox.yaml) and [Electricity](dashboards/ru/11_pve_ups.yaml), in Russian.*
+*Proxmox monitoring in Home Assistant: hardware inventory, VM/LXC topology, disk health, backup coverage, CPU breakdown and diagnostic history. Actual dashboard capture from agent 0.5.108; private labels anonymized and a short CPU history gap visually bridged for presentation. The bridged segment is illustrative, not recorded telemetry.*
+
+[Proxmox View (EN)](https://github.com/DigitalHouses/home-assistant-apps/blob/e4abd0d6df57440871ae91df72a02117968e0507/digitalhouses_pve_agent/dashboards/en/10_pve_proxmox.yaml) · [Proxmox View (RU)](dashboards/ru/10_pve_proxmox.yaml)
 
 | What you can see | What the agent does |
 | --- | --- |
@@ -170,6 +172,12 @@ Illustrative example. Successful jobs are collapsed; failed/running/unknown jobs
 A second major capability of the same PVE Agent is **integrated UPS monitoring and safe server shutdown**. The agent connects to NUT (USB or network/SNMP), observes the electrical supply and battery, and calculates how much time the currently running Proxmox guests and host need to shut down. Monitoring and local protection do not require Home Assistant or MQTT to be available, provided the agent and NUT are running and correctly commissioned.
 
 The [Electricity View](dashboards/ru/11_pve_ups.yaml) brings together the current UPS state, voltage/load/runtime graphs, monthly power events, battery-test history, shutdown budget and sequence, actual shutdown history and the active trigger policy.
+
+[![DigitalHouses PVE Agent — English UPS dashboard](images/ups_dashboard_en.webp)](images/ups_dashboard_en.webp)
+
+*UPS monitoring in Home Assistant: electrical measurements, monthly outages, guest shutdown sequence and history, battery tests, shutdown readiness and the three shutdown conditions. Actual dashboard capture with private guest names anonymized.*
+
+[UPS View (EN)](https://github.com/DigitalHouses/home-assistant-apps/blob/e4abd0d6df57440871ae91df72a02117968e0507/digitalhouses_pve_agent/dashboards/en/11_pve_ups.yaml) · [UPS View (RU)](dashboards/ru/11_pve_ups.yaml)
 
 ### Three independent shutdown paths
 
