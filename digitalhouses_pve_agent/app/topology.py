@@ -22,6 +22,7 @@ from .collectors.guests import (
     parse_udev_properties,
     usb_display_name,
 )
+from .passthrough_files import read_file_passthrough_inventory
 from .pci_native import parse_native_pci_inventory, parse_native_usb_inventory
 from .pve_cache import read_pve_rrd, read_pve_vmlist
 
@@ -125,6 +126,8 @@ class TopologyManager:
         pve_root: Path = Path("/etc/pve"),
         usb_sys_root: Path = Path("/sys/bus/usb/devices"),
         node_name: str | None = None,
+        pci_sys_root: Path = Path("/sys/bus/pci/devices"),
+        file_passthrough_reader: Callable | None = read_file_passthrough_inventory,
     ) -> None:
         self.runner = runner
         self._fixed_dri_to_pci = dict(dri_to_pci) if dri_to_pci is not None else None
@@ -133,6 +136,9 @@ class TopologyManager:
         self.config_reader = config_reader
         self.pve_root = pve_root
         self.usb_sys_root = usb_sys_root
+        self.pci_sys_root = pci_sys_root
+        self.file_passthrough_reader = file_passthrough_reader
+        self._passthrough_fallback_reason: str | None = None
         self.node_name = node_name or platform.node()
         self._snapshot: TopologySnapshot | None = None
         self._vm_configs: dict[str, str] = {}
@@ -348,7 +354,8 @@ class TopologyManager:
         """Read native PCI ownership only on topology scan or targeted guest rescan.
 
         A process/parse error preserves the last good topology; per-guest errors
-        preserve only that VM's previous PCI assignments. No regex fallback.
+        preserve only that VM's previous PCI assignments. Unsupported file input
+        uses the existing authoritative helper.
         """
         requested = tuple(sorted(guest_ids if guest_ids is not None else vms))
         current = dict(self._pci_assignments)
@@ -360,10 +367,29 @@ class TopologyManager:
                 self._usb_inventory_errors = {}
             return
         try:
-            raw = self._run(
-                ["perl", str(_NATIVE_PCI_SCRIPT), *requested],
-                timeout=20.0,
-            )
+            raw = None
+            if self.file_passthrough_reader is not None:
+                try:
+                    raw = self.file_passthrough_reader(
+                        {vmid: self._vm_configs[vmid] for vmid in requested},
+                        pve_root=self.pve_root, pci_root=self.pci_sys_root,
+                        usb_root=self.usb_sys_root, node=self.node_name,
+                    )
+                    # Validate both domains before accepting file output.
+                    parse_native_pci_inventory(raw, set(requested), self._pci_catalog)
+                    parse_native_usb_inventory(raw, set(requested))
+                    self._passthrough_fallback_reason = None
+                except (OSError, ValueError, KeyError, UnicodeError) as exc:
+                    reason = f"{type(exc).__name__}: {exc}"
+                    if reason != self._passthrough_fallback_reason:
+                        _LOG.info("Files First passthrough unavailable; native helper fallback: %s", reason)
+                        self._passthrough_fallback_reason = reason
+                    raw = None
+            if raw is None:
+                raw = self._run(
+                    ["perl", str(_NATIVE_PCI_SCRIPT), *requested],
+                    timeout=20.0,
+                )
             native, errors = parse_native_pci_inventory(
                 raw, set(requested), self._pci_catalog,
             )

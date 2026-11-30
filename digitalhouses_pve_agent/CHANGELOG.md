@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.7
+
+- Files First PCI/USB passthrough inventory for supported current VM configuration, direct selectors and validated simple node-local mappings using sysfs.
+- Preserve the existing native Proxmox Perl helper for unsupported, incomplete or inconsistent file input, including mediated devices and complex mappings. Existing schema, errors, ownership resolution and last-good topology semantics are retained.
+- No new polling, dependencies, MQTT entities or changes to QGA, NUT, backup logic or critical UPS checks.
+
 ## 0.6.6
 
 - Use complete, fresh local PVE runtime inventory for passive UPS setup preflight; retain live qm/pct fallback and independent authoritative preflight for CLI and root activation.

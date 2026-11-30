@@ -52,6 +52,14 @@ Temperature-only SMART commands retain `-A -j -n standby` and are grouped in bou
 
 HOME point measurements, whole service cgroup CPU as a percentage of one logical CPU: 0.6.1 14.2%, 0.6.4 9.8% over 784 seconds, 0.6.5 3.89% over 484 seconds. Different short observation windows including startup: preliminary, not a controlled benchmark. 0.6.6 post-release measurement is pending.
 
+## 0.6.7: Files First PCI/USB passthrough inventory
+
+Inspected the installed PVE 8.4.21 and 9.2.28 QemuServer PCI/USB parsers; both resolve direct selectors and node-local resource mappings, then validate hardware through PVE::SysFSTools. Read current VM configuration (not snapshot/PENDING entries), PCI vendor/device/class and single-path mapping subsystem/IOMMU/mediated-device facts from sysfs, plus USB port and VID/PID selectors and simple validated node-local mappings. Preserve the exact existing schema-1 output and downstream ownership/ambiguity resolution.
+
+This is a conservative subset, not a reimplementation of the full PVE configuration grammar. Unknown/escaped options, mediated devices, complex mapping paths, multiple local alternatives, unreadable/changed hardware or inconsistent input fall back to the existing bundled native Perl helper for the requested batch; errors and last-good topology are handled by the existing path. No new polling or command execution on successful file reads. lspci catalog names and udev properties remain unchanged; QGA, UPS, backup and MQTT contracts are unchanged.
+
+Read-only candidate comparison on HOME: all eight VM configs, two PCI and one USB assignment; exact normalized schema-1 parity, file-reader process CPU 0.001102 s. GMKtec: both VM configs, no PCI/USB assignments; exact parity, file-reader process CPU 0.000227 s. These are point measurements, not a comparative CPU benchmark. No real PVE 9 passthrough or physical resource mapping acceptance yet; regression tests exercise direct multifunction slots, current/pending sections, valid/invalid mappings and fallback.
+
 ## Follow-up
 
-Measure the whole service cgroup after upgrade using equal observation windows. Stop speculative optimization while the preliminary target is met. Shared RRD snapshots, native pool/legacy cron parsing, USB and MQTT micro-optimizations remain deferred until profiling demonstrates a material benefit. Do not relax UPS protection checks to improve the CPU graph.
+Measure the whole service cgroup after upgrade using equal observation windows. Stop speculative optimization while the preliminary target is met. The approved Files First follow-up includes native pool/legacy cron and passive guest-state fallback review. Shared RRD snapshots and other unrelated micro-optimizations remain deferred. Preserve live safety preflight and authoritative fallbacks. Do not relax UPS protection checks to improve the CPU graph.

@@ -154,7 +154,7 @@ The installed `/root/dh-pve-agent.txt` guide is mode `0600` and can be regenerat
 
 The canonical product and runtime identity is **DigitalHouses PVE Agent** / `digitalhouses_pve_agent`: systemd service `digitalhouses_pve_agent.service`, filesystem roots under `/opt/digitalhouses/digitalhouses_pve_agent`, `/etc/digitalhouses_pve_agent` and `/var/lib/digitalhouses_pve_agent`, MQTT base `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`, and Home Assistant entity prefix `dh_pve_agent_*`. Version 0.5.30 performs the corrected one-time controlled migration from the former `dh_pve_app` / `dh_app_pve_*` runtime, including deterministic cleanup of retained data owned by the legacy MQTT instance namespace.
 
-Current source version: `VERSION` is `0.6.6`.
+Current source version: `VERSION` is `0.6.7`.
 Proxmox VE 9.0 RRD key prefixes for node/VM/storage are supported alongside the PVE 8 prefixes (see changelog 0.5.94). A physical PVE 9.2 installation still needs live acceptance testing.
 See [GMKtec K15 and PVE 8/9 acceptance checklist](GMKTEC_K15_PVE8_PVE9.md) for exact DMI/EC read-only handling, regression requirements, and the remaining live-host verification.
 DH Sync 0.6.0 uses the existing instance-qualified retained MQTT `/sync` topic to identify the product and GitHub source only. Dashboard placement, order and access are controlled by DH Sync YAML; see [PVE Agent resources](DH_SYNC_COMPATIBILITY.md) and the [developer standard](../../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
@@ -173,9 +173,9 @@ values before a software FSD attempt, but never changes the NUT primary or
 software shutdown guards. The user can switch it OFF at any time in HA.
 
 
-VM USB passthrough configuration is resolved by the same read-only native Proxmox helper as PCI: `PVE::JSONSchema` and `PVE::QemuServer::USB`, including USB Resource Mapping. USB physical inventory stays sysfs-based; exact USB ports are assigned first, and ambiguous VID:PID matches remain unassigned until they can be identified without guessing. Errors are exposed as `usb_inventory_errors` and previous confirmed mappings are retained. No additional timer or MQTT entity identities.
+VM USB passthrough configuration uses the Files First reader for direct VID/PID, port and simple validated local resource mappings. Unsupported or inconsistent input uses the existing read-only native Proxmox helper: `PVE::JSONSchema` and `PVE::QemuServer::USB`. USB physical inventory stays sysfs-based; exact USB ports are assigned first, and ambiguous VID:PID matches remain unassigned until they can be identified without guessing. Errors are exposed as `usb_inventory_errors` and previous confirmed mappings are retained. No additional timer or MQTT entity identities.
 
-PCI passthrough inventory uses the read-only bundled `bin/pve-pci-inventory` helper, invoking Proxmox's native Perl APIs at STATIC topology refresh / targeted VM rescan only. The helper resolves all functions of a PCI slot and unambiguous PCI Resource Mappings without parsing VM `hostpci` strings in Python. Ambiguous mapping alternatives and Proxmox API failures are logged and retained in the topology payload as `pci_inventory_errors`; previous disk/PCI identities are preserved rather than falsely deleted. PVE 8.4 validated; PVE 9 requires a live smoke test before declaring verified compatibility.
+PCI passthrough inventory uses current VM config and sysfs at STATIC topology refresh / targeted VM rescan only. Supported direct addresses, slot functions and simple local mappings are validated against physical metadata. Unsupported/complex mappings, mediated devices and missing or inconsistent file input use the existing bundled `bin/pve-pci-inventory` native Perl helper for the requested batch. Ambiguity and helper failures preserve prior trustworthy identities and expose `pci_inventory_errors`. Read-only candidate parity: PVE 8.4.21 HOME (two PCI, one USB assignment), PVE 9.2.28 GMKtec (no passthrough); nonempty PVE 9 and hardware mapping acceptance remain pending.
 
 ## Installation / update
 

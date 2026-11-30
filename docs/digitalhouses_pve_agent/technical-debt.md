@@ -220,7 +220,9 @@ Design rules:
 - First increment: eliminate the three routine pvesh requests and task log requests on supported local backup sources. Legacy cron and pools retain read-only API compatibility. See [PVE Cache First](../../digitalhouses_pve_agent/docs/PVE_CACHE_FIRST.md).
 - 0.6.5 audit: real SDN status counter changes without configuration changes caused false static invalidation; ignore kv/sdn only. Replace routine pveversion -v with the installed package record. Keep live QGA, SMART, NUT and safety preflight; measure remaining cost before another change.
 - 0.6.6: passive preflight uses complete fresh local RRD (30 s) with live compatibility fallback. Critical CLI/root apply checks remain live. Batch guest temperature reads up to four disks, preserve per-disk outcomes and avoid repeat on timeout.
-- Defer shared RRD snapshots, native pools/legacy cron and other low-cost micro-optimizations unless measurement justifies them; preliminary 0.6.5 HOME CPU is 3.89% (484 s).
+- 0.6.7: Files First PCI/USB passthrough reader for supported direct selectors and simple validated local mappings; preserve native helper fallback. Read-only schema parity passed on HOME (8 VM configs, 2 PCI/1 USB assignments) and GMKtec (2 VM configs, no assignments). Physical mapping and nonempty PVE 9 acceptance remain pending.
+- Approved next Files First scope: native Backup Pools and Legacy Cron, passive qm/pct fallback review; pveversion already file-first. Preserve critical live UPS preflight. QGA changes outside scope.
+- Defer shared RRD snapshots and unrelated low-cost micro-optimizations unless measurement justifies them; preliminary 0.6.5 HOME CPU is 3.89% (484 s).
 - Acceptance: PVE 8/9 data parity, missing/stale/mixed-version cases, regression/CI and post-release comparison of whole-service CPU. Target mean below 5% of one logical CPU in routine operation, not a hard limit or a promise.
 
 ## Additional candidates — not approved implementation scope
