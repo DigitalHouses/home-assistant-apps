@@ -48,6 +48,27 @@ class ScopeTests(unittest.TestCase):
                          {"network-app", "sync-app", "stats-server"})
         self.assertEqual(select_jobs(["unknown/README.md"]), ALL_JOBS)
 
+    def test_network_ui_only(self):
+        self.assertEqual(select_jobs([
+            "digitalhouses_network_app/cmd/dh-network/ui/index.html",
+            "digitalhouses_network_app/tests/ui_table.test.cjs",
+        ]), {"network-app"})
+
+    def test_network_ui_and_contract(self):
+        for path in ("rootfs/app/telemetry.py", "rootfs/app/mqtt_events.py",
+                     "config.yaml", "cmd/dh-network/main.go", "Dockerfile"):
+            with self.subTest(path=path):
+                self.assertEqual(select_jobs([
+                    "digitalhouses_network_app/cmd/dh-network/ui/index.html",
+                    "digitalhouses_network_app/" + path,
+                ]), {"network-app", "sync-app", "stats-server"})
+
+    def test_network_ui_plus_other_product(self):
+        self.assertEqual(select_jobs([
+            "digitalhouses_network_app/cmd/dh-network/ui/index.html",
+            "digitalhouses_pve_agent/app/main.py",
+        ]), {"network-app", "pve-agent", "sync-app", "stats-server"})
+
     def test_multiple_products(self):
         self.assertEqual(select_jobs(["digitalhouses_plex_agent/VERSION",
                                       "digitalhouses_pbs_agent/VERSION"]),
