@@ -16,7 +16,7 @@ The canonical image repository is `ghcr.io/digitalhouses/digitalhouses_network_a
 
 The primary private IPv4 Ethernet subnet (/24 through /30) is supported; IPv6, VLAN and larger subnets remain out of scope. Source reconciliation, scanner timing, Presence, retention and database schema are unchanged. MQTT remains optional; the DH Sync announcement is retained with QoS 1. Installation statistics remain explicitly opt-in (policy v1, disabled by default). No network inventory is transmitted to DH Stats.
 
-See [README](README.md) for current user-facing behavior and [acceptance checklist](INTERNATIONAL_ACCEPTANCE.md) for verification. The following sections are historical implementation notes; descriptions of older UI layouts and release stages are not the current user interface.
+See [README](README.md) for current user-facing behavior and [acceptance checklist](INTERNATIONAL_ACCEPTANCE.md) for verification. The following sections are historical implementation notes; descriptions of older UI layouts, optional telemetry behavior and release stages are not the current user interface or activation contract.
 
 
 ## 0.1.26 — resource efficiency and retention
@@ -42,7 +42,7 @@ Performance:
 - Compact namespace: `dh_network_app`
 - Web UI: Home Assistant Ingress (not a second externally exposed admin service)
 - Storage: SQLite `/data/network.sqlite3`
-- Current version: `0.1.26`, experimental, no GHCR artifact and no telemetry
+- Current stable version: `0.1.34` (see `config.yaml`), immutable GHCR delivery on amd64/aarch64, DH Lib Telemetry 1.0.0 / Protocol 2 / Policy 3 and DH Lib Sync 1.0.0. The historical 0.1.26 implementation notes below describe that release only.
 
 This App deliberately follows the existing product-naming and HAOS packaging standards. Its **Ingress** UI is the accepted departure from the usual MQTT-discovered Lovelace control card: UI state, notes and inventory are App-owned instead of built from MQTT entities. Any future machine events must follow DigitalHouses Events & Notifications Standard; local alert delivery belongs to HA, not the public App.
 
@@ -84,7 +84,7 @@ This App deliberately follows the existing product-naming and HAOS packaging sta
 - Each scanner captures an epoch before network IO and rechecks it under a read-lock before persisting: any result begun before Reset is discarded. A fresh cycle starts router import, then ARP/local interface, then mDNS/SSDP/WSD enrichment; regular intervals continue independently. No manual service restart required.
 - Reset may intentionally change all generated device UUIDs, and previous Notes are **not recovered**. No IP-based merging, direct hardware reconfiguration, or old-media-server reconciliation is attempted.
 
-## 1.0 agreed scope
+## Original 1.0 design scope (historical, not shipped functionality)
 
 - Periodic self-contained IPv4/IPv6 LAN discovery (on-link ARP/NDP, active ICMP/TCP checks where permitted, Bonjour/DNS-SD and SSDP), no required external Nmap.
 - Consume **existing router integrations exposed through HA APIs** (ASUSWRT, UniFi and similar). Do not reimplement router vendor protocols merely to duplicate existing HA integrations.
