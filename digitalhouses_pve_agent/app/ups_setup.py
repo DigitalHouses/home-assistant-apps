@@ -15,6 +15,7 @@ from .config import AppConfig, UpsConfig
 from .state_store import StateStore
 from .ups_nut import read_ups
 from .ups_policy_preflight import read_policy_preflight
+from .ups_policy_host import read_passive_policy_facts
 
 USB_VENDOR_IDS = frozenset({"0764", "051d", "0463", "09ae", "0d9f", "0665", "06da"})
 USB_HINT = re.compile(
@@ -112,6 +113,10 @@ def _configured_name(config: AppConfig, state_dir: Path, nut_dir: Path) -> str:
     return names[0] if len(names) == 1 else config.ups.name
 
 
+def _passive_preflight(config: UpsConfig):
+    return read_policy_preflight(config, facts_reader=read_passive_policy_facts)
+
+
 def setup_snapshot(
     config: AppConfig,
     *,
@@ -120,7 +125,7 @@ def setup_snapshot(
     nut_dir: Path = Path("/etc/nut"),
     which: Callable = shutil.which,
     runner: Callable = subprocess.run,
-    preflight: Callable = read_policy_preflight,
+    preflight: Callable = _passive_preflight,
     ups_reader: Callable = read_ups,
 ) -> dict[str, object]:
     usb = usb_ups_devices(sysfs_root)

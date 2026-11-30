@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.6
+
+- Use complete, fresh local PVE runtime inventory for passive UPS setup preflight; retain live qm/pct fallback and independent authoritative preflight for CLI and root activation.
+- Batch temperature-only SMART reads for up to four guest disks per QGA call. Preserve individual exit status, single-disk compatibility and standby behavior. Do not immediately retry an incomplete or timed-out guest operation.
+- Keep monitoring intervals, MQTT, SMART health collection and NUT shutdown authority unchanged.
+
 ## 0.6.5
 
 - Ignore volatile SDN status broadcasts in the pmxcfs static topology fingerprint; preserve genuine configuration, inventory and mapping invalidation. Prevent unnecessary full hardware/guest scans.
