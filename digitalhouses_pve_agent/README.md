@@ -13,29 +13,101 @@ and [Unified Product Status Card Standard](../docs/standards/UNIFIED_PRODUCT_STA
 
 Native Linux agent for **Proxmox VE 8.x** (previously verified) and **9.x** (requires live acceptance) that publishes host, CPU, memory, storage, disk/SMART, GPU, fan, VM/LXC and optional NUT/UPS observability to Home Assistant through MQTT Discovery.
 
-## Native CLI and unattended installation (development source)
+## Native CLI and unattended installation
 
 The source tree implements the [DigitalHouses Linux Agent Management Standard](../docs/standards/DH_LINUX_AGENT_MANAGEMENT_STANDARD.md). The DH Sync 0.6.0 source contract publishes retained QoS 1 product identity without Dashboard placement on every successful MQTT connect/reconnect; installed agents receive code changes only through a subsequent release.
 
-Root/admin commands after installing a release that includes the feature:
+Root/admin commands (v0.6.0):
 
 ```bash
 /usr/local/bin/dh-pve-agent status
 /usr/local/bin/dh-pve-agent restart
 /usr/local/bin/dh-pve-agent update
-/usr/local/bin/dh-pve-agent set mqtt_ip=192.168.11.242 mqtt_port=1883
+/usr/local/bin/dh-pve-agent auto-update on
+/usr/local/bin/dh-pve-agent auto-update off
+/usr/local/bin/dh-pve-agent set mqtt_host=broker.example mqtt_port=1883
 /usr/local/bin/dh-pve-agent set mqtt_password  # hidden terminal prompt
 /usr/local/bin/dh-pve-agent --help
 cat /root/dh-pve-agent.txt
 ```
 
+### Example: `dh-pve-agent status` (v0.6.0)
+
+Actual output verified after installation and quick-reference regeneration on a running Proxmox host. Network addresses and VM name below are replaced with documentation examples; measurements are a point-in-time snapshot.
+
+```text
+root@pve:~# dh-pve-agent status
+DigitalHouses PVE Agent 0.6.0 | commit f40676823b40d93481a7b96d7af4dc127705edb1
+
+SYSTEM
+  Service:   active/running | uptime 332s
+  Hostname:  pve
+  IP:        192.0.2.20
+
+TELEMETRY
+  Protocol:  2 | Policy 3
+  Consent:   ACCEPTED
+  Enabled:   YES
+  Activation: ALLOWED
+
+MQTT
+  Broker:    192.0.2.22:1883
+  State:     CONNECTED
+  Connected: 2026-11-30 07:10:24
+
+HARDWARE
+  CPU:       57.0°C | usage 16%
+  Agent CPU: 37% | overload OFF
+  RAM:       12.57 GiB / 15.4 GiB (82%)
+
+GPU
+  Intel Corporation Alder Lake-N [UHD Graphics]
+  └─ PCI Passthrough · 0000:00:02.0
+     └─ VM 2223 · mediaserver
+
+DISKS
+  Samsung SSD 990 EVO 1TB
+  └─ 54.0°C | SMART HEALTHY
+  Samsung SSD 850 EVO 1TB
+  ├─ 39.0°C | SMART HEALTHY
+  └─ PCI Passthrough (controller) · 0000:00:17.0
+     └─ VM 2223 · mediaserver
+
+FANS
+  FAN 2: 4115 RPM
+
+UPS
+  NUT:       ups@127.0.0.1:3493
+  Link:      SNMP v1 -> 192.0.2.10 (configured)
+  Device:    CYBERPOWER PR3000ELCDSL
+  Status:    online (OL)
+  Battery:   100% | runtime 65 min
+  Load:      9%
+
+MONITORING
+  PVE problems: 0
+  UPS problems: 0
+  Data:      LIVE, 22s old
+
+AUTO UPDATE
+  Enabled:   YES
+
+QUICK REFERENCE
+  cat /root/dh-pve-agent.txt
+```
+
+- **MQTT:** healthy acknowledged publication uses the compact display; pending or failed delivery, disconnected or unknown states expand diagnostics with the last PUBACK, publication state, retry/timeout where applicable, and reported error. Connection timestamps use host-local time.
+- **GPU / DISKS:** verified passthrough and shared device ownership are shown as branches under the physical device, with VM/LXC ID and name when available. Direct disk passthrough and PCI controller passthrough are distinct. Unresolved ownership is not guessed.
+- **AUTO UPDATE:** the actual persisted preference is shown, including OFF or UNKNOWN if applicable; agent CPU usage is measured against one logical CPU core, not total host capacity.
+- **QUICK REFERENCE:** interactive status recreates the English `/root/dh-pve-agent.txt` with installed Version, Source and Commit, even if it was deleted. Regeneration needs neither MQTT nor GitHub and does not itself restart the service. Non-interactive status remains read-only. Use `--help` for full CLI syntax and configuration keys.
+
 UPS installation rule (v0.5.88): NUT may be disconnected or not yet configured. The installer and HA update runner print a warning and proceed, so the installed agent can report the unavailable UPS. A live unsafe UPS status (battery, low-battery, FSD or discharging), an already committed shutdown, and invalid shutdown evidence still block installation. The manual `dh-pve-agent restart` command continues to deny restarts when NUT status cannot be verified. This is an explicit availability tradeoff during installation; do not use the installer during a suspected power outage.
 
 The update command uses GitHub Releases and the already-shipped independent update service. It does not depend on MQTT and waits for installation verification/rollback; when up to date it prints UP_TO_DATE.
 
-During installation/update, if the selected UPS is served by local NUT, the installer binds the Agent's NUT connection to 127.0.0.1:3493. On a verified NUT netserver host, exactly one obsolete same-subnet LAN LISTEN entry may be corrected using the current vmbr0 IPv4, with a NUT config backup and safety validation before/after restart. Remote-only NUT and nonstandard binding arrangements are unchanged. The long-running Agent never edits NUT configuration.
+During fresh installation or applicable legacy migration, if the selected UPS is served by local NUT, the installer binds the Agent's NUT connection to 127.0.0.1:3493. On a verified NUT netserver host, exactly one obsolete same-subnet LAN LISTEN entry may be corrected using the current vmbr0 IPv4, with a NUT config backup and safety validation before/after restart. Remote-only NUT and nonstandard binding arrangements are unchanged. The long-running Agent never edits NUT configuration.
 
-The offline dh-pve-agent status GPU and DISKS sections include verified passthrough ownership, using existing topology only. A PCI-passed GPU displays the PCI BDF and owning VMID instead of an unavailable temperature; a guest SMART disk behind a passed SATA controller shows the controller PCI BDF and VMID when uniquely resolved. A physical block disk explicitly mapped to a VM using /dev/disk/by-id shows that disk path and VMID (when its host device path matches). Ambiguous storage-controller ownership never results in an invented PCI address. All changes are local diagnostic presentation only; no new MQTT sensors, polling or configuration writes.
+The offline dh-pve-agent status GPU and DISKS sections include verified passthrough ownership, using existing topology only. A PCI-passed GPU displays the PCI BDF and owning VMID instead of an unavailable temperature; a guest SMART disk behind a passed SATA controller shows the controller PCI BDF and VMID when uniquely resolved. A physical block disk explicitly mapped to a VM using /dev/disk/by-id shows that disk path and VMID (when its host device path matches). Ambiguous storage-controller ownership never results in an invented PCI address. These hardware diagnostics use local reads only; no new MQTT sensors, polling or configuration writes.
 
 The root-only dh-pve-agent status UPS section now prints configured local NUT endpoint, the selected SNMP transport address/version (only from /etc/nut/ups.conf; never credentials), live UPS manufacturer/model when reported, raw status tokens, battery runtime in minutes and load percentage. It uses the existing cached UPS sample and file reads only: no new NUT/MQTT/SNMP calls in CLI; on failure it shows connection details but does not fake current hardware values.
 
@@ -50,7 +122,7 @@ The CLI reads the single existing INI at `/etc/digitalhouses_pve_agent/digitalho
 
 The UPS battery-test and beeper controls use bounded native NUT protocol messages, not upscmd -p arguments, to avoid exposing the NUT command password via the process list. Only previously allowed actions remain available.
 
-The installed `/root/dh-pve-agent.txt` guide is mode `0600`. The existing MQTT Discovery device adds `sensor.dh_pve_agent_hostname` and `sensor.dh_pve_agent_ip` without renaming existing entities. If MQTT is unavailable, local PVE collectors and UPS/NUT protection continue; Paho retries every 60 seconds, with a 5-second connection timeout. Local `status` uses an atomic volatile snapshot under `/run/digitalhouses_pve_agent`, never launches QGA/SMART reads, and visibly marks unavailable or stale values. An agent release is not ready until live Proxmox/NUT acceptance checks pass.
+The installed `/root/dh-pve-agent.txt` guide is mode `0600` and can be regenerated using interactive status. The existing MQTT Discovery device adds `sensor.dh_pve_agent_hostname` and `sensor.dh_pve_agent_ip` without renaming existing entities. If MQTT is unavailable, local PVE collectors and UPS/NUT protection continue; Paho retries every 60 seconds, with a 5-second connection timeout. Local `status` uses an atomic volatile snapshot under `/run/digitalhouses_pve_agent`, never launches QGA/SMART reads, and visibly marks unavailable or stale values. An agent release is not ready until live Proxmox/NUT acceptance checks pass.
 
 [Installation / update](#installation--update) · [Changelog](CHANGELOG.md) · [Engineering docs](../docs/digitalhouses_pve_agent/) · [Issues](https://github.com/DigitalHouses/home-assistant-apps/issues)
 
