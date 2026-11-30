@@ -57,7 +57,7 @@ Mandatory subcommands (using the product's full executable path):
 - `status`: show installed version and commit, systemd service state/uptime, actual Linux hostname and primary IPv4 (or unknown), configured MQTT host/port, MQTT connected/disconnected state, last successful connection, reconnect interval, publication state, last successful publication/ACK (where known), relevant errors and product-specific status (for example Plex API). Work even when MQTT is offline or service is stopped; clearly distinguish live runtime status from a stale snapshot. Never equate local MQTT queue acceptance with broker acknowledgement.
 - `restart`: restart **only** the existing agent systemd unit, not Plex/PVE/VMs or other services.
 - `set key=value [key=value ...]`: native, idempotent config management. Support one or multiple key/value pairs.
-- `help`: list all CLI commands and every supported configurable key, validation constraints and the full reference URL.
+- `--help` (and `-h`): list all CLI commands and every supported configurable key, validation constraints and the full reference URL.
 
 ## 1.1. PVE Agent is the operational CLI reference (mandatory)
 
@@ -85,8 +85,16 @@ presentation seems equivalent.
 | `restart` | Show `Restarted <product-systemd-unit>` only after a successful agent-only restart. Refuse to misrepresent an inactive agent as restarted. |
 | `set` | Print exactly `CHANGED` or `UNCHANGED` with PVE-equivalent atomicity, safety, secret handling and conditional restart. |
 | `auto-update on/off/status` | Report `CHANGED ON/OFF`, `UNCHANGED ON/OFF` or `ON/OFF` with the same meanings and persistence rules. |
-| `help` | Match the PVE usage-line structure, absolute binary paths, command explanations, full native config key reference, constraints, protected secret input and documentation link; list genuine product extensions separately. |
+| `--help` | Match the PVE usage-line structure, absolute binary paths, command explanations, full native config key reference, constraints, protected secret input and documentation link; list genuine product extensions separately. |
 | Errors | Prefix user-facing failures with `ERROR:`, use a nonzero exit status, avoid Python exception class names/tracebacks and secret-bearing raw inputs; align the wording of equivalent failure scenarios with PVE. |
+
+### Compact status layout (mandatory target)
+
+Keep uppercase section headings and a single blank line between sections. Display the actual persisted AUTO UPDATE preference (Enabled: YES / NO / UNKNOWN), not an assumed default when the state is invalid. MQTT shows broker, CONNECTED and local connection time when the current publication is broker-acknowledged and error-free. If disconnected, awaiting acknowledgement, failed or unknown, expand the section with available last PUBACK, publication state, retry/timeout where relevant, and actual error. A connected socket is not proof of successful delivery. Preserve internal MQTT diagnostics and use host-local timestamps to seconds for displayed times; do not invent times or conceal errors.
+
+For product-specific hardware passthrough, PVE displays GPU and DISKS as separate sections. Each physical device is the parent; show metrics and passthrough/shared assignment as branches, and the verified VM/LXC ID and name as a child. Distinguish direct disk passthrough from PCI controller passthrough and GPU PCI passthrough from shared DRI. Preserve unresolved/ambiguous owner states; no extra hardware probes, invented owners or stale metrics presented as current. Other agents adopt only applicable common presentation and their own genuine device hierarchy.
+
+The final interactive status section is QUICK REFERENCE as specified in section 3. Use standard --help/-h for complete CLI syntax and keys. Do not advertise a redundant help subcommand.
 
 **Product-specific exceptions are narrow.** PBS replaces PVE's hardware/UPS
 sections with real datastore, snapshot, task, sync and capacity information;
@@ -120,14 +128,21 @@ The installer must support fully unattended provisioning using the already nativ
 
 ## 3. Root quick-reference TXT (mandatory)
 
-Each Linux Agent installs **exactly one product-owned operator quick reference**, in English, as plain text. The canonical repository template is `<product_dir>/dh-<product>-agent.txt`; the installed file is `/root/dh-<product>-agent.txt`. PVE, PBS and Plex use the exact paths listed in section 1. The installer creates or refreshes this file on every successful installation, update or reinstall, using actual verified build metadata (Version, Source and full Commit), never a hard-coded release version or placeholder in the installed header.
+Each Linux Agent installs **exactly one product-owned operator quick reference**, in English, as plain text. The canonical repository template is `<product_dir>/dh-<product>-agent.txt`; the installed file is `/root/dh-<product>-agent.txt`. PVE, PBS and Plex use the exact paths listed in section 1. The installer creates or refreshes this file on every successful installation, update or reinstall, using actual verified build metadata (Version, Source and full Commit), never a hard-coded release version or placeholder in the installed header. Interactive CLI status must also recreate or refresh the same file locally, atomically, without GitHub, MQTT or agent restart. Display at the end of successful interactive status:
+
+```text
+QUICK REFERENCE
+  cat /root/dh-<product>-agent.txt
+```
+
+Non-interactive status remains read-only and never writes the file or grants consent. Do not print a success hint if guide creation fails. Preserve the existing telemetry consent safety gate. The operator can delete the guide and recreate it by running interactive status.
 
 Use the following common section names and order. Keep the file compact, copy/paste friendly and CLI-first. Use absolute executable paths for agent commands, as in the existing CLI contract; shorter command names may be used in other operator-facing documentation. Normal operations use the CLI; native Linux commands are reserved for diagnostics.
 
 | Section | Required contents |
 | --- | --- |
 | Header | DIGITALHOUSES <PRODUCT> AGENT; Version, Source, Commit from installed build. |
-| MANAGEMENT | status, restart, update, help. |
+| MANAGEMENT | status, restart, update. Full syntax remains available through --help; no separate help command is required. |
 | INSTALL / REINSTALL | One permanent version-independent stable installer command; no operator-selected version, tag or SHA. |
 | AUTO UPDATE | auto-update status/on/off, default ON (explicit OFF remains preserved). |
 | CONFIGURATION | Everyday set examples for MQTT host/port/username/password and log level where supported. Use only genuine configurable keys. Password example invokes hidden interactive entry without a literal value. Examples use documentation-only values, not site IPs or live credentials. |
@@ -150,7 +165,6 @@ MANAGEMENT
 /usr/local/bin/dh-pve-agent status
 /usr/local/bin/dh-pve-agent restart
 /usr/local/bin/dh-pve-agent update
-/usr/local/bin/dh-pve-agent help
 
 INSTALL / REINSTALL
 -------------------
@@ -212,14 +226,14 @@ Hostname comes from Linux, not the UI device name. IP is the Linux machine's pri
 
 Before marking an agent compliant, test and document:
 
-1. `status`, `restart`, `help` with MQTT online/offline and service running/stopped; `status` does not misrepresent stale state.
+1. `status`, `restart`, `--help` with MQTT online/offline and service running/stopped; `status` does not misrepresent stale state.
 2. Every native configurable key is supported by `set`; single/batch changes, input validation, atomic rollback on invalid input, idempotence, secret handling, exactly one restart for changed/running service, none for stopped/unchanged service.
 3. Direct native configuration edits and unattended Ansible bootstrap; settings survive service/host restarts.
-4. Exactly one compact English installed `/root/dh-<product>-agent.txt`, correct verified build metadata, canonical section order, fully qualified commands, permanent stable install command, no secrets/config dump or site-specific values, correct documentation link; verify refresh on update/reinstall and safe retirement of owned duplicate guides with rollback.
+4. Exactly one compact English installed `/root/dh-<product>-agent.txt`, correct verified build metadata, canonical section order, fully qualified commands, permanent stable install command, no secrets/config dump or site-specific values, correct documentation link; verify refresh on update/reinstall and interactive status, read-only non-interactive status, and safe retirement of owned duplicate guides with rollback.
 5. Correct host Linux hostname/IP diagnostic sensors, no new HA device identity, and accurate updates after IP changes and MQTT reconnect.
 6. PVE-parity CLI **golden-output tests** for the applicable `status`,
    `update` (up-to-date, new version, completed, failed/rollback),
-   `restart`, `set`, `auto-update`, `help` and `ERROR:` paths. Compare
+   `restart`, `set`, `auto-update`, `--help` and `ERROR:` paths. Compare
    the emitted section structure, field alignment, labels, message tokens,
    version pair and exit status to the current PVE reference under equivalent
    fixture states. Replace only product names/paths and real domain fields;
