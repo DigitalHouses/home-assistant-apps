@@ -185,13 +185,6 @@ function renderDonut(entries, {donutId, legendId, totalId, palette, limit, empty
   if (!total) legend.textContent = "No data";
 }
 
-function renderCountryChart(rows) {
-  renderDonut(rows.map(r => ({name:countryName(r.country), count:Math.max(0,Number(r.observed_installations)||0)})), {
-    donutId:"country-donut", legendId:"country-legend", totalId:"donut-total",
-    palette:countryPalette, limit:8, emptyLabel:"No country data"
-  });
-}
-
 function renderProductChart(versions) {
   const products = new Map();
   // Each installation belongs to exactly one latest version within its product.
@@ -233,8 +226,49 @@ function countryFlag(code) {
   }
   return flag;
 }
+let productFilter="all", productRows=[];
+function renderProductTable(rows) {
+  productRows=rows;
+  const visible=rows.filter(r=>n(r.observed_installations)>0 && (productFilter==="all" || (productFilter==="agents" ? r.product.endsWith("_agent") : r.product.endsWith("_app"))))
+    .sort((a,b)=>n(b.observed_installations)-n(a.observed_installations)||a.name.localeCompare(b.name));
+  const total=visible.reduce((sum,r)=>sum+n(r.observed_installations),0);
+  const max=Math.max(1,...visible.map(r=>n(r.observed_installations)));
+  tableRows("product-rows",visible,r=>{
+    const count=n(r.observed_installations);
+    return '<tr><td class="product">'+escapeHtml(r.name||r.product)+'</td><td><span class="geo-count"><strong>'+count+'</strong><span class="geo-bar"><i style="width:'+(count/max*100)+'%"></i></span></span></td><td>'+share(count,total)+'</td>'+
+      ["active_24h","active_7d","active_30d","new_7d"].map(k=>'<td>'+n(r[k])+'</td>').join("")+'</tr>';
+  },7);
+  $("product-total").textContent=total;
+  $("product-total-share").textContent=share(total,total);
+  for (const [id,key] of [["product-total-24","active_24h"],["product-total-7","active_7d"],["product-total-30","active_30d"],["product-total-new","new_7d"]]) $(id).textContent=visible.reduce((sum,r)=>sum+n(r[key]),0);
+}
+function setProductFilter(filter) {
+  productFilter=filter;
+  for (const key of ["all","apps","agents"]) $("product-"+key).setAttribute("aria-pressed",String(key===filter));
+  renderProductTable(productRows);
+}
+function renderTech(summary,history) {
+  // Fixed protocol colors independent of ranking or scope.
+  const v1=n(summary.protocol_v1),v2=n(summary.protocol_v2);
+  renderDonut([{name:"Protocol v1",count:v1},{name:"Protocol v2",count:v2}],{
+    donutId:"tech-donut",legendId:"tech-legend",totalId:"tech-donut-total",
+    palette:v1>=v2?["#e0ae72","#50bba7"]:["#50bba7","#e0ae72"],limit:Infinity,emptyLabel:"No protocol data"});
+  const points=history.slice(-30);
+  const max=Math.max(1,...points.map(p=>n(p.heartbeats)));
+  const width=720,height=260,left=42,right=708,top=18,bottom=230;
+  const step=Math.max(1,Math.ceil(max/4)),ceiling=step*4;
+  const band=(right-left)/Math.max(1,points.length);
+  const y=v=>bottom-(bottom-top)*v/ceiling;
+  const grid=Array.from({length:5},(_,i)=>'<line x1="'+left+'" x2="'+right+'" y1="'+y(i*step)+'" y2="'+y(i*step)+'" stroke="#304154"/><text x="36" y="'+(y(i*step)+4)+'" text-anchor="end">'+i*step+'</text>').join("");
+  const bars=points.map((p,i)=>{
+    const value=n(p.heartbeats),x=left+band*i;
+    return '<g><rect x="'+(x+band*.14)+'" y="'+y(value)+'" width="'+band*.72+'" height="'+(bottom-y(value))+'" rx="2" fill="#699bd4"/><rect x="'+x+'" y="'+top+'" width="'+band+'" height="'+(bottom-top)+'" fill="transparent"><title>'+escapeHtml(p.day)+': '+value+' heartbeats</title></rect>'+
+      (i%5===0||i===points.length-1?'<text x="'+(x+band/2)+'" y="250" text-anchor="middle">'+escapeHtml(dayLabel(p.day))+'</text>':"")+'</g>';
+  }).join("");
+  $("tech-history").innerHTML=points.length?'<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Daily accepted heartbeats" fill="#aebed1" font-size="11">'+grid+bars+'</svg>':"No data";
+}
 function setView(view) {
-  for (const name of ["products","countries","versions"]) {
+  for (const name of ["products","countries","versions","tech"]) {
     $("view-"+name).hidden = name !== view;
     $("tab-"+name).setAttribute("aria-pressed",String(name===view));
   }
@@ -323,7 +357,6 @@ function renderCountries(rows) {
   const fresh = rows.reduce((sum,row)=>sum+n(row.new_7d),0);
   const countries = rows.filter(r=>countryName(r.country)!=="Unknown");
   const freshCountries = countries.filter(r=>r.first_seen && Date.parse(r.first_seen)>=Date.now()-7*86400000).length;
-  $("country-count").textContent = rows.length;
   $("geo-country-count").textContent = countries.length;
   $("geo-new-countries").textContent = "+"+freshCountries+" in last 7 days";
   $("geo-known").textContent = total;
@@ -578,11 +611,13 @@ async function loadData() {
 
   const scope = statsScope;
   try {
-    const [summary, versions, countries, history] = await Promise.all([
+    const [summary, versions, countries, history, products, heartbeatHistory] = await Promise.all([
       getJson(scopedPath("/api/summary", scope)),
       getJson(scopedPath("/api/versions", scope)),
       getJson(scopedPath("/api/countries", scope)),
-      getJson(scopedPath("/api/installation-history?days=30", scope))
+      getJson(scopedPath("/api/installation-history?days=30", scope)),
+      getJson(scopedPath("/api/products", scope)),
+      getJson(scopedPath("/api/history?days=30", scope))
     ]);
 
     // Do not display a stale scope if the selection changed during a request.
@@ -611,7 +646,13 @@ async function loadData() {
 
     renderCountries(countries);
     renderProductChart(versions);
-    renderCountryChart(countries);
+    renderProductTable(products);
+    $("product-new").textContent = products.reduce((sum,r)=>sum+n(r.new_7d),0);
+    $("version-product-count").textContent = new Set(versions.map(r=>r.product)).size;
+    $("version-known").textContent = versions.reduce((sum,r)=>sum+n(r.observed_installations),0);
+    $("version-count").textContent = versions.length;
+    $("version-active").textContent = versions.reduce((sum,r)=>sum+n(r.active_7d),0);
+    renderTech(summary, heartbeatHistory);
 
     renderChart(history);
     renderGeoTrend(history);
@@ -631,7 +672,8 @@ async function loadData() {
   }
 }
 
-for (const name of ["products","countries","versions"]) $("tab-"+name).addEventListener("click",()=>setView(name));
+for (const name of ["products","countries","versions","tech"]) $("tab-"+name).addEventListener("click",()=>setView(name));
+for (const key of ["all","apps","agents"]) $("product-"+key).addEventListener("click",()=>setProductFilter(key));
 for (const [mode,id] of Object.entries(geoModeIds)) $(id).addEventListener("click",()=>setGeoMode(mode));
 $("geo-expand-all").addEventListener("click",()=>setAllCountriesExpanded(true));
 $("geo-collapse-all").addEventListener("click",()=>setAllCountriesExpanded(false));

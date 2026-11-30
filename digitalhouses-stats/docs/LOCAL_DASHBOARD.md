@@ -126,3 +126,14 @@ Country flag artwork is bundled locally from flag-icons 7.3.2 (MIT),
 https://github.com/lipis/flag-icons, with its license in dashboard/assets/flags.
 Trend values are available by hovering each day's chart band or focusing it
 with the keyboard; dates follow the chart's UTC convention.
+
+### Contextual views (0.4.26)
+
+The shared header contains navigation, scope and status only. Each view has
+one compact KPI strip. Products shows all observed products and a table with
+known, active and new registrations, plus existing history and product share.
+Countries retains its geographic overview. Versions shows reported version
+distribution (not a release-adoption estimate). Tech shows the heartbeat
+counters, latest heartbeat, protocol split and daily accepted heartbeat
+history. All views use the same scope and refresh queue. Daily heartbeat
+history uses UTC boundaries; today's KPI remains Almaty time.
