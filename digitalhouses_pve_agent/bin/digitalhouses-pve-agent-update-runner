@@ -9,6 +9,7 @@ from __future__ import annotations
 import configparser
 import fcntl
 import json
+import runpy
 import os
 import re
 import shutil
@@ -37,7 +38,8 @@ BACKUP = STATE / "update-backup"
 LOCK = STATE / "update.lock"
 TAG_RE = re.compile(r"^digitalhouses_pve_agent-v(\d+)\.(\d+)\.(\d+)$")
 FILES = {"config": CONFIG, "service": UNIT, "update_unit": UPDATE_UNIT, "recovery_unit": RECOVERY_UNIT,
-         "runner": RUNNER, "guide": ROOT_GUIDE, "legacy_guide": LEGACY_GUIDE, "cli": CLI}
+         "runner": RUNNER, "guide": ROOT_GUIDE, "legacy_guide": LEGACY_GUIDE, "cli": CLI,
+         "ups_setup_unit": Path("/etc/systemd/system") / (PRODUCT + "-ups-setup@.service")}
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -56,11 +58,14 @@ def write_json(path: Path, payload: dict) -> None:
             os.unlink(temp_name)
 
 
-def status(state: str, error: str | None = None) -> None:
-    write_json(STATE / "update_worker.json", {
-        "state": state, "error": error,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    })
+def status(state: str, error: str | None = None, *, target: str | None = None) -> None:
+    payload = {"state": state, "error": error,
+               "updated_at": datetime.now(timezone.utc).isoformat()}
+    if target:
+        payload["target"] = target
+    if state == "error":
+        payload["next_attempt_at"] = time.time() + 86400
+    write_json(STATE / "update_worker.json", payload)
 
 
 def run(command: list[str], *, timeout: int = 180) -> subprocess.CompletedProcess:
@@ -113,32 +118,43 @@ def guard_ups() -> None:
         raise RuntimeError("UPS power not confirmed safe for update")
 
 
-def verify_release(tag: str, version: str) -> None:
+def verify_version(tag: str, version: str, *, reinstall: bool = False) -> None:
     m = TAG_RE.fullmatch(tag)
     if m is None or ".".join(m.groups()) != version:
         raise RuntimeError("Invalid canonical release tag/version")
-    request = urllib.request.Request(
-        "https://api.github.com/repos/DigitalHouses/home-assistant-apps/releases/tags/" + tag,
-        headers={"Accept": "application/vnd.github+json",
-                 "User-Agent": "DigitalHouses-PVE-Updater"},
-    )
-    with urllib.request.urlopen(request, timeout=15) as response:
-        release = json.load(response)
-    if (not isinstance(release, dict) or release.get("draft") or
-            release.get("prerelease") or not release.get("published_at") or
-            release.get("tag_name") != tag):
-        raise RuntimeError("Release is not a published stable DigitalHouses PVE release")
     installed = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", installed):
         raise RuntimeError("Installed version is not a stable release")
     old = tuple(int(x) for x in installed.split("."))
     new = tuple(int(x) for x in m.groups())
-    if len(old) != 3 or new <= old:
+    if new < old or (new == old and not reinstall):
         raise RuntimeError("Requested version is not newer than installed version")
 
 
+def verify_release(tag: str, version: str) -> None:
+    verify_version(tag, version)
+    # Installed helper is loaded before any runtime files are replaced.
+    access = runpy.run_path(str(ROOT / "app" / "update_access.py"))
+    release = access["github_json"](
+        "https://api.github.com/repos/DigitalHouses/home-assistant-apps/releases/tags/" + tag,
+        state_dir=STATE)
+    if (not isinstance(release, dict) or release.get("draft") is not False or
+            release.get("prerelease") is not False or not release.get("published_at") or
+            release.get("tag_name") != tag):
+        raise RuntimeError("Release is not a published stable DigitalHouses PVE release")
+
+
+def consent_accepted() -> bool:
+    text = CONFIG.read_text(encoding="utf-8")
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read_string(text)
+    return (parser.get("telemetry", "enabled", fallback="false").strip().lower() == "true"
+            and "# DigitalHouses Telemetry Policy 3 accepted via installer" in
+            {line.strip() for line in text.splitlines()})
+
+
 def source_installer(tag: str, destination: Path) -> None:
-    url = ("https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/" +
+    url = ("https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/refs/tags/" +
            tag + "/digitalhouses_pve_agent/install.sh")
     request = urllib.request.Request(url, headers={"User-Agent": "DigitalHouses-PVE-Updater"})
     with urllib.request.urlopen(request, timeout=20) as response:
@@ -149,7 +165,7 @@ def source_installer(tag: str, destination: Path) -> None:
     destination.chmod(0o700)
 
 
-def backup_files() -> None:
+def backup_files(*, phase: str = "mutating", was_active: bool | None = None) -> None:
     if (BACKUP / "pending").exists():
         raise RuntimeError("Previous update transaction is incomplete; recovery required")
     if not ROOT.is_dir() or not CONFIG.is_file() or not UNIT.is_file():
@@ -172,7 +188,8 @@ def backup_files() -> None:
         if BACKUP.exists():
             shutil.rmtree(BACKUP)
         os.replace(temp, BACKUP)
-        write_json(BACKUP / "pending", {"created_at": datetime.now(timezone.utc).isoformat()})
+        write_json(BACKUP / "pending", {"created_at": datetime.now(timezone.utc).isoformat(),
+                                        "phase": phase, "was_active": was_active})
     finally:
         if temp.exists():
             shutil.rmtree(temp)
@@ -181,6 +198,12 @@ def backup_files() -> None:
 def rollback(*, restart: bool) -> None:
     if not (BACKUP / "pending").exists():
         return
+    pending = read_json(BACKUP / "pending")
+    if pending.get("phase") == "prepared":
+        (BACKUP / "pending").unlink()
+        return
+    if restart:
+        run(["systemctl", "stop", SERVICE], timeout=120)
     manifest = read_json(BACKUP / "manifest.json")
     old_app = BACKUP / "app"
     if not old_app.is_dir():
@@ -195,10 +218,13 @@ def rollback(*, restart: bool) -> None:
             shutil.copy2(source, destination)
         else:
             destination.unlink(missing_ok=True)
+    if (ROOT / "VERSION").read_bytes() != (old_app / "VERSION").read_bytes():
+        raise RuntimeError("Restored version differs from backup")
     run(["systemctl", "daemon-reload"], timeout=15)
+    if restart and pending.get("was_active") is not False:
+        run(["systemctl", "start", SERVICE], timeout=120)
+        run(["systemctl", "is-active", SERVICE], timeout=15)
     (BACKUP / "pending").unlink(missing_ok=True)
-    if restart:
-        run(["systemctl", "restart", SERVICE], timeout=35)
 
 
 def acquire_lock() -> object | None:
@@ -220,60 +246,191 @@ def recover() -> int:
     with lock:
         if (BACKUP / "pending").exists():
             try:
+                pending = read_json(BACKUP / "pending")
+                target = pending.get("target")
+                if not target:
+                    try:
+                        target = read_json(STATE / "update_request.json").get("tag")
+                    except (OSError, ValueError):
+                        pass
                 rollback(restart=False)  # Already in systemd ExecStartPre.
-                status("error", "Interrupted update rolled back at service startup")
+                status("error", "Interrupted update recovered at service startup", target=target)
             except Exception as exc:
-                status("error", f"Recovery failed: {exc}")
+                status("rollback_failed", f"Recovery failed: {exc}", target=locals().get("target"))
                 return 1
     return 0
+
+
+def service_is_active() -> bool:
+    return subprocess.run(["systemctl", "is-active", "--quiet", SERVICE],
+                          capture_output=True, timeout=15).returncode == 0
+
+
+def begin_mutation() -> int:
+    # The launcher holds the existing update.lock and passes the same open file
+    # description to the installer. A child cannot start a second transaction.
+    fd = int(os.environ["DH_UPDATE_LOCK_FD"])
+    locked = os.fstat(fd)
+    expected = LOCK.stat()
+    if (locked.st_dev, locked.st_ino) != (expected.st_dev, expected.st_ino):
+        raise RuntimeError("Invalid update lock")
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    guard_ups()
+    backup_files(phase="prepared", was_active=service_is_active())
+    guard_ups()  # Recheck after copying the backup, immediately before mutation.
+    pending = read_json(BACKUP / "pending")
+    pending["phase"] = "mutating"
+    pending["target"] = os.environ["DIGITALHOUSES_SOURCE_REF"]
+    write_json(BACKUP / "pending", pending)
+    return 0
+
+
+def retire_owned_legacy_guide() -> None:
+    """Remove an exact previous product-generated guide only after verification."""
+    legacy = LEGACY_GUIDE
+    if legacy.is_symlink() or not legacy.is_file() or legacy.stat().st_uid != 0:
+        return
+    old_app = BACKUP / "app"
+    old_template = old_app / "digitalhouses_pve_agent.txt"
+    old_info = old_app / "BUILD_INFO"
+    if not old_template.is_file() or not old_info.is_file():
+        return
+    metadata = dict(line.split(" = ", 1) for line in
+                    old_info.read_text(encoding="utf-8").splitlines() if " = " in line)
+    if not all(metadata.get(key) for key in ("version", "source", "commit")):
+        return
+    expected = ("===================================\n"
+                f"version = {metadata['version']}\n"
+                f"source = {metadata['source']}\n"
+                f"commit = {metadata['commit']}\n\n").encode() + old_template.read_bytes()
+    contents = legacy.read_bytes()
+    for title in ("DIGITALHOUSES PVE AGENT — УСТАНОВЛЕННАЯ СБОРКА",
+                  "DIGITALHOUSES PVE AGENT — INSTALLED BUILD"):
+        if contents == (title + "\n").encode() + expected:
+            legacy.unlink()
+            return
+
+
+def execute(tag: str, version: str, script: Path, lock, args: list[str]) -> int:
+    active = service_is_active()
+    enabled = subprocess.run(["systemctl", "is-enabled", SERVICE], capture_output=True,
+                             text=True, timeout=15)
+    should_start = active or (enabled.returncode == 0 and
+                              enabled.stdout.strip() in ("enabled", "enabled-runtime"))
+    guard_ups()
+    status("installing", target=tag)
+    env = os.environ.copy()
+    env.update(DIGITALHOUSES_INSTALL_MODE="production", DIGITALHOUSES_SOURCE_REF=tag,
+               DH_UPDATE_LOCK_FD=str(lock.fileno()), DH_UPDATE_RUNNER=str(Path(__file__).resolve()),
+               DH_UPDATE_SHOULD_START="1" if should_start else "0")
+    result = subprocess.run(["bash", str(script), *args], env=env,
+                            pass_fds=(lock.fileno(),), timeout=900)
+    if result.returncode == 20 and not (BACKUP / "pending").exists():
+        status("consent_required", "Policy 3 acceptance required", target=tag)
+        return 20
+    result.check_returncode()
+    if not (BACKUP / "pending").exists():
+        raise RuntimeError("Installer did not enter the protected transaction")
+    status("verifying", target=tag)
+    if (ROOT / "VERSION").read_text(encoding="utf-8").strip() != version:
+        raise RuntimeError("Installed VERSION differs from release")
+    metadata = dict(line.split(" = ", 1) for line in
+                    (ROOT / "BUILD_INFO").read_text(encoding="utf-8").splitlines()
+                    if " = " in line)
+    if metadata.get("source") != tag or not re.fullmatch(r"[0-9a-f]{40}", metadata.get("commit", "")):
+        raise RuntimeError("Installed release provenance differs")
+    if should_start:
+        time.sleep(12)
+        pid = int(run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE],
+                      timeout=15).stdout.strip())
+        if pid <= 0 or not service_is_active():
+            raise RuntimeError("Agent failed startup verification")
+    elif service_is_active():
+        raise RuntimeError("An administratively inactive agent was unexpectedly started")
+    retire_owned_legacy_guide()
+    (BACKUP / "pending").unlink()
+    status("completed", target=tag)
+    return 0
+
+
+def fail_transaction(exc: Exception, tag: str | None) -> int:
+    error = str(exc)
+    state = "error"
+    try:
+        if (BACKUP / "pending").exists():
+            pending = read_json(BACKUP / "pending")
+            if pending.get("phase") == "prepared":
+                (BACKUP / "pending").unlink()
+            else:
+                status("rolling_back", error, target=tag)
+                rollback(restart=True)
+    except Exception as restore:
+        error += f"; ROLLBACK FAILED: {restore}"
+        state = "rollback_failed"
+    status(state, error, target=tag)
+    print(f"PVE agent update failed: {error}", file=sys.stderr)
+    return 1
+
+
+def manual_update(tag: str, script: Path, args: list[str]) -> int:
+    lock = acquire_lock()
+    if lock is None:
+        print("ERROR: update already running", file=sys.stderr)
+        return 1
+    with lock:
+        if (BACKUP / "pending").exists():
+            print("ERROR: previous incomplete update requires recovery", file=sys.stderr)
+            return 1
+        worker = STATE / "update_worker.json"
+        if worker.exists() and read_json(worker).get("state") in {
+            "queued", "downloading", "installing", "verifying", "rolling_back", "rollback_failed"
+        }:
+            print("ERROR: existing update transaction requires completion or recovery", file=sys.stderr)
+            return 1
+        try:
+            version = tag.removeprefix(PRODUCT + "-v")
+            verify_version(tag, version, reinstall=True)
+            return execute(tag, version, script, lock, args)
+        except Exception as exc:
+            return fail_transaction(exc, tag)
 
 
 def update() -> int:
     lock = acquire_lock()
     if lock is None:
-        return 0  # systemd also deduplicates requests.
+        return 1
     with lock:
+        if (BACKUP / "pending").exists():
+            print("ERROR: previous incomplete update requires recovery", file=sys.stderr)
+            return 1
+        tag = None
         try:
-            if (BACKUP / "pending").exists():
-                raise RuntimeError("Previous incomplete update must be recovered first")
             request = read_json(STATE / "update_request.json")
             tag, version = str(request.get("tag") or ""), str(request.get("version") or "")
-            status("downloading")
+            verify_version(tag, version)
+            explicit_acceptance = request.get("manual") is True and request.get("policy3_acceptance") is True
+            if not consent_accepted() and not explicit_acceptance:
+                status("consent_required", "Policy 3 acceptance required; run status or update interactively", target=tag)
+                return 20
+            status("downloading", target=tag)
             guard_ups()
             verify_release(tag, version)
             with tempfile.TemporaryDirectory(prefix="pve-update-") as work:
                 script = Path(work) / "install.sh"
                 source_installer(tag, script)
-                guard_ups()
-                backup_files()
-                status("installing")
-                env = os.environ.copy()
-                env["DIGITALHOUSES_INSTALL_MODE"] = "production"
-                env["DIGITALHOUSES_SOURCE_REF"] = tag
-                subprocess.run(["bash", str(script)], check=True, env=env, timeout=900)
-            status("verifying")
-            if (ROOT / "VERSION").read_text(encoding="utf-8").strip() != version:
-                raise RuntimeError("Installed VERSION differs from release")
-            time.sleep(12)
-            pid = int(run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE],
-                          timeout=15).stdout.strip())
-            if pid <= 0 or run(["systemctl", "is-active", SERVICE], timeout=15).stdout.strip() != "active":
-                raise RuntimeError("Agent failed startup verification")
-            (BACKUP / "pending").unlink(missing_ok=True)
-            status("completed")
-            return 0
+                return execute(tag, version, script, lock, ["--non-interactive"] if explicit_acceptance else [])
         except Exception as exc:
-            error = str(exc)
-            try:
-                if (BACKUP / "pending").exists():
-                    status("rolling_back", error)
-                    rollback(restart=True)
-            except Exception as restore:
-                error += f"; ROLLBACK FAILED: {restore}"
-            status("error", error)
-            print(f"PVE agent update failed: {error}", file=sys.stderr)
-            return 1
+            return fail_transaction(exc, tag)
 
 
 if __name__ == "__main__":
-    sys.exit(recover() if sys.argv[1:] == ["--recover"] else update())
+    args = sys.argv[1:]
+    if args == ["--recover"]:
+        sys.exit(recover())
+    if args == ["--begin-mutation"]:
+        sys.exit(begin_mutation())
+    if len(args) >= 3 and args[0] == "--manual":
+        sys.exit(manual_update(args[1], Path(args[2]), args[3:]))
+    if args:
+        sys.exit(2)
+    sys.exit(update())

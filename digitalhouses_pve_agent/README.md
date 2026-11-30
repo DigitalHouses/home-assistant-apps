@@ -25,7 +25,7 @@ Root/admin commands after installing a release that includes the feature:
 /usr/local/bin/dh-pve-agent update
 /usr/local/bin/dh-pve-agent set mqtt_ip=192.168.11.242 mqtt_port=1883
 /usr/local/bin/dh-pve-agent set mqtt_password  # hidden terminal prompt
-/usr/local/bin/dh-pve-agent help
+/usr/local/bin/dh-pve-agent --help
 cat /root/dh-pve-agent.txt
 ```
 
@@ -56,7 +56,7 @@ The installed `/root/dh-pve-agent.txt` guide is mode `0600`. The existing MQTT D
 
 The canonical product and runtime identity is **DigitalHouses PVE Agent** / `digitalhouses_pve_agent`: systemd service `digitalhouses_pve_agent.service`, filesystem roots under `/opt/digitalhouses/digitalhouses_pve_agent`, `/etc/digitalhouses_pve_agent` and `/var/lib/digitalhouses_pve_agent`, MQTT base `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`, and Home Assistant entity prefix `dh_pve_agent_*`. Version 0.5.30 performs the corrected one-time controlled migration from the former `dh_pve_app` / `dh_app_pve_*` runtime, including deterministic cleanup of retained data owned by the legacy MQTT instance namespace.
 
-Current source version: `VERSION` is `0.5.110`.
+Current source version: `VERSION` is `0.6.0`.
 Proxmox VE 9.0 RRD key prefixes for node/VM/storage are supported alongside the PVE 8 prefixes (see changelog 0.5.94). A physical PVE 9.2 installation still needs live acceptance testing.
 See [GMKtec K15 and PVE 8/9 acceptance checklist](docs/GMKTEC_K15_PVE8_PVE9.md) for exact DMI/EC read-only handling, regression requirements, and the remaining live-host verification.
 DH Sync 0.6.0 uses the existing instance-qualified retained MQTT `/sync` topic to identify the product and GitHub source only. Dashboard placement, order and access are controlled by DH Sync YAML; see [PVE Agent resources](docs/DH_SYNC_COMPATIBILITY.md) and the [developer standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
@@ -207,9 +207,9 @@ The PVE Agent exposes two non-retained MQTT commands in the existing DH PVE devi
 - `button.dh_pve_agent_update` installs a verified newer, stable, published PVE Agent release.
 - `binary_sensor.dh_pve_agent_update_available` is ON/OFF/unknown.
 - `sensor.dh_pve_agent_latest_version` shows the latest release version (unknown if GitHub is unreachable).
-- `sensor.dh_pve_agent_update_status` shows checking, queued, downloading, installing, verifying, rolling_back, idle, completed or error; details include the last error, check time, and separate historical `installation_status`/`installation_error`. After a fresh successful check, `idle` and `update_available=off` mean the installed version is current: a previous installation's `completed` must not override the latest check.
+- `sensor.dh_pve_agent_update_status` shows checking, queued, downloading, installing, verifying, rolling_back, consent_required, rollback_failed, idle, completed or error; details include the last error, check time, and separate historical `installation_status`/`installation_error`. After a fresh successful check, `idle` and `update_available=off` mean the installed version is current: a previous installation's `completed` must not override the latest check.
 
-A release check runs at startup and every 24 hours, in a background thread. Automatic installation is ON by default unless explicitly disabled; it can be enabled with `dh-pve-agent auto-update on` or `switch.dh_pve_agent_auto_update` in the existing PVE MQTT device. Both controls use one persistent preference at `/var/lib/digitalhouses_pve_agent/auto_update.json` (no restart, no new timer). An OFF-to-ON transition immediately starts a new GitHub Release check, or uses an already in-flight check; a newly verified release is installed through the existing UPS-gated updater. `dh-pve-agent auto-update off` disables it; `dh-pve-agent auto-update status` reports ON/OFF. A successful new release check can trigger exactly one automatic installation attempt through the existing updater and UPS preflight. A denied or failed attempt is not repeated in a tight loop. Manual check/update controls remain unchanged; other PVE agent operations keep priority. When auto-update is OFF, no automatic installation occurs; unrelated monorepo products, prereleases, drafts, tags without published GitHub Releases, branches and arbitrary commits are never offered.
+A release check runs at startup and every 24 hours, in a background thread. Automatic installation is ON by default unless explicitly disabled; it can be enabled with `dh-pve-agent auto-update on` or `switch.dh_pve_agent_auto_update` in the existing PVE MQTT device. Both controls use one persistent preference at `/var/lib/digitalhouses_pve_agent/auto_update.json` (no restart, no new timer). An OFF-to-ON transition immediately starts a new GitHub Release check, or uses an already in-flight check; a newly verified release is installed through the existing UPS-gated updater. `dh-pve-agent auto-update off` disables it; `dh-pve-agent auto-update status` reports ON/OFF. A successful new release check can trigger exactly one automatic installation attempt through the existing updater and UPS preflight. A denied or failed automatic attempt is recorded persistently for the target release; consent-required waits for an explicit manual request, while ordinary failures back off for 24 hours. API rate-limit deadlines are shared across entry points and survive restarts. Manual check/update controls remain unchanged; other PVE agent operations keep priority. When auto-update is OFF, no automatic installation occurs; unrelated monorepo products, prereleases, drafts, tags without published GitHub Releases, branches and arbitrary commits are never offered.
 
 Updates are carried out by a separate `digitalhouses_pve_agent-update.service` unit. Its small independent runner lives in `/usr/local/libexec`, outside the source tree being replaced. Before installation it verifies the Release and live NUT/UPS power, then copies the old agent runtime, configuration and units into `/var/lib/digitalhouses_pve_agent/update-backup`. A failed install/startup restores the previous installation. An interrupted transaction is recovered by the separate
 `digitalhouses_pve_agent-update-recover.service`, required and started
@@ -251,7 +251,7 @@ On the verified Beelink/AZW IT8613 `it87.2608/fan2` channel, a readable **0 RPM*
 
 Unconfirmed fan candidates are omitted from normal MQTT Discovery. They are never tombstoned merely because they are still in debounce or currently report `0 RPM`: neither condition proves that a physical fan is absent. Explicit Device Discovery tombstones remain reserved for authoritative migrations/removals that are independent of live fan-presence inference.
 
-`pwm*` and `/sys/class/thermal/cooling_device*` are not used as proof of a physical fan or as RPM sources. The installed `/root/digitalhouses_pve_agent.txt` guide contains generic read-only fan troubleshooting. Beelink/AZW driver installation, verification and rollback are documented separately in `hardware/beelink/README.md`.
+`pwm*` and `/sys/class/thermal/cooling_device*` are not used as proof of a physical fan or as RPM sources. Beelink/AZW driver installation, verification and rollback are documented separately in `hardware/beelink/README.md`.
 
 Each confirmed fan exposes a Home Assistant MQTT `number` entity named `Fan N 100% RPM`, with an ordinary numeric input box (0..30000 RPM). Enter the known physical maximum for that specific fan. The App persists the value by stable fan ID in `/var/lib/digitalhouses_pve_agent/fan_max_rpm.json` and reports `Fan speed % = current RPM / user-entered max RPM × 100` (rounded, capped at 100%). For example, 850 RPM with 1700 configured means 50%.
 
@@ -260,6 +260,26 @@ The existing `sensor.dh_pve_agent_fan_*_speed` remains as the compatibility/UI s
 **Max RPM = 0 means not configured**: the speed-% sensor publishes numeric 0 for an available tachometer, rather than becoming unavailable. If the tachometer itself cannot be read, percent stays unknown. No automatic learning, forced full-speed runs, calibration button, PWM duty changes, or BMC/IPMI fan-control writes are performed by the running App. Changing the number changes only the monitoring denominator and does not change the physical fan speed.
 
 Legacy automatically calibrated maxima from `fan_calibration.json` are intentionally **not imported** into the manual values. For safety when upgrading from previous releases, the startup path can still restore fan control that was left pending by an interrupted **old** calibration. It never initiates a new one. Obsolete calibration diagnostics and button are retired via MQTT Discovery cleanup.
+
+### Read-only fan diagnostics
+
+```bash
+for h in /sys/class/hwmon/hwmon*; do
+  [ -e "$h" ] || continue
+  echo "=== $h: $(cat "$h/name" 2>/dev/null) ==="
+  for f in "$h"/fan*_input; do
+    [ -r "$f" ] || continue
+    echo "$(basename "$f")=$(cat "$f")"
+  done
+done
+sensors
+lsmod | grep -Ei 'it87|nct|coretemp|hwmon'
+dmesg | grep -Ei 'it87|hwmon|fan'
+```
+
+Do not use pwmconfig or write to pwm*/hwmon sysfs attributes for routine
+diagnostics. After a kernel update, verify that any required external hwmon
+driver is built and loaded and that fan*_input is still exposed.
 
 ### Beelink / AZW IT8613E host profile
 
@@ -543,7 +563,7 @@ For the canonical runtime, install/update/reinstall never clears the current can
 bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
 ```
 
-The installer resolves the newest published stable release for PVE by semantic version across paginated GitHub results (ignoring draft/prerelease and unrelated products) and runs the release installer. The installer verifies that the tag is canonical and that `digitalhouses_pve_agent-v<version>` exactly matches the source `VERSION`. `BUILD_INFO` stores both the canonical release tag and the resolved full commit SHA.
+For an existing canonical installation, the permanent installer invokes the selected release’s transaction runner (also when migrating from 0.5.x), using the same lock, preflight, backup, mutation and verification path as CLI and automatic updates. A refusal before live mutation never rolls back or restarts the existing service. Routine canonical updates do not repair or restart NUT or reinstall host packages; existing host prerequisites must be present. Older already-installed CLI updaters cannot be retrofitted by a new release: use the permanent command for the first migration. The installer resolves the newest published stable release for PVE by semantic version across paginated GitHub results (ignoring draft/prerelease and unrelated products) and runs the release installer. The installer verifies that the tag is canonical and that `digitalhouses_pve_agent-v<version>` exactly matches the source `VERSION`. `BUILD_INFO` stores both the canonical release tag and the resolved full commit SHA.
 
 Branch or arbitrary-SHA deployment is not a production path. It is available only through an explicit development/recovery override:
 
@@ -558,24 +578,28 @@ On first install, the installer asks for Policy 3 acceptance before system chang
 
 After deployment verify the installed version/tag/SHA, `digitalhouses_pve_agent.service`, MQTT availability, canonical Home Assistant entities and UPS preflight before any UPS shutdown commissioning.
 
-## Installed operational guide
+## Installed operator quick reference
 
-After a successful install/update, the installer writes a short operational
-reference to:
+The installer creates one compact English guide at `/root/dh-pve-agent.txt`
+(mode 0600) from `digitalhouses_pve_agent/dh-pve-agent.txt` and actual installed
+Version, Source and full Commit. It is refreshed on install, update and
+reinstall, and is regenerated by interactive CLI status (non-interactive status remains read-only). The guide contains management, installation, auto-update,
+configuration examples, telemetry, diagnostics, paths and the GitHub URL.
 
-```text
-/root/digitalhouses_pve_agent.txt
+The retired extended guide is no longer generated. Protected updates remove
+the previous duplicate only when its contents match the previous product
+template and installed build metadata; modified or unverified files remain
+untouched. Detailed technical reference and uninstall instructions remain here.
+
+Read-only UPS policy preflight (without FSD or NUT/UPS changes):
+
+```bash
+PYTHONPATH=/opt/digitalhouses/digitalhouses_pve_agent \
+/opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main \
+  --config /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf \
+  --state-dir /var/lib/digitalhouses_pve_agent \
+  --ups-policy-preflight
 ```
-
-The canonical guide is stored in the repository as
-`digitalhouses_pve_agent/digitalhouses_pve_agent.txt`. The installed copy is regenerated on every
-successful update and is prefixed with the actual installed `version`,
-`source` and `commit`.
-
-The guide contains the normal install/update commands, service/log/config
-commands, read-only UPS preflight, important paths and supported uninstall
-commands. Supported uninstall removes the root guide after successful MQTT
-cleanup so a stale reference is not left behind.
 
 ## Supported uninstall
 

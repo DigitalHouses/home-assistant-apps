@@ -6,7 +6,7 @@ from typing import Any
 
 from validators.common import fail, require_files
 
-EXPECTED_VERSION = "0.5.110"
+EXPECTED_VERSION = "0.6.0"
 EXPECTED_TOPIC_PREFIX = "DigitalHouses/Global/digitalhouses_pve_agent"
 EXPECTED_DEVICE_NAME = "DH PVE"
 EXPECTED_REFRESH_ENTITY = "button.dh_pve_agent_refresh"
@@ -85,7 +85,7 @@ def validate_digitalhouses_pve_agent(
             app / "examples/packages/locales/ru/dh_pve_agent_notification_local_package.yaml",
             app / "systemd/digitalhouses_pve_agent.service",
             app / "uninstall.sh",
-            app / "digitalhouses_pve_agent.txt",
+            app / "dh-pve-agent.txt",
         ],
     )
 
@@ -1025,7 +1025,7 @@ def validate_digitalhouses_pve_agent(
         'CONFIG_FILE="${CONFIG_DIR}/${PRODUCT_ID}.conf"',
         'STATE_DIR="/var/lib/${PRODUCT_ID}"',
         'TELEMETRY_STATE_DIR="/var/lib/digitalhouses/${PRODUCT_ID}"',
-        'ROOT_GUIDE="/root/digitalhouses_pve_agent.txt"',
+        'ROOT_GUIDE="/root/dh-pve-agent.txt"',
         'LEGACY_APP_NAME="dh_pve_app"',
         'LEGACY_SERVICE_NAME="${LEGACY_APP_NAME}.service"',
         'LEGACY_TOPIC_PREFIX="DigitalHouses/Global/dh_pve_app"',
@@ -1039,11 +1039,11 @@ def validate_digitalhouses_pve_agent(
         "--mqtt-password-stdin",
         '-m app.install_config',
         'install -o root -g root -m 0750 "${APP_DIR}/bin/dh-pve-agent" /usr/local/bin/dh-pve-agent',
-        'install -o root -g root -m 0600 "${APP_DIR}/dh-pve-agent.txt" "${CLI_GUIDE}"',
+        'mv -fT -- "${guide_tmp}" "${ROOT_GUIDE}"',
         "nano /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf",
         "--check-config",
         'chmod 0755 "${APP_DIR}/uninstall.sh"',
-        'cat "${APP_DIR}/digitalhouses_pve_agent.txt"',
+        'cat "${APP_DIR}/dh-pve-agent.txt"',
     ):
         if expected not in installer:
             fail(f"DH PVE installer contract changed: {expected}")
@@ -1094,39 +1094,30 @@ def validate_digitalhouses_pve_agent(
         'rm -rf -- "${APP_DIR}"',
         'rm -rf -- "${CONFIG_DIR}" "${STATE_DIR}"',
         "Telemetry identity retained:",
-        'ROOT_GUIDE="/root/digitalhouses_pve_agent.txt"',
+        'ROOT_GUIDE="/root/dh-pve-agent.txt"',
         'rm -f -- "${ROOT_GUIDE}"',
     ):
         if expected not in uninstaller:
             fail(f"DH PVE uninstaller contract changed: {expected}")
 
-    guide_path = app / "digitalhouses_pve_agent.txt"
-    _require_text(
-        guide_path,
-        (
-            "Установка",
-            "Обновление",
-            "main/digitalhouses_pve_agent/install.sh",
-            "digitalhouses_pve_agent/digitalhouses_pve_agent.txt",
-            "DIGITALHOUSES_INSTALL_MODE=development",
-            "systemctl status digitalhouses_pve_agent",
-            "/etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf",
-            "--ups-policy-preflight",
-            "/opt/digitalhouses/digitalhouses_pve_agent/uninstall.sh",
-            "--purge",
-        ),
-        "operational guide",
-    )
+    guide_path = app / "dh-pve-agent.txt"
+    _require_text(guide_path, (
+        "MANAGEMENT", "INSTALL / REINSTALL", "AUTO UPDATE", "CONFIGURATION",
+        "TELEMETRY", "DIAGNOSTICS", "PATHS", "DOCUMENTATION",
+        "main/digitalhouses_pve_agent/install.sh",
+        "systemctl status digitalhouses_pve_agent",
+        "/etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf",
+        "https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_pve_agent",
+    ), "operational guide")
     guide = guide_path.read_text(encoding="utf-8")
-    for forbidden in (
-        "TAG=digitalhouses_pve_agent-v",
-        "Обычная установка из main",
-        "<reviewed-ref-or-sha>",
-        "<reviewed-sha>",
-        "digitalhouses_pve_agent/dh_pve_agent.txt",
-    ):
+    if (app / "digitalhouses_pve_agent.txt").exists():
+        fail("DH PVE duplicate operational guide must not be shipped")
+    if any("\u0400" <= char <= "\u04ff" for char in guide):
+        fail("DH PVE operator guide must be English")
+    for forbidden in ("TAG=digitalhouses_pve_agent-v", "cat /etc/", "--purge",
+                      "192.168.11.", "DIGITALHOUSES_INSTALL_MODE=development"):
         if forbidden in guide:
-            fail(f"DH PVE operational guide violates stable bootstrap production contract: {forbidden}")
+            fail(f"DH PVE operational guide contains disallowed content: {forbidden}")
 
     hardware_guide = (app / "hardware/beelink/README.md").read_text(encoding="utf-8")
     for required in (
@@ -1147,7 +1138,7 @@ def validate_digitalhouses_pve_agent(
     for required in (
         f"Current source version: `VERSION` is `{EXPECTED_VERSION}`.",
         "main/digitalhouses_pve_agent/install.sh",
-        "digitalhouses_pve_agent/digitalhouses_pve_agent.txt",
+        "digitalhouses_pve_agent/dh-pve-agent.txt",
     ):
         if required not in readme:
             fail(f"DH PVE README release documentation changed: {required}")

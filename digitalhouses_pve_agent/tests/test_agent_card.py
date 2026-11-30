@@ -115,7 +115,7 @@ def test_github_check_duration_is_product_owned_and_persisted(tmp_path, monkeypa
     import app.update_manager as module
     from app.update_manager import UpdateManager
 
-    monkeypatch.setattr(module, 'latest_release', lambda: (
+    monkeypatch.setattr(module, 'latest_release', lambda **kwargs: (
         'digitalhouses_pve_agent-v0.5.59', '0.5.59'
     ))
     manager = UpdateManager(tmp_path, '0.5.59')

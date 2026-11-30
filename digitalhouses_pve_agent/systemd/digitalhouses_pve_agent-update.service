@@ -6,6 +6,7 @@ ConditionPathExists=/etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf
 
 [Service]
 Type=oneshot
+SuccessExitStatus=20
 User=root
 Group=root
 ExecStart=/usr/bin/python3 /usr/local/libexec/digitalhouses-pve-agent-update-runner

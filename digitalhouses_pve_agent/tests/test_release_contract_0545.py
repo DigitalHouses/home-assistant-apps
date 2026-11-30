@@ -7,19 +7,19 @@ VALIDATOR = ROOT / "scripts" / "validators" / "products" / "pve_agent.py"
 
 
 def test_0545_version_contract():
-    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.5.110"
+    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.6.0"
 
     validator = VALIDATOR.read_text(encoding="utf-8")
-    assert 'EXPECTED_VERSION = "0.5.110"' in validator
+    assert 'EXPECTED_VERSION = "0.6.0"' in validator
 
     readme = (APP / "README.md").read_text(encoding="utf-8")
     changelog = (APP / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Current source version: `VERSION` is `0.5.110`." in readme
+    assert "Current source version: `VERSION` is `0.6.0`." in readme
     assert "## 0.5.88" in changelog
 
 
 def test_0545_operational_docs_use_current_release_tag():
-    for path in (APP / "README.md", APP / "digitalhouses_pve_agent.txt", APP / "dh-pve-agent.txt"):
+    for path in (APP / "README.md", APP / "dh-pve-agent.txt"):
         text = path.read_text(encoding="utf-8")
         assert "main/digitalhouses_pve_agent/install.sh" in text
         assert "TAG=digitalhouses_pve_agent-v" not in text

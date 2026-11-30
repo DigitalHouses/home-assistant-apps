@@ -16,8 +16,7 @@ CONFIG_FILE="${CONFIG_DIR}/${PRODUCT_ID}.conf"
 STATE_DIR="/var/lib/${PRODUCT_ID}"
 TELEMETRY_STATE_DIR="/var/lib/digitalhouses/${PRODUCT_ID}"
 UNIT_FILE="/etc/systemd/system/${SERVICE_NAME}"
-ROOT_GUIDE="/root/digitalhouses_pve_agent.txt"
-CLI_GUIDE="/root/dh-pve-agent.txt"
+ROOT_GUIDE="/root/dh-pve-agent.txt"
 CANONICAL_TOPIC_PREFIX="DigitalHouses/Global/digitalhouses_pve_agent"
 
 LEGACY_APP_NAME="dh_pve_app"
@@ -44,7 +43,7 @@ while [[ $# -gt 0 ]]; do
         --ups-command-password-stdin) CONFIG_SETTINGS+=("ups_command_password=-"); shift ;;
         --help|-h)
             echo 'Usage: install.sh [--non-interactive] [--set key=value ...] [--mqtt-password-stdin] [--ups-command-password-stdin]'
-            echo 'Secrets: one stdin line per password flag, in argument order. Native INI keys/aliases: /usr/local/bin/dh-pve-agent help'
+            echo 'Secrets: one stdin line per password flag, in argument order. Native INI keys/aliases: /usr/local/bin/dh-pve-agent --help'
             exit 0 ;;
         *) echo "ERROR: unknown installer argument" >&2; exit 2 ;;
     esac
@@ -77,25 +76,84 @@ case "${INSTALL_MODE}" in
     production)
         if [[ -z "${SOURCE_REF}" ]]; then
             # main is only a release resolver; run the selected release installer.
-            if ! SOURCE_REF="$(python3 - "${PRODUCT_ID}" "${APP_DIR}/VERSION" <<'PYRELEASE'
+            if ! SOURCE_REF="$(python3 - "${PRODUCT_ID}" "${APP_DIR}/VERSION" "${STATE_DIR}" <<'PYRELEASE'
+# BEGIN SHARED GITHUB ACCESS
+"""Persistent GitHub API rate-limit gate for all PVE update entry points."""
+from email.utils import parsedate_to_datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+def github_json(url, *, opener=urllib.request.urlopen, state_dir=None, timeout=15):
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json", "User-Agent": "DigitalHouses-PVE-Agent"})
+    def fetch():
+        with opener(request, timeout=timeout) as response:
+            return json.load(response)
+    if state_dir is None:
+        return fetch()
+    directory = Path(state_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "update_api.json"
+    with (directory / "update_api.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            previous = json.loads(path.read_text(encoding="utf-8"))
+            until = float(previous.get("next_access_at", 0))
+            if until > time.time():
+                raise ValueError("GitHub API rate limit; retry after UTC " +
+                                 time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(until)))
+        try:
+            return fetch()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (403, 429):
+                raise
+            now = time.time()
+            limits = []
+            for name, relative in (("Retry-After", True), ("X-RateLimit-Reset", False)):
+                try:
+                    value = float(exc.headers.get(name, ""))
+                    limits.append(now + value if relative else value)
+                except (TypeError, ValueError, AttributeError):
+                    if relative:
+                        try:
+                            limits.append(parsedate_to_datetime(exc.headers.get(name, "")).timestamp())
+                        except (TypeError, ValueError, AttributeError, OverflowError):
+                            pass
+            until = max([now + 1] + limits) if limits else now + 3600
+            if until <= now + 1:
+                until = now + 3600
+            fd, temporary = tempfile.mkstemp(prefix=".update-api-", dir=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump({"next_access_at": until, "http_status": exc.code}, handle)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary, path)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
+            raise ValueError("GitHub API rate limit; retry after UTC " +
+                             time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(until))) from exc
+# END SHARED GITHUB ACCESS
 import json
 from pathlib import Path
 import re
 import sys
 import urllib.request
 
-product, installed_path = sys.argv[1:]
+product, installed_path, *state_args = sys.argv[1:]
+state_dir = Path(state_args[0]) if state_args and Path(installed_path).is_file() else None
 pattern = re.compile(re.escape(product) + r"-v(\d+)\.(\d+)\.(\d+)")
 base = "https://api.github.com/repos/DigitalHouses/home-assistant-apps/releases"
 selected = None
 try:
     for page in range(1, 101):
-        request = urllib.request.Request(
-            f"{base}?per_page=100&page={page}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "DigitalHouses-Agent-Installer"},
-        )
-        with urllib.request.urlopen(request, timeout=15) as response:
-            releases = json.load(response)
+        releases = github_json(f"{base}?per_page=100&page={page}", state_dir=state_dir)
         if not isinstance(releases, list):
             raise ValueError("invalid response")
         for release in releases:
@@ -142,8 +200,16 @@ PYRELEASE
                 exit 2
             fi
             echo "Latest stable release: ${SOURCE_REF}"
-            DIGITALHOUSES_SOURCE_REF="${SOURCE_REF}" DIGITALHOUSES_INSTALL_MODE=production \
-                bash "${bootstrap_dir}/install.sh" "${INSTALL_ARGS[@]}"
+            if dpkg --compare-versions "${SOURCE_REF#digitalhouses_pve_agent-v}" ge 0.6.0 && [[ -f "${APP_DIR}/VERSION" && -f "${CONFIG_FILE}" && -f "${UNIT_FILE}" ]]; then
+                # Use the target runner even when migrating from an older installed updater.
+                curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+                    "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/refs/tags/${SOURCE_REF}/${SOURCE_PRODUCT_DIR}/bin/digitalhouses-pve-agent-update-runner" \
+                    -o "${bootstrap_dir}/update-runner"
+                python3 "${bootstrap_dir}/update-runner" --manual "${SOURCE_REF}" "${bootstrap_dir}/install.sh" "${INSTALL_ARGS[@]}"
+            else
+                DIGITALHOUSES_SOURCE_REF="${SOURCE_REF}" DIGITALHOUSES_INSTALL_MODE=production \
+                    bash "${bootstrap_dir}/install.sh" "${INSTALL_ARGS[@]}"
+            fi
             exit $?
         fi
         if [[ ! "${SOURCE_REF}" =~ ^digitalhouses_pve_agent-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -180,20 +246,8 @@ Policy 3 acceptance is required for agent activation.
 NOTICE
 }
 
-if [[ "${NON_INTERACTIVE}" -eq 1 ]]; then
-    telemetry_notice
-elif { : </dev/tty; } 2>/dev/null; then
-    telemetry_notice >/dev/tty
-    printf 'Accept telemetry Policy 3? [y/N]: ' >/dev/tty
-    answer=""
-    if ! IFS= read -r answer </dev/tty || [[ "${answer}" != y && "${answer}" != Y ]]; then
-        echo "Telemetry Policy 3 not accepted; installation cancelled before changes." >&2
-        exit 1
-    fi
-else
-    # No implicit consent during background updates. Check the existing native
-    # configuration before apt, download, NUT changes or stopping the service.
-    if [[ ! -f "${CONFIG_FILE}" || ! -f "${UNIT_FILE}" || ! -f "${APP_DIR}/VERSION" ]] || ! python3 - "${CONFIG_FILE}" <<'PYCONSENT'
+policy3_accepted() {
+    [[ -f "${CONFIG_FILE}" ]] && python3 - "${CONFIG_FILE}" <<'PYCONSENT'
 import configparser
 from pathlib import Path
 import sys
@@ -207,18 +261,33 @@ try:
 except (OSError, ValueError, configparser.Error):
     sys.exit(1)
 PYCONSENT
-    then
-        echo "Policy 3 acceptance required. Rerun the installer interactively or explicitly with --non-interactive after reviewing the policy. Existing service was not stopped." >&2
-        exit 1
-    fi
+}
+if policy3_accepted; then
     TELEMETRY_MODE=preserve
+elif [[ "${NON_INTERACTIVE}" -eq 1 ]]; then
+    telemetry_notice
+elif { : </dev/tty; } 2>/dev/null; then
+    telemetry_notice >/dev/tty
+    printf 'Accept telemetry Policy 3? [y/N]: ' >/dev/tty
+    answer=""
+    if ! IFS= read -r answer </dev/tty; then
+        answer=""
+    fi
+    answer="${answer%$'\r'}"
+    if [[ "${answer}" != y && "${answer}" != Y ]]; then
+        echo "Telemetry Policy 3 not accepted; installation cancelled before changes." >&2
+        exit 20
+    fi
+else
+    echo "Policy 3 acceptance required. Rerun the installer interactively or explicitly with --non-interactive after reviewing the policy. Existing service was not stopped." >&2
+    exit 20
 fi
 
 for setting in "${CONFIG_SETTINGS[@]}"; do
     case "${setting,,}" in
         telemetry.enabled=false|telemetry_enabled=false)
             echo "Telemetry Policy 3 not accepted; installation cancelled." >&2
-            exit 1 ;;
+            exit 20 ;;
     esac
 done
 
@@ -231,6 +300,10 @@ if ! dpkg-query -W -f='${Status}\n' python3-venv 2>/dev/null \
     need_apt=1
 fi
 
+if [[ -n "${DH_UPDATE_LOCK_FD:-}" && "${need_apt}" -eq 1 ]]; then
+    echo "ERROR: existing agent dependencies missing; repair required before update" >&2
+    exit 1
+fi
 if [[ "${need_apt}" -eq 1 ]]; then
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y \
@@ -246,7 +319,7 @@ if [[ "${need_apt}" -eq 1 ]]; then
         dmidecode
 fi
 
-if ! command -v intel_gpu_top >/dev/null 2>&1; then
+if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]] && ! command -v intel_gpu_top >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y intel-gpu-tools >/dev/null 2>&1 || true
 fi
 
@@ -327,7 +400,9 @@ DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" \
 
 # On a locally managed UPS, prefer the loopback NUT server and repair
 # a stale PVE IPv4 netserver listener (only with confirmed utility power).
-PYTHONPATH="${SOURCE_APP}" python3 -m app.nut_local_setup --prepared "${PREPARED_CONFIG}" --state-dir "${STATE_DIR}"
+if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]]; then
+    PYTHONPATH="${SOURCE_APP}" python3 -m app.nut_local_setup --prepared "${PREPARED_CONFIG}" --state-dir "${STATE_DIR}"
+fi
 
 if [[ -f "${CONFIG_FILE}" ]]; then
     PYTHONPATH="${SOURCE_APP}" python3 -c \
@@ -338,6 +413,7 @@ elif [[ -f "${LEGACY_CONFIG_FILE}" ]]; then
         'import sys; from pathlib import Path; from app.config import load_config; from app.restart_safety import guard_restart; guard_restart(load_config(Path(sys.argv[1])), state_dir=Path(sys.argv[2]), allow_nut_unavailable=True)' \
         "${LEGACY_CONFIG_FILE}" "${LEGACY_STATE_DIR}"
 fi
+
 
 legacy_runtime_detected=0
 legacy_was_active=0
@@ -361,6 +437,17 @@ if systemctl cat "${LEGACY_SERVICE_NAME}" >/dev/null 2>&1 \
     if systemctl cat "${LEGACY_SERVICE_NAME}" >/dev/null 2>&1; then
         echo "Остановка legacy runtime: ${LEGACY_SERVICE_NAME}"
         systemctl stop "${LEGACY_SERVICE_NAME}"
+    fi
+fi
+
+if [[ -n "${DH_UPDATE_LOCK_FD:-}" ]]; then
+    if [[ "$(sha256sum "${CONFIG_FILE}" | cut -d ' ' -f1)" != "${CONFIG_BASE_SHA}" ]]; then
+        echo "ERROR: configuration changed during update preparation" >&2
+        exit 1
+    fi
+    python3 "${DH_UPDATE_RUNNER:?}" --begin-mutation
+    if systemctl is-active --quiet "${SERVICE_NAME}"; then
+        systemctl stop "${SERVICE_NAME}"
     fi
 fi
 
@@ -471,7 +558,6 @@ fi
 
 install -d -o root -g root -m 0755 /usr/local/bin
 install -o root -g root -m 0750 "${APP_DIR}/bin/dh-pve-agent" /usr/local/bin/dh-pve-agent
-install -o root -g root -m 0600 "${APP_DIR}/dh-pve-agent.txt" "${CLI_GUIDE}"
 
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 \
@@ -493,7 +579,7 @@ install -o root -g root -m 0644 \
 
 # Exact K15 model only: load the read-only Linux EC observer after each boot.
 # Never enable write_support, write to EC registers or alter BIOS fan control.
-if [[ -r /sys/class/dmi/id/product_name ]] \
+if [[ -z "${DH_UPDATE_LOCK_FD:-}" && -r /sys/class/dmi/id/product_name ]] \
     && [[ "$(cat /sys/class/dmi/id/product_name)" == "NucBox_K15" ]]; then
     if command -v modprobe >/dev/null 2>&1 \
         && modprobe ec_sys \
@@ -510,10 +596,14 @@ fi
 PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -c \
     'from app.config import load_config; from app.restart_safety import guard_restart; from app.main import DEFAULT_CONFIG; guard_restart(load_config(DEFAULT_CONFIG), allow_nut_unavailable=True)'
 systemctl daemon-reload
-systemctl enable "${SERVICE_NAME}" >/dev/null
-systemctl restart "${SERVICE_NAME}"
+if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]]; then
+    systemctl enable "${SERVICE_NAME}" >/dev/null
+    systemctl restart "${SERVICE_NAME}"
+elif [[ "${DH_UPDATE_SHOULD_START:-0}" == 1 ]]; then
+    systemctl restart "${SERVICE_NAME}"
+fi
 
-if ! systemctl is-active --quiet "${SERVICE_NAME}"; then
+if [[ -z "${DH_UPDATE_LOCK_FD:-}" || "${DH_UPDATE_SHOULD_START:-0}" == 1 ]] && ! systemctl is-active --quiet "${SERVICE_NAME}"; then
     echo "DigitalHouses PVE Agent не запустился."
     systemctl status "${SERVICE_NAME}" --no-pager || true
     journalctl -u "${SERVICE_NAME}" -n 80 --no-pager || true
@@ -544,17 +634,20 @@ if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
     echo "Legacy runtime удален после успешного запуска ${SERVICE_NAME}."
 fi
 
+# Render the verified installed build metadata and atomically publish the guide.
+guide_tmp="$(mktemp /root/.dh-pve-agent-guide.XXXXXX)"
 {
-    printf 'DIGITALHOUSES PVE AGENT — УСТАНОВЛЕННАЯ СБОРКА\n'
-    printf '===================================\n'
-    printf 'version = %s\n' "${VERSION}"
-    printf 'source = %s\n' "${SOURCE_REF}"
-    printf 'commit = %s\n' "${SOURCE_SHA}"
+    printf 'DIGITALHOUSES PVE AGENT\n'
+    printf '======================\n'
+    printf 'Version : %s\n' "${VERSION}"
+    printf 'Source  : %s\n' "${SOURCE_REF}"
+    printf 'Commit  : %s\n' "${SOURCE_SHA}"
     printf '\n'
-    cat "${APP_DIR}/digitalhouses_pve_agent.txt"
-} >"${ROOT_GUIDE}"
-chown root:root "${ROOT_GUIDE}"
-chmod 0600 "${ROOT_GUIDE}"
+    cat "${APP_DIR}/dh-pve-agent.txt"
+} >"${guide_tmp}"
+chown root:root "${guide_tmp}"
+chmod 0600 "${guide_tmp}"
+mv -fT -- "${guide_tmp}" "${ROOT_GUIDE}"
 
 echo
 echo "DigitalHouses PVE Agent установлен."

@@ -120,6 +120,9 @@ def test_bootstrap_forwards_arguments_and_protected_stdin(tmp_path):
 PRODUCT_ID=digitalhouses_pve_agent
 SOURCE_PRODUCT_DIR=$PRODUCT_ID
 APP_DIR=/nonexistent
+STATE_DIR=/nonexistent
+CONFIG_FILE=/nonexistent/config
+UNIT_FILE=/nonexistent/unit
 SOURCE_REF=""
 INSTALL_MODE=production
 INSTALL_ARGS=("$@")
@@ -149,3 +152,58 @@ PINNED
         "ARG=--non-interactive", "ARG=--set", "ARG=mqtt_host=broker",
         "ARG=--mqtt-password-stdin", "STDIN_OK"]
     assert 'test-protected-stdin' not in result.stdout
+
+
+def test_existing_install_uses_target_release_runner_not_old_installed_worker(tmp_path):
+    import subprocess
+    text = _installer_text()
+    block = text[text.index('case "${INSTALL_MODE}" in'):text.index('# Product Telemetry Policy 3: consent')]
+    app = tmp_path / "existing"
+    app.mkdir()
+    (app / "VERSION").write_text("0.5.107\n")
+    config = tmp_path / "config"
+    config.write_text("existing")
+    unit = tmp_path / "unit"
+    unit.write_text("existing")
+    script = tmp_path / "bootstrap.sh"
+    script.write_text(f"""set -euo pipefail
+PRODUCT_ID=digitalhouses_pve_agent
+SOURCE_PRODUCT_DIR=$PRODUCT_ID
+APP_DIR={app}
+STATE_DIR={tmp_path / 'state'}
+CONFIG_FILE={config}
+UNIT_FILE={unit}
+SOURCE_REF=""
+INSTALL_MODE=production
+INSTALL_ARGS=("$@")
+""" + r'''
+python3() {
+    if [[ "$1" == "-" ]]; then
+        cat >/dev/null
+        printf '%s\n' digitalhouses_pve_agent-v0.6.0
+    else
+        printf 'TARGET_RUNNER=%s\n' "$(basename "$1")"
+        shift
+        printf 'ARG=%s\n' "$@"
+        IFS= read -r protected
+        [[ "$protected" == "fixture" ]] && echo STDIN_OK
+    fi
+}
+curl() {
+    local output=""
+    while [[ $# -gt 0 ]]; do
+        if [[ "$1" == "-o" ]]; then output="$2"; shift; fi
+        shift
+    done
+    printf '#!/usr/bin/env bash\n' > "$output"
+}
+''' + block)
+    result = subprocess.run(["bash", str(script), "--non-interactive", "--mqtt-password-stdin"],
+                            input="fixture\n", text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert "TARGET_RUNNER=update-runner" in result.stdout
+    assert "ARG=--manual" in result.stdout
+    assert "ARG=digitalhouses_pve_agent-v0.6.0" in result.stdout
+    assert "ARG=--mqtt-password-stdin" in result.stdout
+    assert "STDIN_OK" in result.stdout
+    assert config.read_text() == "existing"

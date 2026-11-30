@@ -13,7 +13,7 @@ from app.telemetry import DEFAULT_TELEMETRY_STATE_FILE, TelemetryClient, Telemet
 from dh_lib_telemetry import derive_identity, linux_machine_id
 
 MACHINE = "0123456789abcdef0123456789abcdef"
-VERSION = "0.5.110"
+VERSION = "0.6.0"
 OLD_ID = "ddfcf12e-c19e-4d4c-8c44-4dbaf3bd0790"
 OLD_TOKEN = "ab" * 32
 

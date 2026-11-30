@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import fcntl
+import os
 import json
 import logging
 import re
@@ -15,6 +17,7 @@ from typing import Callable
 
 from .state_store import StateStore, StateStoreError
 from .auto_update import AutoUpdatePreference
+from .update_access import github_json
 
 log = logging.getLogger(__name__)
 PRODUCT = "digitalhouses_pve_agent"
@@ -32,17 +35,13 @@ def stable_version(version: str) -> tuple[int, int, int]:
     return tuple(int(x) for x in match.groups())
 
 
-def latest_release(*, opener=urllib.request.urlopen) -> tuple[str, str]:
+def latest_release(*, opener=urllib.request.urlopen, state_dir=None) -> tuple[str, str]:
     """Find the newest published stable PVE Release, never main or a tag alone."""
     latest: tuple[int, int, int] | None = None
     selected: tuple[str, str] | None = None
     for page in range(1, 101):
-        request = urllib.request.Request(
-            f"{RELEASES_URL}?per_page=100&page={page}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "DigitalHouses-PVE-Agent"},
-        )
-        with opener(request, timeout=12) as response:
-            releases = json.load(response)
+        releases = github_json(f"{RELEASES_URL}?per_page=100&page={page}",
+                               opener=opener, state_dir=state_dir, timeout=12)
         if not isinstance(releases, list):
             raise ValueError("Unexpected GitHub Releases response")
         for release in releases:
@@ -62,10 +61,35 @@ def latest_release(*, opener=urllib.request.urlopen) -> tuple[str, str]:
     raise ValueError("GitHub Releases pagination limit reached")
 
 
+def queue_update(state_dir: Path, tag: str, version: str, *,
+                 manual: bool = False, policy3_acceptance: bool = False) -> None:
+    """Serialize all request writers with the same independent worker lock."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with os.fdopen(os.open(state_dir / "update.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("update already running") from exc
+        worker = StateStore(state_dir / "update_worker.json")
+        existing = worker.load()
+        if existing.get("state") in BUSY_PHASES:
+            raise RuntimeError("previous update still pending; check update service status")
+        if existing.get("state") == "rollback_failed" or (state_dir / "update-backup" / "pending").exists():
+            raise RuntimeError("previous incomplete update requires recovery")
+        StateStore(state_dir / "update_request.json").save({
+            "tag": tag, "version": version, "manual": manual,
+            "policy3_acceptance": policy3_acceptance,
+            "requested_at": datetime.now(timezone.utc).isoformat(),
+        })
+        worker.save({"state": "queued", "error": None, "target": tag,
+                     "updated_at": datetime.now(timezone.utc).isoformat()})
+
+
 class UpdateManager:
-    def __init__(self, state_dir: Path, version: str) -> None:
+    def __init__(self, state_dir: Path, version: str, *, consent_allowed: bool = False) -> None:
         self.state_dir = state_dir
         self.version = version
+        self.consent_allowed = consent_allowed
         self.cache = StateStore(state_dir / "update_check.json")
         self.request = StateStore(state_dir / "update_request.json")
         self.worker = StateStore(state_dir / "update_worker.json")
@@ -118,7 +142,7 @@ class UpdateManager:
 
     def _fetch_release(self) -> None:
         try:
-            result = latest_release()
+            result = latest_release(state_dir=self.state_dir)
             error = None
         except Exception as exc:
             result, error = None, str(exc)
@@ -182,7 +206,9 @@ class UpdateManager:
                 worker_is_latest = updated_at > checked_at
             except (TypeError, ValueError):
                 worker_is_latest = False
-        if worker_state in BUSY_PHASES:
+        if worker_state in {"consent_required", "rollback_failed", "error"} and worker.get("target") == self.tag and self._automatic_retry_blocked():
+            status, error = worker_state, worker.get("error")
+        elif worker_state in BUSY_PHASES:
             status = worker_state
             error = worker.get("error")
         else:
@@ -223,7 +249,7 @@ class UpdateManager:
         state = worker.get("state")
         if state in BUSY_PHASES:
             return "running", None
-        if state == "error":
+        if state in {"error", "consent_required", "rollback_failed"}:
             # A failed older update is no longer relevant once its target (or
             # a newer version) is actually installed. No timestamp matching.
             try:
@@ -255,6 +281,19 @@ class UpdateManager:
             card.begin("install", observed=True)
             card.finish("install", error=error)
 
+    def _automatic_retry_blocked(self) -> bool:
+        worker = self._worker_status()
+        if worker.get("state") == "rollback_failed":
+            return True
+        if worker.get("target") != self.tag:
+            return False
+        if worker.get("state") == "consent_required":
+            return not self.consent_allowed
+        try:
+            return float(worker.get("next_attempt_at", 0)) > time.time()
+        except (TypeError, ValueError):
+            return True
+
     def tick(self, bridge: object, *, check: bool = False, install: bool = False,
              denial_reason: Callable[[], str | None] | None = None,
              allow_auto_install: bool = True) -> None:
@@ -281,12 +320,16 @@ class UpdateManager:
         if not self.auto_update:
             self._auto_install_pending = False
             self._check_on_enable_pending = False
-        elif checked_successfully and self._payload()["available"]:
+        elif checked_successfully and self._payload()["available"] and not self._automatic_retry_blocked():
             self._auto_install_pending = True
         # Consume once after a fresh check; a denied UPS preflight must not
         # spin an update attempt on every collector iteration.
+        if self._auto_install_pending and self._automatic_retry_blocked():
+            self._auto_install_pending = False
+        automatic_attempt = False
         if allow_auto_install and self._auto_install_pending:
             self._auto_install_pending = False
+            automatic_attempt = not install
             install = True
         if check or self._check_on_enable_pending or self._last_check == 0 or (
             time.monotonic() - self._last_check >= CHECK_INTERVAL
@@ -308,6 +351,13 @@ class UpdateManager:
                     log.exception("Agent update UPS preflight failed")
                 if denied:
                     self._status, self._status_error = "error", denied
+                    if automatic_attempt:
+                        try:
+                            self.worker.save({"state": "error", "error": denied, "target": self.tag,
+                                              "next_attempt_at": time.time() + CHECK_INTERVAL,
+                                              "updated_at": datetime.now(timezone.utc).isoformat()})
+                        except (StateStoreError, OSError):
+                            log.exception("Cannot persist update denial")
                     log.warning("Agent update denied: %s", denied)
                 else:
                     self._launch_update()
@@ -324,15 +374,7 @@ class UpdateManager:
 
     def _launch_update(self) -> None:
         try:
-            self.request.save({
-                "tag": self.tag, "version": self.latest,
-                "requested_at": datetime.now(timezone.utc).isoformat(),
-            })
-            # Clear the previous result so it cannot hide the queued operation.
-            self.worker.save({
-                "state": "queued", "error": None,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            })
+            queue_update(self.state_dir, self.tag, self.latest)
         except Exception as exc:
             self._status, self._status_error = "error", str(exc)
             log.error("Update request persistence failed: %s", exc)
