@@ -120,4 +120,8 @@ Feedback on real-world discovery accuracy, router integrations and false positiv
 
 ## Support
 
-DigitalHouses projects are developed independently and provided free of charge. [Support DigitalHouses on Ko-fi](https://ko-fi.com/digitalhouses).
+DigitalHouses projects are developed independently and provided free of charge.
+
+[![Support DigitalHouses on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/digitalhouses)
+
+Support is optional. Public features remain available to everyone.
