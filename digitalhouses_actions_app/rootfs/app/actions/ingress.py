@@ -431,7 +431,7 @@ def start_ingress(app, port=8099):
             self.send_header("Content-Type",mime)
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
-            self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'")
+            self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'")
             if filename:
                 self.send_header("Content-Disposition", 'attachment; filename="'+filename+'"')
             self.send_header("Content-Length",str(len(data)))
