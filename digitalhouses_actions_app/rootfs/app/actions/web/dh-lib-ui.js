@@ -1,9 +1,9 @@
 "use strict";
 (() => {
-  const VERSION = "0.4.0";
+  const VERSION = "0.7.0";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
-  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия"}};
+  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
   // END GENERATED LOCALES
   const states = new Set(["ok","error","warning","unknown","disabled"]);
   const services = {ha:"HA",mqtt:"MQTT",sync:"DH Sync",telemetry:"Telemetry"};
@@ -94,7 +94,7 @@
       subscribe(callback){listeners.add(callback);return ()=>listeners.delete(callback)}
     });
   }
-  function mount({target, title, version, availableVersion, iconHref, items, active, language = "en", locale, theme, onNavigate, statuses = {}, statusTarget, onRefresh}) {
+  function mount({target, title, version, availableVersion, iconHref, items, active, language = "en", locale, theme, onNavigate, statuses = {}, statusTarget, onRefresh, layout}) {
     if (!target || typeof target.replaceChildren !== "function" || !Array.isArray(items) ||
         typeof title !== "string" || !title.trim()) throw new TypeError("Invalid shell options");
     const doc = target.ownerDocument;
@@ -129,6 +129,7 @@
     if (active != null && !ids.has(active)) throw new TypeError("Unknown active menu item");
     if (iconHref !== undefined) relativeHref(iconHref);
     const header = create("header", "dh-lib-ui-header");
+    if(layout==="workbench")header.setAttribute("data-layout","workbench");
     const heading = create("div", "dh-lib-ui-heading");
     if (iconHref !== undefined) {
       const icon = create("img", "dh-lib-ui-icon");
@@ -197,7 +198,7 @@
       nav.append(node);
       entries.set(item.id,node);
     }
-    header.append(heading,nav);
+    if(layout==="workbench"){heading.insertBefore(nav,themeSelect?.parentElement??languageSelect?.parentElement??null);header.append(heading)}else header.append(heading,nav);
     const statusEntry=entries.get("status");
     const dot=create("span","dh-lib-ui-status-dot");
     statusEntry.append(dot);
@@ -316,6 +317,7 @@
       if (!section || !sectionOrder.includes(section.id) || groups.has(section.id) ||
           !Array.isArray(section.rows ?? []) || !Array.isArray(section.actions ?? [])) throw new TypeError("Invalid settings section");
       groups.add(section.id);
+      if(section.content!==undefined&&(!section.content||section.content.ownerDocument!==doc||section.content.nodeType!==1))throw new TypeError("Invalid settings content");
       for (const item of [...(section.rows ?? []),...(section.actions ?? [])]) {
         if (!item || !validId(item.id) || ids.has(item.id) || typeof label(item)!=="string" || !label(item).trim()) throw new TypeError("Invalid settings item");
         ids.add(item.id);
@@ -343,6 +345,7 @@
         }
         panel.append(line);
       }
+      if(section.content!==undefined)panel.append(section.content);
       if ((section.actions ?? []).length) {
         const list=create("div","dh-lib-ui-actions");
         for (const action of section.actions) {
@@ -553,9 +556,9 @@
   }
   // Presentation only. Stable occurrence IDs, not product object identity.
   function mountTree({target,nodes,locale,language="en",selectedId=null,expandedIds=[],
-      onSelect,getActions,renderIcon}={}) {
+      onSelect,getActions,renderIcon, onStateChange,scrollTop=0,scrollLeft=0}={}, grid=null) {
     if(!target||typeof target.replaceChildren!=="function"||
-       [onSelect,getActions,renderIcon].some(fn=>fn!==undefined&&typeof fn!=="function"))
+       [onSelect,getActions,renderIcon,onStateChange].some(fn=>fn!==undefined&&typeof fn!=="function"))
       throw new TypeError("Invalid Tree options");
     const t=translator(locale,language), doc=target.ownerDocument;
     const make=(tag,cls)=>{const el=doc.createElement(tag);el.className="dh-lib-ui-tree"+(cls?"-"+cls:"");return el};
@@ -565,31 +568,109 @@
       if(!Array.isArray(ids)||ids.some(id=>!idValid(id)))throw new TypeError("Invalid Tree IDs");
       return new Set(ids);
     }
-    const tones=new Set(["ok","success","warning","error","unknown","disabled"]);
+    const tones=new Set(["ok","success","warning","error","unknown","disabled","info","changed"]);
+    const inputColumns=grid?.columns??[],columnIds=new Set();
+    if(!Array.isArray(inputColumns))throw new TypeError("Invalid table columns");
+    for(const c of inputColumns){
+      if(!c||!idValid(c.id)||c.id==="$hierarchy"||columnIds.has(c.id)||(typeof c.label!=="string"&&typeof c.label!=="function")||
+        (c.format!==undefined&&typeof c.format!=="function")||(c.compare!==undefined&&typeof c.compare!=="function")||
+        (c.align!==undefined&&!["start","center","end"].includes(c.align)))throw new TypeError("Invalid table column");
+      columnIds.add(c.id);
+    }
+    const columns=inputColumns.map(c=>({...c}));
+    const bounds=c=>{const min=Math.max(40,Number.isFinite(c.minWidth)?c.minWidth:64),max=Math.max(min,Number.isFinite(c.maxWidth)?c.maxWidth:1200);return [min,max]};
+    const clamp=(c,w)=>{const [min,max]=bounds(c);return Math.max(min,Math.min(max,Number.isFinite(w)?w:120))};
+    const hierarchyColumn={id:"$hierarchy",label:()=>displayLabel(grid?.hierarchyLabel??t("treeObject")),minWidth:120,maxWidth:1200,width:230};
+    const widths=new Map((grid?[hierarchyColumn,...columns]:columns).map(c=>[c.id,clamp(c,grid?.columnWidths?.[c.id]??c.width)]));
+    const sortValid=v=>v===null||v&&columnIds.has(v.id)&&columns.find(c=>c.id===v.id)?.sortable!==false&&["asc","desc"].includes(v.direction);
+    let sort=grid?.sort??null;if(!sortValid(sort))throw new TypeError("Invalid table sort");if(sort)sort={...sort};
+    function cellValue(node,c){return node.cells?.[c.id]??null}
+    function ordered(items){
+      if(!sort)return items;
+      const c=columns.find(x=>x.id===sort.id);
+      return items.slice().sort((a,b)=>{
+        const x=cellValue(a,c),y=cellValue(b,c);
+        if(x===null||y===null)return x===y?0:x===null?1:-1;
+        const n=c.compare?Number(c.compare(x,y,a,b)):typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),locale?.language??language,{numeric:true});
+        return Number.isFinite(n)?n*(sort.direction==="asc"?1:-1):0;
+      });
+    }
     function readNodes(list){
       const map=new Map(), order=[];
       function visit(items,parent,depth){
         if(!Array.isArray(items))throw new TypeError("Tree nodes must be arrays");
-        items.forEach((node,i)=>{
+        const direct=[];
+        ordered(items).forEach((node,i)=>{
           if(!node||!idValid(node.id)||map.has(node.id)||typeof node.label!=="string"||
              ["icon","description","value","tooltip"].some(k=>node[k]!==undefined&&typeof node[k]!=="string")||
              ["selectable","highlight"].some(k=>node[k]!==undefined&&typeof node[k]!=="boolean")||
              (node.status!==undefined&&(!node.status||!tones.has(node.status.tone)||typeof node.status.label!=="string")))
             throw new TypeError("Invalid or duplicate Tree node");
+          if(node.valueTone!==undefined&&!tones.has(node.valueTone))throw new TypeError("Invalid Tree value tone");
+          if(grid&&node.cells!==undefined&&(!node.cells||typeof node.cells!=="object"||Array.isArray(node.cells)||
+             Object.values(node.cells).some(v=>v!==null&&!(typeof v==="number"&&Number.isFinite(v))&&!["string","boolean"].includes(typeof v))))throw new TypeError("Invalid table cells");
           const children=node.children===undefined?[]:node.children;
+          if(grid?.flat&&children.length)throw new TypeError("Flat table does not accept children");
           if(!Array.isArray(children))throw new TypeError("Invalid Tree children");
-          const n={node,parent,depth,pos:i+1,size:items.length,children:children.map(x=>x?.id)};
-          map.set(node.id,n);order.push(node.id);visit(children,node.id,depth+1);
+          const n={node,parent,depth,pos:i+1,size:items.length,children:[]};
+          map.set(node.id,n);order.push(node.id);direct.push(node.id);n.children=visit(children,node.id,depth+1);
         });
+        return direct;
       }
       visit(list,null,1);return {map,order};
     }
-    let model=readNodes(nodes), expanded=idsOf(expandedIds), selected=selectedId, focusId=null;
+    let source=nodes, model=readNodes(source), expanded=idsOf(expandedIds), selected=selectedId, focusId=null;
     if(selected!==null&&!idValid(selected))throw new TypeError("Invalid Tree selection");
-    const root=make("div");root.setAttribute("role","tree");
-    root.tabIndex=-1;
+    const root=make("div");root.setAttribute("role",grid?(grid.flat?"grid":"treegrid"):"tree");
+    const rowsHost=grid?make("div","grid-body"):root;
+    const header=grid?make("div","grid-header"):null, headers=new Map();
+    if(grid){
+      root.classList.add("dh-lib-ui-tree-grid");
+      header.setAttribute("role","row");rowsHost.setAttribute("role","rowgroup");
+      for(const c of [hierarchyColumn,...columns]){
+        const head=make("div","grid-column"),b=make(c.id==="$hierarchy"?"span":"button",c.id==="$hierarchy"?"grid-title":"grid-sort"),handle=make("span","grid-resize");
+        head.setAttribute("role","columnheader");
+        if(c.id!=="$hierarchy"){b.type="button";b.disabled=c.sortable===false;b.addEventListener("click",()=>setSort({id:c.id,direction:sort?.id===c.id&&sort.direction==="asc"?"desc":"asc"}))}
+        b.textContent=displayLabel(c.label);
+        handle.setAttribute("role","separator");handle.setAttribute("aria-orientation","vertical");handle.tabIndex=0;
+        handle.addEventListener("keydown",e=>{
+          if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();
+          const [min,max]=bounds(c);setWidth(c.id,e.key==="Home"?min:e.key==="End"?max:widths.get(c.id)+(e.key==="ArrowRight"?1:-1)*(e.shiftKey?32:8));
+        });
+        let drag=null;
+        handle.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();drag={id:e.pointerId,x:e.clientX,w:widths.get(c.id)};handle.setPointerCapture(e.pointerId)});
+        handle.addEventListener("pointermove",e=>{if(drag?.id===e.pointerId)setWidth(c.id,drag.w+e.clientX-drag.x,false)});
+        const stop=e=>{if(drag?.id===e.pointerId){drag=null;notify()}};
+        handle.addEventListener("pointerup",stop);handle.addEventListener("pointercancel",stop);handle.addEventListener("lostpointercapture",stop);
+        head.append(b,handle);header.append(head);headers.set(c.id,{head,b,handle});
+      }
+      const last=make("span","grid-title");last.setAttribute("role","columnheader");header.append(last);
+      root.append(header,rowsHost);root.setAttribute("aria-colcount",String(columns.length+2));
+    }
+    root.dataset.hasActions=String(!!getActions);root.tabIndex=-1;
     const records=new Map();let visible=[],menu=null,destroyed=false;
-    const relabel=()=>root.setAttribute("aria-label",t("treeLabel"));
+    const relabel=()=>{
+      root.setAttribute("aria-label",grid?t(grid.flat?"tableLabel":"treeTableLabel"):t("treeLabel"));
+      if(grid){
+        headers.get("$hierarchy").b.textContent=displayLabel(hierarchyColumn.label);
+        header.lastChild.textContent=displayLabel(grid.statusLabel??t("status"));
+        for(const c of [hierarchyColumn,...columns]){const h=headers.get(c.id);h.handle.setAttribute("aria-label",t("resizeColumn")+": "+displayLabel(c.label))}
+      }
+    };
+    function getState(){return {selectedId:selected,expandedIds:[...expanded],...(grid?{sort:sort?{...sort}:null,columnWidths:Object.fromEntries(widths)}:{}),scrollTop:(grid?root:target).scrollTop,scrollLeft:(grid?root:target).scrollLeft}}
+    function notify(){onStateChange?.(getState())}
+    function applyWidths(){
+      if(!grid)return;
+      root.style.setProperty("--dh-tree-grid-columns",widths.get("$hierarchy")+"px "+columns.map(c=>widths.get(c.id)+"px").join(" ")+" minmax(100px,1fr)");
+      root.style.setProperty("--dh-tree-grid-min",(100+[...widths.values()].reduce((a,b)=>a+b,0))+"px");
+      for(const c of [hierarchyColumn,...columns]){const h=headers.get(c.id),[min,max]=bounds(c);h.handle.setAttribute("aria-valuemin",String(min));h.handle.setAttribute("aria-valuemax",String(max));h.handle.setAttribute("aria-valuenow",String(widths.get(c.id)))}
+    }
+    function applySort(){
+      if(!grid)return;
+      for(const c of columns){const h=headers.get(c.id);h.head.setAttribute("aria-sort",sort?.id===c.id?(sort.direction==="asc"?"ascending":"descending"):"none");put(h.b,displayLabel(c.label)+(sort?.id===c.id?(sort.direction==="asc"?" ↑":" ↓"):""))}
+    }
+    function setWidth(id,w,emit=true){ensureLive();const c=id==="$hierarchy"?hierarchyColumn:columns.find(x=>x.id===id);if(!c||!Number.isFinite(w))throw new TypeError("Invalid column width");widths.set(id,clamp(c,w));applyWidths();if(emit)notify()}
+    function setSort(v){ensureLive();if(!sortValid(v))throw new TypeError("Invalid table sort");const old=sort;sort=v?{...v}:null;try{model=readNodes(source)}catch(e){sort=old;throw e}applySort();render();notify()}
     function actionsFor(id){
       const actions=getActions?.(id)??[];
       if(!Array.isArray(actions)||actions.some(a=>!a||(!a.separator&&
@@ -655,7 +736,7 @@
     function toggle(id){
       if(!model.map.get(id)?.children.length)return;
       if(expanded.has(id))expanded.delete(id);else expanded.add(id);
-      render();
+      render();notify();
     }
     function select(id){
       if(model.map.get(id)?.node.selectable!==false)onSelect?.(id);
@@ -664,10 +745,19 @@
       const row=make("div","row"), disclosure=make("button","toggle"), icon=make("span","icon"),
             info=make("span","info"), label=make("span","label"), description=make("span","description"),
             value=make("span","value"), status=make("span","status"), more=make("button","more");
-      row.setAttribute("role","treeitem");row.setAttribute("data-dh-lib-ui-tree-id",id);
+      row.setAttribute("role",grid?"row":"treeitem");row.setAttribute("data-dh-lib-ui-tree-id",id);
       disclosure.type=more.type="button";disclosure.tabIndex=more.tabIndex=-1;
       put(more,"⋯");icon.setAttribute("aria-hidden","true");
-      info.append(label,description);row.append(disclosure,icon,info,value,status,more);
+      info.append(label,description);
+      const cells=[];
+      let hierarchy=row;
+      if(grid){
+        hierarchy=make("div","grid-hierarchy");hierarchy.setAttribute("role","gridcell");
+        hierarchy.append(disclosure,icon,info);row.append(hierarchy);
+        for(const c of columns){const cell=make("span","grid-cell");cell.setAttribute("role","gridcell");cell.style.textAlign=c.align??"start";cells.push(cell);row.append(cell)}
+        const tail=make("div","grid-tail");tail.setAttribute("role","gridcell");tail.append(value,status,more);row.append(tail);
+      }else row.append(disclosure,icon,info,value,status,more);
+      row.classList.toggle("dh-lib-ui-tree-grid-row",!!grid);
       row.addEventListener("focus",()=>{focusId=id;for(const key of visible)records.get(key).row.tabIndex=key===id?0:-1});
       row.addEventListener("click",e=>{if(e.target===disclosure||e.target===more)return;focus(id);select(id)});
       disclosure.addEventListener("click",e=>{e.stopPropagation();focus(id);toggle(id)});
@@ -692,13 +782,13 @@
         }
         e.preventDefault();if(next&&focus(next))records.get(next).row.scrollIntoView({block:"nearest",inline:"nearest"});
       });
-      return {row,disclosure,icon,info,label,description,value,status,more};
+      return {row,disclosure,icon,info,label,description,value,status,more,hierarchy,cells};
     }
     function render(){
       const before=doc.activeElement, hadFocus=root.contains(before);
       const menuHadFocus=!!menu&&menu.el.contains(before);
       const oldFocus=focusId, priorVisible=visible;
-      // Keep every row by occurrence ID; no remount on telemetry snapshots.
+      // Keep visible surviving rows by occurrence ID; collapsed branches own no row DOM.
       expanded=new Set([...expanded].filter(id=>model.map.get(id)?.children.length));
       if(!model.map.has(selected))selected=null;
       if(menu&&(!model.map.has(menu.id)))closeMenu(false);
@@ -708,25 +798,28 @@
         if(isVisible){shown.add(id);visible.push(id)}
       }
       if(menu&&!shown.has(menu.id))closeMenu(false);
-      for(const [id,r] of records)if(!model.map.has(id)){r.row.remove();records.delete(id)}
-      let cursor=root.firstChild;
-      for(const id of model.order){
+      for(const [id,r] of records)if(!shown.has(id)){r.row.remove();records.delete(id)}
+      let cursor=rowsHost.firstChild;
+      if(grid)root.setAttribute("aria-rowcount",String(visible.length+1));
+      for(const [visibleIndex,id] of visible.entries()){
         const n=model.map.get(id), x=n.node;
         let r=records.get(id);if(!r){r=createRow(id);records.set(id,r)}
-        if(r.row!==cursor)root.insertBefore(r.row,cursor);else cursor=cursor.nextSibling;
-        r.row.hidden=!shown.has(id);
-        r.row.style.setProperty("--dh-tree-indent",Math.min(n.depth-1,8)*12+"px");
-        r.row.setAttribute("aria-level",String(n.depth));r.row.setAttribute("aria-posinset",String(n.pos));r.row.setAttribute("aria-setsize",String(n.size));
+        if(r.row!==cursor)rowsHost.insertBefore(r.row,cursor);else cursor=cursor.nextSibling;
+        r.hierarchy.style.setProperty("--dh-tree-indent",Math.min(n.depth-1,12)*14+"px");
+        if(grid)r.row.setAttribute("aria-rowindex",String(visibleIndex+2));
+        if(grid)columns.forEach((c,i)=>{const v=cellValue(x,c),formatted=v===null?"":c.format?c.format(v,x):String(v);put(r.cells[i],String(formatted??""));r.cells[i].title=String(formatted??"")});
+        if(!grid?.flat){r.row.setAttribute("aria-level",String(n.depth));r.row.setAttribute("aria-posinset",String(n.pos));r.row.setAttribute("aria-setsize",String(n.size))}
         if(x.selectable===false)r.row.removeAttribute("aria-selected");else r.row.setAttribute("aria-selected",String(selected===id));
         r.row.setAttribute("data-highlight",String(x.highlight===true));
         r.row.setAttribute("data-selectable",String(x.selectable!==false));
         if(n.children.length)r.row.setAttribute("aria-expanded",String(expanded.has(id)));else r.row.removeAttribute("aria-expanded");
         r.disclosure.style.visibility=n.children.length?"visible":"hidden";
         r.disclosure.disabled=!n.children.length;
-        put(r.disclosure,expanded.has(id)?"⌄":"›");
+        r.disclosure.classList.toggle("dh-lib-ui-tree-expanded",expanded.has(id));
         r.disclosure.setAttribute("aria-label",t(expanded.has(id)?"treeCollapse":"treeExpand"));
-        put(r.label,x.label);put(r.description,x.description);r.description.hidden=!x.description;
-        put(r.value,x.value);r.value.hidden=x.value===undefined||x.value==="";
+        put(r.label,x.label);r.label.title=x.label;put(r.description,x.description);r.description.hidden=!x.description;r.description.title=x.description??"";
+        put(r.value,x.value);r.value.hidden=x.value===undefined||x.value==="";r.value.title=x.value??"";
+        if(x.valueTone)r.value.setAttribute("data-tone",x.valueTone);else r.value.removeAttribute("data-tone");
         r.row.title=x.tooltip??"";
         if(renderIcon&&shown.has(id)){
           const custom=renderIcon(x);
@@ -755,25 +848,523 @@
       if((hadFocus||(menuHadFocus&&!menu))&&(!root.contains(doc.activeElement)||!shown.has(oldFocus))){if(focusId!==null)focus(focusId);else root.focus({preventScroll:true})}
     }
     function ensureLive(){if(destroyed)throw new Error("Tree is destroyed")}
-    relabel();render();target.replaceChildren(root);
-    const unsubscribe=locale?.subscribe(()=>{closeMenu();relabel();render()});
+    relabel();applyWidths();applySort();render();target.replaceChildren(root);
+    (grid?root:target).scrollTop=Math.max(0,Number(scrollTop)||0);(grid?root:target).scrollLeft=Math.max(0,Number(scrollLeft)||0);
+    const unsubscribe=locale?.subscribe(()=>{closeMenu();relabel();applySort();if(grid&&sort)model=readNodes(source);render()});
     return Object.freeze({
       update(options={}){
         ensureLive();
-        const next=Object.hasOwn(options,"nodes")?readNodes(options.nodes):model;
+        const nextSource=Object.hasOwn(options,"nodes")?options.nodes:Object.hasOwn(options,"rows")&&grid?.flat?options.rows:source;const next=nextSource===source&&!Object.hasOwn(options,"nodes")&&!Object.hasOwn(options,"rows")?model:readNodes(nextSource);
         const selection=Object.hasOwn(options,"selectedId")?options.selectedId:selected;
         if(selection!==null&&!idValid(selection))throw new TypeError("Invalid Tree selection");
-        model=next;selected=selection;render();
+        source=nextSource;model=next;selected=selection;render();
       },
       getExpandedIds(){ensureLive();return [...expanded]},
-      setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render()},
+      setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render();notify()},
+      getState(){ensureLive();return getState()},
+      ...(grid?{setSort,setColumnWidth:setWidth}:{}),
       reveal(id){
         ensureLive();if(!model.map.has(id))return false;
         for(let parent=model.map.get(id).parent;parent!==null;parent=model.map.get(parent).parent)expanded.add(parent);
-        render();return true;
+        render();notify();return true;
       },
-      destroy(){if(destroyed)return;destroyed=true;closeMenu(false);unsubscribe?.();root.remove();records.clear()}
+      destroy(){if(destroyed)return;destroyed=true;closeMenu(false);unsubscribe?.();root.remove();rowsHost.replaceChildren();if(grid)header.replaceChildren();root.replaceChildren();records.clear();headers.clear();source=[];model={map:new Map(),order:[]};visible=[];expanded.clear()}
     });
   }
-  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree});
+
+  function mountTreeTable(options={}){
+    return mountTree(options,{columns:options.columns??[],columnWidths:options.columnWidths,sort:options.sort,hierarchyLabel:options.hierarchyLabel,statusLabel:options.statusLabel});
+  }
+  function mountTable(options={}){
+    return mountTree({...options,nodes:options.rows??options.nodes??[]},{flat:true,columns:options.columns??[],columnWidths:options.columnWidths,sort:options.sort,hierarchyLabel:options.hierarchyLabel,statusLabel:options.statusLabel});
+  }
+  // Native confirmation/dialog shell. Content and validation remain App-owned.
+  function openDialog({title,content,locale,language="en",confirmLabel,cancelLabel,onConfirm,onCancel,destructive=false}={}) {
+    const doc=document,t=translator(locale,language);
+    if(typeof title!=="string"&&typeof title!=="function")throw new TypeError("Dialog title is required");
+    if(typeof content!=="string"&&!(content?.nodeType===1&&content.ownerDocument===doc))throw new TypeError("Invalid dialog content");
+    const make=(tag,cls)=>{const el=doc.createElement(tag);el.className=cls;return el};
+    const d=make("dialog","dh-lib-ui-dialog"),h=make("h2",""),body=make("div","dh-lib-ui-dialog-content"),bar=make("div","dh-lib-ui-actions"),error=make("p","dh-lib-ui-field-error");
+    error.setAttribute("role","alert");error.hidden=true;
+    const cancel=make("button","dh-lib-ui-button"),confirm=make("button","dh-lib-ui-button dh-lib-ui-primary");
+    cancel.type=confirm.type="button";if(destructive)confirm.classList.add("dh-lib-ui-danger");
+    if(typeof content==="string")body.textContent=content;else body.append(content);
+    bar.append(cancel,confirm);d.append(h,body,error,bar);
+    let closed=false,unsub,busy=false,blocked=false,failed=false;
+    const label=(v,fallback)=>typeof v==="function"?String(v()):v??t(fallback);
+    function relabel(){h.textContent=label(title,"");d.setAttribute("aria-label",h.textContent);cancel.textContent=label(cancelLabel,"pickerCancel");confirm.textContent=label(confirmLabel,"confirm");if(failed)error.textContent=t("dialogFailed")}
+    function finish(accepted){if(closed)return;closed=true;unsub?.();if(d.open)d.close();d.remove();if(!accepted)onCancel?.()}
+    function setBusy(v){busy=v;cancel.disabled=v;confirm.disabled=v||blocked;d.setAttribute("aria-busy",String(v))}
+    function fail(){if(closed)return;failed=true;error.hidden=false;error.textContent=t("dialogFailed")}
+    cancel.addEventListener("click",()=>{if(!busy)finish(false)});
+    confirm.addEventListener("click",async()=>{
+      if(closed||busy||blocked)return;failed=false;error.hidden=true;setBusy(true);
+      try{if(await onConfirm?.()!==false&&!closed)finish(true)}catch{fail()}finally{if(!closed)setBusy(false)}
+    });
+    d.addEventListener("cancel",e=>{e.preventDefault();if(!busy)finish(false)});d.addEventListener("close",()=>finish(false));
+    try{relabel();doc.body.append(d);d.showModal();cancel.focus();unsub=locale?.subscribe(relabel)}catch(e){finish(false);throw e}
+    return Object.freeze({close:()=>finish(false),setConfirmDisabled(v){if(!closed){blocked=Boolean(v);confirm.disabled=busy||blocked}}});
+  }
+
+
+  const iconPaths=Object.freeze({
+    settings:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
+    keyboard:"M3 5h18v14H3Z M6 8h1m3 0h1m3 0h1m3 0h1M6 12h1m3 0h1m3 0h1m3 0h1M7 16h10",
+    sensor:"M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M7 7a7 7 0 0 0 0 10m10-10a7 7 0 0 1 0 10M4 4a11 11 0 0 0 0 16m16-16a11 11 0 0 1 0 16",
+    calendar:"M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M7 14h3m4 0h3m-10 3h3",
+    light:"M9 18h6m-5 3h4M8 15a6 6 0 1 1 8 0l-1 2H9Z",
+    package:"M3 7l9-4 9 4v10l-9 4-9-4ZM3 7l9 4 9-4M12 11v10M8 5l9 4",
+    dashboard:"M3 3h8v8H3Zm10 0h8v5h-8ZM3 13h8v8H3Zm10-3h8v11h-8Z",
+    changes:"M5 3h10l4 4v14H5ZM14 3v5h5M8 12h8m-4-3v6m-4 3h8",
+    network:"M10 3h4v5h-4ZM3 16h5v5H3Zm13 0h5v5h-5ZM12 8v5M5.5 16v-3h13v3",
+    flame:"M12 2c2 5 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 0 3 1 4 2 4 2-3 1-6 1-9Z",
+    house:"M3 10l9-7 9 7M5 9v12h14V9M9 21v-7h6v7",
+    factory:"M3 21V9l6 4V9l6 4V5h5v16ZM7 17h1m3 0h1m3 0h1",
+    weather:"M6 15a4 4 0 0 1 1-8 6 6 0 0 1 11 2 3 3 0 0 1 0 6Z M7 19h1m4 0h1m4 0h1",
+    github:"M12 2a10 10 0 0 0-3 19.5v-3c-2 .4-3-.7-3-1.6-.5-1-1.5-1.3-1.5-1.3m7.5 6v-3a3 3 0 0 0-.8-2c4-.5 5-2.4 5-5a4 4 0 0 0-1-2.8l.1-3s-2 .2-3 1a10 10 0 0 0-5 0c-1-.8-3-1-3-1l.1 3a4 4 0 0 0-1 2.8c0 2.6 1 4.5 5 5",
+    refresh:"M20 8a8 8 0 0 0-14-2L3 9m0-5v5h5M4 16a8 8 0 0 0 14 2l3-3m0 5v-5h-5",
+    plus:"M12 5v14M5 12h14",search:"M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6",
+    collapse:"M4 4h16v16H4ZM8 12h8",close:"M6 6l12 12M18 6 6 18",
+    copy:"M8 8h12v12H8ZM16 8V4H4v12h4",download:"M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
+    chevronRight:"M9 5l7 7-7 7",chevronDown:"M5 9l7 7 7-7"
+  });
+  function createIcon(name,{document:doc=globalThis.document,size=20}={}){
+    if(!Object.hasOwn(iconPaths,name)||!Number.isFinite(size)||size<8||size>128)throw new TypeError("Unknown or invalid UI icon");
+    const svg=doc.createElementNS("http://www.w3.org/2000/svg","svg"),path=doc.createElementNS("http://www.w3.org/2000/svg","path");
+    for(const [k,v] of Object.entries({viewBox:"0 0 24 24",width:size,height:size,fill:"none",stroke:"currentColor","stroke-width":"1.6","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"}))svg.setAttribute(k,String(v));
+    path.setAttribute("d",iconPaths[name]);svg.append(path);return svg;
+  }
+  // Layout building blocks: own only their dedicated target and native DOM.
+  function layoutTarget(target){
+    if(!target||typeof target.replaceChildren!=="function"||!target.ownerDocument)throw new TypeError("Invalid UI target");
+    return target.ownerDocument;
+  }
+  function layoutNode(doc,tag,cls,value){
+    const el=doc.createElement(tag);if(cls)el.className="dh-lib-ui-"+cls;if(value!==undefined)el.textContent=String(value);return el;
+  }
+  function displayLabel(value){return String(typeof value==="function"?value():value??"")}
+  function checkItems(items,kind,opaque=false){
+    if(!Array.isArray(items))throw new TypeError("Invalid "+kind+" items");
+    const ids=new Set();
+    for(const item of items){if(!item||!(opaque?typeof item.id==="string"&&item.id.trim():validId(item.id))||ids.has(item.id)||!displayLabel(item.label))throw new TypeError("Invalid "+kind+" item");ids.add(item.id)}
+  }
+  function mountActivityBar({target,items,activeId=null,locale,language="en",onSelect}={}){
+    const doc=layoutTarget(target),t=translator(locale,language);
+    checkItems(items,"Activity");if(activeId!==null&&!items.some(x=>x.id===activeId))throw new TypeError("Unknown Activity section");
+    const root=layoutNode(doc,"nav","activity-bar"),buttons=new Map(),top=layoutNode(doc,"div","activity-top"),bottom=layoutNode(doc,"div","activity-bottom");
+    root.append(top,bottom);
+    for(const x of items){
+      const b=layoutNode(doc,"button","activity-item"),icon=layoutNode(doc,"span","activity-icon",x.icon??""),label=layoutNode(doc,"span","activity-label");
+      b.type="button";b.disabled=!!x.disabled;if(x.iconName){icon.replaceChildren(createIcon(x.iconName,{document:doc,size:23}))}icon.setAttribute("aria-hidden","true");b.append(icon,label);
+      b.addEventListener("click",()=>onSelect?.(x.id));buttons.set(x.id,{b,label});
+      (x.placement==="bottom"||x.id==="settings"&&x.placement!=="top"?bottom:top).append(b);
+    }
+    function relabel(){root.setAttribute("aria-label",t("nav"));for(const x of items){const {b,label}=buttons.get(x.id);label.textContent=displayLabel(x.label);b.title=label.textContent}}
+    function setActive(id){if(id!==null&&!buttons.has(id))throw new TypeError("Unknown Activity section");for(const [key,{b}] of buttons){if(key===id)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")}}
+    relabel();setActive(activeId);target.replaceChildren(root);
+    const unsub=locale?.subscribe(relabel);
+    return Object.freeze({setActive,setDisabled(id,v){if(!buttons.has(id))throw new TypeError("Unknown Activity section");buttons.get(id).b.disabled=!!v},destroy(){unsub?.();root.remove();buttons.clear()}});
+  }
+  function mountSplitView({target,width=300,visible=true,minWidth=160,maxWidth=1200,locale,language="en",onChange}={}){
+    const doc=layoutTarget(target),t=translator(locale,language);
+    if(!Number.isFinite(minWidth)||!Number.isFinite(maxWidth)||minWidth<80||maxWidth<minWidth)throw new TypeError("Invalid split width bounds");
+    const root=layoutNode(doc,"div","split-view"),left=layoutNode(doc,"div","split-left"),separator=layoutNode(doc,"div","split-separator"),right=layoutNode(doc,"div","split-right");
+    separator.setAttribute("role","separator");separator.setAttribute("aria-orientation","vertical");separator.tabIndex=0;
+    separator.setAttribute("aria-valuemin",String(minWidth));separator.setAttribute("aria-valuemax",String(maxWidth));
+    root.append(left,separator,right);target.replaceChildren(root);
+    let requested=300,shown=true,drag=null,destroyed=false;
+    const getState=()=>({width:requested,visible:shown});
+    function apply(){root.style.setProperty("--dh-split-width",requested+"px");root.dataset.explorer=String(shown);left.hidden=separator.hidden=!shown;separator.setAttribute("aria-valuenow",String(requested))}
+    function setWidth(w){if(!Number.isFinite(w))throw new TypeError("Invalid split width");requested=Math.max(minWidth,Math.min(maxWidth,Math.round(w)));apply()}
+    function setVisible(v){shown=Boolean(v);apply()}
+    function notify(){onChange?.(getState())}
+    function relabel(){separator.setAttribute("aria-label",t("resizeExplorer"))}
+    separator.addEventListener("pointerdown",e=>{if(e.button!==0||!shown)return;e.preventDefault();drag={id:e.pointerId,x:e.clientX,w:left.getBoundingClientRect().width};separator.setPointerCapture(e.pointerId)});
+    separator.addEventListener("pointermove",e=>{if(drag?.id===e.pointerId)setWidth(drag.w+e.clientX-drag.x)});
+    const stop=e=>{if(drag?.id===e.pointerId){drag=null;notify()}};
+    for(const event of ["pointerup","pointercancel","lostpointercapture"])separator.addEventListener(event,stop);
+    separator.addEventListener("keydown",e=>{
+      if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();
+      setWidth(e.key==="Home"?minWidth:e.key==="End"?maxWidth:requested+(e.key==="ArrowRight"?1:-1)*(e.shiftKey?50:10));notify()
+    });
+    separator.addEventListener("dblclick",()=>{setWidth(300);notify()});
+    setWidth(width);setVisible(visible);relabel();const unsub=locale?.subscribe(relabel);
+    return Object.freeze({left,right,setWidth,setVisible,getState,destroy(){if(destroyed)return;destroyed=true;unsub?.();root.remove()}});
+  }
+  function mountExplorer({target}={}){
+    const doc=layoutTarget(target),root=layoutNode(doc,"section","explorer"),toolbar=layoutNode(doc,"div","explorer-toolbar"),content=layoutNode(doc,"div","explorer-content");
+    root.append(toolbar,content);target.replaceChildren(root);
+    return Object.freeze({root,toolbar,content,destroy(){root.remove()}});
+  }
+  function mountEditorArea({target}={}){
+    const doc=layoutTarget(target),root=layoutNode(doc,"section","editor-area"),breadcrumbs=layoutNode(doc,"div","editor-context"),content=layoutNode(doc,"div","editor-content"),actions=layoutNode(doc,"div","editor-actions");
+    root.append(breadcrumbs,content,actions);target.replaceChildren(root);
+    return Object.freeze({root,breadcrumbs,content,actions,destroy(){root.remove()}});
+  }
+  function mountToolbar({target,items=[],locale,language="en",label,kind="toolbar"}={}){
+    const doc=layoutTarget(target),t=translator(locale,language);
+    checkItems(items,"Toolbar");
+    if(items.some(x=>typeof x.onClick!=="function"))throw new TypeError("Toolbar action needs a callback");
+    const root=layoutNode(doc,"div",kind==="action"?"action-bar":"toolbar"),buttons=new Map();
+    root.setAttribute("role","group");
+    const ordered=kind==="action"?[...items.filter(x=>!["cancel","save"].includes(x.id)),...items.filter(x=>x.id==="cancel"),...items.filter(x=>x.id==="save")]:items;
+    for(const item of ordered){
+      const b=layoutNode(doc,"button","button");b.type="button";b.disabled=!!item.disabled;
+      if(item.primary)b.classList.add("dh-lib-ui-primary");if(item.destructive)b.classList.add("dh-lib-ui-danger");
+      if(item.iconOnly)b.classList.add("dh-lib-ui-icon-button");
+      const symbol=item.iconName?createIcon(item.iconName,{document:doc,size:16}):layoutNode(doc,"span","toolbar-icon",item.icon??"");
+      symbol.setAttribute("aria-hidden","true");const text=layoutNode(doc,"span","toolbar-label");text.hidden=!!item.iconOnly;
+      if(item.iconName||item.icon)b.append(symbol);b.append(text);
+      b.addEventListener("click",()=>item.onClick());root.append(b);buttons.set(item.id,{b,text});
+    }
+    function relabel(){root.setAttribute("aria-label",label?displayLabel(label):t(kind==="action"?"actions":"toolbar"));
+      for(const item of ordered){const {b,text}=buttons.get(item.id),label=displayLabel(item.label);text.textContent=label;b.setAttribute("aria-label",label);b.title=label}}
+    relabel();target.replaceChildren(root);const unsub=locale?.subscribe(relabel);
+    return Object.freeze({setDisabled(id,v){if(!buttons.has(id))throw new TypeError("Unknown toolbar action");buttons.get(id).b.disabled=!!v},destroy(){unsub?.();root.remove();root.replaceChildren();buttons.clear()}});
+  }
+  function mountActionBar(options={}){return mountToolbar({...options,kind:"action"})}
+  function mountBreadcrumbs({target,items=[],locale,language="en",onSelect}={}){
+    const doc=layoutTarget(target),t=translator(locale,language),root=layoutNode(doc,"nav","breadcrumbs");
+    const list=layoutNode(doc,"ol","breadcrumb-list");root.append(list);target.replaceChildren(root);
+    let current=items,entries=[];
+    function relabel(){root.setAttribute("aria-label",t("breadcrumbs"));entries.forEach((el,i)=>{el.textContent=displayLabel(current[i].label)})}
+    function render(){
+      checkItems(current,"Breadcrumb",true);root.setAttribute("aria-label",t("breadcrumbs"));
+      list.replaceChildren();entries=[];
+      current.forEach((x,i)=>{
+        const li=layoutNode(doc,"li","breadcrumb-item");
+        if(i===current.length-1){const span=layoutNode(doc,"span","breadcrumb-current",displayLabel(x.label));span.setAttribute("aria-current","page");li.append(span);entries.push(span)}
+        else{const b=layoutNode(doc,"button","breadcrumb-link",displayLabel(x.label));b.type="button";b.addEventListener("click",()=>onSelect?.(x.id));li.append(b);entries.push(b)}
+        list.append(li);
+      });
+    }
+    render();const unsub=locale?.subscribe(relabel);
+    return Object.freeze({update(next){checkItems(next,"Breadcrumb",true);current=next;render()},destroy(){unsub?.();root.remove()}});
+  }
+  // A Workbench persists only small presentation preferences, never product drafts.
+  function cleanViewState(value){
+    const out=Object.create(null);if(!value||typeof value!=="object")return out;
+    const id=v=>typeof v==="string"&&v.length>0&&v.length<=1024;
+    if(value.selectedId===null||id(value.selectedId))out.selectedId=value.selectedId;
+    if(Array.isArray(value.expandedIds))out.expandedIds=[...new Set(value.expandedIds.filter(id).slice(0,10000))];
+    for(const k of ["scrollTop","scrollLeft","editorScrollTop","editorScrollLeft","editorInnerScrollTop","editorInnerScrollLeft"])if(Number.isFinite(value[k])&&value[k]>=0)out[k]=Math.min(1e8,value[k]);
+    for(const k of ["search","editorSearch"])if(typeof value[k]==="string")out[k]=value[k].slice(0,1000);
+    if(value.sort===null||value.sort&&id(value.sort.id)&&["asc","desc"].includes(value.sort.direction))out.sort=value.sort===null?null:{id:value.sort.id,direction:value.sort.direction};
+    if(value.columnWidths&&typeof value.columnWidths==="object")out.columnWidths=Object.fromEntries(Object.entries(value.columnWidths).filter(([k,w])=>id(k)&&Number.isFinite(w)&&w>=40&&w<=2000).slice(0,100));
+    return out;
+  }
+  function mountWorkbench({target,product,sections,initialSection,locale,language="en",storage,onBeforeNavigate,onNavigate,defaultWidth=300}={}){
+    const doc=layoutTarget(target),win=doc.defaultView;
+    if(typeof product!=="string"||!product.trim())throw new TypeError("Workbench product is required");
+    checkItems(sections,"Workbench");
+    if(!sections.length||sections.some(x=>typeof x.mount!=="function"))throw new TypeError("Workbench sections need mount callbacks");
+    if(initialSection!==undefined&&!sections.some(x=>x.id===initialSection))throw new TypeError("Unknown initial section");
+    if(onBeforeNavigate!==undefined&&typeof onBeforeNavigate!=="function")throw new TypeError("Invalid navigation guard");
+    const byId=new Map(sections.map(x=>[x.id,x])),prefs=new Map(),key="dh-lib-ui-workbench:"+product;
+    let saved;
+    try{storage=storage??win.localStorage;saved=JSON.parse(storage?.getItem(key)??"null")}catch{}
+    for(const section of sections){
+      const v=saved?.sections&&Object.hasOwn(saved.sections,section.id)?saved.sections[section.id]:null;
+      prefs.set(section.id,{width:Number.isFinite(v?.width)?Math.max(160,Math.min(1200,v.width)):defaultWidth,visible:v?.visible!==false,view:cleanViewState(v?.view)})
+    }
+    const root=layoutNode(doc,"div","workbench"),activityTarget=layoutNode(doc,"div","workbench-activity"),main=layoutNode(doc,"div","workbench-main"),summary=layoutNode(doc,"div","workbench-summary"),splitTarget=layoutNode(doc,"div","workbench-split");
+    main.append(summary,splitTarget);root.append(activityTarget,main);target.replaceChildren(root);
+    let active=null,view=null,destroyed=false;
+    const activity=mountActivityBar({target:activityTarget,items:sections,locale,language,onSelect:id=>navigate(id)});
+    const split=mountSplitView({target:splitTarget,width:defaultWidth,locale,language,onChange:()=>saveState()});
+    function capture(){
+      if(!active||!view)return;
+      const p=prefs.get(active),s=split.getState();p.width=s.width;p.visible=byId.get(active).explorer===false?p.visible:s.visible;
+      let v=cleanViewState(view.controller?.getState?.());
+      if(view.controller?.getState===undefined)v=cleanViewState(p.view);
+      if(view.editor?.content){v.editorScrollTop=view.editor.content.scrollTop;v.editorScrollLeft=view.editor.content.scrollLeft}
+      p.view=v;
+    }
+    function persist(){try{storage?.setItem(key,JSON.stringify({active,sections:Object.fromEntries(prefs)}))}catch{}}
+    function saveState(){if(destroyed)return;capture();persist()}
+    function dispose(){
+      if(!view)return;
+      const old=view;view=null;
+      let error;
+      try{old.controller?.destroy?.()}catch(e){error=e}
+      for(const cleanup of old.cleanups.reverse()){try{cleanup()}catch(e){error??=e}}
+      old.explorer?.destroy();old.editor?.destroy();split.left.replaceChildren();split.right.replaceChildren();
+      if(error)throw error;
+    }
+    function mountSection(id){
+      const section=byId.get(id),p=prefs.get(id),cleanups=[];
+      split.setWidth(p.width);split.setVisible(section.explorer!==false&&p.visible);
+      const explorer=section.explorer===false?null:mountExplorer({target:split.left}),editor=mountEditorArea({target:split.right});
+      view={explorer,editor,cleanups,controller:null};
+      try{
+        const controller=section.mount({explorer,editor,state:cleanViewState(p.view),onDispose(fn){if(typeof fn!=="function")throw new TypeError("Invalid cleanup");cleanups.push(fn)}})??null;
+        if(controller?.then||controller&&typeof controller!=="object")throw new TypeError("Workbench mount must return a synchronous controller");
+        view.controller=controller;
+        editor.content.scrollTop=p.view.editorScrollTop??0;editor.content.scrollLeft=p.view.editorScrollLeft??0;
+      }catch(e){dispose();throw e}
+      active=id;activity.setActive(id);
+    }
+    function navigate(id){
+      if(destroyed)throw new Error("Workbench is destroyed");
+      const section=byId.get(id);if(!section)throw new TypeError("Unknown Workbench section");
+      if(section.disabled)return false;
+      if(active===id){
+        if(section.explorer!==false){split.setVisible(!split.getState().visible);saveState()}
+        return true;
+      }
+      if(active!==null&&onBeforeNavigate&&onBeforeNavigate(id,active)!==true)return false;
+      const previous=active;capture();dispose();
+      try{mountSection(id)}catch(e){if(previous!==null)mountSection(previous);throw e}
+      persist();onNavigate?.(id,previous);return true;
+    }
+    const pageHide=()=>saveState();
+    try{
+      const first=byId.has(saved?.active)&&!byId.get(saved.active).disabled?saved.active:initialSection??sections.find(x=>!x.disabled)?.id;
+      if(!first||byId.get(first).disabled)throw new TypeError("Workbench has no enabled initial section");
+      mountSection(first);persist();win.addEventListener("pagehide",pageHide);
+    }catch(e){activity.destroy();split.destroy();root.remove();throw e}
+    return Object.freeze({summary,navigate,saveState,getActiveSection:()=>active,getSectionState(id){const p=prefs.get(id);if(!p)throw new TypeError("Unknown section");if(active===id)capture();return {width:p.width,visible:p.visible,view:cleanViewState(p.view)}},
+      setExplorerVisible(v){if(byId.get(active)?.explorer!==false){split.setVisible(v);saveState()}},
+      destroy(){if(destroyed)return;saveState();destroyed=true;win.removeEventListener("pagehide",pageHide);try{dispose()}finally{activity.destroy();split.destroy();root.remove()}}
+    });
+  }
+
+
+  // Code Viewer: lexical highlighting only, never interprets source as markup or executes it.
+  function mountCodeViewer({target,text="",syntax="text",filename="source.txt",bytes,sourcePath="",commit="",sourceUrl,
+      locale,language="en",search="",scrollTop=0,scrollLeft=0}={}){
+    const doc=layoutTarget(target),win=doc.defaultView,t=translator(locale,language);
+    const make=(tag,cls,v)=>layoutNode(doc,tag,cls,v);
+    const root=make("section","code-viewer"),head=make("div","code-header"),name=make("strong","code-name"),meta=make("div","code-meta");
+    const bar=make("div","code-toolbar"),copy=make("button","button"),download=make("button","button"),link=make("a","button");
+    const searchInput=make("input","input"),prev=make("button","button","↑"),next=make("button","button","↓"),result=make("output","code-result"),feedback=make("output","code-feedback");
+    const scroll=make("div","code-scroll"),gutter=make("pre","code-gutter"),code=make("pre","code-text");
+    copy.type=download.type=prev.type=next.type="button";searchInput.type="search";searchInput.value=String(search).slice(0,1000);
+    result.setAttribute("aria-live","polite");feedback.setAttribute("role","status");gutter.setAttribute("aria-hidden","true");
+    code.setAttribute("tabindex","0");link.target="_blank";link.rel="noopener noreferrer";
+    head.append(name,meta);bar.append(searchInput,prev,next,result,copy,download,link);scroll.append(gutter,code);root.append(head,bar,feedback,scroll);
+    let current=null,lines=[],lineNodes=[],match=-1,destroyed=false;
+    const urls=new Map();
+    function validate(v){
+      if(typeof v.text!=="string"||typeof v.filename!=="string"||!v.filename.trim()||/[\\/\u0000-\u001f]/.test(v.filename))throw new TypeError("Invalid code file");
+      if(v.bytes!==undefined&&!(v.bytes instanceof win.Blob)&&!(v.bytes instanceof win.ArrayBuffer)&&!win.ArrayBuffer.isView(v.bytes))throw new TypeError("Invalid original file bytes");
+      if(!["yaml","json","text"].includes(v.syntax))throw new TypeError("Unsupported code syntax");
+      if(typeof v.sourcePath!=="string"||typeof v.commit!=="string")throw new TypeError("Invalid source metadata");
+      if(v.sourceUrl!==undefined&&v.sourceUrl!==null){
+        let u;try{u=new URL(v.sourceUrl)}catch{throw new TypeError("Invalid source URL")}
+        if(u.protocol!=="https:"||u.hostname!=="github.com"||u.username||u.password||u.port)throw new TypeError("Invalid GitHub source URL");
+      }
+      return {...v};
+    }
+    function relabel(){
+      searchInput.placeholder=t("codeSearch");searchInput.setAttribute("aria-label",t("codeSearch"));
+      prev.title=t("codePrevious");prev.setAttribute("aria-label",prev.title);next.title=t("codeNext");next.setAttribute("aria-label",next.title);
+      copy.textContent=t("codeCopy");download.textContent=t("codeDownload");link.textContent=t("codeOpenSource");
+      code.setAttribute("aria-label",t("codeSource"));showResult();
+    }
+    function token(parent,value,kind){const span=make("span","code-token-"+kind,value);parent.append(span)}
+    function highlightLine(parent,line){
+      if(current.syntax==="text"||line.length>10000){parent.textContent=line;return}
+      if(current.syntax==="yaml"&&/^\s*#/.test(line)){token(parent,line,"comment");return}
+      // Bounded line-level lexer; not a YAML/JSON validator.
+      const pattern=current.syntax==="json"?/"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g:/"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|(?:^|\s)#[^\n]*|^\s*[\w.-]+(?=\s*:)|\b(?:true|false|null|on|off)\b|-?\b\d+(?:\.\d+)?/gi;
+      let at=0;
+      for(const m of line.matchAll(pattern)){
+        if(m.index>at)parent.append(doc.createTextNode(line.slice(at,m.index)));
+        const s=m[0],trimmed=s.trim(),kind=trimmed.startsWith("#")?"comment":/^["']/.test(trimmed)?(current.syntax==="json"&&/^\s*:/.test(line.slice(m.index+s.length))?"key":"string"):/^-?\d/.test(trimmed)?"number":/^(true|false|null|on|off)$/i.test(trimmed)?"literal":"key";
+        token(parent,s,kind);at=m.index+s.length;
+      }
+      if(at<line.length)parent.append(doc.createTextNode(line.slice(at)));
+    }
+    function render(){
+      name.textContent=current.filename;meta.textContent=[current.sourcePath,current.commit].filter(Boolean).join(" · ");
+      link.hidden=!current.sourceUrl;if(current.sourceUrl)link.href=current.sourceUrl;else link.removeAttribute("href");
+      lines=current.text.split(/\r\n|\n|\r/);lineNodes=[];
+      gutter.textContent=lines.map((_,i)=>String(i+1)).join("\n");
+      code.replaceChildren();
+      if(lines.length<=5000&&current.text.length<=250000){
+        const frag=doc.createDocumentFragment();
+        lines.forEach((line,i)=>{const row=make("span","code-line");row.dataset.line=String(i+1);highlightLine(row,line);frag.append(row);lineNodes.push(row)});
+        code.append(frag);
+      }else{
+        // Avoid a DOM node per line/token for large files. Still display all source text.
+        code.textContent=lines.join("\n");
+      }
+      match=-1;find(1,false);feedback.textContent="";
+    }
+    function showResult(){
+      const query=searchInput.value;prev.disabled=next.disabled=!query||match<0;
+      result.textContent=!query?"":match<0?t("codeNotFound"):t("codeLine")+" "+(match+1);
+    }
+    function find(direction,advance=true){
+      if(destroyed)return;
+      lineNodes[match]?.classList.remove("dh-lib-ui-code-match");
+      const query=searchInput.value.toLocaleLowerCase();if(!query){match=-1;showResult();return}
+      const base=advance&&match>=0?match:direction===1?-1:0;
+      match=-1;
+      for(let step=1;step<=lines.length;step++){
+        const i=(base+direction*step+lines.length)%lines.length;
+        if(lines[i].toLocaleLowerCase().includes(query)){match=i;break}
+      }
+      if(match>=0){
+        lineNodes[match]?.classList.add("dh-lib-ui-code-match");
+        const height=parseFloat(win.getComputedStyle(code).lineHeight)||20;
+        scroll.scrollTop=Math.max(0,match*height-scroll.clientHeight/3);
+      }
+      showResult();
+    }
+    searchInput.addEventListener("input",()=>find(1,false));
+    searchInput.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();find(e.shiftKey?-1:1)}});
+    prev.addEventListener("click",()=>find(-1));next.addEventListener("click",()=>find(1));
+    copy.addEventListener("click",async()=>{
+      const value=current.text;
+      try{await win.navigator.clipboard.writeText(value);if(!destroyed)feedback.textContent=t("codeCopied")}
+      catch{if(!destroyed)feedback.textContent=t("codeCopyFailed")}
+    });
+    download.addEventListener("click",()=>{
+      const blob=current.bytes instanceof win.Blob?current.bytes:new win.Blob([current.bytes??current.text],{type:"application/octet-stream"});
+      const url=win.URL.createObjectURL(blob),a=doc.createElement("a");a.href=url;a.download=current.filename;doc.body.append(a);a.click();a.remove();
+      const timer=win.setTimeout(()=>{win.URL.revokeObjectURL(url);urls.delete(url)},1000);urls.set(url,timer);
+    });
+    current=validate({text,syntax,filename,bytes,sourcePath,commit,sourceUrl});target.replaceChildren(root);
+    render();relabel();if(!search){scroll.scrollTop=Math.max(0,scrollTop||0);scroll.scrollLeft=Math.max(0,scrollLeft||0)}
+    const unsub=locale?.subscribe(relabel);
+    return Object.freeze({update(options={}){
+      if(destroyed)throw new Error("Code Viewer is destroyed");
+      const nextValue=validate({...current,...options});
+      const identityChanged=["filename","sourcePath","commit"].some(k=>nextValue[k]!==current[k]);
+      if(!Object.hasOwn(options,"bytes")&&(identityChanged||nextValue.text!==current.text))nextValue.bytes=undefined;
+      if(identityChanged&&!Object.hasOwn(options,"sourceUrl"))nextValue.sourceUrl=undefined;
+      if(Object.keys(nextValue).every(k=>nextValue[k]===current[k]))return;
+      const sameFile=nextValue.filename===current.filename&&nextValue.sourcePath===current.sourcePath,top=scroll.scrollTop,left=scroll.scrollLeft;
+      current=nextValue;render();if(sameFile){scroll.scrollTop=top;scroll.scrollLeft=left}else{scroll.scrollTop=0;scroll.scrollLeft=0}
+    },getState(){return {search:searchInput.value,scrollTop:scroll.scrollTop,scrollLeft:scroll.scrollLeft}},
+    destroy(){if(destroyed)return;destroyed=true;unsub?.();for(const [url,timer] of urls){win.clearTimeout(timer);win.URL.revokeObjectURL(url)}urls.clear();root.remove();code.replaceChildren();gutter.replaceChildren();lines=[];lineNodes=[];current=null}});
+  }
+
+
+  // Shared App Management presentation. Native installation is a user-authorized
+  // HA frontend handoff, never a self-update API or a privileged service proxy.
+  function mountAppManagement({target,product,locale,language="en",state={},onCheck,onRestart,embedded=false,timeZone}={}){
+    const doc=layoutTarget(target),t=translator(locale,language);
+    if(typeof product!=="string"||!/^digitalhouses_[a-z0-9_]+_app$/.test(product)||
+       (onCheck!==undefined&&typeof onCheck!=="function")||(onRestart!==undefined&&typeof onRestart!=="function"))throw new TypeError("Invalid App Management options");
+    const make=(tag,cls,value)=>layoutNode(doc,tag,cls,value);
+    const legacy=typeof onCheck==="function";
+    const root=make("section",embedded?"app-management":"panel dh-lib-ui-app-management");
+    const title=make("h2","settings-title");
+    if(!embedded)root.append(title);
+    const labels=new Map(),values=new Map();
+    for(const key of (legacy?["version","latest","managementNativeVersion","managementCheckedAt"]:["version","timezone"])){
+      const line=make("div","settings-row"),label=make("span","settings-label"),value=make("span","settings-value","—");
+      line.append(label,value);root.append(line);labels.set(key,label);values.set(key,value);
+    }
+    const status=make("div","app-management-status"),indicator=make("span","indicator");
+    indicator.setAttribute("role","status");status.append(indicator);root.append(status);
+    const detail=legacy?make("p","app-management-detail"):null;
+    if(detail){detail.setAttribute("role","status");root.append(detail)}
+    const actions=make("div","actions dh-lib-ui-app-management-actions"),check=legacy?make("button","button"):null,restart=make("button","button"),install=legacy?make("a","button dh-lib-ui-primary"):null,open=legacy?make("a","app-management-native-link"):null;
+    restart.type="button";
+    if(legacy){check.type="button";install.target=open.target="_blank";install.rel=open.rel="noopener noreferrer";actions.append(check)}
+    if(onRestart)actions.append(restart);
+    if(legacy){actions.append(install);root.append(actions,open)}else if(onRestart)root.append(actions);
+    let current={},busy=null,closed=false,dialog=null,localError=null,restartLatch=null;
+    let zone=null;
+    function validZone(value){if(typeof value!=="string"||!value)return null;try{return new Intl.DateTimeFormat("en",{timeZone:value}).resolvedOptions().timeZone}catch{return null}}
+    zone=validZone(timeZone);
+    const version=v=>typeof v==="string"&&/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(v)&&v.length<=128?v:null;
+    const tri=v=>typeof v==="boolean"?v:null;
+    const operations=new Set(["idle","checking","restarting","restart_requested","restart_unconfirmed"]);
+    const errorKeys={supervisor_state_inconsistent:"managementInconsistent",supervisor_check_failed:"managementSupervisorFailed",release_check_failed:"managementReleaseFailed",restart_unconfirmed:"managementRestartUnconfirmed"};
+    function read(snapshot){
+      if(!snapshot||typeof snapshot!=="object"||Array.isArray(snapshot))throw new TypeError("Invalid App Management snapshot");
+      if(!legacy)return {installed_version:version(snapshot.installed_version),operation:operations.has(snapshot.operation)?snapshot.operation:"idle"};
+      const slug=snapshot.app_slug;
+      return {installed_version:version(snapshot.installed_version),latest_version:version(snapshot.latest_version),
+        supervisor_latest_version:version(snapshot.supervisor_latest_version),update_available:tri(snapshot.update_available),install_available:tri(snapshot.install_available),
+        app_slug:typeof slug==="string"&&/^[a-z0-9_-]{1,160}$/.test(slug)&&(slug===product||slug.endsWith("_"+product))?slug:null,
+        checked_at:typeof snapshot.checked_at==="string"&&snapshot.checked_at.length<=64?snapshot.checked_at:null,
+        supervisor_error:Object.hasOwn(errorKeys,snapshot.supervisor_error)?snapshot.supervisor_error:null,
+        release_error:Object.hasOwn(errorKeys,snapshot.release_error)?snapshot.release_error:null,
+        operation:operations.has(snapshot.operation)?snapshot.operation:"idle"};
+    }
+    function update(snapshot){if(closed)throw new Error("App Management is destroyed");current=read(snapshot);render()}
+    function render(){
+      if(closed)return;
+      title.textContent=t("app");for(const [key,label] of labels)label.textContent=t(key)+(key==="managementCheckedAt"?" · "+(zone??t("managementUtcFallback")):"");
+      if(!legacy){
+        values.get("version").textContent=current.installed_version??"—";
+        values.get("timezone").textContent=zone??t("managementUtcFallback");
+        restart.textContent=t("restart");
+        const operation=restartLatch??current.operation;
+        restart.disabled=!!busy||operation!=="idle";
+        status.hidden=operation==="idle"&&!busy;
+        indicator.dataset.tone=operation==="restart_unconfirmed"?"warning":"info";
+        indicator.textContent=status.hidden?"":t(operation==="restart_unconfirmed"?"managementRestartUnconfirmed":operation==="restart_requested"?"managementRestartRequested":operation==="checking"?"managementChecking":"managementRestarting");
+        return;
+      }
+      const fields={version:current.installed_version,latest:current.latest_version,managementNativeVersion:current.supervisor_latest_version,managementCheckedAt:null};
+      if(current.checked_at){const d=new Date(current.checked_at);if(Number.isFinite(d.getTime()))fields.managementCheckedAt=new Intl.DateTimeFormat(locale?.language??language,{dateStyle:"short",timeStyle:"medium",timeZone:zone??"UTC"}).format(d)}
+      for(const [key,value] of values)value.textContent=fields[key]??"—";
+      check.textContent=t("check");restart.textContent=t("restart");install.textContent=t("managementInstallInHA");open.textContent=t("managementOpenInHA");
+      const operation=restartLatch??current.operation;
+      const pending=!!busy||operation!=="idle",path=current.app_slug?"/config/app/"+current.app_slug+"/info":null;
+      const ready=!pending&&current.install_available===true&&!!path;
+      let tone="unknown",message="managementUnchecked";
+      if(busy==="check"||operation==="checking"){tone="info";message="managementChecking"}
+      else if(busy==="restart"||operation==="restarting"){tone="info";message="managementRestarting"}
+      else if(operation==="restart_requested"){tone="info";message="managementRestartRequested"}
+      else if(operation==="restart_unconfirmed"){tone="warning";message="managementRestartUnconfirmed"}
+      else if(localError){tone="error";message=localError}
+      else if(current.install_available===true&&path){tone="changed";message="managementAvailable"}
+      else if(current.install_available===false&&current.update_available===true){tone="warning";message="managementWaiting"}
+      else if(current.install_available===false&&current.update_available===false){tone="ok";message="managementCurrent"}
+      else if(current.install_available===false){tone="unknown";message="managementNativeCurrent"}
+      else if(current.update_available===true){tone="warning";message="managementNativeUnknown"}
+      else if(current.supervisor_error||current.release_error){tone="error";message="managementCheckFailed"}
+      indicator.dataset.tone=tone;indicator.textContent=t(message);
+      const errors=[current.supervisor_error,current.release_error].filter(Boolean).map(key=>t(errorKeys[key]));
+      if(ready)errors.push(t("managementNativeHint"));
+      detail.textContent=errors.join(" · ");detail.hidden=errors.length===0;
+      check.disabled=restart.disabled=pending;
+      install.setAttribute("aria-disabled",String(!ready));install.tabIndex=ready?0:-1;
+      if(ready)install.href=path;else install.removeAttribute("href");
+      // The native page may also refresh the App Store if its cached version lags.
+      open.hidden=!path||ready||pending;
+      if(path&&!pending)open.href=path;else open.removeAttribute("href");
+    }
+    install?.addEventListener("click",event=>{if(!install.hasAttribute("href"))event.preventDefault()});
+    async function runCheck(){
+      if(closed||busy||restartLatch||current.operation!=="idle")return;
+      busy="check";localError=null;render();
+      try{const result=await onCheck();if(!closed&&result&&typeof result==="object")update(result)}
+      catch{if(!closed){localError="managementCheckFailed";current=read({installed_version:current.installed_version,app_slug:current.app_slug})}}
+      finally{busy=null;render()}
+    }
+    check?.addEventListener("click",runCheck);
+    restart.addEventListener("click",()=>{
+      if(closed||busy||restartLatch||current.operation!=="idle"||dialog)return;
+      dialog=openDialog({title:()=>t("restart"),content:t("managementRestartConfirm"),locale,language,
+        onCancel(){dialog=null},onConfirm:async()=>{
+          if(closed||busy||restartLatch||current.operation!=="idle")return false;
+          busy="restart";localError=null;render();
+          try{
+            const result=await onRestart();
+            if(result===false)return false;
+            if(!closed){
+              if(result&&typeof result==="object")update(result);
+              restartLatch=current.operation==="restart_unconfirmed"?"restart_unconfirmed":"restart_requested";
+            }
+          }catch{
+            if(!closed)restartLatch="restart_unconfirmed";
+          }finally{busy=null;render()}
+          dialog=null;return true;
+        }});
+    });
+    target.replaceChildren(root);update(state);
+    const unsub=locale?.subscribe(render);
+    return Object.freeze({update,setTimeZone(value){if(closed)throw new Error("App Management is destroyed");zone=validZone(value);render()},destroy(){if(closed)return;closed=true;dialog?.close();dialog=null;unsub?.();root.remove();root.replaceChildren()}});
+  }
+
+  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, mountActionBar, mountBreadcrumbs, mountWorkbench, mountCodeViewer, createIcon, mountAppManagement});
 })();
