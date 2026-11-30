@@ -287,13 +287,13 @@ function renderParameters(){
   main.replaceChildren(panel);
 }
 let activeTree=null, treeSection=null, treeHost=null, treeHeader=null, treeEmpty=null, treeSignature=null;
-const treeMemory=new Map(),treeObjects=new Map();
+const treeMemory=new Map(),treeObjects=new Map(),treeActions=new Map();
 const treeId=(...parts)=>JSON.stringify(parts);
 const treeText=pickerText;
 function treeStatus(tone,ru,en){return {tone,label:treeText(ru,en)}}
 function assignmentNode(path,a,description=""){
   const id=a.entity_id,t=model.targets.find(x=>x.entity_id===id),state=t?(liveStates[id]??t.state):undefined;
-  return {id:treeId(...path,"target",id),label:targetLabel(id,t),entity:id,description,selectable:false,
+  return {id:treeId(...path,"target",id),label:t?.name||id,entity:id,tooltip:[id,description].filter(Boolean).join(" · "),description,selectable:false,
     value:state??"—",status:!t?treeStatus("error","Сущность не найдена","Entity missing"):!knownState(state)?treeStatus("warning","Сущность недоступна","Entity unavailable"):undefined};
 }
 function treeIcon(node){
@@ -306,33 +306,83 @@ function delayLabel(seconds,due){
   return (seconds!=null?"Auto-OFF "+formatDuration(seconds):"")+
     (due!=null?" · "+treeText("Осталось ","Remaining ")+formatDuration(Math.max(0,Math.ceil(due-Date.now()/1000))):"");
 }
+function beginTreeDraft(id,openEditor){
+  if(!allowDiscard())return;
+  clearDraft();
+  activeTree.update({selectedId:id});
+  treeMemory.set(section,{...treeMemory.get(section),selectedId:id});
+  openEditor();workbench?.saveState();
+}
+function newSchedule(){
+  const id="schedule."+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
+  beginTreeDraft(null,()=>openSchedule({entity_id:id,name:"",enabled:false,trigger:{kind:"time",time:"08:00"},assignments:[]},true));
+}
+function openKeyAction(d,action,selection){
+  beginTreeDraft(selection,()=>open(d,action));
+}
+function availableActionMenu(d,selection,group){
+  const children=orderedActions(d).filter(action=>actionAllowed(d,action)&&!(d.bindings[action]||[]).length&&(group===undefined||actionGroup(action,d)===group)).map(action=>({
+    id:action,label:action,run:()=>openKeyAction(d,action,selection)
+  }));
+  return children.length?[{id:"add",label:treeText("Добавить назначение","Add assignment"),children}]:[];
+}
+function editMenu(id){
+  return {id:"edit",label:treeText("Открыть","Open"),run:()=>selectTreeNode(id)};
+}
+function configuredDevice(d){
+  return d.enabled||Object.values(d.bindings||{}).some(items=>items.length)||Object.values(d.keep_mode||{}).some(Boolean)||Object.keys(d.relay_timers||{}).length>0;
+}
+function configuredSensor(sensor){
+  const c=sensor.config;
+  return c.enabled||c.assignments.length>0||!!c.lux_entity_id||c.lux_threshold!=null;
+}
+function rootTreeActions(){
+  if(section==="schedules")return [{id:"new",label:treeText("Новое расписание","New schedule"),run:newSchedule}];
+  const keys=section==="keys";
+  const items=keys?model.devices.filter(d=>!configuredDevice(d)):model.sensors.filter(s=>!configuredSensor(s));
+  const areas=new Map();
+  for(const item of items){
+    const area=(keys?item.room:item.area)||"—";
+    if(!areas.has(area))areas.set(area,[]);
+    areas.get(area).push({id:keys?item.id:item.entity_id,label:(keys?(item.ha_name||item.name):(item.name||item.entity_id)),run:()=>beginTreeDraft(null,()=>keys?open(item):openSensor(item))});
+  }
+  const children=[...areas].sort(([a],[b])=>a.localeCompare(b)).map(([area,entries])=>({id:"area:"+area,label:area,children:entries.sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id))}));
+  return [{id:"new",label:keys?treeText("Добавить устройство","Add device"):treeText("Добавить датчик","Add sensor"),disabled:!children.length,children}];
+}
 function deviceTree(){
-  return model.devices.map(d=>{
+  return model.devices.filter(configuredDevice).map(d=>{
     const path=["keys",d.id], id=treeId(...path);
     treeObjects.set(id,()=>open(d));
     const groups=new Map();
     for(const action of orderedActions(d)){
+      if(!(d.bindings[action]||[]).length)continue;
       const group=actionGroup(action,d);
       if(!groups.has(group))groups.set(group,[]);
       const ap=[...path,"key",group,"action",action],aid=treeId(...ap),allowed=actionAllowed(d,action);
       treeObjects.set(aid,()=>open(d,action));
-      groups.get(group).push({id:aid,label:action,description:!(d.bindings[action]||[]).length?treeText("Нет назначения","No assignment"):undefined,
+      treeActions.set(aid,[editMenu(aid)]);
+      groups.get(group).push({id:aid,label:action,
         highlight:(recent.get(JSON.stringify([d.network,d.name,action]))||0)>Date.now(),
         status:!allowed?treeStatus("warning","Сохранённое недоступное назначение","Saved unavailable assignment"):d.disabled_actions?.includes(action)?treeStatus("disabled","Назначение отключено","Assignment disabled"):undefined,
         children:(d.bindings[action]||[]).map(t=>assignmentNode(ap,t,delayLabel(t.off_delay_seconds,d.key_deadlines?.[action]?.[t.entity_id])))});
     }
-    for(const key of Object.keys(d.key_modes||{}))if(!groups.has(key))groups.set(key,[]);
-    const children=[...groups].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})).map(([key,actions])=>{
+    for(const key of Object.keys(d.key_modes||{}))if(!groups.has(key)&&(d.keep_mode?.[key]||d.relay_timers?.[key]!=null))groups.set(key,[]);
+    treeActions.set(id,[editMenu(id),...availableActionMenu(d,id)]);
+    const children=[...groups].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})).flatMap(([key,actions])=>{
+      if(key==="Нажатия"&&!Object.hasOwn(d.key_modes||{},key))return actions;
       const mode=d.key_modes?.[key],seconds=d.relay_timers?.[key],remaining=d.relay_remaining?.[key];
       const labels={main:["Основная","Main"],left:["Левая","Left"],right:["Правая","Right"],center:["Центральная","Center"],plus:["+","+"],minus:["−","−"],both:["Обе","Both"]};
       const label=key==="Нажатия"?treeText("Нажатия","Presses"):treeText("Клавиша ","Key ")+(labels[key]?treeText(...labels[key]):key);
       const modes={"":["Не настроена","Not configured"],control_relay:["Физическая","Physical"],decoupled:["Логическая","Logical"],"decoupled/ON":["Логическая · ON","Logical · ON"],"decoupled/OFF":["Логическая · OFF","Logical · OFF"]};
-      return {id:treeId(...path,"key",key),label,selectable:false,description:mode!==undefined&&modes[mode]?treeText(...modes[mode]):"",
-        value:[seconds?"Auto-OFF "+formatDuration(seconds):"",remaining!=null?treeText("Осталось ","Remaining ")+formatDuration(remaining):""].filter(Boolean).join(" · "),children:actions};
+      const keyId=treeId(...path,"key",key);
+      treeObjects.set(keyId,()=>open(d));
+      treeActions.set(keyId,[editMenu(keyId),...availableActionMenu(d,keyId,key)]);
+      return [{id:keyId,label,icon:"⌨",description:mode!==undefined&&modes[mode]?treeText(...modes[mode]):"",
+        value:[seconds?"Auto-OFF "+formatDuration(seconds):"",remaining!=null?treeText("Осталось ","Remaining ")+formatDuration(remaining):""].filter(Boolean).join(" · "),children:actions}];
     });
     const statuses={same:["ok","Доступно","Available"],disabled:["disabled","Отключено","Disabled"],missing:["error","Не найдено","Missing"],offline:["warning","Недоступно","Offline"],unknown:["unknown","Неизвестно","Unknown"]};
     const [tone,ru,en]=statuses[d.status]||statuses.unknown;
-    return {id,label:deviceTitle(d),icon:"⌨",description:[d.model,d.room,d.network].filter(Boolean).join(" · "),tooltip:d.reason||d.status,
+    return {id,label:d.ha_name||d.name,icon:"⌨",tooltip:[d.name,d.model,d.room,d.network,d.reason||d.status].filter(Boolean).join(" · "),
       value:d.power_meter?(Number.isFinite(d.power_w)?d.power_w+" W":"— W"):"",
       status:treeStatus(tone,ru,en),children};
   });
@@ -340,18 +390,18 @@ function deviceTree(){
 function scheduleTree(){
   return (model.schedules||[]).map(schedule=>{
     const path=["schedules",schedule.entity_id],id=treeId(...path);
-    treeObjects.set(id,()=>openSchedule(schedule));
+    treeObjects.set(id,()=>openSchedule(schedule));treeActions.set(id,[editMenu(id)]);
     return {id,label:schedule.name,icon:"◷",description:treeText("Ежедневно","Daily")+" · "+triggerLabel(schedule.trigger)+(schedule.catch_up?" · "+treeText("С учётом перезапуска","Catch up after restart"):""),
       status:schedule.enabled?treeStatus("ok","Включено","Enabled"):treeStatus("disabled","Отключено","Disabled"),
       children:schedule.assignments.map(a=>assignmentNode(path,a,pickerLocale.language==="en"?a.operation:scheduleOperations(a,model.targets.find(t=>t.entity_id===a.entity_id)).find(([op])=>op===a.operation)?.[1]||a.operation))};
   });
 }
 function sensorTree(){
-  return (model.sensors||[]).map(sensor=>{
+  return (model.sensors||[]).filter(configuredSensor).map(sensor=>{
     const path=["sensors",sensor.entity_id],id=treeId(...path);
-    treeObjects.set(id,()=>openSensor(sensor));
+    treeObjects.set(id,()=>openSensor(sensor));treeActions.set(id,[editMenu(id)]);
     const state=sensor.state;
-    return {id,label:targetLabel(sensor.entity_id,sensor),icon:"◉",description:[sensor.area,sensor.device_class,state].filter(Boolean).join(" · "),
+    return {id,label:sensor.name||sensor.entity_id,icon:"◉",tooltip:[sensor.entity_id,sensor.area,sensor.device_class].filter(Boolean).join(" · "),
       status:state==="on"?treeStatus("ok","Присутствие","Presence"):state==="off"?treeStatus("unknown","Нет присутствия","No presence"):treeStatus("warning","Недоступно","Unavailable"),
       children:(sensor.config.assignments||[]).map(a=>{
         const desc=Object.entries(sensorModeBlocks(a)).map(([mode,b])=>(mode==="day"?treeText("День","Day"):treeText("Ночь","Night"))+": "+(b.enabled?"ON":"OFF")+(b.enabled&&b.off_delay_seconds!=null?" · Auto-OFF "+formatDuration(b.off_delay_seconds):""));
@@ -382,30 +432,30 @@ function selectTreeNode(id){
 function updateTree(){
   if(!model||!explorerArea||!["keys","sensors","schedules"].includes(section))return;
   if(activeTree&&treeSection!==section)closeTree();
-  treeObjects.clear();
+  treeObjects.clear();treeActions.clear();
   const nodes=section==="keys"?deviceTree():section==="sensors"?sensorTree():scheduleTree();
   const memory=treeMemory.get(section)||{};
   const header=section==="schedules"?(model.schedule_timezone?treeText("Время HA: ","HA time: ")+model.schedule_timezone:treeText("Время HA не подтверждено","HA time unverified")):section==="sensors"?(model.sensor_runtime_ready?treeText("HA события: подключены","HA events: connected"):treeText("HA события: ожидание подключения","HA events: connecting")):"";
-  const empty=section==="schedules"?treeText("Нет расписаний","No schedules"):section==="sensors"?treeText("Нет подтверждённых Motion / Presence датчиков","No verified motion / presence sensors"):treeText("Нет устройств","No devices");
+  const empty=section==="schedules"?treeText("Нет расписаний","No schedules"):section==="sensors"?treeText("Нет настроенных датчиков","No configured sensors"):treeText("Нет настроенных устройств","No configured devices");
   if(!activeTree){
     treeSection=section;treeHost=el("div",undefined,"actions-tree");
     treeHeader=el("div",undefined,"head");treeEmpty=el("p",undefined,"muted");
     explorerArea.toolbar.replaceChildren(treeHeader);explorerArea.content.replaceChildren(treeHost,treeEmpty);
     treeHeader.append(el("span",header,"muted"));
-    if(section==="schedules")treeHeader.append(button(treeText("+ Добавить расписание","+ Add schedule"),()=>{
-      const id="schedule."+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join("");
-      if(!allowDiscard())return;clearDraft();activeTree.update({selectedId:null});openSchedule({entity_id:id,name:"",enabled:false,trigger:{kind:"time",time:"08:00"},assignments:[]},true);
-    }));
+    const toolbarItems=[
+      {id:"new",label:()=>section==="schedules"?treeText("Новое расписание","New schedule"):section==="keys"?treeText("Добавить устройство","Add device"):treeText("Добавить датчик","Add sensor"),iconName:"newFile",onClick:()=>section==="schedules"?newSchedule():activeTree.openActions(null,explorerArea.root.querySelector(".dh-lib-ui-explorer-tools button"))},
+      {id:"collapse",label:()=>treeText("Свернуть всё","Collapse all"),iconName:"collapse",onClick:()=>{activeTree.setExpandedIds([]);workbench?.saveState()}}
+    ];
+    explorerArea.setHeader({title:()=>sectionLabel(section),locale:pickerLocale,items:toolbarItems});
     const expandedIds=[];
     const walk=items=>{for(const item of items)if(item.children?.length){expandedIds.push(item.id);walk(item.children)}};
     walk(nodes);
-    activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon});
+    activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon,getActions:id=>treeActions.get(id)||[],getRootActions:rootTreeActions});
   }
   treeHeader.firstChild.textContent=header;
-  if(section==="schedules")treeHeader.lastChild.textContent=treeText("+ Добавить расписание","+ Add schedule");
   treeHeader.hidden=section==="keys";
   treeEmpty.textContent=empty;treeEmpty.hidden=nodes.length>0;
-  const summary=section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+model.devices.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
+  const summary=section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+nodes.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
   document.querySelector("#summary").textContent=summary;
   const signature=JSON.stringify([nodes,model.targets.map(t=>[t.entity_id,liveStates[t.entity_id]??t.state,t.rgb,t.cct,t.brightness,t.group]),pickerLocale.language]);
   if(signature!==treeSignature){activeTree.update({nodes});treeSignature=signature}

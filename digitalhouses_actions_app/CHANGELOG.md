@@ -2,6 +2,12 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.1
+
+- Adopt the official DH Lib UI 0.8.0 Tree and Explorer Toolbar with compact VS Code-style hierarchy, contextual guides and nested menus.
+- Explorer shows configured devices, keys, press assignments, sensors and schedules only. Add discovered devices/sensors or unused presses through context commands; edit and save using the existing validated Editor Area. Preserve disabled and unavailable configured bindings.
+- Compact friendly names with full technical identity in tooltips, collapse-all, and stable selection/expansion/live state. No automation, MQTT or configuration migration changes.
+
 ## 0.4.0
 
 - Integrate DH Lib UI 0.7.0, Journal 2.1.0, HA 1.1.0, Runtime 1.2.0, Sync 1.1.0 and Telemetry 1.1.0.
