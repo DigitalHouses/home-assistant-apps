@@ -270,3 +270,16 @@ th.distribution-country, td.distribution-country { text-align:left; }
 }
 @media(max-width:1250px) { .geo-grid { grid-template-columns:1fr; } .geo-table-panel .table-wrap { max-height:480px; } .geo-right { grid-template-rows:auto auto; } .geo-map { height:310px; } .geo-bottom { min-height:200px; } }
 @media(max-width:620px) { .country-kpis { grid-template-columns:1fr 1fr; } .geo-bottom { grid-template-columns:1fr; } .geo-map { height:235px; } .geo-region-layout { min-height:135px; } #geo-trend { min-height:150px; } .stats-tabs { gap:3px; } .geo-table-panel .distribution-toggle { flex-wrap:wrap; } }
+
+/* Local SVG flags render consistently on Windows and all other clients. */
+.geo-table-panel .country-toggle { display:inline-flex; align-items:center; gap:7px; }
+.geo-table-panel .country-toggle::before { width:10px; flex:0 0 10px; }
+.country-rank { min-width:20px; font-variant-numeric:tabular-nums; }
+.country-flag { display:inline-flex; width:20px; height:15px; flex:0 0 20px; align-items:center; justify-content:center; border-radius:2px; overflow:hidden; vertical-align:middle; }
+.country-flag img { width:100%; height:100%; object-fit:cover; display:block; }
+.unknown-flag { background:#304154; color:#aebed1; }
+#country-newest-name { display:flex; align-items:center; gap:6px; }
+.geo-trend-target { cursor:crosshair; }
+.geo-trend-tooltip { visibility:hidden; }
+.geo-trend-hit:hover .geo-trend-tooltip,.geo-trend-hit:focus .geo-trend-tooltip { visibility:visible; }
+.geo-trend-hit:focus { outline:none; }

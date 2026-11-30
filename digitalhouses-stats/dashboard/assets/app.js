@@ -203,9 +203,24 @@ const geoLabels = {observed_installations:"Installations", active_7d:"Active 7d"
 const geoModeIds = {observed_installations:"geo-known-mode", active_7d:"geo-active-mode", new_7d:"geo-new-mode"};
 const n = value => Math.max(0, Number(value) || 0);
 const share = (value,total) => total ? (value / total * 100).toFixed(1) + "%" : "—";
+// Local 4:3 SVG flags (flag-icons 7.3.2, MIT). No OS emoji or network dependency.
+const flagCodes = new Set(["AD","AE","AF","AG","AI","AL","AM","AO","AQ","AR","AS","AT","AU","AW","AX","AZ","BA","BB","BD","BE","BF","BG","BH","BI","BJ","BL","BM","BN","BO","BQ","BR","BS","BT","BV","BW","BY","BZ","CA","CC","CD","CF","CG","CH","CI","CK","CL","CM","CN","CO","CP","CR","CU","CV","CW","CX","CY","CZ","DE","DG","DJ","DK","DM","DO","DZ","EC","EE","EG","EH","ER","ES","ET","EU","FI","FJ","FK","FM","FO","FR","GA","GB","GD","GE","GF","GG","GH","GI","GL","GM","GN","GP","GQ","GR","GS","GT","GU","GW","GY","HK","HM","HN","HR","HT","HU","IC","ID","IE","IL","IM","IN","IO","IQ","IR","IS","IT","JE","JM","JO","JP","KE","KG","KH","KI","KM","KN","KP","KR","KW","KY","KZ","LA","LB","LC","LI","LK","LR","LS","LT","LU","LV","LY","MA","MC","MD","ME","MF","MG","MH","MK","ML","MM","MN","MO","MP","MQ","MR","MS","MT","MU","MV","MW","MX","MY","MZ","NA","NC","NE","NF","NG","NI","NL","NO","NP","NR","NU","NZ","OM","PA","PC","PE","PF","PG","PH","PK","PL","PM","PN","PR","PS","PT","PW","PY","QA","RE","RO","RS","RU","RW","SA","SB","SC","SD","SE","SG","SH","SI","SJ","SK","SL","SM","SN","SO","SR","SS","ST","SV","SX","SY","SZ","TC","TD","TF","TG","TH","TJ","TK","TL","TM","TN","TO","TR","TT","TV","TW","TZ","UA","UG","UM","UN","US","UY","UZ","VA","VC","VE","VG","VI","VN","VU","WF","WS","XK","YE","YT","ZA","ZM","ZW"]);
 function countryFlag(code) {
-  return /^[A-Z]{2}$/.test(code) && countryName(code) !== "Unknown"
-    ? String.fromCodePoint(...Array.from(code, c => c.charCodeAt(0) + 127397)) : "🌐";
+  const normalized=String(code||"").toUpperCase();
+  const flag=document.createElement("span");
+  flag.className="country-flag";
+  flag.setAttribute("aria-hidden","true");
+  if (flagCodes.has(normalized)) {
+    const image=document.createElement("img");
+    image.src="/assets/flags/"+normalized.toLowerCase()+".svg";
+    image.alt="";
+    image.width=20; image.height=15;
+    flag.append(image);
+  } else {
+    flag.className+=" unknown-flag";
+    flag.textContent="—";
+  }
+  return flag;
 }
 function setView(view) {
   for (const name of ["products","countries","versions"]) {
@@ -269,7 +284,24 @@ function renderGeoTrend(history) {
   const grid = ticks.map(v=>'<line x1="28" x2="286" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#304154"/><text x="24" y="'+(y(v)+3)+'" text-anchor="end">'+v+'</text>').join("");
   const dots = points.map((p,i)=>'<circle cx="'+x(i)+'" cy="'+y(n(p.total_installations))+'" r="2.8" fill="#699bd4"><title>'+escapeHtml(p.day)+': '+n(p.total_installations)+'</title></circle>').join("");
   const labels = points.map((p,i)=>i===0||i===points.length-1||i===Math.floor(points.length/2)?'<text x="'+x(i)+'" y="114" text-anchor="'+(i===0?"start":i===points.length-1?"end":"middle")+'">'+escapeHtml(dayLabel(p.day))+'</text>':"").join("");
-  $("geo-trend").innerHTML = '<svg viewBox="0 0 300 120" role="img" aria-label="Known installations over last 7 days" font-size="10" fill="#aebed1">'+grid+'<polygon points="28,99 '+line+' '+x(points.length-1)+',99" fill="#699bd4" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#699bd4" stroke-width="2"/>'+dots+labels+'</svg>';
+  // Full-height day bands select the nearest sample, not just its tiny dot.
+  const hits = points.map((p,i)=>{
+    const cx=x(i), cy=y(n(p.total_installations));
+    const left=i===0?28:(x(i-1)+cx)/2;
+    const right=i===points.length-1?286:(cx+x(i+1))/2;
+    const tx=Math.max(29,Math.min(180,cx-53));
+    const ty=Math.max(1,Math.min(72,cy<45?cy+8:cy-37));
+    const value=n(p.total_installations), date=escapeHtml(p.day);
+    return '<g class="geo-trend-hit" tabindex="0" role="img" aria-label="'+date+': '+value+' installations">'+
+      '<rect class="geo-trend-target" x="'+left+'" y="0" width="'+(right-left)+'" height="105" fill="transparent"/>'+
+      '<g class="geo-trend-tooltip" pointer-events="none">'+
+      '<line x1="'+cx+'" x2="'+cx+'" y1="17" y2="99" stroke="#aebed1" stroke-dasharray="3 3"/>'+
+      '<circle cx="'+cx+'" cy="'+cy+'" r="4.5" fill="#699bd4" stroke="#e9f0f7" stroke-width="1.5"/>'+
+      '<rect x="'+tx+'" y="'+ty+'" width="106" height="31" rx="4" fill="#111b29" stroke="#516277"/>'+
+      '<text x="'+(tx+6)+'" y="'+(ty+12)+'" fill="#aebed1">'+date+'</text>'+
+      '<text x="'+(tx+6)+'" y="'+(ty+25)+'" fill="#e9f0f7" font-weight="700">'+value+' installations</text></g></g>';
+  }).join("");
+  $("geo-trend").innerHTML = '<svg viewBox="0 0 300 120" role="img" aria-label="Known installations over last 7 days" font-size="10" fill="#aebed1">'+grid+'<polygon points="28,99 '+line+' '+x(points.length-1)+',99" fill="#699bd4" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#699bd4" stroke-width="2"/>'+dots+labels+hits+'</svg>';
 }
 function renderCountries(rows) {
   geoRows = rows;
@@ -289,7 +321,12 @@ function renderCountries(rows) {
   $("geo-new").textContent = fresh;
   $("geo-new-share").textContent = "Across "+rows.filter(r=>n(r.new_7d)>0).length+" reported countries";
   const newest = countries.filter(row=>row.first_seen).reduce((latest,row)=>!latest||new Date(row.first_seen)>new Date(latest.first_seen)?row:latest,null);
-  $("country-newest-name").textContent = newest ? countryName(newest.country) : "—";
+  $("country-newest-name").replaceChildren();
+  if (newest) {
+    const label=document.createElement("span");
+    label.textContent=countryName(newest.country);
+    $("country-newest-name").append(countryFlag(newest.country),label);
+  } else $("country-newest-name").textContent="—";
   $("country-newest-first-seen").textContent = newest ? formatSiteTime(newest.first_seen) : "—";
   const max = Math.max(1,...rows.map(r=>n(r[geoMode])));
   const sorted = [...rows].sort((a,b)=>n(b[geoMode])-n(a[geoMode])||n(b.observed_installations)-n(a.observed_installations)||countryName(a.country).localeCompare(countryName(b.country)));
@@ -299,7 +336,11 @@ function renderCountries(rows) {
     const group=document.createElement("tr"); group.className="country-summary-row";
     const nameCell=group.insertCell(), toggle=document.createElement("button");
     toggle.type="button"; toggle.className="country-toggle";
-    toggle.textContent=(rank+1)+". "+countryFlag(key)+" "+countryName(key);
+    const rankLabel=document.createElement("span");
+    rankLabel.className="country-rank"; rankLabel.textContent=(rank+1)+".";
+    const countryLabel=document.createElement("span");
+    countryLabel.textContent=countryName(key);
+    toggle.append(rankLabel,countryFlag(key),countryLabel);
     const products=country.products||[];
     toggle.disabled=!products.length; nameCell.append(toggle);
     for (const [metric,value] of [["observed_installations",count],["share",share(count,total)],["active_7d",n(country.active_7d)],["new_7d",n(country.new_7d)]]) {

@@ -121,3 +121,8 @@ Country count excludes unknown codes; unrepresented territories remain in the
 table and are reported outside map coverage. The local map uses Natural Earth
 1:110m admin-0 countries v5.1.2 (public domain); its boundaries are illustrative.
 No external map service or extra runtime dependency is required.
+
+Country flag artwork is bundled locally from flag-icons 7.3.2 (MIT),
+https://github.com/lipis/flag-icons, with its license in dashboard/assets/flags.
+Trend values are available by hovering each day's chart band or focusing it
+with the keyboard; dates follow the chart's UTC convention.

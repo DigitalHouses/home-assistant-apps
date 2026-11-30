@@ -67,6 +67,18 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-donut-total").textContent,50);
   assert.equal(get("product-legend").children[0].children[1].textContent,"PVE");
   assert.equal(get("geo-country-count").textContent,2);
+  const countryButton=get("countries").children[0].children[0].children[0];
+  assert.equal(countryButton.children[1].children[0].src,"/assets/flags/kz.svg");
+  assert.equal(countryButton.children[2].textContent,"Kazakhstan");
+  assert.equal(countryButton.children[1].children[0].alt,"");
+  assert.ok(fs.existsSync(path.join(dashboard,"assets/flags/kz.svg")));
+  assert.match(get("geo-trend").rows[0],/class="geo-trend-hit" tabindex="0"/);
+  assert.match(get("geo-trend").rows[0],/2026-11-28: 50 installations/);
+  assert.match(get("geo-trend").rows[0],/class="geo-trend-tooltip"/);
+  vm.runInContext('renderGeoTrend([{day:"2026-11-27",total_installations:45},{day:"2026-11-28",total_installations:50}])',context);
+  assert.equal((get("geo-trend").rows[0].match(/class="geo-trend-hit"/g)||[]).length,2);
+  assert.match(get("geo-trend").rows[0],/2026-11-27: 45 installations/);
+
   assert.equal(get("geo-new").textContent,3);
   assert.equal(get("geo-region-total").textContent,50);
   get("tab-countries").events.click();
