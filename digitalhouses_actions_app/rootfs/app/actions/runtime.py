@@ -37,9 +37,9 @@ from .mode_keeper import (capabilities, global_policy, maintained_switch,
 from .configuration import parse_configuration
 from .ha_registry import HARegistryClient
 from .mqtt_ui import (
-    AVAILABILITY, DISCOVERY_TOPIC, ROOT, SCAN_REQUEST, SYNC_TOPIC,
+    AVAILABILITY, DISCOVERY_TOPIC, ROOT, SCAN_REQUEST,
     AUTO_DAY_NIGHT_STATE, AUTO_DAY_NIGHT_COMMAND,
-    sync_payload, wire_payload,
+    sync_announcement, wire_payload,
 )
 from .scan import scan_once
 from .operation_ui import AppCard, ReleaseChecker
@@ -497,7 +497,7 @@ class Application:
                       ROOT + "/command/check_updates", ROOT + "/command/delete_telemetry", "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
             self._subscribe(topic)
         self._publish(AVAILABILITY, "online")
-        self._publish(SYNC_TOPIC, sync_payload(self.version))
+        self._publish(*sync_announcement(self.version))
         self._publish_all()
 
     def _on_disconnect(self, client, userdata, rc):

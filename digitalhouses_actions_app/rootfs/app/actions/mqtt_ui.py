@@ -4,6 +4,7 @@ App-local operation and configuration commands; no arbitrary HA calls.
 """
 from __future__ import annotations
 import json
+from dh_lib_sync import build_announcement
 
 PREFIX = "dh_actions_app"
 ROOT = "DigitalHouses/Global/" + PREFIX
@@ -16,16 +17,12 @@ PRODUCT_ID = "digitalhouses_actions_app"
 SYNC_TOPIC = "DigitalHouses/Global/" + PRODUCT_ID + "/sync"
 
 
-def sync_payload(version: str) -> dict:
-    """DH Sync product identity. Dashboard placement lives in DH Sync YAML."""
-    return {
-        "schema": 1,
-        "product_id": PRODUCT_ID,
-        "type": "app",
-        "version": version,
-        "repository": "https://github.com/DigitalHouses/home-assistant-apps",
-        "product_path": PRODUCT_ID,
-    }
+def sync_announcement(version: str) -> tuple[str, dict]:
+    return build_announcement(
+        product_id=PRODUCT_ID, version=version,
+        repository="https://github.com/DigitalHouses/home-assistant-apps",
+        product_path=PRODUCT_ID,
+    )
 
 
 def configuration(version: str) -> dict:
