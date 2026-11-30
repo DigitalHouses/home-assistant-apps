@@ -1,0 +1,2234 @@
+# DH-View: dh_pve_agent
+# DH-View-Version: 1.0.1
+# DH-View-Date: 2026-11-24
+
+title: Power
+path: dh_pve_agent_ups
+icon: mdi:power-plug-battery
+show_icon_and_title: false
+type: sections
+max_columns: 4
+badges: []
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: UPS status
+        heading_style: title
+        icon: mdi:power-plug-battery
+      - type: custom:mushroom-template-card
+        entity: binary_sensor.dh_pve_agent_ups_configured
+        primary: UPS not configured
+        secondary: >-
+          UPS monitoring is not configured on this server. Proxmox
+          monitoring continues to operate.
+        icon: mdi:power-plug-off-outline
+        icon_color: grey
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'off'
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: custom:mushroom-template-card
+        entity: sensor.dh_pve_agent_ups_problems
+        primary: |-
+          {% set available =
+            is_state('binary_sensor.dh_pve_agent_ups_available', 'on')
+          %} {% set problems = states(entity) %}
+          {% if not available %}
+            UPS unavailable
+          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
+            UPS state unknown
+          {% elif problems | is_number and problems | int(0) == 0 %}
+            UPS operating normally
+          {% else %}
+            UPS requires attention
+          {% endif %}
+        secondary: >-
+          {% set available =
+            states('binary_sensor.dh_pve_agent_ups_available')
+          %} {% set status = states('sensor.dh_pve_agent_ups_status') %} {% set
+          problems = states(entity) %}
+
+          {% if available != 'on' %}
+            NUT cannot obtain reliable data from UPS
+          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
+            Status: {{ status }} · diagnostics unavailable
+          {% elif problems | is_number and problems | int(0) == 0 %}
+            Status: {{ status }}
+          {% else %}
+            Status: {{ status }} · Problems: {{ problems }}
+          {% endif %}
+        icon: |-
+          {% set available =
+            states('binary_sensor.dh_pve_agent_ups_available')
+          %} {% set problems = states(entity) %}
+          {% if available != 'on' %}
+            mdi:power-plug-off
+          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
+            mdi:shield-question
+          {% elif problems | is_number and problems | int(0) == 0 %}
+            mdi:shield-check
+          {% else %}
+            mdi:shield-alert
+          {% endif %}
+        icon_color: |-
+          {% set available =
+            states('binary_sensor.dh_pve_agent_ups_available')
+          %} {% set problems = states(entity) %}
+          {% if available != 'on' %}
+            red
+          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
+            grey
+          {% elif problems | is_number and problems | int(0) == 0 %}
+            green
+          {% else %}
+            orange
+          {% endif %}
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: heading
+        heading_style: title
+        icon: mdi:chart-timeline-variant
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+        heading: Current status
+      - type: grid
+        columns: 2
+        square: false
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.dh_pve_agent_ups_status
+            primary: |-
+              {% set s = states('sensor.dh_pve_agent_ups_status') %}
+              {% set labels = {
+                'online': 'UPS normal',
+                'on_battery': 'On battery',
+                'low_battery': 'Low battery',
+                'high_battery': 'High battery',
+                'replace_battery': 'Battery replacement required',
+                'bypass': 'Bypass',
+                'calibration': 'Calibration',
+                'output_off': 'UPS output off',
+                'overload': 'Overload',
+                'trim': 'AVR Trim',
+                'boost': 'AVR Boost',
+                'forced_shutdown': 'Forced Shutdown',
+                'alarm': 'UPS alarm',
+                'unknown': 'State unknown',
+                'unavailable': 'UPS unavailable'
+              } %}
+              {{ labels.get(s, s) }}
+            secondary: UPS status
+            icon: |-
+              {% set s = states('sensor.dh_pve_agent_ups_status') %}
+              {% set icons = {
+                'online': 'mdi:power-plug-battery',
+                'on_battery': 'mdi:battery-arrow-down',
+                'low_battery': 'mdi:battery-alert',
+                'high_battery': 'mdi:battery-high',
+                'replace_battery': 'mdi:battery-sync-outline',
+                'bypass': 'mdi:transit-connection-variant',
+                'calibration': 'mdi:battery-sync',
+                'output_off': 'mdi:power-plug-off',
+                'overload': 'mdi:alert-octagon',
+                'trim': 'mdi:arrow-down-bold',
+                'boost': 'mdi:arrow-up-bold',
+                'forced_shutdown': 'mdi:power',
+                'alarm': 'mdi:alarm-light',
+                'unknown': 'mdi:help-circle-outline',
+                'unavailable': 'mdi:connection'
+              } %}
+              {{ icons.get(s, 'mdi:power-plug-battery') }}
+            icon_color: |-
+              {% set s = states('sensor.dh_pve_agent_ups_status') %}
+              {% set colors = {
+                'online': 'green',
+                'on_battery': 'orange',
+                'low_battery': 'red',
+                'high_battery': 'green',
+                'replace_battery': 'red',
+                'bypass': 'orange',
+                'calibration': 'blue',
+                'output_off': 'red',
+                'overload': 'red',
+                'trim': 'orange',
+                'boost': 'orange',
+                'forced_shutdown': 'red',
+                'alarm': 'red',
+                'unknown': 'grey',
+                'unavailable': 'grey'
+              } %}
+              {{ colors.get(s, 'grey') }}
+            tap_action:
+              action: more-info
+            fill_container: true
+          - type: custom:mushroom-template-card
+            entity: sensor.dh_pve_agent_ups_battery_charger_status
+            primary: |-
+              {% set replace =
+                is_state(
+                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
+                  'on'
+                )
+              %}
+              {% set charge =
+                states('sensor.dh_pve_agent_ups_battery_charge')
+              %}
+
+              {% if replace %}
+                Battery replacement required
+              {% elif charge | is_number %}
+                Battery {{ charge | float | round(0) | int }} %
+              {% else %}
+                Battery
+              {% endif %}
+            secondary: |-
+              {% set replace =
+                is_state(
+                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
+                  'on'
+                )
+              %}
+              {% set s =
+                states('sensor.dh_pve_agent_ups_battery_charger_status')
+              %}
+              {% set labels = {
+                'charging': 'Charging',
+                'floating': 'Floating',
+                'resting': 'Charged',
+                'idle': 'Idle',
+                'discharging': 'Discharging',
+                'unknown': 'State unknown',
+                'unavailable': 'Data unavailable'
+              } %}
+
+              {% if replace %}
+                ⚠️ NUT reports Replace Battery
+              {% else %}
+                {{ labels.get(s, s) }}
+              {% endif %}
+            icon: |-
+              {% set replace =
+                is_state(
+                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
+                  'on'
+                )
+              %}
+              {% set s =
+                states('sensor.dh_pve_agent_ups_battery_charger_status')
+              %}
+
+              {% if replace %}
+                mdi:battery-alert
+              {% else %}
+                {% set icons = {
+                  'charging': 'mdi:battery-charging',
+                  'floating': 'mdi:battery-sync',
+                  'resting': 'mdi:battery-check',
+                  'idle': 'mdi:battery-clock-outline',
+                  'discharging': 'mdi:battery-arrow-down',
+                  'unknown': 'mdi:battery-unknown',
+                  'unavailable': 'mdi:battery-off-outline'
+                } %}
+                {{ icons.get(s, 'mdi:battery-unknown') }}
+              {% endif %}
+            icon_color: |-
+              {% set replace =
+                is_state(
+                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
+                  'on'
+                )
+              %}
+              {% set s =
+                states('sensor.dh_pve_agent_ups_battery_charger_status')
+              %}
+
+              {% if replace %}
+                red
+              {% else %}
+                {% set colors = {
+                  'charging': 'green',
+                  'floating': 'green',
+                  'resting': 'green',
+                  'idle': 'blue',
+                  'discharging': 'orange',
+                  'unknown': 'grey',
+                  'unavailable': 'grey'
+                } %}
+                {{ colors.get(s, 'grey') }}
+              {% endif %}
+            tap_action:
+              action: more-info
+            fill_container: true
+        grid_options:
+          columns: 12
+      - type: heading
+        heading: History and diagnostics
+        heading_style: title
+        icon: mdi:chart-timeline-variant
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+      - type: vertical-stack
+        cards:
+          - square: false
+            type: grid
+            columns: 2
+            cards:
+              - type: tile
+                entity: sensor.dh_pve_agent_ups_input_voltage
+                vertical: false
+                features:
+                  - type: trend-graph
+                    hours_to_show: 24
+                    detail: true
+                features_position: bottom
+                name: Input
+              - type: tile
+                entity: sensor.dh_pve_agent_ups_output_voltage
+                vertical: false
+                features:
+                  - type: trend-graph
+                    hours_to_show: 24
+                    detail: true
+                features_position: bottom
+                name: Output
+              - type: tile
+                entity: sensor.dh_pve_agent_ups_battery_charge
+                name: Battery
+                vertical: false
+                features:
+                  - type: trend-graph
+                    hours_to_show: 24
+                    detail: true
+                features_position: bottom
+              - type: tile
+                entity: sensor.dh_pve_agent_ups_battery_runtime_minutes
+                name: Estimated runtime
+                show_entity_picture: false
+                vertical: false
+                features:
+                  - type: trend-graph
+                    hours_to_show: 24
+                    detail: true
+                features_position: bottom
+          - type: tile
+            entity: sensor.dh_pve_agent_ups_load
+            vertical: false
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+                detail: true
+            features_position: bottom
+            name: Load
+        grid_options:
+          rows: auto
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+      - type: heading
+        heading: Controls
+        heading_style: subtitle
+        icon: mdi:refresh
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: tile
+            entity: button.dh_pve_agent_ups_refresh
+            name: Refresh UPS
+            icon: mdi:refresh
+            color: purple
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.dh_pve_agent_ups_refresh
+              confirmation:
+                text: Refresh data from UPS?
+          - type: tile
+            entity: button.dh_pve_agent_scan_ups
+            name: Scan UPS
+            icon: mdi:magnify-scan
+            color: purple
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.dh_pve_agent_scan_ups
+              confirmation:
+                text: Scan for connected UPS?
+        grid_options:
+          columns: 12
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+      - type: heading
+        heading: Monthly events
+        heading_style: subtitle
+        icon: mdi:transmission-tower-export
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+      - type: markdown
+        content: >-
+          {%- set entity = 'sensor.dh_pve_agent_ups_line_power_outages_month'
+          -%}
+
+          {%- set events = state_attr(entity, 'events') or [] -%}
+
+          {%- set month = state_attr(entity, 'month') or '' -%}
+
+          {%- set since = state_attr(entity, 'history_since') -%}
+
+          {%- set quality_since = state_attr(entity, 'quality_history_since')
+          -%}
+
+          {%- set omitted = state_attr(entity, 'events_omitted_count') | int(0)
+          -%}
+
+          {%- set names = {
+            'outage':'🔴 Line power lost', 'boost':'🔼 Boost',
+            'trim':'🔽 Trim', 'bypass':'🔀 Bypass',
+            'overload':'⚠️ Overload'
+          } -%}
+
+          {%- set months = {
+            '01':'January', '02':'February', '03':'March', '04':'April',
+            '05':'May', '06':'June', '07':'July', '08':'August',
+            '09':'September', '10':'October', '11':'November', '12':'December'
+          } -%}
+
+          {%- set ns = namespace(rows=[]) -%}
+
+          {%- for r in events | reverse -%}
+            {%- set kind = r['event'] | default('outage', true) -%}
+            {%- set started = as_local(as_datetime(r['from'])).strftime('%d.%m %H:%M:%S') if r['from'] else '—' -%}
+            {%- set ended = as_local(as_datetime(r['to'])).strftime('%d.%m %H:%M:%S') if r['to'] else 'now' -%}
+            {%- set seconds = r['duration_seconds'] | int(0) -%}
+            {%- set duration = ('%02d:%02d:%02d' | format(seconds // 3600, (seconds % 3600) // 60, seconds % 60)) if seconds >= 3600 else ('%02d:%02d' | format(seconds // 60, seconds % 60)) -%}
+            {%- set duration = ('≈ ' if r['estimated'] else '') ~ duration -%}
+            {%- set ns.rows = ns.rows + [
+              '| ' ~ loop.index ~ ' | ' ~ names.get(kind, kind) ~
+              ' | ' ~ started ~ ' | ' ~ ended ~ ' | **' ~ duration ~ '** |'
+            ] -%}
+          {%- endfor -%}
+
+          {%- set count = states(entity) -%}
+
+          {%- set secs =
+          states('sensor.dh_pve_agent_ups_line_power_offline_month') | int(0)
+          -%}
+
+          {%- set total_time = '%02d:%02d:%02d' | format(secs // 3600, (secs %
+          3600) // 60, secs % 60) -%}
+
+          {%- set caption = '## Power events — ' ~ months.get(month[5:7],
+          'current month') -%}
+
+          {%- set header = '| No. | Event | From | To | Duration
+          |\n|:---:|:---|:---|:---|---:|\n' -%}
+
+          {%- if events | count > 0 -%}
+            {{ caption ~ '\n\n' ~ header ~ (ns.rows | join('\n')) }}
+          {%- else -%}
+            {{ caption ~ '\n\n' ~ 'No events yet.' }}
+          {%- endif -%}
+
+          {{ '\n\n**Outages:** ' ~ (count if count not in
+          ['unknown','unavailable','none',''] else '—') ~ ' · **Without power:** '
+          ~ total_time }}
+
+          {%- if omitted > 0 -%}
+            {{ '\n\n_Showing the latest 10 events; ' ~ omitted ~ ' more are stored on PVE._' }}
+          {%- endif -%}
+
+          {%- if since -%}
+            {{ '\n\n_Outages recorded since ' ~ as_local(as_datetime(since)).strftime('%d.%m.%Y %H:%M') ~ '._' }}
+          {%- endif -%}
+
+          {%- if quality_since -%}
+            {{ '\n_Power quality events recorded since ' ~ as_local(as_datetime(quality_since)).strftime('%d.%m.%Y %H:%M') ~ '._' }}
+          {%- endif -%}
+
+          {%- if events | selectattr('estimated') | list | count > 0 -%}
+            {{ '\n\n_≈ Approximate duration: event began before monitoring, agent restart or loss of communication with NUT._' }}
+          {%- endif -%}
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: heading
+        heading: UPS diagnostics
+        heading_style: subtitle
+        icon: mdi:stethoscope
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+      - type: grid
+        columns: 2
+        square: false
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
+        cards:
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_nut_unavailable_problem
+            primary: NUT
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                Unavailable
+              {% elif is_state(entity, 'off') %}
+                OK
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:server-network
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                red
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_on_battery_problem
+            primary: Power source
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                On battery
+              {% elif is_state(entity, 'off') %}
+                Line power
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:power-plug-battery
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                orange
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_low_battery_problem
+            primary: Battery
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                Low battery
+              {% elif is_state(entity, 'off') %}
+                OK
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:battery-alert
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                red
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_overload_problem
+            primary: Load
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                Overload
+              {% elif is_state(entity, 'off') %}
+                OK
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:gauge-full
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                red
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_replace_battery_problem
+            primary: Battery replacement
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                Required
+              {% elif is_state(entity, 'off') %}
+                Not required
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:battery-sync
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                red
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_bypass_problem
+            primary: Bypass
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                Active
+              {% elif is_state(entity, 'off') %}
+                No
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:transit-connection-variant
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                orange
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: binary_sensor.dh_pve_agent_ups_power_state_unknown_problem
+            primary: Power state
+            secondary: |-
+              {% if is_state(entity, 'on') %}
+                Unknown
+              {% elif is_state(entity, 'off') %}
+                OK
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:help-circle-outline
+            icon_color: |-
+              {% if is_state(entity, 'on') %}
+                red
+              {% elif is_state(entity, 'off') %}
+                green
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: sensor.dh_pve_agent_ups_app_profile
+            primary: UPS profile
+            secondary: >-
+              {% set s = states(entity) %} {{ 'No data' if s in ['unknown',
+              'unavailable', 'none', ''] else s }}
+            icon: mdi:tune-variant
+            icon_color: blue
+            tap_action:
+              action: more-info
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_beeper_control_supported
+            state: 'on'
+        card:
+          type: heading
+          heading: UPS beeper
+          heading_style: subtitle
+          icon: mdi:volume-high
+      - type: conditional
+        conditions:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: switch.dh_pve_agent_ups_beeper
+                state: 'on'
+              - condition: state
+                entity: switch.dh_pve_agent_ups_beeper
+                state: 'off'
+        card:
+          type: tile
+          entity: switch.dh_pve_agent_ups_beeper
+          name: Beeper control
+          icon: mdi:volume-high
+          hide_state: false
+          vertical: true
+          tap_action:
+            action: more-info
+          features:
+            - type: toggle
+          features_position: bottom
+        grid_options:
+          columns: 12
+          rows: auto
+  - type: grid
+    visibility:
+      - condition: state
+        entity: binary_sensor.dh_pve_agent_ups_configured
+        state: 'on'
+    cards:
+      - type: heading
+        heading_style: subtitle
+        icon: mdi:timer-check-outline
+        heading: PVE shutdown settings
+      - type: markdown
+        content: >-
+          {% set readiness = 'sensor.dh_pve_agent_ups_shutdown_readiness' %}
+
+          {% set guest = 'sensor.dh_pve_agent_ups_guest_shutdown_budget' %}
+
+          {% set shutdown = 'sensor.dh_pve_agent_ups_shutdown_budget' %}
+
+
+          {% set guest_budget = states(guest) | int(0) %}
+
+          {% set total_budget = states(shutdown) | int(0) %}
+
+
+          {% set pve_budget =
+              (state_attr(shutdown, 'hostsync_budget_seconds') | int(0)) +
+              (state_attr(shutdown, 'host_tail_budget_seconds') | int(0)) +
+              (state_attr(shutdown, 'finaldelay_seconds') | int(0))
+          %}
+
+
+          {% set running = state_attr(guest, 'running_guests') or [] %}
+
+          {% set sequence = state_attr(guest, 'shutdown_sequence') or [] %}
+
+
+          {% set state = states(readiness) %}
+
+          {% set issues = state_attr(readiness, 'issues') or [] %}
+
+
+          {% set ns = namespace(sequence_parts=[]) %}
+
+
+          {% for group in sequence %}
+            {% if group | count > 1 %}
+              {% set ns.sequence_parts =
+                ns.sequence_parts + ['[' ~ group | join(', ') ~ ']']
+              %}
+            {% elif group | count == 1 %}
+              {% set ns.sequence_parts = ns.sequence_parts + [group[0]] %}
+            {% endif %}
+          {% endfor %}
+
+
+          ### ⚙️ PVE shutdown configuration
+
+
+          ▶️ Guests ({{ running | count }}): {{ '%d:%02d' |
+
+          format(guest_budget // 60, guest_budget % 60) }}
+
+
+          🖥️ PVE: {{ '%d:%02d' |
+
+          format(pve_budget // 60, pve_budget % 60) }}
+
+
+          ⏱️ **TOTAL: {{ '%d:%02d' |
+
+          format(total_budget // 60, total_budget % 60) }}**
+
+
+          ---
+
+
+          {% if state in ['ok', 'ready'] %}
+
+
+          🟢 **Shutdown readiness: Ready**
+
+
+          {% elif state in ['unknown', 'unavailable', 'skip'] %}
+
+
+          ⚪ **Shutdown readiness: No data**
+
+
+          {% else %}
+
+
+          🟠 **Shutdown readiness: {{ issues | count }}**
+
+
+          {% for issue in issues %}
+            {% if issue == 'nut_unavailable' %}
+          {{ loop.index }}. 🔴 UPS · no connection via NUT
+            {% elif issue == 'shutdown_policy_unavailable' %}
+          {{ loop.index }}. ⚠️ NUT · automatic shutdown settings
+          unavailable
+            {% elif issue == 'shutdown_policy_not_enabled' %}
+          {{ loop.index }}. ⚠️ PVE · automatic shutdown via UPS not ready
+            {% elif issue == 'nut_role_not_primary' %}
+          {{ loop.index }}. ⚠️ PVE · not configured as the primary server for UPS (NUT
+          PRIMARY)
+            {% elif issue == 'nut_monitor_not_active' %}
+          {{ loop.index }}. ⚠️ NUT · monitor service not running
+            {% elif issue == 'shutdown_disabled' %}
+          {{ loop.index }}. ⚠️ PVE · UPS shutdown command not enabled
+            {% elif issue == 'power_restore_delay_unreadable' %}
+          {{ loop.index }}. ⚠️ UPS · unable to determine restart delay
+          after line power returns
+            {% elif issue == 'shutdown_budget_unavailable' %}
+          {{ loop.index }}. ⚠️ PVE · unable to calculate shutdown duration
+          VM/LXC
+            {% elif issue == 'previous_host_shutdown_unclean' %}
+          {{ loop.index }}. 🔴 PVE · previous shutdown ended uncleanly
+            {% elif issue == 'previous_host_shutdown_unknown' %}
+          {{ loop.index }}. ⚪ PVE · outcome of previous shutdown not
+          confirmed
+            {% elif issue.startswith('vm:') and issue.endswith(':near_timeout') %}
+          {{ loop.index }}. 🟠 VM {{ issue.split(':')[1] }} · shutdown close to
+          timeout
+            {% elif issue.startswith('lxc:') and issue.endswith(':near_timeout') %}
+          {{ loop.index }}. 🟠 LXC {{ issue.split(':')[1] }} · shutdown close to
+          timeout
+            {% elif issue.startswith('vm:') and issue.endswith(':timeout') %}
+          {{ loop.index }}. 🔴 VM {{ issue.split(':')[1] }} · exceeded shutdown
+          timeout
+            {% elif issue.startswith('lxc:') and issue.endswith(':timeout') %}
+          {{ loop.index }}. 🔴 LXC {{ issue.split(':')[1] }} · exceeded shutdown
+          timeout
+            {% elif issue.startswith('vm:') and issue.endswith(':forced') %}
+          {{ loop.index }}. 🔴 VM {{ issue.split(':')[1] }} · forced stop
+          required
+            {% elif issue.startswith('lxc:') and issue.endswith(':forced') %}
+          {{ loop.index }}. 🔴 LXC {{ issue.split(':')[1] }} · required
+          forced stop
+            {% elif issue.startswith('vm:') %}
+          {{ loop.index }}. ⚠️ VM {{ issue.split(':')[1] }} · need to
+          verify shutdown
+            {% elif issue.startswith('lxc:') %}
+          {{ loop.index }}. ⚠️ LXC {{ issue.split(':')[1] }} · need to
+          verify shutdown
+            {% else %}
+          {{ loop.index }}. ⚠️ Additional checks required for shutdown
+            {% endif %}
+          {% endfor %}
+
+
+          {% endif %}
+
+
+          ---
+
+
+          🔌 **Shutdown sequence**
+
+
+          {{ ns.sequence_parts | join(' → ') }}
+
+
+
+
+          ---
+
+          📖 [Guide to UPS/NUT setup and safe PVE
+          shutdown](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_pve_agent/docs/UPS_SHUTDOWN_SETUP.md)
+      - type: heading
+        heading: VM / LXC
+        heading_style: subtitle
+        icon: mdi:server-network
+      - type: markdown
+        title: PVE shutdown history
+        content: >-
+          {%- macro mmss(v) -%}
+            {%- if v is none -%}
+              —
+            {%- else -%}
+              {{ '%d:%02d' | format((v | int) // 60, (v | int) % 60) }}
+            {%- endif -%}
+          {%- endmacro -%}
+
+
+          {%- set history =
+            state_attr(
+              'sensor.dh_pve_agent_shutdown_history',
+              'history'
+            ) or []
+          -%}
+
+
+          {%- set ns = namespace(
+            lines=['PVE · actual / configured']
+          ) -%}
+
+
+          {%- for h in history | reverse -%}
+
+            {%- set host_last = loop.last -%}
+
+            {%- set host_branch =
+              '└─' if host_last else '├─'
+            -%}
+
+            {%- set child_indent =
+              '   ' if host_last else '│  '
+            -%}
+
+
+            {%- set status =
+              h.get('shutdown_status', 'unknown')
+            -%}
+
+            {%- set shutdown_class =
+              h.get('shutdown_class', 'unknown')
+            -%}
+
+            {%- set shutdown_reason =
+              h.get('shutdown_reason', 'unknown')
+            -%}
+
+            {%- set ts =
+              h.get('shutdown_at')
+              or h.get('last_journal_at')
+            -%}
+
+            {%- set actual =
+              h.get('actual_shutdown_seconds')
+            -%}
+
+            {%- set planned =
+              h.get('planned_shutdown_seconds')
+            -%}
+
+
+            {%- set host_icon = {
+              'correct': '🟢',
+              'incorrect': '🔴',
+              'unknown': '⚪'
+            }.get(status, '⚪') -%}
+
+
+            {%- set reason = {
+              'ups_power': 'Power outage',
+              'normal': 'Normal shutdown',
+              'unclean': 'Unclean shutdown',
+              'unknown': 'Unknown reason'
+            }.get(shutdown_class, shutdown_class) -%}
+
+
+            {%- if ts -%}
+
+              {%- set dt =
+                as_datetime(ts) | as_local
+              -%}
+
+              {%- set when =
+                dt.strftime('%d.%m · %H:%M')
+              -%}
+
+            {%- else -%}
+
+              {%- set when = '—' -%}
+
+            {%- endif -%}
+
+
+            {%- if planned is none -%}
+
+              {%- set plan_text =
+                'plan unknown'
+              -%}
+
+            {%- else -%}
+
+              {%- set plan_text =
+                mmss(planned)
+              -%}
+
+            {%- endif -%}
+
+
+            {%- if status == 'incorrect' -%}
+
+              {%- set host_text =
+                '⚠️ PVE shutdown not confirmed'
+                ~ ' · '
+                ~ mmss(actual)
+                ~ ' / '
+                ~ plan_text
+              -%}
+
+            {%- else -%}
+
+              {%- set host_text =
+                reason
+                ~ ' · '
+                ~ mmss(actual)
+                ~ ' / '
+                ~ plan_text
+              -%}
+
+            {%- endif -%}
+
+
+            {%- set ns.lines = ns.lines + [
+              host_branch
+              ~ ' '
+              ~ host_icon
+              ~ ' '
+              ~ when
+              ~ ' · '
+              ~ host_text
+            ] -%}
+
+
+            {%- set guests =
+              h.get('guests') or {}
+            -%}
+
+            {%- set children =
+              namespace(items=[])
+            -%}
+
+
+            {%- for kind in ['vm', 'lxc'] -%}
+
+              {%- for gid, g
+                in (guests.get(kind) or {}).items()
+              -%}
+
+                {%- set children.items =
+                  children.items
+                  + [[gid | int, kind, gid, g]]
+                -%}
+
+              {%- endfor -%}
+
+            {%- endfor -%}
+
+
+            {# ---------- UPS ---------- #}
+
+            {%- if shutdown_class == 'ups_power' -%}
+
+              {%- set held =
+                h.get('outage_to_fsd_seconds')
+              -%}
+
+              {%- set charge =
+                h.get('battery_charge_at_fsd')
+              -%}
+
+              {%- set charge_threshold =
+                h.get('trigger_charge_threshold_percent')
+              -%}
+
+              {%- set runtime_threshold =
+                h.get('trigger_runtime_threshold_seconds')
+              -%}
+
+
+              {%- set ns.lines = ns.lines + [
+                child_indent
+                ~ '├─ 🔋 UPS held for: '
+                ~ mmss(held)
+              ] -%}
+
+
+              {%- if shutdown_reason == 'charge_guard' -%}
+
+                {%- if charge_threshold is number -%}
+
+                  {%- set trigger_text =
+                    'Reason: charge threshold '
+                    ~ (charge_threshold | round(0) | int)
+                    ~ '%'
+                  -%}
+
+                {%- else -%}
+
+                  {%- set trigger_text =
+                    'Reason: charge threshold ??%'
+                  -%}
+
+                {%- endif -%}
+
+
+              {%- elif shutdown_reason == 'runtime_guard' -%}
+
+                {%- if runtime_threshold is number -%}
+
+                  {%- set trigger_text =
+                    'Reason: runtime threshold '
+                    ~ mmss(runtime_threshold)
+                  -%}
+
+                {%- else -%}
+
+                  {%- set trigger_text =
+                    'Reason: runtime threshold ??:??'
+                  -%}
+
+                {%- endif -%}
+
+
+              {%- elif shutdown_reason in
+                ['low_battery_fsd', 'native_lb']
+              -%}
+
+                {%- if charge is number -%}
+
+                  {%- set trigger_text =
+                    'Reason: UPS Low Battery · charge '
+                    ~ (charge | round(0) | int)
+                    ~ '%'
+                  -%}
+
+                {%- else -%}
+
+                  {%- set trigger_text =
+                    'Reason: UPS Low Battery'
+                  -%}
+
+                {%- endif -%}
+
+
+              {%- elif shutdown_reason == 'on_battery_fsd' -%}
+
+                {%- set trigger_text =
+                  'Reason: FSD while on battery'
+                -%}
+
+
+              {%- else -%}
+
+                {%- set trigger_text =
+                  'Reason: '
+                  ~ shutdown_reason
+                -%}
+
+              {%- endif -%}
+
+
+              {%- set ns.lines = ns.lines + [
+                child_indent
+                ~ '│  └─ '
+                ~ trigger_text
+              ] -%}
+
+            {%- endif -%}
+
+
+            {# ---------- VM / LXC ---------- #}
+
+            {%- for item in children.items | sort(attribute=0) -%}
+
+              {%- set child_last =
+                loop.last
+              -%}
+
+              {%- set child_branch =
+                '└─' if child_last else '├─'
+              -%}
+
+              {%- set kind =
+                item[1]
+              -%}
+
+              {%- set gid =
+                item[2]
+              -%}
+
+              {%- set g =
+                item[3]
+              -%}
+
+
+              {%- set name =
+                g.get('name')
+              -%}
+
+
+              {%- if not name -%}
+
+                {%- set entity =
+                  'sensor.dh_pve_agent_'
+                  ~ kind
+                  ~ '_'
+                  ~ gid
+                  ~ '_status'
+                -%}
+
+                {%- set name =
+                  state_attr(
+                    entity,
+                    'proxmox_display_name'
+                  )
+                -%}
+
+              {%- endif -%}
+
+
+              {%- if not name -%}
+
+                {%- set name =
+                  ('VM ' if kind == 'vm' else 'LXC ')
+                  ~ gid
+                -%}
+
+              {%- endif -%}
+
+
+              {%- set assessment =
+                g.get(
+                  'assessment',
+                  'unknown'
+                )
+              -%}
+
+
+              {%- set guest_icon = {
+                'ok': '🟢',
+                'warning': '🟠',
+                'critical': '🔴',
+                'unknown': '⚪'
+              }.get(
+                assessment,
+                '⚪'
+              ) -%}
+
+
+              {%- set ns.lines = ns.lines + [
+                child_indent
+                ~ child_branch
+                ~ ' '
+                ~ guest_icon
+                ~ ' '
+                ~ gid
+                ~ '·'
+                ~ name
+                ~ ' · '
+                ~ mmss(
+                  g.get(
+                    'duration_seconds'
+                  )
+                )
+                ~ '/'
+                ~ mmss(
+                  g.get(
+                    'timeout_seconds'
+                  )
+                )
+              ] -%}
+
+            {%- endfor -%}
+
+          {%- endfor -%}
+
+
+          <pre style="margin:0; padding:0; line-height:1.05;
+          font-family:'Courier New',monospace; white-space:pre;">{{ ns.lines |
+          join('\n') }}</pre>
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: markdown
+        content: >-
+          {%- set guest_budget =
+          states('sensor.dh_pve_agent_ups_guest_shutdown_budget') | int(0) -%}
+
+          {%- set shutdown_budget =
+          states('sensor.dh_pve_agent_ups_shutdown_budget') | int(0) -%}
+
+          {%- set pve_budget = shutdown_budget - guest_budget -%}
+          {%- set last = 'sensor.dh_pve_agent_previous_shutdown' -%}
+          {%- set actual_guest = state_attr(last, 'actual_guest_shutdown_seconds') -%}
+          {%- set actual_pve = state_attr(last, 'all_guests_stopped_to_shutdown_seconds') -%}
+          {%- set actual_total = state_attr(last, 'actual_shutdown_seconds') -%}
+          {%- set actual_label = (
+              'Guests: ' ~ ('%d:%02d' | format(actual_guest // 60, actual_guest % 60))
+              ~ (' · PVE: ' ~ ('%d:%02d' | format(actual_pve // 60, actual_pve % 60)) if actual_pve is number else '')
+              ~ (' · TOTAL: ' ~ ('%d:%02d' | format(actual_total // 60, actual_total % 60)) if actual_total is number else '')
+            ) if actual_guest is number else 'No reliable data' -%}
+
+
+          {%- set ns = namespace(items=[], rows='') -%}
+
+
+          {%- for s in states.sensor -%}
+            {%- if (s.entity_id.startswith('sensor.dh_pve_agent_vm_')
+                    or s.entity_id.startswith('sensor.dh_pve_agent_lxc_'))
+                  and s.entity_id.endswith('_shutdown')
+                  and state_attr(s.entity_id, 'onboot') == true -%}
+
+              {%- set kind = state_attr(s.entity_id, 'guest_kind') | upper -%}
+              {%- set id = state_attr(s.entity_id, 'guest_id') -%}
+              {%- set name = state_attr(s.entity_id, 'proxmox_display_name') -%}
+
+              {%- set duration = state_attr(s.entity_id, 'last_shutdown_duration_seconds') -%}
+              {%- set last_timeout = state_attr(s.entity_id, 'last_shutdown_timeout_seconds') -%}
+              {%- set last_assessment = state_attr(s.entity_id, 'last_shutdown_assessment') -%}
+
+              {%- set configured_timeout = state_attr(s.entity_id, 'shutdown_timeout_seconds') -%}
+              {%- set next_timeout = state_attr(s.entity_id, 'next_shutdown_timeout_seconds') -%}
+              {%- set next_ratio = state_attr(s.entity_id, 'next_shutdown_timeout_ratio') -%}
+              {%- set next_assessment = state_attr(s.entity_id, 'next_shutdown_assessment') -%}
+
+              {%- set id_num = id | int(0) -%}
+
+              {%- if last_assessment == 'ok' -%}
+                {%- set last_icon = '🟢' -%}
+              {%- elif last_assessment == 'warning' -%}
+                {%- set last_icon = '🟠' -%}
+              {%- elif last_assessment == 'critical' -%}
+                {%- set last_icon = '🔴' -%}
+              {%- else -%}
+                {%- set last_icon = '⚪' -%}
+              {%- endif -%}
+
+              {%- if next_assessment == 'ok' -%}
+                {%- set next_icon = '🟢' -%}
+              {%- elif next_assessment == 'warning' -%}
+                {%- set next_icon = '🟠' -%}
+              {%- elif next_assessment == 'critical' -%}
+                {%- set next_icon = '🔴' -%}
+              {%- else -%}
+                {%- set next_icon = '⚪' -%}
+              {%- endif -%}
+
+              {%- if duration is not none -%}
+                {%- set last_text =
+                  last_icon ~ ' ' ~ duration ~ ' s · limit ' ~
+                  (last_timeout if last_timeout is not none else '?') ~ ' s'
+                -%}
+              {%- else -%}
+                {%- set last_text = '⚪ no data' -%}
+              {%- endif -%}
+
+              {%- if duration is not none and next_timeout is not none -%}
+                {%- set next_text =
+                  next_icon ~ ' ' ~ duration ~ ' s · limit ' ~ next_timeout ~ ' s'
+                -%}
+
+                {%- if next_ratio is not none -%}
+                  {%- set next_text =
+                    next_text ~ ' · ' ~
+                    ((next_ratio | float * 100) | round(0) | int) ~ '%'
+                  -%}
+                {%- endif -%}
+              {%- else -%}
+                {%- set next_text =
+                  '⚪ no history · limit ' ~
+                  (configured_timeout if configured_timeout is not none else '?') ~ ' s'
+                -%}
+              {%- endif -%}
+
+              {%- set ns.items = ns.items + [{
+                'id_num': id_num,
+                'guest': kind ~ ' ' ~ id ~ ' · ' ~ name,
+                'last': last_text,
+                'next': next_text
+              }] -%}
+            {%- endif -%}
+          {%- endfor -%}
+
+
+          {%- for item in ns.items | sort(attribute='id_num') -%}
+            {%- set ns.rows = ns.rows
+              ~ '\n| ' ~ item.guest
+              ~ ' | ' ~ item.last
+              ~ ' | ' ~ item.next
+              ~ ' |'
+            -%}
+          {%- endfor -%}
+
+
+          {{ '### ⚙️ Current shutdown status'
+             ~ '\n\n'
+             ~ '| Guest | Last shutdown | Next shutdown |'
+             ~ '\n'
+             ~ '|:--|:--|:--|'
+             ~ ns.rows
+             ~ '\n'
+             ~ '| **TOTAL** | **Actual · ' ~ actual_label
+             ~ '** | **Plan · Guests: '
+             ~ ('%d:%02d' | format(guest_budget // 60, guest_budget % 60))
+             ~ ' · PVE: '
+             ~ ('%d:%02d' | format(pve_budget // 60, pve_budget % 60))
+             ~ ' · TOTAL: '
+             ~ ('%d:%02d' | format(shutdown_budget // 60, shutdown_budget % 60))
+             ~ '** |'
+          }}
+
+          *This table shows VM/LXC with onboot enabled; the history tree lists guests that actually participated in shutdown.*
+        grid_options:
+          columns: 12
+          rows: auto
+  - type: grid
+    visibility:
+      - condition: state
+        entity: binary_sensor.dh_pve_agent_ups_configured
+        state: 'on'
+    cards:
+      - type: heading
+        heading: Battery tests
+        heading_style: title
+        icon: mdi:battery-heart-variant
+      - type: custom:mushroom-template-card
+        entity: sensor.dh_pve_agent_ups_test_state
+        primary: >-
+          {% set s = states(entity) %} {% if s in ['unknown', 'unavailable',
+          'none', ''] %}
+            Test status unavailable
+          {% elif s == 'Running' %}
+            Battery test running
+          {% elif s == 'Idle' %}
+            No battery test running
+          {% else %}
+            Test status: {{ s }}
+          {% endif %}
+        secondary: >-
+          {% set s = states(entity) %} {% set r =
+          states('sensor.dh_pve_agent_ups_test_result') %} {% set rl = r | lower
+          %} {% if s in ['unknown', 'unavailable', 'none', ''] %}
+            No data
+          {% elif s == 'Running' %}
+            Test running
+          {% elif r in ['unknown', 'unavailable', 'none', ''] %}
+            Last result unavailable
+          {% elif 'pass' in rl or 'success' in rl %}
+            Last result: passed
+          {% elif 'fail' in rl or 'error' in rl %}
+            Last result: failed
+          {% elif 'abort' in rl or 'stop' in rl or 'cancel' in rl %}
+            Last result: stopped
+          {% else %}
+            Last result: {{ r }}
+          {% endif %}
+        icon: >-
+          {% set s = states(entity) %} {% set r =
+          states('sensor.dh_pve_agent_ups_test_result') | lower %} {% if s in
+          ['unknown', 'unavailable', 'none', ''] %}
+            mdi:battery-unknown
+          {% elif s == 'Running' %}
+            mdi:battery-sync
+          {% elif 'fail' in r or 'error' in r %}
+            mdi:battery-alert
+          {% elif 'abort' in r or 'stop' in r or 'cancel' in r %}
+            mdi:battery-minus
+          {% else %}
+            mdi:battery-check-outline
+          {% endif %}
+        icon_color: >-
+          {% set s = states(entity) %} {% set r =
+          states('sensor.dh_pve_agent_ups_test_result') | lower %} {% if s in
+          ['unknown', 'unavailable', 'none', ''] %}
+            grey
+          {% elif s == 'Running' %}
+            orange
+          {% elif 'fail' in r or 'error' in r %}
+            red
+          {% elif 'abort' in r or 'stop' in r or 'cancel' in r %}
+            orange
+          {% elif 'pass' in r or 'success' in r %}
+            green
+          {% else %}
+            blue
+          {% endif %}
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.dh_pve_agent_ups_test_state
+                state: Idle
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_standard_test_supported
+                state: 'on'
+            card:
+              type: custom:mushroom-template-card
+              entity: button.dh_pve_agent_ups_test_standard
+              primary: Standard test
+              secondary: Run manually
+              icon: mdi:battery-check
+              icon_color: blue
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.dh_pve_agent_ups_test_standard
+                confirmation:
+                  text: >-
+                    Start a standard battery test? Duration and
+                    test load are determined by the UPS.
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.dh_pve_agent_ups_test_state
+                state: Idle
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
+                state: 'on'
+            card:
+              type: custom:mushroom-template-card
+              entity: button.dh_pve_agent_ups_test_quick
+              primary: Quick test
+              secondary: Start
+              icon: mdi:battery-sync
+              icon_color: blue
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.dh_pve_agent_ups_test_quick
+                confirmation:
+                  text: Start a quick battery test?
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.dh_pve_agent_ups_test_state
+                state: Idle
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
+                state: 'on'
+            card:
+              type: custom:mushroom-template-card
+              entity: button.dh_pve_agent_ups_test_deep
+              primary: Deep test
+              secondary: Start
+              icon: mdi:battery-heart-variant
+              icon_color: purple
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.dh_pve_agent_ups_test_deep
+                confirmation:
+                  text: >-
+                    Start a deep battery test? The test may significantly
+                    discharge the battery.
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: sensor.dh_pve_agent_ups_test_state
+            state: Running
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_stop_test_supported
+            state: 'on'
+        card:
+          type: custom:mushroom-template-card
+          entity: button.dh_pve_agent_ups_test_stop
+          primary: Stop battery test
+          secondary: Test running
+          icon: mdi:stop-circle-outline
+          icon_color: red
+          tap_action:
+            action: perform-action
+            perform_action: button.press
+            target:
+              entity_id: button.dh_pve_agent_ups_test_stop
+            confirmation:
+              text: Stop the current battery test?
+        grid_options:
+          columns: 12
+          rows: 1
+      - type: conditional
+        conditions:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
+                state: 'on'
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
+                state: 'on'
+        card:
+          type: heading
+          heading: UPS test schedule
+          heading_style: subtitle
+          icon: mdi:calendar-sync-outline
+      - type: conditional
+        conditions:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
+                state: 'on'
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
+                state: 'on'
+        card:
+          type: horizontal-stack
+          cards:
+            - type: conditional
+              conditions:
+                - condition: state
+                  entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
+                  state: 'on'
+              card:
+                type: vertical-stack
+                cards:
+                  - type: custom:mushroom-title-card
+                    subtitle: Quick battery test
+                  - type: custom:mushroom-number-card
+                    entity: number.dh_pve_agent_ups_quick_test_interval_days
+                    name: Interval
+                    icon: mdi:calendar-range
+                    display_mode: buttons
+                  - type: custom:mushroom-entity-card
+                    entity: time.dh_pve_agent_ups_quick_test_time
+                    name: Time
+                    icon: mdi:clock-outline
+                    fill_container: true
+                    tap_action:
+                      action: more-info
+                  - type: custom:mushroom-entity-card
+                    entity: sensor.dh_pve_agent_ups_next_quick_test
+                    name: Next test
+                    icon: mdi:calendar-clock
+                    tap_action:
+                      action: more-info
+                  - type: custom:mushroom-entity-card
+                    entity: sensor.dh_pve_agent_ups_last_quick_test
+                    name: Last result
+                    icon: mdi:battery-check
+                    tap_action:
+                      action: more-info
+            - type: conditional
+              conditions:
+                - condition: state
+                  entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
+                  state: 'on'
+              card:
+                type: vertical-stack
+                cards:
+                  - type: custom:mushroom-title-card
+                    subtitle: Deep battery test
+                  - type: custom:mushroom-number-card
+                    entity: number.dh_pve_agent_ups_deep_test_interval_days
+                    name: Interval
+                    icon: mdi:calendar-range
+                    display_mode: buttons
+                  - type: custom:mushroom-entity-card
+                    entity: time.dh_pve_agent_ups_deep_test_time
+                    name: Time
+                    icon: mdi:clock-outline
+                    fill_container: true
+                    tap_action:
+                      action: more-info
+                  - type: custom:mushroom-entity-card
+                    entity: sensor.dh_pve_agent_ups_next_deep_test
+                    name: Next test
+                    icon: mdi:calendar-clock
+                    tap_action:
+                      action: more-info
+                  - type: custom:mushroom-entity-card
+                    entity: sensor.dh_pve_agent_ups_last_deep_test
+                    name: Last result
+                    icon: mdi:battery-check
+                    tap_action:
+                      action: more-info
+      - type: markdown
+        title: 🧪 Battery test history
+        content: >
+          {%- set history = state_attr('sensor.dh_pve_agent_ups_test_history',
+          'history') or [] -%}
+
+          {%- set ns = namespace(rows=[]) -%}
+
+
+          {%- for r in history | reverse -%}
+
+            {%- if r.type == 'Standard' -%}
+              {%- set test_type = 'Standard' -%}
+            {%- elif r.type == 'Quick' -%}
+              {%- set test_type = 'Quick' -%}
+            {%- elif r.type == 'Deep' -%}
+              {%- set test_type = 'Deep' -%}
+            {%- else -%}
+              {%- set test_type = r.type | default('—', true) -%}
+            {%- endif -%}
+
+            {%- if r.source == 'Manual' -%}
+              {%- set source_text = 'Manual' -%}
+            {%- elif r.source == 'Scheduled' -%}
+              {%- set source_text = 'Scheduled' -%}
+            {%- else -%}
+              {%- set source_text = r.source | default('—', true) -%}
+            {%- endif -%}
+
+            {%- if r.result == 'Passed' -%}
+              {%- set result_text = '✅ Passed' -%}
+            {%- elif r.result == 'Failed' -%}
+              {%- set result_text = '❌ Failed' -%}
+            {%- elif r.result == 'Stopped' -%}
+              {%- set result_text = '⏹️ Stopped' -%}
+            {%- elif r.result == 'Running' -%}
+              {%- set result_text = '⏳ Running' -%}
+            {%- elif r.result == 'Started' -%}
+              {%- set result_text = '⏳ Awaiting result' -%}
+            {%- else -%}
+              {%- set result_text = r.result | default('—', true) -%}
+            {%- endif -%}
+
+            {%- if r.duration_seconds is not none -%}
+              {%- set duration = '%02d:%02d' | format(
+                (r.duration_seconds | int) // 60,
+                (r.duration_seconds | int) % 60
+              ) -%}
+            {%- else -%}
+              {%- set duration = '—' -%}
+            {%- endif -%}
+
+            {%- if r.battery_charge_before is not none -%}
+              {%- set battery =
+                (r.battery_charge_before | round(0) | int | string) ~ '%'
+              -%}
+              {%- if r.battery_charge_after is not none -%}
+                {%- set battery = battery ~ ' → ' ~
+                  (r.battery_charge_after | round(0) | int | string) ~ '%'
+                -%}
+              {%- endif -%}
+            {%- else -%}
+              {%- set battery = '—' -%}
+            {%- endif -%}
+
+            {%- set started =
+              as_datetime(r.started_at).strftime('%d.%m %H:%M')
+              if r.started_at is not none else '—'
+            -%}
+
+            {%- set ns.rows = ns.rows + [
+              '| ' ~ started ~
+              ' | ' ~ test_type ~
+              ' | ' ~ source_text ~
+              ' | ' ~ result_text ~
+              ' | ' ~ duration ~
+              ' | ' ~ battery ~ ' |'
+            ] -%}
+
+          {%- endfor -%}
+
+
+          {% if history | count == 0 -%}
+
+          No battery test history yet.
+
+          {%- else %}
+
+          {{ '| Date | Test | Source | Result | Duration | Battery
+          |\n|:---|:---|:---|:---|---:|:---:|\n' ~ (ns.rows | join('\n')) }}
+
+
+          **Total records: {{ history | count }}**
+
+          {% endif %}
+        grid_options:
+          columns: 12
+          rows: auto
+  - type: grid
+    visibility:
+      - condition: state
+        entity: binary_sensor.dh_pve_agent_ups_configured
+        state: 'on'
+    cards:
+      - type: heading
+        heading: Emergency shutdown settings
+        heading_style: title
+        icon: mdi:shield-power
+      - type: custom:mushroom-template-card
+        entity: sensor.dh_pve_agent_ups_trigger_policy
+        primary: Active Trigger Policy
+        secondary: |-
+          {% set charge =
+            state_attr(entity, 'active_charge_threshold_percent')
+          %} {% set reserve =
+            state_attr(entity, 'active_runtime_reserve_seconds')
+          %} {% set budget =
+            states('sensor.dh_pve_agent_ups_shutdown_budget')
+          %}
+          {% if charge is number %}
+            Charge ≤ {{ charge | round(0) | int }} %
+          {% else %}
+            Charge: no data
+          {% endif %}
+          {% if reserve is number and budget | is_number %}
+            · runtime ≤ {{
+              ((budget | float + reserve | float) / 60) | round(1)
+            }} min
+          {% endif %}
+        icon: mdi:shield-check
+        icon_color: |-
+          {% set s = states(entity) %} {% if s == 'Active' %}
+            green
+          {% elif s == 'Pending changes' %}
+            orange
+          {% elif s in ['unknown', 'unavailable', 'none', ''] %}
+            grey
+          {% else %}
+            red
+          {% endif %}
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: vertical-stack
+        cards:
+          - type: custom:mushroom-title-card
+            subtitle: Settings · draft
+          - type: grid
+            columns: 2
+            square: false
+            cards:
+              - type: custom:mushroom-number-card
+                entity: number.dh_pve_agent_ups_shutdown_battery_charge_threshold
+                name: Draft · charge threshold
+                icon: mdi:battery-alert
+                display_mode: buttons
+                fill_container: true
+              - type: custom:mushroom-number-card
+                entity: number.dh_pve_agent_ups_shutdown_runtime_reserve
+                name: Draft · runtime reserve
+                icon: mdi:timer-plus-outline
+                display_mode: buttons
+                fill_container: true
+          - type: custom:mushroom-title-card
+            subtitle: Active conditions for shutdown
+          - type: custom:mushroom-template-card
+            entity: sensor.dh_pve_agent_ups_trigger_policy
+            primary: Battery charge
+            secondary: |-
+              {% set value =
+                state_attr(entity, 'active_charge_threshold_percent')
+              %} {% if value is number %}
+                ≤ {{ value | round(0) | int }} %
+              {% else %}
+                No data
+              {% endif %}
+            icon: mdi:battery-alert
+            icon_color: orange
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: sensor.dh_pve_agent_ups_shutdown_budget
+            primary: Remaining runtime
+            secondary: |-
+              {% set budget = states(entity) %} {% set reserve =
+                state_attr(
+                  'sensor.dh_pve_agent_ups_trigger_policy',
+                  'active_runtime_reserve_seconds'
+                )
+              %}
+              {% if budget | is_number and reserve is number %}
+                ≤ {{ ((budget | float + reserve | float) / 60) | round(1) }} min
+                · shutdown {{ (budget | float / 60) | round(1) }} min
+                + reserve {{ (reserve | float / 60) | round(1) }} min
+              {% else %}
+                Calculation currently unavailable
+              {% endif %}
+            icon: mdi:timer-alert-outline
+            icon_color: orange
+            multiline_secondary: true
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            primary: Low Battery
+            secondary: Native emergency signal from UPS
+            icon: mdi:battery-alert-variant-outline
+            icon_color: red
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.dh_pve_agent_ups_trigger_policy
+                state: Pending changes
+            card:
+              type: custom:mushroom-template-card
+              entity: button.dh_pve_agent_ups_apply_trigger_policy
+              primary: Apply changes
+              secondary: >-
+                {% set policy = 'sensor.dh_pve_agent_ups_trigger_policy' %} {%
+                set charge =
+                  state_attr(policy, 'draft_charge_threshold_percent')
+                %} {% set reserve =
+                  state_attr(policy, 'draft_runtime_reserve_seconds')
+                %}
+
+                {% if charge is number and reserve is number %}
+                  Draft: charge {{ charge | round(0) | int }} %
+                  · reserve {{ (reserve | float / 60) | round(1) }} min
+                {% else %}
+                  Changes pending application
+                {% endif %}
+              icon: mdi:check-decagram-outline
+              icon_color: orange
+              multiline_secondary: true
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.dh_pve_agent_ups_apply_trigger_policy
+                confirmation:
+                  text: Apply new emergency shutdown settings?
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: heading
+        icon: mdi:shield-check
+        heading: Emergency shutdown logic
+        heading_style: title
+      - type: markdown
+        content: >
+          {% set policy_entity = 'sensor.dh_pve_agent_ups_trigger_policy' %}
+
+          {% set budget_entity = 'sensor.dh_pve_agent_ups_shutdown_budget' %}
+
+
+          {% set battery = states('sensor.dh_pve_agent_ups_battery_charge') %}
+
+          {% set load = states('sensor.dh_pve_agent_ups_load') %}
+
+          {% set runtime =
+          states('sensor.dh_pve_agent_ups_battery_runtime_minutes') %}
+
+
+          {% set charge_limit = state_attr(policy_entity,
+          'active_charge_threshold_percent') %}
+
+          {% set reserve = state_attr(policy_entity,
+          'active_runtime_reserve_seconds') %}
+
+
+          {% set budget = states(budget_entity) %}
+
+          {% set guest = states('sensor.dh_pve_agent_ups_guest_shutdown_budget')
+          %}
+
+
+          {% set hostsync = state_attr(budget_entity, 'hostsync_budget_seconds')
+          %}
+
+          {% set finaldelay = state_attr(budget_entity, 'finaldelay_seconds') %}
+
+          {% set host_tail = state_attr(budget_entity,
+          'host_tail_budget_seconds') %}
+
+
+          {% set shutdown_delay =
+          states('sensor.dh_pve_agent_ups_shutdown_delay') %}
+
+          {% set start_delay = states('sensor.dh_pve_agent_ups_start_delay') %}
+
+
+          {% set battery_ok = battery | is_number %}
+
+          {% set load_ok = load | is_number %}
+
+          {% set runtime_ok = runtime | is_number %}
+
+          {% set charge_limit_ok = charge_limit | is_number %}
+
+          {% set reserve_ok = reserve | is_number %}
+
+          {% set budget_ok = budget | is_number %}
+
+          {% set guest_ok = guest | is_number %}
+
+          {% set hostsync_ok = hostsync | is_number %}
+
+          {% set finaldelay_ok = finaldelay | is_number %}
+
+          {% set host_tail_ok = host_tail | is_number %}
+
+          {% set shutdown_delay_ok = shutdown_delay | is_number %}
+
+          {% set start_delay_ok = start_delay | is_number %}
+
+
+          {% if budget_ok and reserve_ok %}
+            {% set shutdown_threshold = budget | float + reserve | float %}
+            {% set shutdown_threshold_min = shutdown_threshold / 60 %}
+          {% else %}
+            {% set shutdown_threshold = none %}
+            {% set shutdown_threshold_min = none %}
+          {% endif %}
+
+
+          ## 🔋 Current UPS status
+
+
+          | | |
+
+          |---|---:|
+
+          | Battery charge | {% if battery_ok %}**{{ battery | float | round(0) |
+          int }} %**{% else %}no data{% endif %} |
+
+          | Load | {% if load_ok %}**{{ load | float | round(1) }} %**{%
+          else %}no data{% endif %} |
+
+          | Estimated battery runtime | {% if runtime_ok %}about **{{
+          runtime | float | round(1) }} min**{% else %}no data{% endif %} |
+
+
+          Estimated runtime shows how long the UPS can power the current
+          load if line power fails now.
+
+
+          ---
+
+
+          ## ⚙️ Your settings
+
+
+          | Parameter | Current value |
+
+          |---|---:|
+
+          | Battery charge threshold | {% if charge_limit_ok %}**{{ charge_limit |
+          float | round(0) | int }} %**{% else %}no data{% endif %} |
+
+          | Additional runtime reserve | {% if reserve_ok %}**{{ (reserve |
+          float / 60) | round(1) }} min**{% else %}no data{% endif %} |
+
+
+          These settings **are not fixed system requirements**. They are
+          the current values of your Trigger Policy.
+
+
+          ---
+
+
+          ## 🧮 Calculated shutdown budget
+
+
+          {% if budget_ok %}
+
+          The current Proxmox configuration requires up to
+          **{{ (budget | float / 60) | round(1) }} min** for a graceful shutdown.
+
+          {% else %}
+
+          The time required for a graceful shutdown cannot currently be determined.
+
+          {% endif %}
+
+
+          {% if guest_ok %}
+
+          Of this, the time reserved for stopping VM / LXC is up to **{{ (guest | float /
+          60) | round(1) }} min**.
+
+          {% endif %}
+
+
+          {% if budget_ok and reserve_ok %}
+
+
+          With your current settings:
+
+
+          **{{ (budget | float / 60) | round(1) }} min for shutdown  
+
+          + {{ (reserve | float / 60) | round(1) }} min of additional
+          reserve  
+
+          = {{ shutdown_threshold_min | round(1) }} min**
+
+
+          Therefore, the system should start shutdown when the UPS estimates about
+          **{{ shutdown_threshold_min | round(1) }} min of remaining runtime**.
+
+
+          {% if runtime_ok %}
+            {% set runtime_left = runtime | float %}
+            {% if runtime_left > shutdown_threshold_min %}
+          The UPS currently estimates **{{ runtime_left | round(1) }} min**, which is
+          approximately **{{ (runtime_left - shutdown_threshold_min) | round(1) }}
+          min above the current shutdown threshold**.
+            {% else %}
+          The UPS currently estimates **{{ runtime_left | round(1) }} min** — which is
+          no greater than the current threshold of **{{ shutdown_threshold_min | round(1)
+          }} min**.
+            {% endif %}
+          {% endif %}
+
+
+          {% endif %}
+
+
+          ---
+
+
+          ## ⚡ When emergency shutdown starts
+
+
+          Shutdown starts if **any one** of the following
+          events occurs:
+
+
+          - 🚨 UPS reports **Low Battery**
+
+          {% if charge_limit_ok %}
+
+          - 🔋 battery charge drops to **{{ charge_limit | float | round(0) |
+          int }} %**
+
+          {% else %}
+
+          - 🔋 battery charge threshold is currently unavailable
+
+          {% endif %}
+
+          {% if shutdown_threshold_min is not none %}
+
+          - ⏱️ estimated remaining runtime drops to **{{
+          shutdown_threshold_min | round(1) }} min**
+
+          {% else %}
+
+          - ⏱️ remaining runtime threshold is currently unavailable
+
+          {% endif %}
+
+
+          Until one of these conditions is met, Proxmox continues running
+          on battery.
+
+
+          ---
+
+
+          ## 🛑 What happens after the shutdown signal
+
+
+          After the signal, the shutdown decision has already been made. Restoration of line power
+          **does not cancel** the shutdown in progress.
+
+
+          {% if hostsync_ok and finaldelay_ok and guest_ok and host_tail_ok %}
+
+            {% set prep = hostsync | float + finaldelay | float %}
+            {% set guests = guest | float %}
+            {% set tail = host_tail | float %}
+
+            {% set after_prep = prep %}
+            {% set after_guests = prep + guests %}
+            {% set after_host = prep + guests + tail %}
+
+          | Stage | Stage duration | Total after signal |
+
+          |---|---:|---:|
+
+          | 🚨 Shutdown signal | immediate | **0:00** |
+
+          | 🔗 Prepare NUT | up to **{{ prep | round(0) | int }} s** | **{{
+          (after_prep / 60) | round(1) }} min** |
+
+          | 📦 Stop VM / LXC | up to **{{ guests | round(0) | int }} s · {{
+          (guests / 60) | round(1) }} min** | **{{ (after_guests / 60) |
+          round(1) }} min** |
+
+          | 🖥️ Shut down Proxmox | up to **{{ tail | round(0) | int }} s**
+          | **{{ (after_host / 60) | round(1) }} min** |
+
+          | ✅ Proxmox powered off |  | **up to {{ (budget | float / 60) | round(1) }}
+          min** |
+
+
+          {% else %}
+
+
+          Detailed stage breakdown currently unavailable.
+
+
+          {% endif %}
+
+
+          ---
+
+
+          ## 🔄 After Proxmox shuts down
+
+
+          | | |
+
+          |---|---:|
+
+          | UPS output power off | {% if shutdown_delay_ok %}after **{{
+          shutdown_delay | float | round(0) | int }} s**{% else %}no data{%
+          endif %} |
+
+          | Restore output after line power returns | {% if start_delay_ok %}after
+          **{{ start_delay | float | round(0) | int }} s**{% else %}no data{%
+          endif %} |
+
+          | Proxmox startup | automatically after power is restored |
+
+          | VM / LXC startup | according to startup settings in Proxmox |
+
+
+          Time to switch off and restore the UPS output **is not included** in the
+          time Proxmox requires for a graceful shutdown.
+        grid_options:
+          columns: 12
+          rows: auto
+      - type: heading
+        heading: Diagnostics
+        heading_style: subtitle
+        icon: mdi:stethoscope
+cards: []
