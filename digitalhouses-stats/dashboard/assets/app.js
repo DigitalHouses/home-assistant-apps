@@ -198,66 +198,136 @@ function renderProductChart(versions) {
   });
 }
 
+let geoMode = "observed_installations", geoArea = "world", geoRows = [];
+const geoLabels = {observed_installations:"Installations", active_7d:"Active 7d", new_7d:"New installations (7d)"};
+const geoModeIds = {observed_installations:"geo-known-mode", active_7d:"geo-active-mode", new_7d:"geo-new-mode"};
+const n = value => Math.max(0, Number(value) || 0);
+const share = (value,total) => total ? (value / total * 100).toFixed(1) + "%" : "—";
+function countryFlag(code) {
+  return /^[A-Z]{2}$/.test(code) && countryName(code) !== "Unknown"
+    ? String.fromCodePoint(...Array.from(code, c => c.charCodeAt(0) + 127397)) : "🌐";
+}
+function setView(view) {
+  for (const name of ["products","countries","versions"]) {
+    $("view-"+name).hidden = name !== view;
+    $("tab-"+name).setAttribute("aria-pressed",String(name===view));
+  }
+}
+function setGeoMode(mode) {
+  geoMode = mode;
+  for (const key of Object.keys(geoModeIds)) $(geoModeIds[key]).setAttribute("aria-pressed",String(key===mode));
+  renderCountries(geoRows);
+}
+function setGeoArea(area) {
+  geoArea = area;
+  $("geo-world").setAttribute("aria-pressed",String(area==="world"));
+  $("geo-europe").setAttribute("aria-pressed",String(area==="europe"));
+  renderGeoMap(geoRows);
+}
+function renderGeoMap(rows) {
+  const geometry = typeof countryGeometry === "undefined" ? [] : countryGeometry;
+  const counts = new Map(rows.map(r => [String(r.country),n(r[geoMode])]));
+  const max = Math.max(0,...counts.values());
+  const codes = new Set(geometry.map(r=>r[0]));
+  const unmap = rows.filter(r=>!codes.has(r.country)).reduce((sum,r)=>sum+n(r[geoMode]),0);
+  $("geo-map-title").textContent = geoLabels[geoMode]+" by country";
+  $("geo-ranking-title").textContent = "Countries — by "+geoLabels[geoMode].toLowerCase();
+  $("geo-map-max").textContent = max;
+  $("geo-map-unmapped").textContent = unmap ? unmap+" outside map coverage" : "";
+  const box = geoArea === "europe" ? "382 25 195 118" : "0 0 900 365";
+  const paths = geometry.map(([code,region,name,path])=>{
+    const value = counts.get(code)||0;
+    const light = max && value ? .28 + .72*Math.sqrt(value/max) : 0;
+    const rgb = [48,65,84].map((base,i)=>Math.round(base+([105,155,212][i]-base)*light)).join(",");
+    return '<path d="'+path+'" fill="rgb('+rgb+')" stroke="#202b39" stroke-width=".5" fill-rule="evenodd"><title>'+escapeHtml(countryName(code)==="Unknown"||code==="-99"?name:countryName(code))+': '+value+'</title></path>';
+  });
+  $("geo-map").innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+box+'" role="img" aria-label="'+escapeHtml(geoLabels[geoMode]+' by country, '+geoArea)+'">'+paths.join("")+'</svg>';
+  const byRegion = new Map(geometry.filter(r=>r[0]!=="-99").map(r=>[r[0],r[1]]));
+  const regions = new Map();
+  for (const row of rows) {
+    const region = byRegion.get(row.country) || "Other / unmapped";
+    regions.set(region,(regions.get(region)||0)+n(row[geoMode]));
+  }
+  $("geo-region-caption").textContent = geoLabels[geoMode];
+  renderDonut(Array.from(regions,([name,count])=>({name,count})),{
+    donutId:"geo-region-donut",legendId:"geo-region-legend",totalId:"geo-region-total",
+    palette:countryPalette,limit:Infinity,emptyLabel:"No data"});
+}
+function renderGeoTrend(history) {
+  const points = history.slice(-7);
+  const first = n(points[0]?.total_installations), last = n(points[points.length-1]?.total_installations);
+  $("geo-trend-total").textContent = last;
+  const delta = last-first;
+  $("geo-trend-growth").textContent = (delta>=0?"+":"")+delta+" · "+(first?(delta>=0?"+":"")+(delta/first*100).toFixed(1)+"%":"—");
+  if (!points.length) { $("geo-trend").textContent="No data"; return; }
+  const max = Math.max(1,...points.map(p=>n(p.total_installations)));
+  const min = Math.min(...points.map(p=>n(p.total_installations)));
+  const floor = Math.max(0,min-Math.max(1,Math.ceil((max-min)*.15))), ceiling = Math.max(floor+1,max+1);
+  const x = i=>28+258*i/Math.max(1,points.length-1), y = value=>99-82*(value-floor)/(ceiling-floor);
+  const line = points.map((p,i)=>x(i).toFixed(1)+","+y(n(p.total_installations)).toFixed(1)).join(" ");
+  const ticks = [floor,Math.round((floor+ceiling)/2),ceiling].filter((v,i,a)=>a.indexOf(v)===i);
+  const grid = ticks.map(v=>'<line x1="28" x2="286" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#304154"/><text x="24" y="'+(y(v)+3)+'" text-anchor="end">'+v+'</text>').join("");
+  const dots = points.map((p,i)=>'<circle cx="'+x(i)+'" cy="'+y(n(p.total_installations))+'" r="2.8" fill="#699bd4"><title>'+escapeHtml(p.day)+': '+n(p.total_installations)+'</title></circle>').join("");
+  const labels = points.map((p,i)=>i===0||i===points.length-1||i===Math.floor(points.length/2)?'<text x="'+x(i)+'" y="114" text-anchor="'+(i===0?"start":i===points.length-1?"end":"middle")+'">'+escapeHtml(dayLabel(p.day))+'</text>':"").join("");
+  $("geo-trend").innerHTML = '<svg viewBox="0 0 300 120" role="img" aria-label="Known installations over last 7 days" font-size="10" fill="#aebed1">'+grid+'<polygon points="28,99 '+line+' '+x(points.length-1)+',99" fill="#699bd4" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#699bd4" stroke-width="2"/>'+dots+labels+'</svg>';
+}
 function renderCountries(rows) {
+  geoRows = rows;
   const body = $("countries");
   body.innerHTML = "";
-  let total = 0;
-
+  const total = rows.reduce((sum,row)=>sum+n(row.observed_installations),0);
+  const active = rows.reduce((sum,row)=>sum+n(row.active_7d),0);
+  const fresh = rows.reduce((sum,row)=>sum+n(row.new_7d),0);
+  const countries = rows.filter(r=>countryName(r.country)!=="Unknown");
+  const freshCountries = countries.filter(r=>r.first_seen && Date.parse(r.first_seen)>=Date.now()-7*86400000).length;
   $("country-count").textContent = rows.length;
-  const newest = rows
-    .filter((row) => row.first_seen)
-    .reduce((latest, row) =>
-      !latest || new Date(row.first_seen) > new Date(latest.first_seen) ? row : latest,
-      null);
+  $("geo-country-count").textContent = countries.length;
+  $("geo-new-countries").textContent = "+"+freshCountries+" in last 7 days";
+  $("geo-known").textContent = total;
+  $("geo-active").textContent = active;
+  $("geo-active-share").textContent = share(active,total)+" of installations";
+  $("geo-new").textContent = fresh;
+  $("geo-new-share").textContent = "Across "+rows.filter(r=>n(r.new_7d)>0).length+" reported countries";
+  const newest = countries.filter(row=>row.first_seen).reduce((latest,row)=>!latest||new Date(row.first_seen)>new Date(latest.first_seen)?row:latest,null);
   $("country-newest-name").textContent = newest ? countryName(newest.country) : "—";
-  $("country-newest-first-seen").textContent = newest
-    ? formatSiteTime(newest.first_seen)
-    : "—";
-
-  if (!rows.length) {
-    body.innerHTML = '<tr><td class="empty" colspan="2">No data</td></tr>';
-  }
-
-  for (const country of rows) {
-    const count = Number(country.observed_installations) || 0;
-    const key = String(country.country || "XX");
-    total += count;
-    const group = document.createElement("tr");
-    group.className = "country-summary-row";
-    const nameCell = group.insertCell();
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "country-toggle";
-    toggle.textContent = countryName(country.country);
-    const products = country.products || [];
-    toggle.disabled = !products.length;
-    nameCell.append(toggle);
-    group.insertCell().textContent = count;
+  $("country-newest-first-seen").textContent = newest ? formatSiteTime(newest.first_seen) : "—";
+  const max = Math.max(1,...rows.map(r=>n(r[geoMode])));
+  const sorted = [...rows].sort((a,b)=>n(b[geoMode])-n(a[geoMode])||n(b.observed_installations)-n(a.observed_installations)||countryName(a.country).localeCompare(countryName(b.country)));
+  if (!rows.length) body.innerHTML = '<tr><td class="empty" colspan="5">No data</td></tr>';
+  for (const [rank,country] of sorted.entries()) {
+    const count=n(country.observed_installations), key=String(country.country||"XX");
+    const group=document.createElement("tr"); group.className="country-summary-row";
+    const nameCell=group.insertCell(), toggle=document.createElement("button");
+    toggle.type="button"; toggle.className="country-toggle";
+    toggle.textContent=(rank+1)+". "+countryFlag(key)+" "+countryName(key);
+    const products=country.products||[];
+    toggle.disabled=!products.length; nameCell.append(toggle);
+    for (const [metric,value] of [["observed_installations",count],["share",share(count,total)],["active_7d",n(country.active_7d)],["new_7d",n(country.new_7d)]]) {
+      const cell=group.insertCell();
+      if(metric===geoMode) cell.innerHTML='<span class="geo-count"><strong>'+value+'</strong><span class="geo-bar"><i style="width:'+(value/max*100)+'%"></i></span></span>';
+      else cell.textContent=metric==="active_7d" ? value+" ("+share(value,count)+")" : value;
+    }
     body.append(group);
-    const details = products.map(product => {
-      const tr = document.createElement("tr");
-      tr.className = "country-product-row";
-      const name = tr.insertCell();
-      name.className = "country-product-name";
-      name.textContent = product.name || product.product;
-      tr.insertCell().textContent = Number(product.observed_installations) || 0;
-      body.append(tr);
-      return tr;
+    const details=products.map(product=>{
+      const tr=document.createElement("tr"); tr.className="country-product-row";
+      const name=tr.insertCell(); name.className="country-product-name"; name.textContent=product.name||product.product;
+      tr.insertCell().textContent=n(product.observed_installations);
+      tr.insertCell().textContent=share(n(product.observed_installations),total);
+      tr.insertCell().textContent=n(product.active_7d); tr.insertCell().textContent="—";
+      body.append(tr); return tr;
     });
     function update() {
-      const open = expandedCountries.has(key);
-      toggle.setAttribute("aria-expanded", String(open));
-      for (const tr of details) tr.hidden = !open;
+      const open=expandedCountries.has(key); toggle.setAttribute("aria-expanded",String(open));
+      for(const tr of details) tr.hidden=!open;
     }
-    toggle.addEventListener("click", () => {
-      if (expandedCountries.has(key)) expandedCountries.delete(key);
-      else expandedCountries.add(key);
-      update();
-    });
+    toggle.addEventListener("click",()=>{if(expandedCountries.has(key))expandedCountries.delete(key);else expandedCountries.add(key);update();});
     update();
   }
-
-  $("country-total").textContent = total;
+  $("country-total").textContent=total;
+  $("geo-total-share").textContent=share(total,total);
+  $("geo-total-active").textContent=active+" ("+share(active,total)+")";
+  $("geo-total-new").textContent=fresh;
+  renderGeoMap(rows);
 }
 
 function renderProtocol(summary) {
@@ -483,6 +553,7 @@ async function loadData() {
     renderCountryChart(countries);
 
     renderChart(history);
+    renderGeoTrend(history);
     if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
       window.scrollTo({left: scrollX, top: scrollY, behavior: "instant"});
     }
@@ -499,6 +570,10 @@ async function loadData() {
   }
 }
 
+for (const name of ["products","countries","versions"]) $("tab-"+name).addEventListener("click",()=>setView(name));
+for (const [mode,id] of Object.entries(geoModeIds)) $(id).addEventListener("click",()=>setGeoMode(mode));
+$("geo-world").addEventListener("click",()=>setGeoArea("world"));
+$("geo-europe").addEventListener("click",()=>setGeoArea("europe"));
 $("show-versions").addEventListener("click", () => setDistributionMode("version"));
 $("show-countries").addEventListener("click", () => setDistributionMode("country"));
 $("scope-all").addEventListener("click", () => setStatsScope("all"));

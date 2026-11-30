@@ -33,7 +33,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
     else {
       if(hold)await hold;
       if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("scope")==="all"?20:10),protocol_v2:parsed.searchParams.get("scope")==="all"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("scope")==="all"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
-      else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
+      else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,active_7d:0,new_7d:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,active_7d:count-3,new_7d:2,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/versions")data=[{product:"pve",name:"PVE",version:"1.0.0",observed_installations:count,active_7d:count}];
       else data=[{day:"2026-11-28",total_installations:count,active_installations:count}];
     }
@@ -51,7 +51,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
   const row=id=>({id,level:"success",icon:"✅",message:"new "+id,ts:"2026-11-28T00:00:00Z",local_time:"00:00"});
   responses.push({cursor:10,rows:[]});
-  run("assets/app.js");run("toast.js");run("assets/toast-init.js");
+  run("assets/world-map.js");run("assets/app.js");run("toast.js");run("assets/toast-init.js");
   await flush();assert.equal(get("known").textContent,50);assert.equal(get("timezone").textContent,"Europe/Berlin");assert.match(get("last-heartbeat-exact").textContent,/14:00:00/);assert.equal(intervals.length,2);
   assert.equal(get("heartbeats-today").textContent,12);
   assert.equal(get("protocol-v1-percent").textContent,"v1 (80%)");
@@ -66,6 +66,23 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-count").textContent,1);
   assert.equal(get("product-donut-total").textContent,50);
   assert.equal(get("product-legend").children[0].children[1].textContent,"PVE");
+  assert.equal(get("geo-country-count").textContent,2);
+  assert.equal(get("geo-new").textContent,3);
+  assert.equal(get("geo-region-total").textContent,50);
+  get("tab-countries").events.click();
+  assert.equal(get("view-countries").hidden,false);
+  assert.equal(get("view-products").hidden,true);
+  get("geo-new-mode").events.click();
+  assert.equal(get("geo-map-max").textContent,2);
+  assert.equal(get("geo-region-total").textContent,3);
+  assert.match(get("geo-map").rows[0],/Germany: 1/);
+  get("geo-europe").events.click();
+  assert.match(get("geo-map").rows[0],/viewBox="382 25 195 118"/);
+  get("geo-world").events.click();
+  get("geo-known-mode").events.click();
+  assert.equal(get("geo-region-total").textContent,50);
+  get("tab-products").events.click();
+  assert.equal(get("view-products").hidden,false);
   const beforeSwitch=calls.length;
   get("show-countries").events.click();
   assert.equal(calls.length,beforeSwitch);

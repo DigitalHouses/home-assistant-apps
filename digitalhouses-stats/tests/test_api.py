@@ -346,6 +346,7 @@ def test_local_stats_use_latest_installation_state() -> None:
     assert by_country["US"]["first_seen"]
     assert all("first_seen" in country for country in countries.json())
     assert by_country["KZ"]["observed_installations"] == 1
+    assert by_country["KZ"]["new_7d"] == 1
     assert by_country["KZ"]["active_7d"] == 1
     assert by_country["DE"]["active_7d"] == 1
     assert by_country["US"]["active_7d"] == 0
@@ -431,6 +432,10 @@ def test_country_product_breakdown_uses_latest_country_per_installation() -> Non
     assert country["observed_installations"] == 3
     assert country["active_7d"] == 3
     assert country["active_30d"] == 3
+    assert country["new_7d"] == 3
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE installations SET created_at = now() - interval '8 days' WHERE installation_id = :identifier"), {"identifier": first_id})
+    assert dashboard_client.get("/v1/stats/countries").json()[0]["new_7d"] == 2
     assert country["products"] == [
         {
             "product": "digitalhouses_internet_app",

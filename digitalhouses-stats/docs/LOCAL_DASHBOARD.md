@@ -107,3 +107,17 @@ key is required, so future installations may be excluded in advance. A
 v2 identity is specific to the HAOS installation and product. Never collect
 or transmit the original Supervisor machine ID or telemetry tokens. Removing
 an exclusion restores its entire retained history in the statistics.
+
+### Countries (0.4.23)
+
+Countries is the second dashboard view. Scope labels are All / Clients / Ours;
+the underlying API values remain all / client / my. All views use the same
+scoped data and refresh queue. The Countries view ranks known, active (7d) or
+new installations (7d), shows country and product breakdowns, regional shares
+and the overall seven-day known-installation trend (UTC). New installations
+are based on the retained registration's creation time, grouped by its latest
+reported country; migration of an existing identity is not a new registration.
+Country count excludes unknown codes; unrepresented territories remain in the
+table and are reported outside map coverage. The local map uses Natural Earth
+1:110m admin-0 countries v5.1.2 (public domain); its boundaries are illustrative.
+No external map service or extra runtime dependency is required.
