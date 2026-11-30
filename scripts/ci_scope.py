@@ -43,18 +43,26 @@ def select_jobs(paths):
     if not paths:
         return ALL_JOBS
     selected = set()
+    contract_changes = set()
     for path in paths:
         if is_documentation(path):
             continue
         root, sep, _ = path.partition("/")
         if not sep or root not in PRODUCT_JOBS or path in SHARED_PATHS:
             return ALL_JOBS
-        selected.add(PRODUCT_JOBS[root])
-    # Keep consumer checks for changes to product contracts.
-    if selected - {"stats-server"}:
+        job = PRODUCT_JOBS[root]
+        selected.add(job)
+        # Only explicitly isolated frontend and frontend-test paths can skip
+        # external consumer checks. All other product paths remain conservative.
+        if not (job == "network-app" and (
+                path == "digitalhouses_network_app/cmd/dh-network/ui/index.html"
+                or (path.startswith("digitalhouses_network_app/tests/ui_")
+                    and path.endswith(".test.cjs")))):
+            contract_changes.add(job)
+    if contract_changes - {"stats-server"}:
         selected.update(("sync-app", "stats-server"))
     # Actions and System Globals share the day/night protocol.
-    if selected.intersection(("aqara-switch-app", "system-globals-app")):
+    if contract_changes.intersection(("aqara-switch-app", "system-globals-app")):
         selected.update(("aqara-switch-app", "system-globals-app"))
     return frozenset(selected)
 
