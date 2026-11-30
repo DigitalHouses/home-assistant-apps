@@ -1,10 +1,7 @@
 """System Globals repository contract."""
 from pathlib import Path
-import os
 import hashlib
 import json
-import subprocess
-import sys
 from validators.common import fail, require_files, load_yaml
 
 def validate_system_globals(root, app, context):
@@ -41,10 +38,4 @@ def validate_system_globals(root, app, context):
     ref=load_yaml(app/"examples/lovelace/system_globals_card_ru.yaml",root)
     if v["sections"][0]["cards"][1]!=ref:
         fail("System Globals canonical status card diverged")
-    env=dict(os.environ,PYTHONPATH=str(app/"rootfs/app"))
-    # Preserve caller's dependency search paths (isolated local validation).
-    if os.environ.get("PYTHONPATH"):
-        env["PYTHONPATH"]+=os.pathsep+os.environ["PYTHONPATH"]
-    p=subprocess.run([sys.executable,"-m","unittest","discover","-s",str(app/"tests"),"-v"],env=env,capture_output=True,text=True)
-    if p.returncode:
-        fail("System Globals tests failed:\n"+p.stdout+p.stderr)
+    # Product tests run once in the selected System Globals CI job.

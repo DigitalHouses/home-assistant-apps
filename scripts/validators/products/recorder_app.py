@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from validators.common import fail, require_files
+from validators.common import fail, require_files, validate_telemetry_library_pin
 
 EXPECTED_PRODUCT_ID = "digitalhouses_recorder_app"
 EXPECTED_ENTITY_PREFIX = "dh_recorder_app"
@@ -472,7 +472,8 @@ def validate_db_monitoring(
         app / "LIBRARIES.md",
     ])
     telemetry_source = (app / "rootfs/app/dh_lib_telemetry/__init__.py").read_text()
-    for value in ('VERSION = "1.0.0"', 'SCHEMA_VERSION = 2',
+    validate_telemetry_library_pin(app, telemetry_source)
+    for value in ('SCHEMA_VERSION = 2',
                   'TELEMETRY_POLICY_VERSION = 3', '"/v2/heartbeat"'):
         if value not in telemetry_source:
             fail(f"Recorder App missing telemetry contract {value}")
