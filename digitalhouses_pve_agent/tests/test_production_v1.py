@@ -357,3 +357,41 @@ def test_unsafe_shutdown_id_does_not_collide_after_reset():
     a = unsafe_shutdown_growth_event("serial_test", snapshot, {"unsafe_shutdowns": 25})
     b = unsafe_shutdown_growth_event("serial_test", snapshot, {"unsafe_shutdowns": 1})
     assert a["event_id"] != b["event_id"]
+
+
+def test_samsung_850_wear_upgrade_baseline_and_growth(tmp_path, monkeypatch):
+    data = json.loads((FIX / "samsung_850_evo_1tb_wear.json").read_text())
+    attr = data["ata_smart_attributes"]["table"][0]
+
+    def collector():
+        c = _collector(tmp_path)
+        monkeypatch.setattr(c, "_smart_scan", lambda: (("/dev/sdb", "-d", "ata"),))
+        monkeypatch.setattr(c, "_smart_read", lambda entry: json.dumps(data))
+        return c
+
+    c = collector()
+    c.smart()
+    state = c.disk_state_store.load()
+    disk_id = next(iter(state["checkpoints"]))
+    # Simulate the checkpoint from 0.6.1, which had no verified source.
+    state["checkpoints"][disk_id].pop("wear_event_source")
+    state["checkpoints"][disk_id].pop("wear_used_percent")
+    c.disk_state_store.save(state)
+    c = collector()
+    c.smart()
+    state = c.disk_state_store.load()
+    assert state["checkpoints"][disk_id]["wear_used_percent"] == 2
+    assert state["pending_unsafe_shutdown_events"] == []
+    attr["raw"]["value"] = 30
+    c.smart()
+    assert c.disk_state_store.load()["pending_unsafe_shutdown_events"] == []
+    attr["value"] = 97
+    c = collector()
+    c.smart()
+    events = c.disk_state_store.load()["pending_unsafe_shutdown_events"]
+    assert len(events) == 1
+    assert events[0]["event_type"] == "disk_wearout_increased"
+    assert events[0]["previous_value"] == 2
+    assert events[0]["delta"] == 1
+    c.smart()
+    assert c.disk_state_store.load()["pending_unsafe_shutdown_events"] == events

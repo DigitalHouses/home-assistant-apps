@@ -61,3 +61,29 @@ def test_stable_id_prefers_wwn_then_serial_then_fallback():
 def test_smart_wwn_reconstructs_ata_and_nvme_values():
     assert smart_wwn(load("seagate_st500dm002.json")) == "naa.5000c50065349b93"
     assert smart_wwn(load("nvme_samsung_990_evo.json")) == "eui.0025382451a05c68"
+
+
+def test_samsung_850_evo_1tb_verified_wear_source():
+    data = load("samsung_850_evo_1tb_wear.json")
+    snap = parse_smart_json(data, "/dev/sdb")
+    assert snap.wear_used_percent == 2
+    assert snap.wear_event_source == "ata_samsung_850_evo_1tb_177"
+    data["ata_smart_attributes"]["table"][0]["raw"]["value"] = 99
+    assert parse_smart_json(data, "/dev/sdb").wear_used_percent == 2
+
+
+def test_samsung_wear_source_is_model_attribute_and_protocol_specific():
+    for model, attr_id, protocol, rotation, normalized in [
+        ("Unknown SSD", 177, "ATA", 0, 98),
+        ("Samsung SSD 850 EVO 500GB", 177, "ATA", 0, 98),
+        ("Samsung SSD 850 EVO 1TB", 173, "ATA", 0, 98),
+        ("Samsung SSD 850 EVO 1TB", 177, "SCSI", 0, 98),
+        ("Samsung SSD 850 EVO 1TB", 177, "ATA", 7200, 98),
+        ("Samsung SSD 850 EVO 1TB", 177, "ATA", 0, 101),
+        ("Samsung SSD 850 EVO 1TB", 177, "ATA", 0, -1),
+    ]:
+        data = load("samsung_850_evo_1tb_wear.json")
+        data.update(model_name=model, rotation_rate=rotation)
+        data["device"]["protocol"] = protocol
+        data["ata_smart_attributes"]["table"][0].update(id=attr_id, value=normalized)
+        assert parse_smart_json(data, "/dev/sdb").wear_event_source is None

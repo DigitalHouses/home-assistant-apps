@@ -153,6 +153,17 @@ def parse_smart_json(data: dict, device_path: str) -> SmartSnapshot:
             if _norm(attrs, (name,)) is not None:
                 if name in ("Percent_Lifetime_Remain", "Remaining_Lifetime_Perc", "SSD_Life_Left"):
                     wear_event_source = "ata_" + name
+                elif (
+                    name == "Wear_Leveling_Count"
+                    and str(protocol).upper() == "ATA"
+                    and _disk_type(data) == "SSD"
+                    and str(data.get("model_name", "")).strip().casefold() == "samsung ssd 850 evo 1tb"
+                    and attrs[name].get("id") == 177
+                    and 0 <= life_remaining <= 100
+                ):
+                    # Verified model: attribute 177 normalized value is remaining
+                    # endurance; its raw value is NOT the percentage.
+                    wear_event_source = "ata_samsung_850_evo_1tb_177"
                 break
 
     nvme_units = _num(nvme.get("data_units_written"))
