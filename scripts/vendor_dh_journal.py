@@ -20,6 +20,21 @@ def files(path):
     return {p.relative_to(path): p.read_bytes() for p in path.rglob("*")
             if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
 
+def stats_web_content(source, content):
+    """Stats-only presentation adapter; the pinned Journal package is untouched."""
+    if source == "index.html":
+        marker = b'<script src="./journal.js"></script>'
+        assert content.count(marker) == 1, "Journal HTML adapter needs review"
+        content = content.replace(b"</head>", b'<link rel="stylesheet" href="./assets/journal-flags.css?v=1"></head>')
+        content = content.replace(marker, b'<script src="./assets/journal-flags.js?v=1"></script><script src="./journal.js?v=stats-flags-1"></script>')
+    elif source == "journal.js":
+        marker = b'm.textContent=(row.icon||"")+" "+row.message;'
+        assert content.count(marker) == 1, "Journal row adapter needs review"
+        content = content.replace(marker, marker + b' const rawMessage=m.textContent; renderStatsCountryFlag(m,row);')
+        content = content.replace(b't.textContent+" "+m.textContent', b't.textContent+" "+rawMessage')
+    return content
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -52,7 +67,7 @@ def main():
         if {str(p): hashlib.sha256(data).hexdigest() for p, data in actual.items()} != lock["files"]:
             raise SystemExit(f"Journal snapshot differs from pinned release: {lock_path}")
     for source, dest in WEB_FILES.items():
-        content = (STATS_PACKAGE / "web" / source).read_bytes()
+        content = stats_web_content(source, (STATS_PACKAGE / "web" / source).read_bytes())
         target = STATS_WEB / dest
         if args.check:
             if not target.is_file() or target.read_bytes() != content:

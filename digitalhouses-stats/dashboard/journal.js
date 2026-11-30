@@ -25,10 +25,10 @@ function filter(){
 function add(row,fragment){
  const node=document.createElement("div");node.className="entry "+row.level;
  const t=document.createElement("span");t.className="time";t.textContent=row.local_time;
- const m=document.createElement("span");m.textContent=(row.icon||"")+" "+row.message;
+ const m=document.createElement("span");m.textContent=(row.icon||"")+" "+row.message; const rawMessage=m.textContent; renderStatsCountryFlag(m,row);
  const copy=document.createElement("button");copy.type="button";copy.textContent="⧉";copy.title=tr().copy;copy.setAttribute("aria-label",tr().copy);
- copy.onclick=async()=>{try{const value=t.textContent+" "+m.textContent;if(navigator.clipboard){await navigator.clipboard.writeText(value)}else{const input=document.createElement("textarea");input.value=value;document.body.append(input);input.select();const ok=document.execCommand("copy");input.remove();if(!ok)throw Error()}$("status").textContent=tr().copied}catch{$("status").textContent=tr().failed}};
- node.dataset.search=(t.textContent+" "+m.textContent+" "+row.code+" "+JSON.stringify(row.params)).toLocaleLowerCase();
+ copy.onclick=async()=>{try{const value=t.textContent+" "+rawMessage;if(navigator.clipboard){await navigator.clipboard.writeText(value)}else{const input=document.createElement("textarea");input.value=value;document.body.append(input);input.select();const ok=document.execCommand("copy");input.remove();if(!ok)throw Error()}$("status").textContent=tr().copied}catch{$("status").textContent=tr().failed}};
+ node.dataset.search=(t.textContent+" "+rawMessage+" "+row.code+" "+JSON.stringify(row.params)).toLocaleLowerCase();
  const content=document.createElement("div");content.append(m);if(Object.keys(row.params).length){const d=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");summary.textContent=tr().details;summary.setAttribute("aria-label",tr().details);d.addEventListener("toggle",()=>{if(d.open&&!pre.textContent)pre.textContent=JSON.stringify(row.params,null,2)});d.append(summary,pre);content.append(d)}node.append(t,content,copy);fragment.append(node);entries.set(row.id,{row,node});
 }
 function reset(){entries.clear();rows.replaceChildren();generation=null;cursor=0}
