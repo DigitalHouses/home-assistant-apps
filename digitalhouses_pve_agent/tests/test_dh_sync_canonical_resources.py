@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import unittest
 from pathlib import Path
 
@@ -182,9 +183,30 @@ class DhSyncCanonicalPveResourcesTests(unittest.TestCase):
         self.assertTrue(switch["command_topic"].endswith("/update/auto/set"))
         self.assertEqual(switch["state_topic"].split("/")[-1], "state")
 
-    def test_no_placeholder_english_translation(self):
-        self.assertFalse((PRODUCT / "dashboards" / "en" / "10_pve_proxmox.yaml").exists())
-        self.assertFalse((PRODUCT / "dashboards" / "en" / "11_pve_ups.yaml").exists())
+    def test_english_views_are_translated_and_preserve_canonical_structure(self):
+        """English views are localized alternatives, not placeholder copies."""
+        entity_pattern = re.compile(
+            r"\b(?:sensor|binary_sensor|number|button|switch|select|input_boolean|"
+            r"input_number|input_select|input_datetime|script|automation|event)\.[a-z0-9_]+"
+        )
+        structure_pattern = re.compile(
+            r"^\s*(?:- )?(?:type|entity|entity_id|action|service|path|condition|"
+            r"visibility|tap_action|hold_action|double_tap_action|target|grid_options|"
+            r"columns|rows|state|operator|above|below|icon|icon_color):.*$",
+            re.MULTILINE,
+        )
+        for filename in BASELINES:
+            with self.subTest(filename=filename):
+                ru = (DASHBOARDS / filename).read_text(encoding="utf-8")
+                en = (PRODUCT / "dashboards" / "en" / filename).read_text(encoding="utf-8")
+                self.assertTrue(en.startswith(HEADERS[filename]))
+                self.assertNotEqual(ru, en)
+                self.assertIsNone(re.search(r"[А-Яа-яЁё]", en))
+                self.assertEqual(len(ru.splitlines()), len(en.splitlines()))
+                self.assertEqual(entity_pattern.findall(ru), entity_pattern.findall(en))
+                self.assertEqual(structure_pattern.findall(ru), structure_pattern.findall(en))
+                self.assertEqual(ru.count("{{"), en.count("{{"))
+                self.assertEqual(ru.count("{%"), en.count("{%"))
         self.assertTrue((PRODUCT / "docs" / "DH_SYNC_COMPATIBILITY.md").exists())
 
 

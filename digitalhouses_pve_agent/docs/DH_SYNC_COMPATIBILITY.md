@@ -49,6 +49,10 @@ Each canonical View is a self-contained Lovelace View with a stable `path`.
 View metadata comments are informational; GitHub commit history tracks changes.
 View/Package updates do not require a Linux Agent release.
 
+## English dashboard alternatives
+
+`dashboards/en/10_pve_proxmox.yaml` and `dashboards/en/11_pve_ups.yaml` are English alternatives to the current Russian Views. They retain stable paths, MQTT entities, actions and layout. Import them as alternatives in a separate/manual dashboard; do not install RU and EN copies under the same paths in one panel. HA-owned state and unit labels follow the HA user's language. Automatic distribution of English resources is not claimed; the canonical Russian DH Sync distribution and notification package are unchanged.
+
 ## Ownership
 
 The PVE Agent owns its MQTT declaration, two Views and Packages. Only DH Sync
