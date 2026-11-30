@@ -165,7 +165,7 @@ This first Actions release remains experimental, with manual startup and field a
 **Important before upgrading to 0.4.0:** back up the App and perform the upgrade at a suitable time; do not automatically update a working controller. The first start of an existing installation clears the previous native telemetry consent once and stops activation. Read [Policy 3](../docs/standards/PRODUCT_TELEMETRY_POLICY.md), enable the existing consent option in App Configuration, save and start again. No second switch, no identity reset, no binding reset. Fresh installations require acceptance before activation. Telemetry failures never stop an activated runtime. The v2 heartbeat uses the existing identity file and the shared library; only canonical releases report. HA Core is required to read
 entity metadata and execute HA-native targets; verified direct Z2M routes can
 operate while HA Core is unavailable as long as MQTT/Z2M/App are working.
-No additional service, broker or HA Automation is introduced. The diagnostic LOG uses its own local SQLite journal; the existing action history and command tracking remain independent. Workbench keeps the Explorer and editor visible together; native Home Assistant handles updates.
+No additional service, broker or HA Automation is introduced. The common LOG uses its own local SQLite journal and includes button presses, action sources, command dispatch, observed confirmations and skipped/timeout results. The existing action history and command tracking remain independent; old execution rows are not replayed into LOG, and clearing LOG does not clear pending commands. Workbench keeps the Explorer and editor visible together; native Home Assistant handles updates.
 
 ## Verification
 
