@@ -32,6 +32,7 @@ from .operation_status import operation_payload
 from .backup_history import BackupHistory, BackupReader, POLL_SECONDS as BACKUP_POLL_SECONDS
 from .agent_card import AgentCard
 from .agent_process_cpu import AgentProcessCpu
+from .agent_cpu_presentation import AgentCpuPresentation
 from .production import _run
 from .publish_policy import PublishPolicy
 from .pve_cache import read_pve_version
@@ -475,6 +476,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     host_identity = HostIdentity(config.mqtt.host, config.mqtt.port)
     local_status = RuntimeStatus(STATUS_PATH, load_build_info(APP_ROOT))
     agent_cpu = AgentProcessCpu()
+    agent_cpu_presentation = AgentCpuPresentation(source_interval_seconds=FAST_SECONDS)
     agent_cpu.observe()  # Seed the process CPU clock before the first interval.
     next_agent_cpu_sample = time.monotonic() + FAST_SECONDS
     ups_startup_attempted = False
@@ -543,6 +545,8 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                     log.info("NUT setup complete: reload Agent/UPS configuration")
                     restart_requested = True
                     break
+            if bridge.reconnect_requested.is_set():
+                agent_cpu_presentation.request_refresh()
             process_now = time.monotonic()
             if process_now >= next_agent_cpu_sample:
                 next_agent_cpu_sample = process_now + FAST_SECONDS
@@ -552,8 +556,11 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                         process_usage, agent_cpu.overloaded,
                         online=initialized and bridge.connected.is_set(),
                     )
-                if bridge.connected.is_set():
-                    bridge.publish_agent_process_cpu(agent_cpu.snapshot())
+                agent_cpu_presentation.observe(
+                    agent_cpu.snapshot(), now=process_now,
+                    connected=bridge.connected.is_set(),
+                    publish=bridge.publish_agent_process_cpu,
+                )
             debug_reconnected = bridge.reconnect_requested.is_set()
             while not bridge.ups_debug_updates.empty():
                 ups_debug.set_enabled(bridge.ups_debug_updates.get_nowait())

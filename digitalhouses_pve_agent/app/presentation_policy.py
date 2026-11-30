@@ -14,6 +14,7 @@ class ThresholdRule:
     decision_window_seconds: float
     threshold: float
     higher_is_worse: bool = True
+    recovery_threshold: float | None = None
 
 
 @dataclass(frozen=True)
@@ -52,16 +53,18 @@ class ResourceProfileSelector:
         threshold: float,
         *,
         higher_is_worse: bool,
+        recovery_threshold: float | None = None,
     ) -> PublicationProfile:
+        recovery = threshold if recovery_threshold is None else recovery_threshold
         if higher_is_worse:
             if value > threshold:
                 return PublicationProfile.DETAIL
-            if value < threshold:
+            if value < recovery:
                 return PublicationProfile.NORMAL
         else:
             if value < threshold:
                 return PublicationProfile.DETAIL
-            if value > threshold:
+            if value > recovery:
                 return PublicationProfile.NORMAL
         return current
 
@@ -91,6 +94,7 @@ class ResourceProfileSelector:
                 value,
                 float(rule.threshold),
                 higher_is_worse=rule.higher_is_worse,
+                recovery_threshold=rule.recovery_threshold,
             )
 
         for key in self.immediate_detail:
@@ -162,4 +166,11 @@ def ups_profile_selector() -> ResourceProfileSelector:
     return ResourceProfileSelector(
         (ThresholdRule("load", 60.0, 80.0),),
         immediate_detail=("low_battery", "overload", "on_battery", "bypass"),
+    )
+
+
+def agent_cpu_profile_selector() -> ResourceProfileSelector:
+    return ResourceProfileSelector(
+        (ThresholdRule("usage", 60.0, 5.0, recovery_threshold=3.0),),
+        immediate_detail=("overloaded",),
     )
