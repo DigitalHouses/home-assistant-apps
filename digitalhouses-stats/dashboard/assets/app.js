@@ -471,7 +471,7 @@ function renderCountries(rows) {
     for (const [metric,value] of [["observed_installations",count],["share",share(count,total)],["active_7d",n(country.active_7d)],["new_7d",n(country.new_7d)]]) {
       const cell=group.insertCell();
       if(metric===geoMode) cell.innerHTML='<span class="geo-count"><strong>'+value+'</strong><span class="geo-bar"><i style="width:'+(value/max*100)+'%"></i></span></span>';
-      else cell.textContent=metric==="active_7d" ? value+" ("+share(value,count)+")" : value;
+      else cell.textContent=value;
     }
     body.append(group);
     const details=products.map(product=>{
@@ -500,7 +500,7 @@ function renderCountries(rows) {
   }
   $("country-total").textContent=total;
   $("geo-total-share").textContent=share(total,total);
-  $("geo-total-active").textContent=active+" ("+share(active,total)+")";
+  $("geo-total-active").textContent=active;
   $("geo-total-new").textContent=fresh;
   renderGeoMap(rows);
 }
