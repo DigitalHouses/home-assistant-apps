@@ -138,3 +138,16 @@ def test_thermal_throttling_requires_new_counter_and_100ms_delta():
     assert thermal_throttling_active(previous, snap(64925, 224787)) is True
     assert thermal_throttling_active(previous, snap(64925, 224650)) is False
     assert thermal_throttling_active(previous, previous) is False
+
+
+def test_installed_pve_manager_version_from_dpkg_status(tmp_path):
+    from app.collectors.host import read_installed_pve_manager_version
+    path = tmp_path / "status"
+    assert read_installed_pve_manager_version(path) is None
+    for version in ("8.4.21", "9.2.28"):
+        path.write_text("Package: pve-manager-extra\nStatus: install ok installed\nVersion: 1\n\n"
+                        f"Package: pve-manager\nStatus: install ok installed\nVersion: {version}\n"
+                        "Description: Manager\n Version: misleading continuation\n")
+        assert read_installed_pve_manager_version(path) == version
+    path.write_text("Package: pve-manager\nStatus: deinstall ok config-files\nVersion: 9.2.28\n")
+    assert read_installed_pve_manager_version(path) is None

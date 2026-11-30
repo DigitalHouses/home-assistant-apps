@@ -340,3 +340,32 @@ def test_slow_version_change_refreshes_static_exactly_once():
 
     runtime.tick(180)
     assert calls == {"static": 2, "slow": 4}
+
+
+def test_runtime_ignores_periodic_sdn_and_tasklist_broadcasts(tmp_path):
+    import json
+    from app.pve_cache import read_pve_version
+    path = tmp_path / ".version"
+    calls = {"static": 0, "slow": 0}
+    def static():
+        calls["static"] += 1
+        return sample(1.0, "discrete")
+    def slow():
+        calls["slow"] += 1
+        return sample(1.0)
+    def version(counter, vmlist=57):
+        path.write_text(json.dumps({"starttime": 1, "vmlist": vmlist,
+            "kvstore": {"pve": {"tasklist": counter, "kv/sdn": counter}}}))
+    version(1)
+    runtime, _, _, _, scheduler = make_runtime(
+        {"static": static, "slow": slow}, static_collectors=("static",),
+        slow_tasks=("slow",), version_probe=lambda: read_pve_version(path).fingerprint)
+    scheduler.add("slow", interval_seconds=60, now=0)
+    assert runtime.startup()
+    for n in range(1, 6):
+        version(n + 1)
+        runtime.tick(60 * n)
+    assert calls == {"static": 1, "slow": 6}
+    version(7, vmlist=58)
+    runtime.tick(360)
+    assert calls == {"static": 2, "slow": 7}
