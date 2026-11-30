@@ -82,15 +82,34 @@ The first discovery census is quiet for 120 seconds. After that, first positive 
 
 ## Events and Home Assistant automations
 
-The Event log is a local record of outbound machine events. It supports searching by IP, MAC or event name and filtering by delivery status. Expand an event to inspect its original JSON, copy the machine-readable event type or use **Copy HA trigger** to start building an automation.
+Network App publishes five machine event types via MQTT to the automatically discovered Home Assistant entity `event.dh_network_app_network` (MQTT integration required).
 
-- `device_discovered`: a new device with first positive evidence after the initial quiet census.
-- `tracked_device_present` / `tracked_device_absent`: confirmed monitored presence changes.
-- `tracked_device_reachable` / `tracked_device_unreachable`: confirmed availability changes for applicable legacy monitoring methods.
+| Event type | When it is generated |
+| --- | --- |
+| `device_discovered` | A new device is positively observed for the first time after the initial quiet census. |
+| `tracked_device_reachable` | A monitored IP address becomes positively observed again; also used by legacy ICMP/TCP checks. |
+| `tracked_device_unreachable` | A monitored IP address is no longer positively observed; also used by legacy ICMP/TCP checks. |
+| `tracked_device_present` | A monitored MAC address becomes present again; also used by legacy presence checks. |
+| `tracked_device_absent` | A monitored MAC address is no longer observed; also used by legacy presence checks. |
 
-Events use MQTT QoS 1 without retention. The journal shows delivery attempts and broker acknowledgement (PUBACK); acknowledgement does not prove that a Home Assistant automation ran. Consumers should use the event ID to deduplicate retries where necessary.
+Current IP/MAC Presence watches use successful global ARP scans and configured confirmation thresholds. Initial watch baselines are quiet; subsequent confirmed changes generate events. A negative event does not prove that the device is powered off.
 
-With MQTT configured, use the Home Assistant event entity `event.dh_network_app_network` and the generated trigger, or the optional [local notification package](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml). The package is installed by the HA administrator, not by Network App. Notification delivery and channels are owned by Home Assistant.
+Events include `event_id`, `event_type`, `observed_at` and applicable source/target attributes. Presence changes include `previous`, `current`, `reason`, `check_method` and, for current watches, `notifications_requested` and an optional custom `label`. Internal diagnostic records are not additional published machine event types.
+
+The Event log lets you search by IP, MAC or event name, filter delivery status, expand the original JSON and copy a native HA automation trigger. Events are sent to `DigitalHouses/Global/dh_network_app/event` with MQTT QoS 1, without retention. MQTT acknowledged (PUBACK) confirms broker acceptance only, not automation execution or notification delivery. Use `event_id` to handle duplicate deliveries.
+
+### Ready-to-use Home Assistant notifications
+
+[English local notification package](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml) · [Download YAML](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml)
+
+The example uses native `event.received` triggers, one branch per event type and the built-in `persistent_notification.create` action. No Telegram, custom scripts or external notification service is required.
+
+1. Enable the HA MQTT integration and confirm that `event.dh_network_app_network` exists. Adjust the example entity ID if HA assigned a different one.
+2. Copy the YAML into your HA packages directory. The outer package key is designed for `packages: !include_dir_merge_named packages`; for `!include_dir_named`, remove that key and unindent its contents. Replace any previous Network notification example rather than running both.
+3. Check HA configuration and restart HA as required to load the package.
+4. Turn on `input_boolean.dh_network_notify_new_devices` for new-device notifications. For tracked addresses, enable **Track address** and **DH notifications** in the app's IP/MAC menu. Legacy events without the notification flag are ignored by this example by default.
+
+All five event types have distinct notification titles. The custom watch label is used when available, and the notification ID is derived from the event ID. The app itself does not send persistent notifications or install this package. Customize each branch or use the same event entity in your own native HA automations.
 
 ## Data, security and privacy
 

@@ -271,8 +271,7 @@ their original event data as evidence. The green eye tooltip also shows
 the name.
 
 The optional `examples/ha_packages/dh_network_notifications.yaml`
-template builds messages like **Мой ноутбук — снова обнаружен в сети** and
-shows the address on another line. It falls back to address when there is
+English example builds notifications such as **Network: Device reachable** with the watch label and address on separate lines. It falls back to address when there is
 no label. If the user already has a custom HA notification automation
 (e.g. a title like **Сеть · Проверка доступна**), that automation must be
 changed to read the new `label` field; Network App does not overwrite HA
@@ -397,9 +396,9 @@ event_type, JSON, and a valid Home Assistant event.received YAML trigger
 targeting event.dh_network_app_network from the event details.
 
 **Optional HA package:** examples/ha_packages/dh_network_notifications.yaml
-can be installed on the owner's Home Assistant. It turns opt-in Presence
+can be installed on the owner's Home Assistant. The example uses native event.received triggers and direct persistent_notification.create actions, with one branch per published event type. It turns opt-in Presence
 events into persistent notifications and includes a global NEW DEVICE
-notification toggle. This separate package is NOT installed by the app:
+notification toggle. Legacy events lacking notifications_requested are ignored by default. This separate package is NOT installed by the app:
 selecting the UI preference records intent, but does not itself deliver
 notifications until HA installs the package. The local owner may implement
 other delivery channels independently.
