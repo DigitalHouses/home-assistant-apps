@@ -1,5 +1,19 @@
 # DH Network App — architecture and implementation notes
 
+For installation, configuration, supported network scope and automation guidance, see the [user guide](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/README.md).
+
+## Screenshots — version 0.1.34
+
+### Devices
+
+![English device inventory](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/devices-en.png)
+
+### Event log
+
+![English event log with MQTT acknowledgement and JSON details](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/event-log-en.png)
+
+Actual Home Assistant Ingress screenshots with anonymized device and network identifiers.
+
 ## 0.1.34 — shared libraries
 
 - Bundled unmodified DH Lib Telemetry 1.0.0 and DH Lib Sync 1.0.0 from their versioned upstream releases.
