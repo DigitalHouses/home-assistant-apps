@@ -2,7 +2,25 @@
 
 A local network inventory and device presence monitor for Home Assistant OS.
 
-## Why this app exists
+**Know what's on your network. Keep it simple. Stay native to Home Assistant.**
+
+## Why I created this app
+
+I wanted a lightweight and simple way to see what was happening on my home network.
+
+Many devices and servers appeared without recognizable names, sometimes identified only by their MAC addresses. I wanted to be able to identify them, add my own notes and maintain a persistent network inventory.
+
+I also wanted to know when a new device appeared on my network and receive notifications through Telegram or Home Assistant's persistent notifications. Another important requirement was monitoring the availability of specific devices, such as network-connected Zigbee coordinators, file servers and other essential smart home infrastructure.
+
+I tried several existing network monitoring solutions. Although powerful, many of them were more complex and resource-intensive than I needed. Some required a separate container or additional infrastructure.
+
+That led me to create DigitalHouses Network App — a lightweight application integrated directly into Home Assistant through Ingress.
+
+Instead of implementing its own notification system, the application generates machine-readable events that can be processed by native Home Assistant automations. This allows users to decide what should happen, when and how they want to be notified.
+
+The goal was never to build another comprehensive network management platform, but to make everyday network visibility simple, accessible and native to Home Assistant.
+
+## How discovery works
 
 A smart home may contain dozens of network devices. Router trackers, ARP observations and advertised service names do not always agree: DHCP addresses change, old router entries remain, and some devices never answer ICMP ping.
 
