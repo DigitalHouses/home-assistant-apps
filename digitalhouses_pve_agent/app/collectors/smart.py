@@ -37,6 +37,7 @@ class SmartSnapshot:
     erase_failures: int | None
     runtime_bad_blocks: int | None
     crc_errors: int | None
+    wear_event_source: str | None = None
 
 
 def _num(value: Any) -> int | float | None:
@@ -135,6 +136,25 @@ def parse_smart_json(data: dict, device_path: str) -> SmartSnapshot:
     if wear is None and life_remaining is not None:
         wear = 100 - float(life_remaining)
 
+    # Keep existing telemetry untouched; only explicitly interpretable percentage
+    # sources are eligible for change notifications. Normalized vendor wear
+    # attributes (e.g. Wear_Leveling_Count) are not universally percentages.
+    wear_event_source = None
+    if _num(nvme.get("percentage_used")) is not None:
+        wear_event_source = "nvme_percentage_used"
+    elif ata_used is not None:
+        for name in ("Percentage_Used", "Percent_Lifetime_Used"):
+            if _raw(attrs, (name,)) is not None:
+                wear_event_source = "ata_" + name
+                break
+    elif life_remaining is not None:
+        for name in ("Wear_Leveling_Count", "Percent_Lifetime_Remain", "Remaining_Lifetime_Perc",
+                     "SSD_Life_Left", "Media_Wearout_Indicator"):
+            if _norm(attrs, (name,)) is not None:
+                if name in ("Percent_Lifetime_Remain", "Remaining_Lifetime_Perc", "SSD_Life_Left"):
+                    wear_event_source = "ata_" + name
+                break
+
     nvme_units = _num(nvme.get("data_units_written"))
     ata_lbas = _raw(attrs, ("Total_LBAs_Written",))
     data_written_tb = None
@@ -179,6 +199,7 @@ def parse_smart_json(data: dict, device_path: str) -> SmartSnapshot:
         power_on_hours=int(power_on_hours) if power_on_hours is not None else None,
         power_cycles=int(power_cycles) if power_cycles is not None else None,
         wear_used_percent=float(wear) if wear is not None else None,
+        wear_event_source=wear_event_source,
         life_remaining_percent=float(life_remaining) if life_remaining is not None else None,
         available_spare_percent=float(nvme["available_spare"]) if _num(nvme.get("available_spare")) is not None else None,
         available_spare_threshold_percent=float(nvme["available_spare_threshold"]) if _num(nvme.get("available_spare_threshold")) is not None else None,

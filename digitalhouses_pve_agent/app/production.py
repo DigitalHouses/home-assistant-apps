@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import isfinite
+
 import json
 import platform
 import re
@@ -72,7 +74,7 @@ def _metric(value: object, policy: str) -> MetricValue:
     return MetricValue(value=value, policy=policy)
 
 
-def _checkpoint(snapshot: SmartSnapshot) -> dict[str, int | float]:
+def _checkpoint(snapshot: SmartSnapshot) -> dict[str, int | float | str]:
     names = (
         "media_errors",
         "reallocated_sectors",
@@ -84,11 +86,21 @@ def _checkpoint(snapshot: SmartSnapshot) -> dict[str, int | float]:
         "runtime_bad_blocks",
         "unsafe_shutdowns",
     )
-    result: dict[str, int | float] = {}
+    result: dict[str, int | float | str] = {}
     for name in names:
         value = getattr(snapshot, name)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             result[name] = value
+    wear = snapshot.wear_used_percent
+    if (
+        snapshot.wear_event_source and snapshot.smart_available
+        and snapshot.disk_type in ("SSD", "NVMe")
+        and isinstance(wear, (int, float)) and not isinstance(wear, bool)
+        and isfinite(wear) and wear >= 0
+        and (snapshot.wear_event_source == "nvme_percentage_used" or wear <= 100)
+    ):
+        result["wear_used_percent"] = wear
+        result["wear_event_source"] = snapshot.wear_event_source
     return result
 
 
@@ -296,6 +308,7 @@ class ProductionCollectors:
                 "recommendation": health.recommendation,
                 "daily": asdict(daily),
             }
+            data[disk_id].pop("wear_event_source", None)
             metrics[f"{disk_id}.health"] = _metric(health.state.value, "discrete")
             for field in (
                 "media_errors", "reallocated_sectors", "pending_sectors",

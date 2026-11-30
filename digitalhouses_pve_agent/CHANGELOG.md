@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Complete agent CPU overload start/recovery Discovery and notification coverage without changing sampling or offline reconciliation.
+- Notify on verified SSD/NVMe wear increases and include unsafe shutdown observation time; persist event IDs and baselines atomically.
+- Add host/LXC OOM and PSI start/recovery Events using existing memory diagnostics, with durable retry and no historical backfill.
+- Align canonical and alternative notification packages, including backup failures and replace-battery reminders, and test producer-to-Discovery-to-notification coverage.
+
 ## 0.6.0
 
 - Route installed-agent manual, CLI and background updates through the protected transaction.

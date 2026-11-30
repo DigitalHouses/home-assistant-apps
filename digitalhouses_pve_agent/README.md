@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.0`.
+Current source version: `VERSION` is `0.6.1`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -105,7 +105,7 @@ PCI-passed GPUs remain identifiable with PCI address and VM owner; temperature a
 
 The dashboard recognizes disk types and adapts icons and available metrics. It distinguishes HEALTHY, WARNING, CRITICAL and unavailable telemetry. Separate temperature notification thresholds can be set for HDD, SSD and NVMe. SMART health considers error-counter growth, wear and temperature, not only the overall pass/fail flag.
 
-Wear used is recorded; 70% is WARNING and 90% CRITICAL. Dedicated wear-increase notifications are not yet implemented. SMART failure/recovery, temperature and unsafe-shutdown counter increase have native Events.
+Wear used is recorded; 70% is WARNING and 90% CRITICAL. Verified wear increases generate notifications; ambiguous vendor-specific SMART attributes remain telemetry-only. SMART failure/recovery, temperature and unsafe-shutdown counter increase have native Events.
 
 ## Advanced fan monitoring
 
@@ -142,7 +142,7 @@ The agent calculates problem states, exposing individual `binary_sensor` entitie
 └─ SMART failed
 ```
 
-The current canonical package handles **50 event types** plus an hourly replace-battery reminder. Events include CPU throttling, disk/GPU temperature, storage capacity, NFS, SMART failure/recovery, unsafe shutdown counter increases, backup failures and a rich UPS event catalog. Events carry event-time context, use non-retained QoS 1, and selected categories have persistent delivery queues.
+The current canonical package handles **57 event types** plus an hourly replace-battery reminder. Events include CPU throttling, disk/GPU temperature, storage capacity, NFS, SMART failure/recovery, unsafe shutdown and wear increases, agent CPU overload, host/LXC OOM, memory pressure start/recovery, backup failures and a rich UPS event catalog. Events carry event-time context, use non-retained QoS 1, and selected categories have persistent delivery queues.
 
 ```text
 🌡️⚠️ PVE: high disk temperature
@@ -152,7 +152,7 @@ NVMe · 78 °C · threshold 75 °C
 12 → 13 (+1)
 ```
 
-Illustrative English messages; the canonical notification package is Russian. The local automation flow is machine event → `trigger.id` → choose → direct action (`persistent_notification.create`). See the [complete event catalog and limitations](docs/EVENTS.md), including intentional omissions and known coverage gaps.
+Illustrative English messages; the canonical notification package is Russian. The local automation flow is machine event → `trigger.id` → choose → direct action (`persistent_notification.create`). See the [complete event catalog and limitations](docs/EVENTS.md), including delivery limitations and intentional omissions.
 
 ## Backup monitoring
 

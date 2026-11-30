@@ -291,3 +291,69 @@ def test_unsafe_shutdown_growth_requires_existing_numeric_baseline(tmp_path):
     assert unsafe_shutdown_growth_event("nvme", snapshot, {"unsafe_shutdowns": 26}) is None
     assert unsafe_shutdown_growth_event("nvme", snapshot, {"unsafe_shutdowns": 25}) is None
     assert unsafe_shutdown_growth_event("nvme", snapshot, {"unsafe_shutdowns": 24})["delta"] == 1
+
+
+def test_wearout_checkpoint_and_outbox_survive_restart_and_metric_reset(tmp_path, monkeypatch):
+    scan = json.loads((FIX / "nvme_samsung_990_evo.json").read_text())
+    counter = scan["nvme_smart_health_information_log"]
+    def collector():
+        result = _collector(tmp_path)
+        monkeypatch.setattr(result, "_smart_scan", lambda: (("/dev/nvme0", "-d", "nvme"),))
+        monkeypatch.setattr(result, "_smart_read", lambda entry: json.dumps(scan))
+        return result
+    c = collector()
+    c.smart()
+    counter["percentage_used"] = 69
+    c = collector()
+    c.smart()
+    pending = c.disk_state_store.load()["pending_unsafe_shutdown_events"]
+    assert len(pending) == 1
+    assert pending[0]["severity"] == "info"
+    assert pending[0]["previous_value"] == 3
+    counter["percentage_used"] = 92
+    c.smart()
+    pending = c.disk_state_store.load()["pending_unsafe_shutdown_events"]
+    assert pending[-1]["crossed_thresholds"] == [70, 90]
+    assert pending[-1]["severity"] == "critical"
+    assert pending[-1]["delta"] == 23
+    assert len(pending) == 2
+    c.smart()
+    assert c.disk_state_store.load()["pending_unsafe_shutdown_events"] == pending
+    counter["percentage_used"] = 1
+    c.smart()
+    assert c.disk_state_store.load()["pending_unsafe_shutdown_events"] == pending
+    counter["percentage_used"] = 3
+    c.smart()
+    events = c.disk_state_store.load()["pending_unsafe_shutdown_events"]
+    assert len(events) == 3
+    assert len({e["event_id"] for e in events}) == 3
+
+
+def test_wearout_requires_verified_identity_and_same_metric_source():
+    from dataclasses import replace
+    from app.production import _checkpoint
+    from app.production_v1 import wearout_growth_event
+    from app.collectors.smart import parse_smart_json
+    snapshot = parse_smart_json(json.loads((FIX / "nvme_samsung_990_evo.json").read_text()), "/dev/nvme0")
+    previous = _checkpoint(snapshot)
+    new = replace(snapshot, wear_used_percent=4)
+    assert wearout_growth_event("fallback_123", new, previous) is None
+    assert wearout_growth_event("serial_test", new, {}) is None
+    assert wearout_growth_event("serial_test", replace(new, wear_event_source=None), previous) is None
+    assert wearout_growth_event("serial_test", replace(new, wear_used_percent=None), previous) is None
+    assert wearout_growth_event("serial_test", replace(new, wear_used_percent=float("nan")), previous) is None
+    assert wearout_growth_event("serial_test", replace(new, wear_event_source="ata_Percentage_Used"), previous) is None
+    event = wearout_growth_event("serial_test", new, previous, source={"source_type":"guest", "source_guest_id":"700"})
+    assert event["event_type"] == "disk_wearout_increased"
+    assert event["source_guest_id"] == "700"
+
+
+def test_unsafe_shutdown_id_does_not_collide_after_reset():
+    from dataclasses import replace
+    from app.collectors.smart import parse_smart_json
+    from app.production_v1 import unsafe_shutdown_growth_event
+    snapshot = parse_smart_json(json.loads((FIX / "nvme_samsung_990_evo.json").read_text()), "/dev/nvme0")
+    snapshot = replace(snapshot, unsafe_shutdowns=27)
+    a = unsafe_shutdown_growth_event("serial_test", snapshot, {"unsafe_shutdowns": 25})
+    b = unsafe_shutdown_growth_event("serial_test", snapshot, {"unsafe_shutdowns": 1})
+    assert a["event_id"] != b["event_id"]

@@ -18,6 +18,7 @@ def test_admin_notifications_have_one_direct_action_per_machine_event() -> None:
     trigger_section = source.split("      triggers:", 1)[1].split(
         "      conditions:", 1
     )[0]
+    source = source.split("    - id: dh_pve_agent_replace_battery_reminder", 1)[0]
     action_section = source.split("      actions:", 1)[1]
 
     trigger_ids = re.findall(
@@ -27,14 +28,14 @@ def test_admin_notifications_have_one_direct_action_per_machine_event() -> None:
         r"(?m)^                    - ([a-z][a-z0-9_]*)$", action_section
     )
 
-    assert len(trigger_ids) == len(branch_ids) == 49
+    assert len(trigger_ids) == len(branch_ids) == 56
     assert len(trigger_ids) == len(set(trigger_ids))
     assert trigger_ids == branch_ids
-    assert source.count("trigger: event.received") == 49
-    assert source.count("condition: trigger") == 49
-    assert source.count("action: script.write2admins") == 49
-    assert source.count("title:") == 49
-    assert source.count("message:") == 49
+    assert source.count("trigger: event.received") == 56
+    assert source.count("condition: trigger") == 56
+    assert source.count("action: script.write2admins") == 56
+    assert source.count("title:") == 56
+    assert source.count("message:") == 56
     assert "script.write2log" not in source
     assert "persistent_notification.create" not in source
     assert "id: storage_nfs_unavailable" in source

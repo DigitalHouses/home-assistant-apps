@@ -338,3 +338,82 @@ def test_kernel_killed_process_without_cgroup_uses_unambiguous_oom_header(tmp_pa
     assert len(monitor.events) == 1
     assert monitor.events[0]["guest"] == "7000"
     assert monitor.events[0]["level"] == "red"
+
+
+def test_public_oom_pressure_start_clear_and_fifo_retry_after_restart(tmp_path):
+    from app.memory_diagnostics import PENDING_MEMORY_EVENTS_KEY
+    monitor, proc, group = _fixture(tmp_path)
+    t = datetime(2026, 10, 3, tzinfo=timezone.utc)
+    monitor.scan(t, _guest())
+    (group / "memory.events").write_text("oom 1\noom_kill 1\n")
+    (group / "memory.pressure").write_text(_psi(31_000_000, 30_000_000))
+    monitor.scan(t + timedelta(minutes=10), _guest())
+    events = monitor.store.load()[PENDING_MEMORY_EVENTS_KEY]
+    assert [e["event_type"] for e in events] == ["lxc_oom_detected", "memory_pressure_started"]
+    assert events[0]["kill_confirmed"] is True
+    assert events[0]["oom_kill_delta"] == 1
+    assert events[1]["full_percent"] == 5
+    restarted = MemoryDiagnostics(monitor.store, proc_root=proc, cgroup_root=group.parent,
+                                  journal_run=monitor.journal_run)
+    restarted.scan(t + timedelta(minutes=20), _guest())
+    events = restarted.store.load()[PENDING_MEMORY_EVENTS_KEY]
+    assert [e["event_type"] for e in events] == ["lxc_oom_detected", "memory_pressure_started", "memory_pressure_cleared"]
+    assert events[1]["episode_id"] == events[2]["episode_id"]
+    assert len({e["event_id"] for e in events}) == 3
+
+    class Bridge:
+        def __init__(self):
+            self.calls = []
+            self.online = False
+            self.ack = False
+        def publish_memory_diagnostics(self, payload):
+            self.calls.append("retained")
+            return self.online
+        def publish_diagnostic_event(self, payload):
+            self.calls.append(payload["event_id"])
+            return self.ack
+    b = Bridge()
+    assert not restarted.flush_pending(b)
+    assert b.calls == ["retained"]
+    b.online = True
+    assert not restarted.flush_pending(b)
+    assert restarted.store.load()[PENDING_MEMORY_EVENTS_KEY] == events
+    b.ack = True
+    assert restarted.flush_pending(b)
+    assert b.calls[-3:] == [e["event_id"] for e in events]
+    assert restarted.store.load()[PENDING_MEMORY_EVENTS_KEY] == []
+    assert restarted.flush_pending(b)
+    assert restarted.pending_machine_events == []
+
+
+def test_missing_psi_never_emits_false_recovery(tmp_path):
+    monitor, proc, _group = _fixture(tmp_path)
+    t = datetime(2026, 10, 3, tzinfo=timezone.utc)
+    monitor.scan(t, {})
+    pressure = proc / "pressure" / "memory"
+    pressure.write_text(_psi(31_000_000, 30_000_000))
+    monitor.scan(t + timedelta(minutes=10), {})
+    pressure.unlink()
+    monitor.scan(t + timedelta(minutes=20), {})
+    pressure.write_text(_psi(31_000_000, 30_000_000))
+    monitor.scan(t + timedelta(minutes=30), {})
+    assert [e["event_type"] for e in monitor.pending_machine_events] == ["memory_pressure_started"]
+
+
+def test_no_history_backfill_and_host_journal_oom_not_vm_kernel(tmp_path):
+    t = datetime(2026, 10, 3, tzinfo=timezone.utc)
+    def line(cursor, at, msg):
+        return {"__CURSOR": cursor, "__REALTIME_TIMESTAMP": str(int(at.timestamp()*1_000_000)), "MESSAGE": msg}
+    journal = [line("old", t - timedelta(minutes=1), "Out of memory: Killed process 42 (python)")]
+    monitor, _, _ = _fixture(tmp_path, journal=journal)
+    monitor.scan(t, {})
+    assert monitor.pending_machine_events == []
+    journal.append(line("new", t + timedelta(minutes=1), "Out of memory: Killed process 42 (qemu) in /qemu/123"))
+    monitor.scan(t + timedelta(minutes=10), {})
+    assert len(monitor.pending_machine_events) == 1
+    e = monitor.pending_machine_events[0]
+    assert e["event_type"] == "host_oom_detected"
+    assert e["affected_vm_id"] == "123"
+    assert e["scope"] == "host"
+    monitor.scan(t + timedelta(minutes=20), {})
+    assert monitor.pending_machine_events == [e]
