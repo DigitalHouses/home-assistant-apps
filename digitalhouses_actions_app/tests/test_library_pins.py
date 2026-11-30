@@ -31,3 +31,11 @@ class LibraryPins(unittest.TestCase):
         for name, digest in lock["files"].items():
             self.assertEqual(hashlib.sha256(
                 (ROOT / "rootfs/app/dh_lib_runtime" / name).read_bytes()).hexdigest(), digest)
+
+    def test_telemetry_release_snapshot(self):
+        lock = json.loads((ROOT / "dh-lib-telemetry.lock.json").read_text())
+        self.assertEqual(lock["tag"], "dh-lib-telemetry-v1.1.0")
+        self.assertEqual(lock["commit"], "028471ad65bcabf989640212e0ad17b09ff08b73")
+        for name, digest in lock["files"].items():
+            self.assertEqual(hashlib.sha256(
+                (ROOT / "rootfs/app/dh_lib_telemetry" / name).read_bytes()).hexdigest(), digest)

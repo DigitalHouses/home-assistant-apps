@@ -22,6 +22,9 @@ def main() -> int:
         level=getattr(logging, level.upper()),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if raw.get("telemetry_enabled") is not True:
+        logging.error("Telemetry terms have not been accepted; official App activation is disabled")
+        return 1
     import paho.mqtt.client as mqtt
     application = Application(mqtt, version=version, options=BindingStore(SupervisorOptions()),
                               event_log_path=Path("/data/actions_log.sqlite3"))

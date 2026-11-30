@@ -45,7 +45,7 @@ from .scan import scan_once
 from dh_lib_runtime import Operations, AppLifecycle
 from dh_lib_ha import SupervisorAPI
 from .supervisor import SupervisorOptions
-from .telemetry import ContractDataError, TelemetryClient, TelemetryRunner
+from .telemetry import TelemetryClient, TelemetryRunner
 
 LOG = logging.getLogger(__name__)
 _IEEE = re.compile(r"^0x[0-9a-f]{16}$")
@@ -141,16 +141,15 @@ class Application:
         self.config = parse_configuration(options_snapshot)
         self.globals = global_policy(options_snapshot)
         self.auto_scan_interval = options_snapshot.get("auto_scan_interval", 60)
-        # Staged migration: existing lighting controls continue with the new
-        # HAOS telemetry switch unset/false. No identity or network request
-        # is created without explicit opt-in.
+        # The activation gate is at the App entry point. The runtime keeps
+        # telemetry failure independent of equipment control.
         self.telemetry = None
         self.telemetry_runner = None
         if options_snapshot.get("telemetry_enabled") is True:
             try:
-                self.telemetry = TelemetryClient(enabled=True, version=self.version)
+                self.telemetry = TelemetryClient(product=PRODUCT_ID, enabled=True, version=self.version, released=False)
                 self.telemetry_runner = TelemetryRunner(self.telemetry)
-            except (ContractDataError, OSError, ValueError) as exc:
+            except (OSError, ValueError) as exc:
                 # A failed telemetry identity must never interrupt light
                 # control or be silently replaced with a fresh identifier.
                 LOG.error(
@@ -496,7 +495,7 @@ class Application:
             self.readiness.reset()
             self.schedule_engine.recovery.disconnect()
         for topic in (*_FILTERS, SCAN_REQUEST, AUTO_DAY_NIGHT_COMMAND, ROOT + "/command/refresh",
-                      ROOT + "/command/delete_telemetry", "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
+                      "homeassistant/status", *profiles.TOPICS, *readiness.TOPICS):
             self._subscribe(topic)
         self._publish(AVAILABILITY, "online")
         self._publish(*sync_announcement(self.version))
@@ -558,12 +557,6 @@ class Application:
                 except queue.Full:
                     LOG.warning("Day/Night setting rejected: action queue full")
                     self._publish_auto_day_night()
-            return
-        if message.topic == ROOT + "/command/delete_telemetry":
-            if (self.telemetry is not None and not message.retain
-                    and bytes(message.payload) == b"DELETE"):
-                threading.Thread(target=self._delete_telemetry, daemon=True,
-                                 name="dh-actions-telemetry-delete").start()
             return
         if message.topic == ROOT + "/command/refresh":
             if not message.retain and bytes(message.payload) == b"REFRESH":
@@ -1856,19 +1849,6 @@ class Application:
                 LOG.exception("Automatic Actions scan scheduling failed")
                 self._stop.wait(30)
 
-    def _delete_telemetry(self) -> None:
-        if self.telemetry is None:
-            return
-        try:
-            deleted = self.telemetry.delete()
-        except (ContractDataError, OSError, ValueError) as exc:
-            LOG.error("Actions telemetry deletion state error: %s", exc)
-            return
-        if deleted:
-            LOG.info("Actions telemetry installation and history deleted; identity rotated")
-        else:
-            LOG.warning("Actions telemetry deletion failed")
-
     def run(self) -> None:
         host, port = os.environ["MQTT_HOST"], int(os.environ["MQTT_PORT"])
         LOG.info("Starting DigitalHouses Actions App %s: MQTT input, Mode Keeper, verified Z2M and HA control", self.version)
@@ -1890,8 +1870,7 @@ class Application:
         threading.Thread(target=self._auto_scan, daemon=True,
                          name="dh-actions-auto-scan").start()
         if self.telemetry_runner is None:
-            LOG.info('DigitalHouses telemetry disabled (consent not enabled); '
-                     'legacy lighting runtime remains active during migration')
+            LOG.warning('Telemetry unavailable; equipment runtime remains active')
         else:
             self.telemetry_runner.start()
         try:
