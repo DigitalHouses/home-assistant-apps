@@ -314,7 +314,7 @@ Updates are carried out by a separate `digitalhouses_pve_agent-update.service` u
 `digitalhouses_pve_agent-update-recover.service`, required and started
 before the protected agent service, without relaxing its filesystem sandbox. The last backup is retained for recovery. The updater never shuts down or restarts PVE, VMs, containers or NUT. It necessarily restarts **the agent process**, briefly interrupting monitoring and application-owned UPS logic.
 
-A configured UPS must confirm line power and no low-battery, discharge or forced-shutdown state. Unknown UPS state blocks installation. HA confirmation is provided in the administrative dashboard example, not in MQTT itself: protect the installation MQTT topic using broker ACLs and restrict HA dashboard access. Commands with MQTT retain are rejected. A second installation request cannot run concurrently.
+An observed unsafe UPS state (on battery, low battery, discharging or forced shutdown) or a committed shutdown blocks installation. If NUT is unavailable or no UPS is configured, the update runner permits the update with the availability behavior described above; this is not evidence of safe line power. Do not perform an update during a suspected outage. HA confirmation is provided in the administrative dashboard example, not in MQTT itself: protect the installation MQTT topic using broker ACLs and restrict HA dashboard access. Commands with MQTT retain are rejected. A second installation request cannot run concurrently.
 
 This mechanism is intentionally scoped to the Linux agent and does not replace the Home Assistant App update model. See the repository Release Policy for immutable source tags, version identity and exact-source provenance.
 
