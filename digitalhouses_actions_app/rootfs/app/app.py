@@ -9,6 +9,7 @@ from actions.runtime import Application
 from actions.binding_store import BindingStore
 from actions.supervisor import SupervisorOptions
 from actions.diagnostics import make_journal
+from actions.consent import authorize
 
 
 def main() -> int:
@@ -23,7 +24,8 @@ def main() -> int:
         level=getattr(logging, level.upper()),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    if raw.get("telemetry_enabled") is not True:
+    activate, authorized = authorize(raw, SupervisorOptions, Path("/data"))
+    if not activate:
         logging.error("Telemetry terms have not been accepted; official App activation is disabled")
         return 1
     import paho.mqtt.client as mqtt
@@ -31,7 +33,8 @@ def main() -> int:
     journal.start(version)
     try:
         application = Application(mqtt, version=version, options=BindingStore(SupervisorOptions()),
-                                  event_log_path=Path("/data/actions_log.sqlite3"), journal=journal)
+                                  event_log_path=Path("/data/actions_log.sqlite3"), journal=journal,
+                                  telemetry_authorized=authorized)
         application.run()
     except BaseException:
         journal.error("app_failed")

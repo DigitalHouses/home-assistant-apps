@@ -1,6 +1,6 @@
 # DH Actions 0.4.0 — library migration (work in progress)
 
-Baseline: Actions 0.3.18, repository commit 6d58b435. This branch is not a release candidate.
+Baseline: Actions 0.3.18, repository commit 6d58b435. This branch prepares the experimental 0.4.0 release for manual HOME acceptance.
 
 ## Implemented on DEV
 
@@ -13,11 +13,11 @@ Baseline: Actions 0.3.18, repository commit 6d58b435. This branch is not a relea
 
 ## Release blockers
 
-- Confirm Policy 3 acceptance migration before enabling v2 reporting for an upgraded installation. Existing false consent disables startup under the new activation gate; an existing true setting alone is not proof of acceptance of new terms.
+- Policy 3 migration implemented: a legacy installation clears the old native consent once, records the pending transition in the existing action-ledger database, and requires explicit acceptance before activation. No telemetry file changes during migration. Storage/Supervisor errors suspend reporting; a false native option never activates the app.
 - Verify HA timezone authority/cache and obsolete update discovery cleanup in HAOS.
-- Full repository validator was blocked by missing paho dependency in System Globals tests (previous DEV run).
-- Run integration and live HOME acceptance before release. No HOME/CORE changes or real telemetry transmission have been made by this migration.
+- Full repository validator dependencies restored in an isolated temporary DEV directory.
+- Experimental manual release only; actual HOME acceptance and obsolete MQTT discovery cleanup verification remain pending. No HOME/CORE changes or real telemetry transmission have been made. The separate legal gate for broad mandatory public rollout is unchanged.
 
 ## Verification
 
-Actions Python regression suite: 349 passed. Chromium 158: Tree/Workbench and Entity Picker browser scenarios passed, including draft guard, resize, persistence, live updates, mobile and theme changes. Browser installed in a temporary DEV directory with extracted runtime dependencies; no system package installation. No version bump, tag, merge or deployment.
+Actions Python regression suite: 353 passed. Chromium 158: Tree/Workbench and Entity Picker browser scenarios passed, including draft guard, resize, persistence, live updates, mobile and theme changes. Browser installed in a temporary DEV directory with extracted runtime dependencies; no system package installation. Version bumped to 0.4.0; no deployment.

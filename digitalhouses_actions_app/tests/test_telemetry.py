@@ -39,7 +39,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(config["boot"], "manual")
         import app as entry
         for value in (False, None):
-            with patch.dict("os.environ", {"APP_VERSION":"0.4.0"}), patch("pathlib.Path.read_text", return_value=json.dumps({"log_level":"info","telemetry_enabled":value})), patch("app.Application") as runtime:
+            with patch.dict("os.environ", {"APP_VERSION":"0.4.0"}), patch("pathlib.Path.read_text", return_value=json.dumps({"log_level":"info","telemetry_enabled":value})), patch("app.authorize", return_value=(False,False)), patch("app.Application") as runtime:
                 self.assertEqual(entry.main(), 1)
                 runtime.assert_not_called()
 

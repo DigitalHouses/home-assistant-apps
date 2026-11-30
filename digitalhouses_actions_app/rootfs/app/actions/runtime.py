@@ -133,7 +133,7 @@ class Application:
                  registry: HARegistryClient | None = None,
                  last_scan_path: Path = Path("/data/last_scan.json"),
                  version: str | None = None, ha_client: HAClient | None = None,
-                 event_log_path: Path | None = None, journal=None):
+                 event_log_path: Path | None = None, journal=None, telemetry_authorized=None):
         self.version = version if version is not None else os.environ["APP_VERSION"]
         self.options = options or SupervisorOptions()
         self.registry = registry or HARegistryClient(os.environ.get("SUPERVISOR_TOKEN", ""))
@@ -145,7 +145,7 @@ class Application:
         # telemetry failure independent of equipment control.
         self.telemetry = None
         self.telemetry_runner = None
-        if options_snapshot.get("telemetry_enabled") is True:
+        if options_snapshot.get("telemetry_enabled") is True and telemetry_authorized is not False:
             try:
                 self.telemetry = TelemetryClient(product=PRODUCT_ID, enabled=True, version=self.version, released=False)
                 self.telemetry_runner = TelemetryRunner(self.telemetry)
