@@ -188,7 +188,7 @@ function modeControls(onlyKey=null){
 }
 function deviceTitle(d){return d.ha_name&&d.ha_name!==d.name?d.name+" - "+d.ha_name:d.name}
 const lightingFields={brightness:["Яркость","Brightness"],cct:["Цветовая температура","Color temperature"],rgb:["Цвет","Color"]};
-const lightingModes={day_night:["День / Ночь","Day / Night"],adaptive:["По положению солнца","Adaptive"],fixed:["Постоянное значение","Fixed"]};
+const lightingModes={day_night:["День / Ночь","Day / Night"],adaptive:["По положению солнца","Adaptive"],fixed:["Фиксированное","Fixed"]};
 const fieldLabel=f=>pickerText(...lightingFields[f]), modeLabel=m=>pickerText(...lightingModes[m]);
 const fieldModes=f=>f==="cct"?["day_night","adaptive","fixed"]:["day_night","fixed"];
 const lightTarget=id=>model.targets.find(t=>t.entity_id===id);
@@ -258,6 +258,20 @@ function lightingCommands(f,m,area){
 function lightingRootCommands(){
   return Object.keys(lightingFields).map(f=>({id:f,label:fieldLabel(f),children:fieldModes(f).map(m=>({id:m,label:modeLabel(m),run:()=>lightingAdd(f,m)}))}));
 }
+const lightingColumns=[
+  {id:"state",label:()=>pickerText("Статус","State"),width:62,minWidth:48,maxWidth:160,align:"center"},
+  {id:"actual",label:()=>pickerText("Факт","Actual"),width:83,minWidth:55,maxWidth:250,align:"end",format:v=>v},
+  {id:"desired",label:()=>pickerText("Цель","Target"),width:83,minWidth:55,maxWidth:250,align:"end",format:v=>v}
+];
+function lightingCell(f,value){
+  // Cells carry units; library numeric-aware string sort stays within siblings.
+  return value==null?null:lightingValue(f,value);
+}
+function lightingCells(f,id,t){
+  const state=liveStates[id]??t?.state??"unknown",reading=model.light_readings?.[id];
+  return {state,actual:state==="on"?lightingCell(f,reading?.actual?.[f]):null,
+    desired:lightingCell(f,reading?.desired?.[f])};
+}
 function lightingTree(){
   const configured=Object.entries(model.lights||{}).map(([id,row])=>({id,t:lightTarget(id),row:lightingPolicy(row,lightTarget(id))}));
   return Object.keys(lightingFields).map(f=>{
@@ -275,9 +289,9 @@ function lightingTree(){
       const children=[...areas].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([area,group])=>{
         const aid=treeId("lights",f,m,area);
         treeObjects.set(aid,()=>openLightingView(f,m,area));treeActions.set(aid,lightingCommands(f,m,area));
-        return {id:aid,label:group.name,icon:"▸",children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
-          const node=assignmentNode(["lights",f,m,area],{entity_id:id},m==="fixed"?lightingValue(f,row[f].value):"");
-          node.selectable=true;
+        return {id:aid,label:group.name,icon:"⌂",children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
+          const node=assignmentNode(["lights",f,m,area],{entity_id:id});
+          node.selectable=true;node.cells=lightingCells(f,id,t);node.value="";
           treeObjects.set(node.id,()=>openLightingView(f,m,area,id));
           treeActions.set(node.id,[editMenu(node.id),{id:"remove",label:pickerText("Удалить назначение","Remove assignment"),destructive:true,run:()=>{
             beginTreeDraft(node.id,()=>{lightingView={f,m,area,ids:[id],adding:false};changeLightingPolicy(id,f,null);renderLightingEditor()});
@@ -285,7 +299,7 @@ function lightingTree(){
           return node;
         })};
       });
-      return {id:mid,label:modeLabel(m),icon:m==="day_night"?"◐":m==="adaptive"?"☀":"=",children};
+      return {id:mid,label:modeLabel(m),icon:m==="day_night"?"◐":m==="adaptive"?"☀":"=",children,value:String(children.reduce((sum,room)=>sum+room.children.length,0))};
     });
     return {id:fid,label:fieldLabel(f),icon:f==="brightness"?"☀":f==="cct"?"◉":"●",children:modes};
   });
@@ -319,6 +333,10 @@ function renderLightingEditor(){
       const t=lightTarget(id),item=lightingPolicy((lightsDraft||model.lights||{})[id],t)[f];
       const block=el("div",undefined,"params");
       block.append(el("strong",t?.name||id),el("small",id,"muted"));
+      if(!adding){
+        const cells=lightingCells(f,id,t);
+        block.append(el("p",pickerText("Факт (HA): ","Actual (HA): ")+(cells.actual??"—")+" · "+pickerText("Цель политики: ","Policy target: ")+(cells.desired??"—"),"muted"));
+      }
       if(!item){block.append(el("p",pickerText("Назначение будет удалено после сохранения.","Assignment will be removed after Save."),"muted"))}
       else if(item.mode==="fixed"){
         const input=el("input");input.setAttribute("aria-label",fieldLabel(f)+" "+id);
@@ -555,7 +573,15 @@ function updateTree(){
     const expandedIds=[];
     const walk=items=>{for(const item of items)if(item.children?.length){expandedIds.push(item.id);walk(item.children)}};
     walk(nodes);
-    activeTree=DHLibUI.mountTree({target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon,getActions:id=>treeActions.get(id)||[],getRootActions:rootTreeActions});
+    const options={target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon,getActions:id=>treeActions.get(id)||[],getRootActions:rootTreeActions};
+    if(section==="lights"){
+      treeHost.classList.add("lighting-table");
+      const sort=memory.sort&&lightingColumns.some(c=>c.id===memory.sort.id)&&["asc","desc"].includes(memory.sort.direction)?memory.sort:null;
+      activeTree=DHLibUI.mountTreeTable({...options,columns:lightingColumns,
+        hierarchyLabel:()=>pickerText("Объект","Object"),statusLabel:"",
+        columnWidths:{"$hierarchy":230,...memory.columnWidths},sort,scrollLeft:memory.scrollLeft??0,
+        onStateChange:state=>{treeMemory.set("lights",state);if(activeTree&&treeSection==="lights")workbench?.saveState()}});
+    }else activeTree=DHLibUI.mountTree(options);
   }
   treeHeader.firstChild.textContent=header;
   treeHeader.hidden=section==="keys"||section==="lights";

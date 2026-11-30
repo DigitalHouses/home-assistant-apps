@@ -22,6 +22,45 @@ WEB = Path(__file__).with_name("web")
 def revision(rows):
     return sha256(json.dumps(rows,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
+def lighting_readings(settings, targets, engine, profile, factor):
+    """Read-only presentation from existing HA subscription and policy resolver."""
+    result = {}
+    states = engine.states if engine and engine.ready else {}
+    for eid, row in settings.items():
+        target = targets.get(eid, {})
+        observed = states.get(eid, {})
+        actual = {}
+        if target and observed.get("state") == "on":
+            attrs = observed.get("attributes", {})
+            if isinstance(attrs, dict):
+                brightness = attrs.get("brightness")
+                if target.get("brightness") and type(brightness) is int and 0 <= brightness <= 255:
+                    actual["brightness"] = round(brightness * 100 / 255)
+                kelvin = attrs.get("color_temp_kelvin")
+                mode = attrs.get("color_mode")
+                if target.get("cct") and mode == "color_temp" and type(kelvin) is int and kelvin > 0:
+                    actual["cct"] = kelvin
+                rgb = attrs.get("rgb_color")
+                if (target.get("rgb") and mode in ("rgb", "rgbw", "rgbww", "hs", "xy")
+                        and isinstance(rgb, (list, tuple)) and len(rgb) == 3
+                        and all(type(v) is int and 0 <= v <= 255 for v in rgb)):
+                    actual["rgb"] = list(rgb)
+        desired = {}
+        if target:
+            try:
+                lights.validate_target(eid, row, target)
+                # Display each policy's own goal, independently of the other
+                # parameters. This is not a claim of dispatch or confirmation.
+                for field, item in lights.policy(row, target).items():
+                    value = lights.parameters({field: item}, target, profile, factor)
+                    if lights.PARAMETERS[field] in value:
+                        desired[field] = value[lights.PARAMETERS[field]]
+            except CatalogError:
+                pass
+        result[eid] = {"actual": actual, "desired": desired}
+    return result
+
+
 def snapshot(app):
     with app._mutex:
         config = deepcopy(app.config)
@@ -68,6 +107,7 @@ def snapshot(app):
         light_settings={eid:row for eid,row in saved_lights.items()
                         if not is_profile_picker(eid,entries.get(eid))}
         lights_error=getattr(app,"light_settings_error",None)
+        light_readings=lighting_readings(light_settings,targets,engine,global_mode,solar_factor)
     rows = parse_rows(app.options.read())
     indexed = {r["entity_id"]:r for r in rows if not sensor_rules.is_source(r["entity_id"]) and not schedule_rules.is_schedule(r["entity_id"])}
     sensor_rows={r["entity_id"]:r for r in rows if sensor_rules.is_source(r["entity_id"])}
@@ -105,7 +145,7 @@ def snapshot(app):
                         "enabled":row["enabled"],"disabled_actions":row.get("disabled_actions",[]),"actions":[],
                         "bindings":{k:normalize(v) for k,v in row["actions"].items()}})
     zone, fallback = app.ha_timezone.snapshot() if getattr(app,"ha_timezone",None) else (None,True)
-    return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
+    return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"light_readings":light_readings,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
             "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"home_profiles":{k:global_mode[k] for k in ("day","night") if global_mode and k in global_mode},"solar_factor":solar_factor,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
 
 def validate_assignment(assignment, targets):

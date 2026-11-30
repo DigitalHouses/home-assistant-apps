@@ -27,12 +27,47 @@ class ScopeTests(unittest.TestCase):
 
     def test_shared_and_unknown(self):
         for path in (".github/workflows/validate.yml",
-                     "scripts/ci_scope.py", "README.md",
+                     "scripts/ci_scope.py", "docs/standards/RELEASE_POLICY.md",
                      "digitalhouses_new_app/config.yaml",
                      "digitalhouses_electrica_app/config.yaml",
                      "digitalhouses-stats/digitalhouses_stats/product_registry.json"):
             self.assertEqual(select_jobs([path]), ALL_JOBS)
         self.assertEqual(select_jobs([]), ALL_JOBS)
+
+    def test_documentation_only(self):
+        self.assertEqual(select_jobs(["README.md", "docs/README.md",
+                                      "digitalhouses_network_app/README.md",
+                                      "digitalhouses_network_app/images/devices-en.png"]), set())
+
+    def test_documentation_plus_runtime(self):
+        self.assertEqual(select_jobs(["README.md", "digitalhouses_network_app/cmd/dh-network/main.go"]),
+                         {"network-app", "sync-app", "stats-server"})
+
+    def test_unclassified_assets_still_checked(self):
+        self.assertEqual(select_jobs(["digitalhouses_network_app/cmd/dh-network/ui/icon.png"]),
+                         {"network-app", "sync-app", "stats-server"})
+        self.assertEqual(select_jobs(["unknown/README.md"]), ALL_JOBS)
+
+    def test_network_ui_only(self):
+        self.assertEqual(select_jobs([
+            "digitalhouses_network_app/cmd/dh-network/ui/index.html",
+            "digitalhouses_network_app/tests/ui_table.test.cjs",
+        ]), {"network-app"})
+
+    def test_network_ui_and_contract(self):
+        for path in ("rootfs/app/telemetry.py", "rootfs/app/mqtt_events.py",
+                     "config.yaml", "cmd/dh-network/main.go", "Dockerfile"):
+            with self.subTest(path=path):
+                self.assertEqual(select_jobs([
+                    "digitalhouses_network_app/cmd/dh-network/ui/index.html",
+                    "digitalhouses_network_app/" + path,
+                ]), {"network-app", "sync-app", "stats-server"})
+
+    def test_network_ui_plus_other_product(self):
+        self.assertEqual(select_jobs([
+            "digitalhouses_network_app/cmd/dh-network/ui/index.html",
+            "digitalhouses_pve_agent/app/main.py",
+        ]), {"network-app", "pve-agent", "sync-app", "stats-server"})
 
     def test_multiple_products(self):
         self.assertEqual(select_jobs(["digitalhouses_plex_agent/VERSION",

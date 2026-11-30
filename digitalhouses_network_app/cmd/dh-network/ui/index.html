@@ -67,6 +67,9 @@ body.table-resizing,body.table-resizing *{cursor:col-resize!important;user-selec
 .help-section summary{cursor:pointer;font-weight:650}
 .help-section details p{margin:12px 0 0}
 .event-log td{white-space:normal;overflow-wrap:anywhere}
+.event-delivery{display:flex;flex-direction:column;align-items:flex-start;gap:6px;line-height:1.4}
+.event-delivery .tag{display:inline-block;white-space:normal;overflow-wrap:normal;line-height:1.4}
+.event-delivery small{display:block;line-height:1.4}
 .event-log code{overflow-wrap:anywhere}
 .small-copy{border:0;background:transparent;color:#9dcafa;padding:2px 5px;border-radius:4px}
 .event-log details{max-width:560px}
@@ -93,6 +96,14 @@ body.table-resizing,body.table-resizing *{cursor:col-resize!important;user-selec
 .devices-table .discovered-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#aebed1}
 .devices-table .name-edit{flex:0 0 auto;padding:2px 4px;border:0;background:transparent;color:#a9c1d1;opacity:.65}
 .devices-table .name-edit:hover,.devices-table .name-edit:focus-visible{opacity:1;color:#fff}
+.devices-table td.name-cell:has(.name-editor){padding-right:9px;overflow:visible}
+.name-editor{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap}
+.name-editor input{flex:1 1 80px;min-width:0;width:0;max-width:none;padding:5px 6px;font-size:13px;border-color:#3aa99d}
+.name-editor button{flex:0 0 26px;width:26px;height:27px;display:grid;place-items:center;padding:0;font-size:15px}
+.name-editor .name-save{background:#176761;border-color:#3aa99d}
+.name-editor .name-cancel{background:transparent}
+.name-editor .name-error{flex:1 0 100%;white-space:normal;color:#ffb4ac;font-size:11px;line-height:1.4}
+.name-editor .name-error[hidden]{display:none}
 .devices-table .presence-bell{color:#82efc7;display:inline-grid;place-items:center;cursor:help}
 .devices-table td.ip-cell,.devices-table td.mac-cell{padding-right:5px}
 .grid-scroll.device-grid{max-height:calc(100vh - 220px);min-height:150px;overflow:auto}
@@ -208,6 +219,9 @@ const messages={
  "ssdp_services_2":["SSDP-сервисы (", "SSDP services ("],
  "verified_name":[" · Подтвержденное имя: ", " · Verified name: "],
  "add":["Добавить", "Add"],
+ "cancel":["Отмена", "Cancel"],
+ "name_edit_hint":["Пользовательское имя (пустое — сетевое имя)", "Custom name (empty uses detected name)"],
+ "name_edit_missing":["Устройство больше не найдено. Изменение не сохранено.", "Device no longer exists. Change was not saved."],
  "edit_custom_name":["Изменить пользовательское имя", "Edit custom name"],
  "custom_name_for":["Пользовательское имя для ", "Custom name for "],
  "custom_name_search":["Поиск по имени, MAC, IP…", "Search by name, MAC or IP…"],
@@ -464,6 +478,7 @@ function applyLanguage(){
  });
 }
 function changeLanguage(next){
+ if(nameEdit){document.getElementById('language').value=language;return;}
  if(next!=='ru'&&next!=='en')return;
  const settings=body.querySelector('#global-settings');
  const draft=settings&&Object.fromEntries(Array.from(settings.elements)
@@ -486,7 +501,7 @@ const devicesTools=document.getElementById('devices-tools'),devicesCount=documen
 let appStatus;
 let page='devices',devices=[],origins=[],mdnsServices=[],ssdpServices=[],wsdEndpoints=[],filter='',deviceBirths={};
 let presenceSubscriptions=[],presenceSelection=null,globalSettings=null;
-let sortKey='ip',sortDirection='asc',deviceFilter='all';
+let sortKey='ip',sortDirection='asc',deviceFilter='all',nameEdit=null;
 function deviceColumns(){return [['name',tr('name')],['ip','IP'],['mac','MAC'],['presence',tr('presence')],['sources',tr('discovered_via')],['last_seen',tr('last_online')]]}
 const widthDefaults={index:42,name:230,ip:165,mac:205,presence:110,sources:272,last_seen:157};
 const widthMinimums={name:110,ip:92,mac:120,presence:105,sources:115,last_seen:125};
@@ -677,6 +692,13 @@ function visibleDeviceName(d){
  return recognizableName(d.display_name,d.mac) || recognizableName(d.hostname,d.mac);
 }
 function effectiveDeviceName(d){return String(d.note||'').trim()||visibleDeviceName(d)}
+function nameEditor(d){
+ const disabled=nameEdit.saving?' disabled':'';
+ return '<div class="name-editor" data-edit-id="'+esc(d.id)+'"><input type="text" class="name-input" aria-label="'+esc(tr('name_edit_hint'))+'" placeholder="'+esc(tr('edit_custom_name'))+'" value="'+esc(nameEdit.draft)+'" autocomplete="off"'+disabled+'>'+
+ '<button type="button" class="name-save" title="'+esc(tr('save'))+'" aria-label="'+esc(tr('save'))+'"'+disabled+'>✓</button>'+
+ '<button type="button" class="name-cancel" title="'+esc(tr('cancel'))+'" aria-label="'+esc(tr('cancel'))+'"'+disabled+'>×</button>'+
+ '<small class="name-error" role="alert"'+(nameEdit.error?'':' hidden')+'>'+esc(nameEdit.error||'')+'</small></div>';
+}
 function noteAction(d){
  const tooltip=tr('edit_custom_name');
  return '<button type="button" class="name-edit" data-id="'+esc(d.id)+'" title="'+esc(tooltip)+'" aria-label="'+esc(tooltip)+'">✎</button>';
@@ -741,7 +763,7 @@ function renderDeviceFilters(){
  const now=Date.now();
  const items=[['all',tr('filter_all')],['online',statusTitle('online')],['not_observed',statusTitle('not_observed')],['unknown',statusTitle('unknown')],['new',tr('filter_new')],['tracked',tr('filter_tracked')],['unnamed',tr('filter_unnamed')]];
  el.innerHTML=items.map(([key,label])=>'<button type="button" data-filter="'+key+'" class="'+(deviceFilter===key?'active':'')+'" aria-pressed="'+(deviceFilter===key)+'"'+(key==='new'?' title="'+esc(tr('first_discovered_in_the_last'))+'"':key==='not_observed'?' title="'+esc(tr('offline_evidence'))+'"':'')+'>'+esc(label)+' · '+devices.filter(d=>deviceMatchesFilter(d,key,now)).length+'</button>').join('');
- el.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{deviceFilter=b.dataset.filter;renderTable()}));
+ el.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{if(nameEdit)return;deviceFilter=b.dataset.filter;renderTable()}));
 }
 function sortedDeviceRows(){
  const q=filter.toLowerCase();
@@ -749,6 +771,7 @@ function sortedDeviceRows(){
 }
 function visibleDeviceIDs(){return sortedDeviceRows().map(d=>d.id)}
 function changeSort(column){
+ if(nameEdit)return;
  if(!deviceColumns().some(([id])=>id===column))return;
  if(sortKey===column)sortDirection=sortDirection==='asc'?'desc':'asc';
  else{sortKey=column;sortDirection='asc'}
@@ -765,7 +788,7 @@ function sortedHeaders(){
 }
 function renderDevices(){
  filterArea.innerHTML='<input id="search" type="search" placeholder="'+tr('custom_name_search')+'" value="'+esc(filter)+'">';
- filterArea.querySelector('input').addEventListener('input',e=>{filter=e.target.value;renderTable()});
+ filterArea.querySelector('input').addEventListener('input',e=>{if(nameEdit){e.target.value=filter;return;}filter=e.target.value;renderTable()});
  renderTable();
 }
 function isNewDevice(d, now=Date.now()){
@@ -895,12 +918,14 @@ function connectPresenceMenus(){
  }));
 }
 function renderTable(){
+ // Keep the existing editor DOM, focus and draft during refreshes and while saving.
+ if(nameEdit&&body.querySelector('.name-editor'))return;
  const previousGrid=body.querySelector('.device-grid');
  const scrollTop=previousGrid?.scrollTop||0,scrollLeft=previousGrid?.scrollLeft||0;
  const found=sortedDeviceRows();
  renderDeviceFilters();
  devicesCount.textContent=tr('devices_3')+found.length+')';
- if(!devices.length){body.innerHTML='<p>'+tr('no_devices_yet_check_sources')+'<code>device_tracker</code>'+tr('entities')+'</p>';return}
+ if(!devices.length){lockNameEditControls();body.innerHTML='<p>'+tr('no_devices_yet_check_sources')+'<code>device_tracker</code>'+tr('entities')+'</p>';return}
  body.innerHTML='<div class="grid-scroll device-grid"><table class="devices-table" style="width:'+columnTotalWidth()+'px">'+columnGroup()+'<thead><tr>'+sortedHeaders()+'</tr></thead><tbody>'+
  found.map((d,index)=>{
   const discovered=visibleDeviceName(d),custom=String(d.note||'').trim(),name=effectiveDeviceName(d);
@@ -908,7 +933,7 @@ function renderTable(){
   const time=d.last_seen?noteTime(d.last_seen):'';
   const from=sourcesForSort(d.id);
   return '<tr><td class="num-cell">'+(index+1)+'</td>'+
-   '<td class="name-cell"><div class="name-content"><strong class="name-value'+(custom?' custom-name':'')+'" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+noteAction(d)+'</div>'+(custom&&discovered&&custom!==discovered?'<small class="discovered-name" title="'+esc(discovered)+'">'+esc(discovered)+'</small>':'')+copyAction(name,tr('name_2'))+'</td>'+
+   '<td class="name-cell">'+(nameEdit?.id===d.id?nameEditor(d):'<div class="name-content"><strong class="name-value'+(custom?' custom-name':'')+'" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+noteAction(d)+'</div>'+(custom&&discovered&&custom!==discovered?'<small class="discovered-name" title="'+esc(discovered)+'">'+esc(discovered)+'</small>':'')+copyAction(name,tr('name_2')))+'</td>'+
    '<td class="ip-cell"><div class="address-content"><span class="address-value" title="'+esc(address)+'">'+esc(d.ipv4||d.ipv6||'—')+(d.ipv4&&d.ipv6?'<small> / '+esc(d.ipv6)+'</small>':'')+'</span>'+presenceCellAction('ip',d.ipv4)+'</div></td>'+
    '<td class="mac-cell"><div class="address-content"><span class="address-value" title="'+esc(d.mac||'')+'">'+esc(d.mac||'—')+'</span>'+presenceCellAction('mac',d.mac)+'</div></td>'+
    '<td><span class="tag '+esc(d.presence)+'" tabindex="0" title="'+esc(onlineTooltip(d))+'" aria-label="'+esc(statusTitle(d.presence)+'. '+onlineTooltip(d))+'">'+esc(statusTitle(d.presence))+'</span>'+copyAction(d.presence,tr('presence_2'))+'</td>'+
@@ -918,20 +943,71 @@ function renderTable(){
  const grid=body.querySelector('.device-grid');if(grid){grid.scrollTop=scrollTop;grid.scrollLeft=scrollLeft;}
  body.querySelectorAll('button[data-sort]').forEach(b=>b.addEventListener('click',()=>changeSort(b.dataset.sort)));
  body.querySelectorAll('button[data-id]').forEach(b=>b.addEventListener('click',()=>edit(b.dataset.id)));
+ connectNameEditor();
+ lockNameEditControls();
  enableColumnResize();
  enableCellCopy();
  connectPresenceMenus();
 }
-async function edit(id){
- const d=devices.find(x=>x.id===id);if(!d)return;
- const note=prompt(tr('custom_name_for')+(visibleDeviceName(d)||d.ipv4||d.mac||d.id),d.note||'');
- if(note===null)return;
+function edit(id){
+ if(nameEdit)return;
+ const d=sortedDeviceRows().find(x=>x.id===id);if(!d)return;
+ closePresenceMenu();
+ nameEdit={id,draft:String(d.note||''),saving:false,error:''};
+ renderTable();
+ const input=body.querySelector('.name-input');
+ if(input){input.focus();input.select()}
+}
+function lockNameEditControls(){
+ const locked=!!nameEdit;
+ document.querySelectorAll?.('nav button, #language, #search, #device-filters button').forEach(b=>b.disabled=locked);
+ body.querySelectorAll('button[data-sort], button[data-id], button[data-presence-kind]').forEach(b=>b.disabled=locked);
+}
+function connectNameEditor(){
+ const editor=body.querySelector('.name-editor');if(!editor||!nameEdit)return;
+ const field=editor.querySelector('.name-input');
+ field.addEventListener('input',()=>{if(nameEdit)nameEdit.draft=field.value});
+ field.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  if(e.key==='Enter'){e.preventDefault();e.stopPropagation();saveNameEdit()}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelNameEdit()}
+ });
+ editor.querySelector('.name-save').addEventListener('click',()=>saveNameEdit());
+ editor.querySelector('.name-cancel').addEventListener('click',()=>cancelNameEdit());
+}
+function finishNameEdit(){
+ const id=nameEdit?.id;
+ nameEdit=null;
+ if(page!=='devices')return;
+ renderTable();
+ const button=Array.from(body.querySelectorAll('button[data-id]')).find(b=>b.dataset.id===id);
+ button?.focus();
+}
+function cancelNameEdit(){
+ if(nameEdit&&!nameEdit.saving)finishNameEdit();
+}
+function syncNameEditor(){
+ const editor=body.querySelector('.name-editor');if(!editor||!nameEdit)return;
+ editor.querySelectorAll('input,button').forEach(el=>el.disabled=nameEdit.saving);
+ const error=editor.querySelector('.name-error');
+ error.hidden=!nameEdit.error;error.textContent=nameEdit.error;
+ if(!nameEdit.saving)editor.querySelector('.name-input').focus();
+}
+async function saveNameEdit(){
+ const session=nameEdit;
+ if(!session||session.saving)return;
+ session.saving=true;session.error='';syncNameEditor();
+ const note=session.draft.trim();
  try{
-  const r=await request('devices/'+encodeURIComponent(id)+'/note',{method:'PUT',headers:{'Content-Type':'application/json','X-DH-UI':'1'},body:JSON.stringify({note})});
+  if(!devices.some(d=>d.id===session.id))throw Error(tr('name_edit_missing'));
+  const r=await request('devices/'+encodeURIComponent(session.id)+'/note',{method:'PUT',headers:{'Content-Type':'application/json','X-DH-UI':'1'},body:JSON.stringify({note})});
   await checkResponse(r);
-  devices=await read('devices');
-  deviceBirths=await read('device-births');renderTable();
- }catch(e){alert(tr('could_not_save_2')+e.message)}
+  // Update only the existing UUID after confirmed save. The next inventory refresh reconciles the snapshot.
+  const d=devices.find(x=>x.id===session.id);if(d)d.note=note;
+  if(nameEdit===session)finishNameEdit();
+ }catch(e){
+  if(nameEdit===session){session.saving=false;session.error=tr('could_not_save_2')+e.message;syncNameEditor()}
+ }
 }
 function sourceDescription(s){
  if(!s.details_json)return '';
@@ -1029,7 +1105,7 @@ function showEventLog(){
    const code=eventTemplate(item);
    return '<tr><td>'+esc(noteTime(item.occurred_at))+'</td><td><strong>'+esc(eventTitle(item.event_type))+'</strong><small style="display:block">'+esc(friendly)+'</small>'+
     '<code>'+esc(item.event_type)+'</code><button class="small-copy" data-copy="'+esc(item.event_type)+'" type="button" title="'+tr('copy_event_type')+'" aria-label="'+tr('copy_event_type')+'">⧉</button></td>'+
-    '<td><span class="tag '+(item.status==='broker_acked'?'ok':'unknown')+'">'+esc(statuses[item.status]||item.status)+'</span><small style="display:block">'+tr('attempts')+esc(item.attempts)+'</small></td>'+
+    '<td><div class="event-delivery"><span class="tag '+(item.status==='broker_acked'?'ok':'unknown')+'">'+esc(statuses[item.status]||item.status)+'</span><small>'+tr('attempts')+esc(item.attempts)+'</small></div></td>'+
     '<td><details><summary>'+tr('details')+'</summary><small>event_id: '+esc(item.event_id)+'</small><p><button type="button" class="small-copy" data-copy="'+esc(code)+'" data-copy-label="'+tr('ha_trigger')+'" title="'+tr('copy_ha_trigger')+'">'+tr('copy_ha_trigger')+'</button> <button type="button" class="small-copy" data-copy="'+esc(JSON.stringify(d,null,2))+'" data-copy-label="'+tr('event_json')+'" title="'+tr('copy_event_json')+'">'+tr('copy_json')+'</button></p><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details></td></tr>';
   }).join('')+'</tbody></table></div>':'<p>'+tr('no_matching_events_yet')+'</p>');
  body.querySelector('#log-search').addEventListener('input',e=>{
@@ -1044,6 +1120,7 @@ function showEventLog(){
  enableCellCopy();
 }
 async function load(){
+ if(nameEdit)return;
  try{
   document.querySelector?.('main')?.setAttribute('data-page',page);
   settingsOverview.hidden=page!=='settings';
@@ -1051,7 +1128,9 @@ async function load(){
   document.getElementById('app-version').textContent=status.version?'v'+status.version:tr('version_unavailable');
   // One inventory snapshot per refresh; full diagnostics are export-only.
   const view=await read('ui-inventory');
-  deviceBirths=await read('device-births');
+  const births=await read('device-births');
+  if(nameEdit)return;
+  deviceBirths=births;
   devices=view.devices||[];
   origins=view.device_sources||[];
   mdnsServices=view.mdns_services||[];
@@ -1095,7 +1174,7 @@ async function load(){
    body.innerHTML='<h2>'+tr('sources')+'</h2><div class="grid-scroll"><table><thead><tr><th>'+tr('source')+'</th><th>'+tr('status')+'</th><th>'+tr('last_successful_poll')+'</th><th>'+tr('details')+'</th></tr></thead><tbody>'+
    sources.map(s=>'<tr><td>'+esc(sourceTitle(s.name))+'</td><td><span class="tag '+esc(s.status)+'">'+esc(statusTitle(s.status))+'</span></td><td>'+esc(noteTime(s.last_success))+'</td><td>'+sourceDescription(s)+'</td></tr>').join('')+'</tbody></table></div>';return;
   }
- }catch(e){health.textContent=tr('api_unavailable');body.textContent=tr('api_error')+e.message}
+ }catch(e){health.textContent=tr('api_unavailable');if(!nameEdit)body.textContent=tr('api_error')+e.message}
 }
 async function diagnosticWithBrowserView(){
  const selectedTab=page,selectedFilter=filter;
@@ -1184,7 +1263,7 @@ document.getElementById('export-copy').addEventListener('click',copyDiagnosticPr
 document.getElementById('reset').addEventListener('click',resetInventoryFromUI);
 let presenceRefreshBusy=false;
 async function refreshPresenceProgress(){
- if(page!=='devices'||presenceRefreshBusy||
+ if(page!=='devices'||nameEdit||presenceRefreshBusy||
     !presenceSubscriptions.some(w=>w.state==='working'||w.state==='confirming'))return;
  presenceRefreshBusy=true;
  try{
@@ -1205,6 +1284,7 @@ setInterval(refreshPresenceProgress,4000);
 document.addEventListener('click',handlePresenceOutsideClick);
 document.addEventListener('keydown',handlePresenceKeydown);
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{
+ if(nameEdit)return;
  document.querySelectorAll('nav button').forEach(a=>a.classList.remove('active'));
  b.classList.add('active');page=b.dataset.page;filter='';closePresenceMenu();load();
 }));

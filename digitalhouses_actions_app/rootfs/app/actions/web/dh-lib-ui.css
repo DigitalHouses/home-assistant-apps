@@ -299,7 +299,7 @@
 .dh-lib-ui-tree{--dh-tree-row-height:22px;--dh-tree-toggle-width:22px;--dh-tree-guide-idle:color-mix(in srgb,var(--dh-lib-ui-muted) 28%,transparent);--dh-tree-guide-active:color-mix(in srgb,var(--dh-lib-ui-muted) 72%,transparent);font-size:13px;line-height:1.3}
 .dh-lib-ui-tree-row{height:var(--dh-tree-row-height);min-height:var(--dh-tree-row-height);gap:3px;padding:0 4px 0 0;padding-inline-start:min(var(--dh-tree-indent,0px),32%);border-radius:0}
 .dh-lib-ui-tree-grid-hierarchy{gap:3px;padding:0 4px 0 0;padding-inline-start:min(var(--dh-tree-indent,0px),32%)}
-.dh-lib-ui-tree-row:not(.dh-lib-ui-tree-grid-row)::before,.dh-lib-ui-tree-grid-row .dh-lib-ui-tree-grid-hierarchy::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--dh-tree-toggle-width)/2);width:var(--dh-tree-indent,0px);max-width:32%;pointer-events:none;background-image:linear-gradient(var(--dh-tree-guide-active),var(--dh-tree-guide-active)),repeating-linear-gradient(to right,var(--dh-tree-guide-idle) 0 1px,transparent 1px 8px);background-size:1px 100%,100% 100%;background-position:var(--dh-tree-active-guide,-1px) 0,0 0;background-repeat:no-repeat;opacity:1}
+.dh-lib-ui-tree-row:not(.dh-lib-ui-tree-grid-row)::before,.dh-lib-ui-tree-grid-row .dh-lib-ui-tree-grid-hierarchy::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--dh-tree-toggle-width)/2);width:var(--dh-tree-indent,0px);max-width:32%;pointer-events:none;background-image:linear-gradient(var(--dh-tree-guide-active),var(--dh-tree-guide-active)),var(--dh-tree-guides,linear-gradient(transparent,transparent));background-size:1px 100%,100% 100%;background-position:var(--dh-tree-active-guide,-1px) 0,0 0;background-repeat:no-repeat;opacity:1}
 .dh-lib-ui-tree-toggle{flex:0 0 var(--dh-tree-toggle-width);min-height:var(--dh-tree-row-height);height:var(--dh-tree-row-height);padding:0;border:0}
 .dh-lib-ui-tree-toggle::before{content:"";width:10px;height:10px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 5.5 8 10 12.5 5.5' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-90deg)}
 .dh-lib-ui-tree-toggle.dh-lib-ui-tree-expanded::before{transform:rotate(0)}
@@ -322,3 +322,20 @@
 .dh-lib-ui-explorer-tools .dh-lib-ui-toolbar{gap:1px;flex-wrap:nowrap}
 .dh-lib-ui-explorer-tools .dh-lib-ui-button{width:22px;height:22px;min-height:22px;padding:3px;border:0;border-radius:4px;background:transparent;justify-content:center}
 .dh-lib-ui-explorer-tools .dh-lib-ui-button:hover:not(:disabled){background:var(--dh-lib-ui-selected)}
+
+/* Shared compact table presentation: hierarchy remains the native Tree engine. */
+.dh-lib-ui-tree-grid{--dh-grid-divider:color-mix(in srgb,var(--dh-lib-ui-border) 45%,transparent);--dh-grid-cell-padding:8px}
+.dh-lib-ui-tree-grid-header,.dh-lib-ui-tree-grid-row{box-sizing:border-box}
+.dh-lib-ui-tree-grid-header{min-height:26px;font-weight:500}
+.dh-lib-ui-tree-grid-row{border-bottom:0}
+.dh-lib-ui-tree-grid-column,.dh-lib-ui-tree-grid-cell,.dh-lib-ui-tree-grid-hierarchy{border-inline-end:1px solid var(--dh-grid-divider)}
+.dh-lib-ui-tree-grid-title,.dh-lib-ui-tree-grid-sort,.dh-lib-ui-tree-grid-cell{padding-inline:var(--dh-grid-cell-padding)}
+.dh-lib-ui-tree-grid-sort{padding-block:0;align-self:stretch;min-height:25px}
+.dh-lib-ui-tree-grid-sort:not(:disabled):hover{background:var(--dh-lib-ui-selected)}
+.dh-lib-ui-tree-grid-sort:disabled{opacity:1}
+.dh-lib-ui-tree-grid-title{padding-block:0}
+.dh-lib-ui-tree-grid-status-title{justify-content:flex-end;overflow:hidden;border:0}
+.dh-lib-ui-tree-grid-cell{padding-block:0}
+.dh-lib-ui-tree-grid-tail{padding-block:0;min-width:0}
+.dh-lib-ui-tree-grid-tail .dh-lib-ui-tree-value{flex:0 1 auto;min-width:0}
+@media(max-width:520px){.dh-lib-ui-tree-grid-header{min-height:36px}.dh-lib-ui-tree-grid-sort{min-height:35px}}
