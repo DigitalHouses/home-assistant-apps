@@ -218,6 +218,15 @@ def build_full_discovery_payload(
         ),
         _sensor(
             uid=uid, state_topic=topics.state, app_topic=topics.availability,
+            key="cpu_package_power", name="CPU Package Power", entity_id="sensor.dh_pve_agent_cpu_package_power",
+            expression=_path("cpu", "package_power_w") + " | default(none)",
+            subsystem="cpu", section="cpu", subject="cpu", metric="power",
+            object_id="cpu", display_name="CPU", sort_key="115",
+            unit="W", device_class="power", state_class="measurement", icon="mdi:flash",
+            object_availability="(" + _path("cpu", "package_power_w") + " | default(none)) is number",
+        ),
+        _sensor(
+            uid=uid, state_topic=topics.state, app_topic=topics.availability,
             key="cpu_frequency", name="CPU frequency", entity_id="sensor.dh_pve_agent_cpu_frequency",
             expression=_path("cpu", "frequency", "average_mhz") + " | default(none)",
             subsystem="cpu", section="cpu", subject="cpu", metric="frequency",

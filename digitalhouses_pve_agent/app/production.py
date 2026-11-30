@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .app import CollectorSample
 from .collectors.cooling import collect_fans
+from .collectors.cpu_power import CpuPackagePower
 from .collectors.cpu import (
     CpuTimes,
     cpu_breakdown_percent,
@@ -124,6 +125,7 @@ class ProductionCollectors:
         self.now_epoch = now_epoch
         self._cpu_previous: CpuTimes | None = None
         self._throttle_previous = None
+        self._cpu_power = CpuPackagePower(sys_root)
 
     def host(self) -> CollectorSample:
         dmi_dir = self.sys_root / "class" / "dmi" / "id"
@@ -190,6 +192,7 @@ class ProductionCollectors:
         self._cpu_previous = current_times
         temperature = read_cpu_temperature(self.sys_root)
         frequency = read_cpu_frequency(self.sys_root)
+        package_power = self._cpu_power.sample()
         throttles = read_throttle_counters(self.sys_root)
         throttling = thermal_throttling_active(self._throttle_previous, throttles)
         self._throttle_previous = throttles
@@ -197,6 +200,7 @@ class ProductionCollectors:
             "usage_percent": usage,
             "breakdown": breakdown,
             "temperature_c": temperature,
+            "package_power_w": package_power,
             "frequency": asdict(frequency),
             "throttling_active": throttling,
             "throttling": asdict(throttles),
@@ -206,6 +210,8 @@ class ProductionCollectors:
             metrics["usage_percent"] = _metric(usage, "cpu_percent")
         if temperature is not None:
             metrics["temperature_c"] = _metric(temperature, "temperature_c")
+        if package_power is not None:
+            metrics["package_power_w"] = _metric(package_power, "power_w")
         if frequency.average_mhz is not None:
             metrics["frequency_mhz"] = _metric(frequency.average_mhz, "frequency_mhz")
         return CollectorSample(data=data, metrics=metrics)

@@ -212,6 +212,7 @@ class PvePresentationRouter:
         shares_valid = state.available and all(value is not None for value in shares.values())
         temperature = _number(raw.get("temperature_c"))
         frequency_mhz = _number(frequency.get("average_mhz"))
+        power = _number(raw.get("package_power_w")) if state.available else None
         throttling = raw.get("throttling_active") is True
         choice = self._cpu_selector.observe(
             now=now,
@@ -227,6 +228,7 @@ class PvePresentationRouter:
                 "usage_percent": usage,
                 "temperature_c": temperature,
                 "frequency_mhz": frequency_mhz,
+                "package_power_w": power,
                 **{f"breakdown_{name}": value if shares_valid else None for name, value in shares.items()},
             },
             discrete={
@@ -234,6 +236,7 @@ class PvePresentationRouter:
                 "error": state.error,
                 "throttling_active": throttling,
                 "breakdown_valid": shares_valid,
+                "package_power_available": power is not None,
             },
             requested_profile=choice.profile,
             force=force,
@@ -245,6 +248,7 @@ class PvePresentationRouter:
         data: dict[str, object] = {
             "usage_percent": values.get("usage_percent"),
             "temperature_c": values.get("temperature_c"),
+            "package_power_w": values.get("package_power_w") if power is not None else None,
             "throttling_active": values.get("throttling_active", throttling),
             "breakdown": {name: values.get(f"breakdown_{name}") if shares_valid else None
                           for name in CPU_BREAKDOWN_FIELDS},

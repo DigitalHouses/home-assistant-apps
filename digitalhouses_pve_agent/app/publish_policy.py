@@ -35,6 +35,7 @@ class PublishPolicy:
         "fan_percent": 1.0,
         "gpu_percent": 5.0,
         "frequency_mhz": 100.0,
+        "power_w": 0.5,
         # Legacy/general UPS policies kept for compatibility with existing callers/tests.
         "ups_percent": 1.0,
         "ups_voltage": 1.0,

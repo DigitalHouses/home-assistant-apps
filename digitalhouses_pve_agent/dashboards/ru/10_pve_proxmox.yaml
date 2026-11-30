@@ -2502,6 +2502,40 @@ sections:
             above: -1
         grid_options:
           columns: 12
+      - type: custom:mini-graph-card
+        name: Температура и мощность CPU · 24 часа
+        icon: mdi:flash
+        entities:
+          - entity: sensor.dh_pve_agent_cpu_temperature
+            name: Температура (°C)
+            color: '#e53935'
+          - entity: sensor.dh_pve_agent_cpu_package_power
+            name: Мощность (Вт)
+            color: '#1e88e5'
+            y_axis: secondary
+        hours_to_show: 24
+        points_per_hour: 12
+        line_width: 2
+        height: 120
+        decimals: 1
+        lower_bound_secondary: 0
+        show:
+          name: true
+          icon: true
+          state: true
+          graph: line
+          fill: false
+          points: false
+          labels: true
+          labels_secondary: true
+          legend: true
+          extrema: false
+        visibility:
+          - condition: numeric_state
+            entity: sensor.dh_pve_agent_cpu_package_power
+            above: -1
+        grid_options:
+          columns: 12
       - type: heading
         heading: Частота CPU · 24 часа
         heading_style: subtitle

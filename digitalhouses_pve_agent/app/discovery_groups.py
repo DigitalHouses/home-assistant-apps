@@ -48,6 +48,7 @@ def _component_groups(inventory: Mapping[str, object]) -> dict[str, str]:
         "cpu_usage": "cpu",
         **{f"cpu_{name}": "cpu" for name in CPU_BREAKDOWN_FIELDS},
         "cpu_temperature": "cpu",
+        "cpu_package_power": "cpu",
         "cpu_frequency": "cpu",
         "cpu_throttling": "cpu",
         "memory_usage": "memory",

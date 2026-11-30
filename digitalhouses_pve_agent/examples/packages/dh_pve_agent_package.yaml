@@ -28,6 +28,7 @@ dh_pve_agent_package:
         - sensor.dh_pve_agent_cpu_irq
         - sensor.dh_pve_agent_cpu_idle
         - sensor.dh_pve_agent_cpu_temperature
+        - sensor.dh_pve_agent_cpu_package_power
         - sensor.dh_pve_agent_cpu_frequency
         - sensor.dh_pve_agent_memory_usage
         - sensor.dh_pve_agent_swap_usage

@@ -71,6 +71,18 @@ class DhSyncCanonicalPveResourcesTests(unittest.TestCase):
                     self.assertIn("number.dh_pve_agent_backup_history_limit", backup_fragment)
                     self.assertIn("<details", backup_fragment)
                     body = body[:start] + body[end:]
+                    # Remove the additive CPU package-power chart, without
+                    # weakening the existing baseline for the remaining view.
+                    title = body.index("        name: Температура и мощность CPU · 24 часа\n")
+                    start = body.rindex("      - type: custom:mini-graph-card\n", 0, title)
+                    end = body.index("      - type: heading\n        heading: Частота CPU · 24 часа\n", title)
+                    fragment = body[start:end]
+                    self.assertEqual(fragment.count("type: custom:mini-graph-card"), 1)
+                    self.assertIn("- entity: sensor.dh_pve_agent_cpu_temperature\n", fragment)
+                    self.assertIn("- entity: sensor.dh_pve_agent_cpu_package_power\n", fragment)
+                    self.assertIn("y_axis: secondary", fragment)
+                    self.assertEqual(fragment.count("condition: numeric_state"), 1)
+                    body = body[:start] + body[end:]
                     # Remove only the two explicitly approved additive CPU charts.
                     title = body.index("        title: Структура CPU · 24 часа\n")
                     start = body.rindex("      - type: statistics-graph\n", 0, title)
