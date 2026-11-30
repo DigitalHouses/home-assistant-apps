@@ -1,0 +1,143 @@
+# Events and notifications
+
+[Back to overview](../README.md)
+
+The canonical package handles 50 event types: 17 PVE diagnostic, 32 UPS diagnostic and one backup failure. A separate hourly reminder covers active Replace Battery. This is a static coverage count, not a guarantee of delivery when HA is offline.
+
+| PVE diagnostic | Event types |
+| --- | --- |
+| CPU temperature | `cpu_temperature_high`, `cpu_temperature_normal` |
+| CPU throttling | `cpu_throttling_started`, `cpu_throttling_cleared` |
+| Storage usage | `storage_usage_high`, `storage_usage_normal` |
+| NFS | `storage_nfs_unavailable`, `storage_nfs_restored` |
+| Disk temperature | `disk_temperature_high`, `disk_temperature_normal` |
+| GPU temperature | `gpu_temperature_high`, `gpu_temperature_normal` |
+| Fan control restore | `fan_control_restore_failed`, `fan_control_restored` |
+| SMART | `disk_smart_failed`, `disk_smart_restored` |
+| Unsafe shutdown counter | `disk_unsafe_shutdowns_increased` |
+
+| UPS diagnostic | Event types |
+| --- | --- |
+| NUT | `nut_unavailable`, `nut_restored` |
+| Power state | `power_state_unknown`, `power_state_restored` |
+| Line power | `line_power_lost`, `line_power_restored` |
+| Low battery | `low_battery_started`, `low_battery_cleared` |
+| High battery | `high_battery_started`, `high_battery_cleared` |
+| Replace battery | `replace_battery_started`, `replace_battery_cleared` |
+| Bypass | `bypass_started`, `bypass_ended` |
+| Calibration | `calibration_started`, `calibration_ended` |
+| Output | `output_off`, `output_restored` |
+| Overload | `overload_started`, `overload_cleared` |
+| AVR trim | `trim_started`, `trim_ended` |
+| AVR boost | `boost_started`, `boost_ended` |
+| FSD | `forced_shutdown_started`, `forced_shutdown_cleared` |
+| Alarm | `alarm_started`, `alarm_cleared` |
+| Discharge milestones | `battery_discharge_level_crossed` |
+| Charge completion | `battery_fully_charged` |
+| Shutdown commitment | `shutdown_committed` |
+| Policy change | `config_changed` |
+
+Backup Event entity: `event.dh_pve_agent_backup`. It exposes `backup_job_completed` (available to custom automations) and `backup_job_failed` (standard notification).
+
+## Scope and limitations
+
+Agent CPU overload has a binary problem sensor and history, but its generated event types are not registered in the current Discovery/package. OOM and memory pressure are incident history, not standard notification events. Disk wear is recorded without dedicated change notifications. Readiness, battery-test results and backup coverage are diagnostics, not guaranteed alerts.
+
+The canonical locale package is Russian. English and admin-chat examples are manual alternatives and do not have identical coverage (the separate optional backup admin handler is available). Do not install duplicate automation IDs.
+
+## Problems and diagnostics
+
+Problem calculation is App-owned. Home Assistant does not scan `states.sensor`, wildcard all entities, rebuild topology or calculate thresholds.
+
+Current problems are exposed as `binary_sensor` entities with `device_class: problem`. Aggregate problem state and compact presentation are separate retained sensors.
+
+The installed App release is exposed as diagnostic entity `sensor.dh_pve_agent_version`. Its state comes from the same `VERSION` value used by MQTT Device Discovery `device.sw_version` and `origin.sw_version`. The standard PVE dashboard shows it in the host summary as `App <version>` and hides that segment if the entity is unavailable or unknown.
+
+The current agent process start is exposed as `sensor.dh_pve_agent_started` with Home Assistant `device_class: timestamp`. Its value is fixed for the lifetime of the running agent process and changes only after an agent restart, allowing Home Assistant to present the age natively instead of publishing a continuously changing uptime duration.
+
+Native MQTT Event entities are used for diagnostic transitions:
+
+- `event.dh_pve_agent_diagnostic`;
+- `event.dh_pve_agent_ups_diagnostic`.
+
+PVE problem events are semantic: CPU temperature high/normal, CPU throttling started/cleared, storage usage high/normal, disk/GPU temperature high/normal, fan-control restore failed/restored and disk SMART failed/restored.
+The independent `disk_unsafe_shutdowns_increased` Event is emitted when SMART detects a positive increase in the existing `unsafe_shutdowns` baseline, regardless of UPS/NUT presence. It includes `event_id`, `object_id`, `previous_value`, `current_value`, `delta` and `observed_at` (detection time, **not** necessarily the shutdown time). An unknown or reset counter does not fire an event. The pending Event is committed in `disks.json` alongside the new baseline and retried after MQTT reconnection or Agent restart. Delivery is **at least once**; duplicate deliveries are possible if a crash occurs between broker acknowledgement and outbox checkpoint, and receivers may deduplicate using `event_id`. No power-loss cause is inferred.
+ Changes while a problem remains active are reflected immediately in retained problem/telemetry state; no generic transient `problem_updated` Event is published. UPS Event Discovery uses explicit user-semantic events: NUT unavailable/restored, power-state unknown/restored, line-power lost/restored, enter/clear events for low/high battery, replace-battery, bypass, calibration, output-off, overload, AVR Trim/Boost, Forced Shutdown and alarm, plus `battery_discharge_level_crossed`, `battery_fully_charged`, `shutdown_committed` and `config_changed`.
+
+New public App events use `schema_version: 2` and contain machine semantics only: IDs/enums, previous/current state, numeric values, thresholds, timestamps and reason codes. Events also carry an event-time assessment snapshot when relevant. For example, an UPS line-power event carries charge/runtime/load/voltage facts captured with that event, while a PVE temperature or storage event carries the current value plus threshold and useful capacity/CPU context. Home Assistant therefore does not reread mutable telemetry sensors to explain an old event. App event payloads do not generate notification `title`, `message`, `summary`, `details`, localized labels, emoji or `status_ru`. Runtime Event messages are non-retained, published with MQTT QoS 1 after the synchronized retained current-state bundle, and Home Assistant subscribes to the Event topics at QoS 1 through MQTT Discovery.
+
+The retained problem binaries and aggregate sensors are the authoritative current-state/reconciliation contract. Event entities describe what just happened; they are not used as retained state. Retryable UPS semantic events use a small persisted outbox so an MQTT publish failure does not silently advance semantic state past an undelivered Event.
+
+PVE start/recovery events are debounced independently from retained state:
+
+```ini
+[events]
+pve_problem_debounce_seconds = 30
+```
+
+The default is 30 seconds; valid values are 0..3600 seconds and 0 disables debounce. The problem binary/aggregate changes as soon as the App confirms the collector state. A user-facing start or recovery Event is published only if that state remains unchanged for the full debounce interval. If it flips back during the interval, the pending Event is cancelled.
+
+## Home Assistant notification layer
+
+App events contain machine facts only. The Home Assistant notification layer is intentionally simple:
+
+```text
+machine event
+→ trigger.id
+→ choose
+→ direct action
+```
+
+Canonical DH Sync 0.6.0 resources are:
+
+- `dashboards/ru/10_pve_proxmox.yaml` — Proxmox View, stable path `dh_pve_agent`;
+- `dashboards/ru/11_pve_ups.yaml` — UPS View, stable path `dh_pve_agent_ups`;
+- `packages/common/dh_pve_agent_package.yaml` — shared HA helpers, Recorder and Logbook;
+- `packages/locales/ru/dh_pve_agent_notification_local_package.yaml` — portable Russian notifications via `persistent_notification.create`.
+
+DH Sync installs the canonical Packages automatically. Do not manually install a duplicate notification package with the same automation ID. The source YAML and its optional header version are managed through GitHub; panel composition is managed only by DH Sync.
+
+Local-only examples remain available:
+
+- `examples/packages/dh_pve_agent_package.yaml` — legacy manual shared package;
+- `examples/packages/dh_pve_agent_notification_local_package.yaml` — English local notifications;
+- `examples/packages/locales/ru/dh_pve_agent_notification_local_package.yaml` — Russian local notification reference;
+- `examples/packages/locales/ru/dh_pve_agent_notification_write2admins.yaml` — **opt-in site-specific** admin chat delivery requiring `script.write2admins`.
+
+The admin-chat variant shares the canonical notification package key and automation ID. Use it only as a site-specific replacement, not alongside the canonical file. DH Sync never publishes files from `examples/`. The agent requires neither delivery variant to operate.
+
+PVE backup failures: the agent publishes the existing non-retained
+`event.dh_pve_agent_backup` / `backup_job_failed` event with the UPID,
+`job_name`, overall `error`, and verified guest-level `id`, `kind`,
+`status`, optional `name` and `error`. The canonical Russian notification
+package adds one independent handler delivering a local persistent HA
+notification with failed VM/CT IDs, errors, and successful-guest count.
+For sites with `script.write2admins`, use the optional standalone
+`examples/packages/locales/ru/dh_pve_agent_backup_write2admins.yaml`
+as a site-owned package: it routes the same event to the existing script
+without modifying any other event handlers. DH Sync never installs this
+optional site-specific file. If both are enabled, the HA local notification
+and the admin-chat notification are deliberately both delivered.
+Older failures from initial startup are not replayed as new alerts.
+
+Event data is read directly from `trigger.to_state.attributes`. Events remain transient; states remain available through MQTT sensors. No legacy YAML migration is required.
+
+## UPS status, charger and battery semantics
+
+Canonical UPS status is derived from NUT tokens into stable machine states such as `online`, `on_battery`, `boost`, `trim`, `bypass`, `overload`, `low_battery` and `replace_battery`. Raw NUT status tokens remain available diagnostically. NUT `RB` / `replace_battery` is a critical UPS problem. The machine Event remains edge-based (`replace_battery_started` / `replace_battery_cleared`); the bundled local Home Assistant notification packages add a separate hourly reminder while `binary_sensor.dh_pve_agent_ups_replace_battery_problem` remains ON.
+
+Canonical charger state is exposed as `sensor.dh_pve_agent_ups_battery_charger_status` with machine values `charging`, `discharging`, `floating`, `resting`, `idle` or `unknown`. `battery.charger.status` has priority. `CHRG`/`DISCHRG` are charger fallback evidence only when a direct charger status is not available; a present but unknown direct value is not overridden by token fallback.
+
+Battery discharge notification milestones are fixed machine events at 90, 80, 70, 60, 50, 40, 30, 20 and 10 percent. They are independent from the configurable shutdown charge threshold. A large downward jump may report multiple crossed milestones in one Event, and persisted discharge-session state prevents duplicate milestones after restart.
+
+`battery_fully_charged` means an observed charge-cycle completion. It does not require `battery.charge == 100`. Direct `floating`/`resting` charger states complete an observed charging cycle immediately; legacy token-only devices use the guarded fallback implemented by the App.
+
+`shutdown_committed` is emitted only when the App's software shutdown helper has actually committed the configured shutdown path. Native NUT FSD remains a separate fact and does not by itself imply an App `shutdown_committed` Event.
+
+## Example notification (illustrative)
+
+> 🌡️⚠️ PVE: high disk temperature — NVMe  
+> Temperature: 78 °C · threshold: 75 °C.
+
+The distributed Russian package formats its own localized text. Event-time facts are passed by the agent; Home Assistant does not reconstruct past events from mutable sensors.
+

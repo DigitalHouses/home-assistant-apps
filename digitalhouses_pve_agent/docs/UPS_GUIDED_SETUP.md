@@ -1,9 +1,6 @@
-# Guided USB UPS / NUT setup (draft)
+# Guided USB UPS / NUT setup — released agent, preview UI
 
-This implementation is prepared for **DigitalHouses HOME with one local USB UPS**.
-The Home Assistant view is a preview and must not be installed on a production
-host before a field commissioning test. Existing SNMP/network UPS configurations
-are read-only to this wizard.
+The guided commissioning backend is included in stable releases since 0.5.103. The current canonical UPS View does not expose all setup controls; the historical Preview v13 is a separate example, not the canonical View. Supervised hardware acceptance remains required. Existing SNMP/network UPS configurations are read-only to this wizard.
 
 ## Home Assistant interface
 
@@ -74,9 +71,7 @@ No arbitrary existing multi-UPS, SNMP or custom remote setup is overwritten.
   Proxmox host. Package post-install steps may manipulate systemd services.
 - The driver list is derived from installed NUT executables, with a minimal
   fallback before installation.
-- No hardware/live power-loss test has yet been performed. Do not merge or
-  deploy until a representative USB UPS has been used to verify the
-  commissioning path and rollback.
+- Live power-loss and rollback acceptance remain separate supervised tests; do not assume successful commissioning from a software release alone.
 - Existing UPS telemetry, trigger policy, PVE shutdown history and shutdown
   ordering remain unchanged. HA and MQTT are not on the safety shutdown path.
 

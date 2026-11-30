@@ -107,3 +107,12 @@ canonical HA notification handler. Do not replace this working mechanism.
 - Document the existing feature and its delivery limitations in the user guide.
 - Coordinate shared event infrastructure with TD-002; fix only verified gaps.
   Do not intentionally cause an unsafe shutdown for acceptance testing.
+
+## Documentation audit follow-up (0.5.108)
+
+- **TD-004:** complete agent CPU overload event Discovery/notification coverage; audit OOM/PSI events and decide which merit default notifications. Verify code-to-Discovery-to-canonical-package contract tests; distinguish intentional omissions.
+- **TD-005:** reconcile canonical UPS View with the guided setup backend and historical Preview v13; verify physical status versus shutdown readiness, without modifying safety policy.
+- **TD-006:** review notification examples/locale parity (backup failure and replace-battery reminders); preserve opt-in admin delivery and avoid duplicate automations.
+- **TD-007:** review View metadata and historical examples, including compatibility with installed agent versions. Capture current dashboard screenshots after visual acceptance.
+
+These are follow-up tasks, not changes to the current production contract.
