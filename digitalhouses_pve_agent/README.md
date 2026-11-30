@@ -12,6 +12,18 @@ Current source version: `VERSION` is `0.5.109`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
+## Project history & acknowledgements
+
+This project began with a simple question: how can I monitor the CPU temperature of my Proxmox server in Home Assistant?
+
+When I first installed Proxmox VE, I came across a [video tutorial](https://www.youtube.com/watch?v=VMEYqal-lHw) by Alex Kvazis ([@kvazis](https://github.com/kvazis)), showing how a script could bring Proxmox hardware temperature readings into Home Assistant.
+
+As my infrastructure evolved, new challenges appeared. Physical disks passed through with SATA controllers disappeared from conventional host SMART monitoring, and passed-through GPUs became difficult to identify. Cooling was another challenge: different hardware exposed fan data in different ways, and raw RPM values could not be compared meaningfully without a per-fan reference.
+
+Each practical problem became another feature. What started as a single temperature sensor grew into a server monitoring, hardware inventory, diagnostics, backup monitoring and power protection solution.
+
+Special thanks to Alex Kvazis for the inspiration and his years of contribution to the Home Assistant community.
+
 ## Home Assistant overview
 
 ![DigitalHouses PVE Agent — Home Assistant dashboard](images/digitalhouses_pve_agent_dashboard_ru.png)
@@ -386,18 +398,6 @@ and [Unified Product Status Card Standard](../docs/standards/UNIFIED_PRODUCT_STA
 | [UPS shutdown setup](docs/UPS_SHUTDOWN_SETUP.md) | Safe manual setup and acceptance |
 | [DH Sync compatibility](docs/DH_SYNC_COMPATIBILITY.md) | Canonical resources and ownership |
 | [Changelog](CHANGELOG.md) | Release history |
-
-## Project history & acknowledgements
-
-This project began with a simple question: how can I monitor the CPU temperature of my Proxmox server in Home Assistant?
-
-When I first installed Proxmox VE, I came across a [video tutorial](https://www.youtube.com/watch?v=VMEYqal-lHw) by Alex Kvazis ([@kvazis](https://github.com/kvazis)), showing how a script could bring Proxmox hardware temperature readings into Home Assistant.
-
-As my infrastructure evolved, new challenges appeared. Physical disks passed through with SATA controllers disappeared from conventional host SMART monitoring, and passed-through GPUs became difficult to identify. Cooling was another challenge: different hardware exposed fan data in different ways, and raw RPM values could not be compared meaningfully without a per-fan reference.
-
-Each practical problem became another feature. What started as a single temperature sensor grew into a server monitoring, hardware inventory, diagnostics, backup monitoring and power protection solution.
-
-Special thanks to Alex Kvazis for the inspiration and his years of contribution to the Home Assistant community.
 
 ## Support & license
 
