@@ -144,7 +144,10 @@ def read_pve_version(path: Path) -> PveVersionSnapshot:
 
 
 def read_pve_vmlist(path: Path, *, node_name: str | None = None) -> PveGuestInventory:
-    raw = _read_json_object(path)
+    return parse_pve_vmlist(_read_json_object(path), node_name=node_name)
+
+
+def parse_pve_vmlist(raw: Mapping[str, object], *, node_name: str | None = None) -> PveGuestInventory:
     guests: dict[str, PveGuestInventoryItem] = {}
     ids = raw.get("ids")
     if ids is not None and not isinstance(ids, dict):

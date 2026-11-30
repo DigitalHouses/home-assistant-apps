@@ -6,15 +6,15 @@
 
 The App is the source of truth for acquisition, calculations, thresholds, problem state, topology, UPS interpretation and effective policy. Home Assistant is a light client for UI, explicit Recorder history, notifications and user configuration input.
 
-Normal data-source priority on Proxmox VE 8.x is:
+**Cache First · Event Driven · Read Only · Minimum Subprocesses** applies to PVE 8 and 9.
 
-1. `/proc` and `/sys`;
-2. `/etc/pve` configuration and PVE-maintained cache/status files;
-3. a subprocess only when there is no suitable cheap source;
-4. `pvesh`/API actions only for rare or on-demand work, except for the
-   explicitly bounded read-only backup history observer in its own worker.
+- Prefer PVE-maintained configuration and runtime cache (pmxcfs, RRD status, task indexes), then existing native events and cheap Linux interfaces (/proc, /sys, cgroups).
+- Reuse current collectors and workers, detect changes and retain bounded reconciliation. Do not add another daemon, database or parallel monitoring loop.
+- Validate availability, format and freshness where relevant. Preserve existing state and do not fabricate success, guest state or a shutdown readiness result from missing data.
+- Use the existing read-only PVE API only for justified compatibility exceptions or on-demand work; avoid routine heavy CLI process startup. Any native-source fallback is explicit in the log and bounded by the existing worker cadence.
+- Do not change the native NUT safety path or substitute cached state for critical shutdown checks without separate equivalence and safety validation.
 
-A failed cheap parser/source is reported as unavailable/problem state. The daemon does not fall back permanently to heavy `pvesh`, `qm`, `pct`, `pvesm` or QGA polling loops.
+PVE 8/9 source references and the backup reader acceptance record: [Cache First](PVE_CACHE_FIRST.md).
 
 ## MQTT presentation
 
@@ -64,7 +64,7 @@ verified job name (or `vzdump` when unknown), result, elapsed time and
 a size *only when its meaning is known*. Successful runs are collapsed by
 default; failed, running and unknown runs expand to show actual VM/LXC
 statuses. Skipped guests are not counted as completed. The native Proxmox
-API reports task outcomes; job identity comes from the explicit scheduler
+task metadata reports outcomes; job identity comes from the explicit scheduler
 job ID in the task log, not inferred from coincidental schedules.
 
 `sensor.dh_pve_agent_backup_history` carries bounded ready-to-render run
@@ -87,10 +87,13 @@ entry describes processed data even when 100% was reused. If size
 cannot be verified, the tree leaves it empty. Without a confirmed
 scheduler job ID, the branch says `vzdump · <storage>`, not the name
 of a potentially unrelated configured schedule. Unavailable task
-API/log data does not become a false backup success.
+metadata/log data does not become a false backup success.
 
-The observer reads active and archived tasks (`--source all`) using read-only native `pvesh get` operations at most once
-per 60-second scan, with completed-log caching and one independent worker.
+The observer reads local active and archived task indexes and UPID-addressed logs directly,
+using the same input files as the PVE task API. Configured jobs and guest membership
+come from pmxcfs. Legacy cron, pool resolution, unsupported or unavailable native
+sources use the existing read-only API compatibility path. The 60-second reconciliation,
+existing event-triggered refresh, completed-log caching and independent worker are unchanged.
 It does not create, run, delete or reschedule backup jobs; PVE/UPS core
 collection and NUT protection are unaffected. It reads only the local
 node's `vzdump` tasks. The frontend tree requires the already-used

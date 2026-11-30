@@ -210,6 +210,17 @@ Design rules:
 
 **Acceptance:** confirmed new incidents have stable identity and event-time context; repeated observations and restart/reconnect do not generate new false incidents; event contracts and notification packages match TD-006. Native shutdown behavior and existing event catalog are unchanged.
 
+## TD-009 — Cache First / minimum subprocesses
+
+**Priority:** High; performance work precedes TD-008. **Status:** Backup History and Coverage native reader implemented for 0.6.4; HOME PVE 8.4.21 native/API parity passed in read-only candidate comparison. PVE 9 live acceptance and post-upgrade whole-service CPU measurement pending.
+
+- Audit the actual CPU cost of every recurring external command, including children in the systemd service cgroup.
+- Prefer native PVE cache/configuration/events and Linux interfaces; explicit source-specific compatibility fallback.
+- Preserve collector/event cadence, semantics, and all NUT shutdown safety checks.
+- First increment: eliminate the three routine pvesh requests and task log requests on supported local backup sources. Legacy cron and pools retain read-only API compatibility. See [PVE Cache First](../../digitalhouses_pve_agent/docs/PVE_CACHE_FIRST.md).
+- Next increment: profile remaining qm/pct/pveversion/QGA calls and replace only confirmed redundant noncritical work.
+- Acceptance: PVE 8/9 data parity, missing/stale/mixed-version cases, regression/CI and post-release comparison of whole-service CPU. Target mean below 5% of one logical CPU in routine operation, not a hard limit or a promise.
+
 ## Additional candidates — not approved implementation scope
 
 - Growth of critical SMART error counters: review with TD-002; do not duplicate existing SMART failure/health notifications.
@@ -222,8 +233,9 @@ Design rules:
 
 1. **Event infrastructure:** TD-002, TD-003, TD-004, TD-006. Start with a current-main audit, explicit event/notification coverage matrix and reuse of existing checkpoint/outbox infrastructure. Fix confirmed omissions and separate new-event design decisions from defects.
 2. **UPS setup and diagnostics:** TD-005. Integrate the existing backend into RU/EN Views.
-3. **Advanced UPS events:** TD-008. Agree design, then implement and test incrementally.
-4. **Technical cleanup:** TD-001 and TD-007. Reverify old findings and close only with evidence; dashboard compatibility checks also apply throughout earlier stages.
+3. **Performance (TD-009):** Cache First; complete native backup sources and audit remaining external commands before advanced UPS events.
+4. **Advanced UPS events:** TD-008. Agree design, then implement and test incrementally.
+5. **Technical cleanup:** TD-001 and TD-007. Reverify old findings and close only with evidence; dashboard compatibility checks also apply throughout earlier stages.
 
 ## Shared implementation and release gates
 

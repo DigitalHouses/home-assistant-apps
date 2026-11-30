@@ -7,14 +7,14 @@ VALIDATOR = ROOT / "scripts" / "validators" / "products" / "pve_agent.py"
 
 
 def test_0545_version_contract():
-    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.6.3"
+    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.6.4"
 
     validator = VALIDATOR.read_text(encoding="utf-8")
-    assert 'EXPECTED_VERSION = "0.6.3"' in validator
+    assert 'EXPECTED_VERSION = "0.6.4"' in validator
 
     readme = (APP / "README.md").read_text(encoding="utf-8")
     changelog = (APP / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Current source version: `VERSION` is `0.6.3`." in readme
+    assert "Current source version: `VERSION` is `0.6.4`." in readme
     assert "## 0.5.88" in changelog
 
 
