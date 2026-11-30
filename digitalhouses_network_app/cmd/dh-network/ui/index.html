@@ -34,15 +34,15 @@ table{width:100%;border-collapse:collapse;margin:12px 0}
 .devices-table{table-layout:fixed;width:1160px;min-width:0}
 .devices-table th{position:relative;padding-right:13px}
 .devices-table .col-resizer{position:absolute;right:0;top:0;bottom:0;width:10px;cursor:col-resize;touch-action:none;z-index:1}
-.devices-table .col-resizer::after{content:"";position:absolute;left:4px;top:25%;bottom:25%;width:2px;background:transparent;border-radius:2px}
+.devices-table .col-resizer::after{content:"";position:absolute;left:4px;top:25%;bottom:25%;width:2px;background:#60788b;border-radius:2px}
 .devices-table .col-resizer:hover::after,.devices-table .col-resizer:focus-visible::after,body.table-resizing .col-resizer::after{background:#82efc7}
 .devices-table .col-resizer:focus-visible{outline:2px solid #82efc7;outline-offset:-2px}
 body.table-resizing,body.table-resizing *{cursor:col-resize!important;user-select:none!important}
 .devices-table td:not(.num-cell){position:relative;padding-right:29px;overflow:hidden;text-overflow:ellipsis}
-.devices-table .presence-controls{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px;z-index:2}
-.devices-table .presence-trigger{height:22px;width:22px;display:grid;place-items:center;padding:1px;border:0;border-radius:4px;background:transparent;color:#a9c1d1;opacity:0}
-.devices-table td:hover .presence-trigger,.devices-table td:focus-within .presence-trigger{opacity:1}
-.devices-table .presence-trigger:hover,.devices-table .presence-trigger:focus-visible{background:#294057;color:#fff}
+.devices-table .presence-controls{display:inline-flex;align-items:center;gap:1px;flex:0 0 auto;z-index:2}.devices-table .address-content{display:flex;align-items:center;justify-content:space-between;gap:3px;min-width:0}.devices-table .address-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.devices-table .presence-trigger{height:22px;width:22px;display:grid;place-items:center;padding:1px;border:0;border-radius:4px;background:transparent;color:#a9c1d1;opacity:.65}
+.devices-table td:hover .presence-trigger,.devices-table td:focus-within .presence-trigger,.devices-table .presence-trigger[aria-expanded="true"]{opacity:1}
+.devices-table .presence-trigger:hover,.devices-table .presence-trigger:focus-visible,.devices-table .presence-trigger[aria-expanded="true"]{background:#294057;color:#fff}
 .devices-table .presence-progress{font-size:9px;color:#b4d9ed;white-space:nowrap;max-width:58px;overflow:hidden;text-overflow:ellipsis}
 .devices-table .presence-eye{color:#82efc7;display:inline-grid;place-items:center;font-size:16px;line-height:1;cursor:help}
 @media(hover:none){.devices-table .presence-trigger{opacity:1}}
@@ -89,13 +89,19 @@ body.table-resizing,body.table-resizing *{cursor:col-resize!important;user-selec
 .devices-table .name-content .new-device{flex:0 0 auto;margin-left:0}
 .devices-table td.source-cell{white-space:nowrap}
 .devices-table td.source-cell .source-tag{margin:0 4px 0 0}
-.devices-table td.note-cell{max-width:none;min-width:0}
-.devices-table td.note-cell .note-action{display:inline-block;max-width:100%;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font:inherit}
-.devices-table .note-filled{background:transparent;color:#9bd1ff;border:0;padding:3px 2px}
-.devices-table .note-filled:hover,.devices-table .note-filled:focus-visible{text-decoration:underline}
-.devices-table .note-empty{background:transparent;border:1px dashed #62788e;color:#b5cce0;padding:4px 8px;border-radius:6px}
-.devices-table .note-empty:hover,.devices-table .note-empty:focus-visible{border-style:solid;color:#fff}
-.devices-table .note-action:focus-visible{outline:2px solid #9bd1ff;outline-offset:2px}
+.devices-table .custom-name{color:#9bd1ff}
+.devices-table .discovered-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#aebed1}
+.devices-table .name-edit{flex:0 0 auto;padding:2px 4px;border:0;background:transparent;color:#a9c1d1;opacity:.65}
+.devices-table .name-edit:hover,.devices-table .name-edit:focus-visible{opacity:1;color:#fff}
+.devices-table .presence-bell{color:#82efc7;display:inline-grid;place-items:center;cursor:help}
+.devices-table td.ip-cell,.devices-table td.mac-cell{padding-right:5px}
+.grid-scroll.device-grid{max-height:calc(100vh - 220px);min-height:150px;overflow:auto}
+.device-grid .devices-table{margin:0}
+.device-grid .devices-table th{position:sticky;top:0;z-index:4;background:#192b41}
+.device-filters{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 10px}
+.device-filters[hidden]{display:none}.device-filters button{padding:4px 8px;font-size:12px}
+.devices-table .relative-time{display:block}
+.devices-table .time-cell small{display:block;font-size:10px;overflow:hidden;text-overflow:ellipsis}
 .devices-table th button{background:transparent;border:0;color:#a9c1d1;font:inherit;font-weight:600;border-radius:4px;padding:4px;white-space:nowrap;text-align:left}
 .devices-table th button:hover,.devices-table th button:focus-visible{color:#fff;background:#294057;outline-offset:2px}
 .devices-table th[aria-sort="ascending"] button,.devices-table th[aria-sort="descending"] button{color:#82efc7}
@@ -146,7 +152,7 @@ input{font:inherit;padding:10px;color:#f0f4f9;background:#203147;border:1px soli
     </div>
 </section>
 <div id="ip-conflict-summary" class="notice" style="display:none"></div>
-<div id="devices-tools" class="devices-tools" hidden><h2 id="devices-count" data-i18n="devices_2">Устройства (—)</h2><div id="filterarea"></div></div>
+<div id="devices-tools" class="devices-tools" hidden><h2 id="devices-count" data-i18n="devices_2">Устройства (—)</h2><div id="filterarea"></div></div><div id="device-filters" class="device-filters" hidden></div>
 <section id="body" data-i18n="loading">Загрузка…</section>
 <div id="copy-feedback" class="copy-feedback" role="status" aria-live="polite" hidden></div><div id="presence-menu" class="presence-menu" role="dialog" aria-label="Параметры Presence" data-i18n-aria-label="presence_settings" hidden></div>
 </main>
@@ -202,6 +208,16 @@ const messages={
  "ssdp_services_2":["SSDP-сервисы (", "SSDP services ("],
  "verified_name":[" · Подтвержденное имя: ", " · Verified name: "],
  "add":["Добавить", "Add"],
+ "edit_custom_name":["Изменить пользовательское имя", "Edit custom name"],
+ "custom_name_for":["Пользовательское имя для ", "Custom name for "],
+ "custom_name_search":["Поиск по имени, MAC, IP…", "Search by name, MAC or IP…"],
+ "filter_all":["Все", "All"],
+ "filter_new":["Новые", "New"],
+ "filter_tracked":["Под наблюдением", "Tracked"],
+ "filter_unnamed":["Без имени", "Unnamed"],
+ "just_now":["только что", "just now"],
+ "first_discovered_ago":["Впервые обнаружено ", "First discovered "],
+ "notifications_requested":["Запрошены DH-уведомления (доставка не подтверждена)", "DH notifications requested (delivery not confirmed)"],
  "edit_note":["Редактировать заметку: ", "Edit note: "],
  "add_note":["Добавить заметку", "Add note"],
  "row_number_in_the_current":["Порядковый номер в текущей сортировке", "Row number in the current sort order"],
@@ -305,7 +321,7 @@ const messages={
  "how_do_dh_notifications_work":["Как работают уведомления DH?", "How do DH notifications work?"],
  "enable_this_option_when_using":["Это опция для локального пакета Home Assistant, устанавливаемого отдельно. Сам Network App не отправляет сообщения в Telegram и не выдаёт публикацию MQTT за доставленное уведомление.", "Enable this option when using the separately installed Home Assistant package. The package handles notification delivery."],
  "how_do_i_copy_values":["Как скопировать значения?", "How do I copy values?"],
- "use_copy_in_the_menu":["В меню ⋮ рядом с IP/MAC есть «Скопировать». Для имени, Note и других заполненных ячеек иконка копирования появляется при наведении.", "Use Copy in the ⋮ menu beside an IP or MAC address. For names, notes and other populated cells, hover or focus to reveal the copy icon."],
+ "use_copy_in_the_menu":["В меню ⋮ рядом с IP/MAC есть «Скопировать». Для имени и других заполненных ячеек иконка копирования появляется при наведении.", "Use Copy in the ⋮ menu beside an IP or MAC address. For names and other populated cells, hover or focus to reveal the copy icon."],
  "new_device":["Новое устройство", "New device"],
  "ip_became_reachable":["IP стал доступен", "IP became reachable"],
  "ip_no_longer_detected":["IP перестал обнаруживаться", "IP no longer detected"],
@@ -469,10 +485,10 @@ const devicesTools=document.getElementById('devices-tools'),devicesCount=documen
 let appStatus;
 let page='devices',devices=[],origins=[],mdnsServices=[],ssdpServices=[],wsdEndpoints=[],filter='',deviceBirths={};
 let presenceSubscriptions=[],presenceSelection=null,globalSettings=null;
-let sortKey='ip',sortDirection='asc';
-function deviceColumns(){return [['name',tr('name')],['ip','IP'],['mac','MAC'],['presence',tr('presence')],['sources',tr('discovered_via')],['last_seen',tr('last_online')],['note',tr('note')]]}
-const widthDefaults={index:42,name:230,ip:116,mac:148,presence:110,sources:272,last_seen:157,note:135};
-const widthMinimums={name:110,ip:92,mac:120,presence:105,sources:115,last_seen:125,note:90};
+let sortKey='ip',sortDirection='asc',deviceFilter='all';
+function deviceColumns(){return [['name',tr('name')],['ip','IP'],['mac','MAC'],['presence',tr('presence')],['sources',tr('discovered_via')],['last_seen',tr('last_online')]]}
+const widthDefaults={index:42,name:230,ip:165,mac:205,presence:110,sources:272,last_seen:157};
+const widthMinimums={name:110,ip:92,mac:120,presence:105,sources:115,last_seen:125};
 const widthStorageKey='dh-network-device-column-widths-v1';
 const widthKeys=deviceColumns().map(x=>x[0]);
 function clampWidth(key,value){
@@ -657,23 +673,19 @@ function recognizableName(raw,mac){
 function visibleDeviceName(d){
  return recognizableName(d.display_name,d.mac) || recognizableName(d.hostname,d.mac);
 }
+function effectiveDeviceName(d){return String(d.note||'').trim()||visibleDeviceName(d)}
 function noteAction(d){
- const note=String(d.note||'');
- const hasNote=note.trim().length>0;
- const label=hasNote?note:tr('add');
- const className=hasNote?'note-filled':'note-empty';
- const tooltip=hasNote?tr('edit_note')+note:tr('add_note');
- return '<button type="button" class="note-action '+className+'" data-id="'+esc(d.id)+'" title="'+esc(tooltip)+'" aria-label="'+esc(tooltip)+'">'+esc(label)+'</button>';
+ const tooltip=tr('edit_custom_name');
+ return '<button type="button" class="name-edit" data-id="'+esc(d.id)+'" title="'+esc(tooltip)+'" aria-label="'+esc(tooltip)+'">✎</button>';
 }
 function deviceValue(d,column){
  switch(column){
  case 'ip':return d.ipv4||d.ipv6||'';
- case 'name':return visibleDeviceName(d);
+ case 'name':return effectiveDeviceName(d);
  case 'mac':return d.mac||'';
  case 'presence':return d.presence||'';
  case 'sources':return sourcesForSort(d.id);
  case 'last_seen':return d.last_seen||'';
- case 'note':return d.note||'';
  default:return '';
  }
 }
@@ -710,9 +722,27 @@ function compareDevices(a,b){
  if(comparison!==0)return comparison*(sortDirection==='asc'?1:-1);
  return nameCollator.compare(a.id,b.id);
 }
+function deviceMatchesFilter(d,key,now=Date.now()){
+ switch(key){
+ case 'online':case 'not_observed':case 'unknown':return d.presence===key;
+ case 'new':return isNewDevice(d,now);
+ case 'tracked':return !!(activePresence('ip',d.ipv4)||activePresence('mac',d.mac));
+ case 'unnamed':return !effectiveDeviceName(d);
+ default:return true;
+ }
+}
+function renderDeviceFilters(){
+ const el=document.getElementById('device-filters');
+ if(!el||el===body)return;
+ el.hidden=false;
+ const now=Date.now();
+ const items=[['all',tr('filter_all')],['online',statusTitle('online')],['not_observed',statusTitle('not_observed')],['unknown',statusTitle('unknown')],['new',tr('filter_new')],['tracked',tr('filter_tracked')],['unnamed',tr('filter_unnamed')]];
+ el.innerHTML=items.map(([key,label])=>'<button type="button" data-filter="'+key+'" class="'+(deviceFilter===key?'active':'')+'" aria-pressed="'+(deviceFilter===key)+'"'+(key==='new'?' title="'+esc(tr('first_discovered_in_the_last'))+'"':'')+'>'+esc(label)+' · '+devices.filter(d=>deviceMatchesFilter(d,key,now)).length+'</button>').join('');
+ el.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{deviceFilter=b.dataset.filter;renderTable()}));
+}
 function sortedDeviceRows(){
  const q=filter.toLowerCase();
- return devices.filter(d=>[d.display_name,d.hostname,d.mac,d.ipv4,d.ipv6,d.note,...mdnsForDevice(d.id).map(s=>s.instance+' '+s.type),...ssdpForDevice(d.id).map(s=>s.st+' '+s.usn+' '+s.server),...wsdForDevice(d.id).map(x=>x.endpoint+' '+x.types+' '+x.scopes)].some(s=>String(s||'').toLowerCase().includes(q))).sort(compareDevices);
+ return devices.filter(d=>deviceMatchesFilter(d,deviceFilter)&&[d.display_name,d.hostname,d.mac,d.ipv4,d.ipv6,d.note,...mdnsForDevice(d.id).map(s=>s.instance+' '+s.type),...ssdpForDevice(d.id).map(s=>s.st+' '+s.usn+' '+s.server),...wsdForDevice(d.id).map(x=>x.endpoint+' '+x.types+' '+x.scopes)].some(s=>String(s||'').toLowerCase().includes(q))).sort(compareDevices);
 }
 function visibleDeviceIDs(){return sortedDeviceRows().map(d=>d.id)}
 function changeSort(column){
@@ -731,7 +761,7 @@ function sortedHeaders(){
  }).join('');
 }
 function renderDevices(){
- filterArea.innerHTML='<input id="search" type="search" placeholder="'+tr('search_by_name_mac_ip')+'" value="'+esc(filter)+'">';
+ filterArea.innerHTML='<input id="search" type="search" placeholder="'+tr('custom_name_search')+'" value="'+esc(filter)+'">';
  filterArea.querySelector('input').addEventListener('input',e=>{filter=e.target.value;renderTable()});
  renderTable();
 }
@@ -741,10 +771,19 @@ function isNewDevice(d, now=Date.now()){
  const at=Date.parse(first);
  return Number.isFinite(at)&&now>=at&&now-at<24*60*60*1000;
 }
-function newBadge(d){
- return isNewDevice(d)?'<span class="tag new-device" title="'+tr('first_discovered_in_the_last')+'">'+tr('new_badge')+'</span>':'';
+function relativeTime(value,now=Date.now()){
+ const at=Date.parse(value);
+ if(!Number.isFinite(at))return tr('no_data');
+ const seconds=Math.max(0,Math.floor((now-at)/1000));
+ if(seconds===0)return tr('just_now');
+ const [amount,unit]=seconds<60?[seconds,'second']:seconds<3600?[Math.floor(seconds/60),'minute']:seconds<86400?[Math.floor(seconds/3600),'hour']:[Math.floor(seconds/86400),'day'];
+ return new Intl.RelativeTimeFormat(language==='en'?'en-US':'ru-RU',{numeric:'always'}).format(-amount,unit);
+}
+function newBadge(d,now=Date.now()){
+ return isNewDevice(d,now)?'<span class="tag new-device" tabindex="0" title="'+esc(tr('first_discovered_ago')+relativeTime(deviceBirths[d.id],now))+'">'+tr('new_badge')+'</span>':'';
 }
 const eyeIcon='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const bellIcon='<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
 function activePresence(kind,target){
  return presenceSubscriptions.find(x=>x.kind===kind&&x.target===target&&x.enabled);
 }
@@ -773,16 +812,21 @@ function presenceCellAction(kind,target){
  const watch=activePresence(kind,target);
  return '<span class="presence-controls">'+
   (watch?'<span class="presence-eye" tabindex="0" title="'+esc(presenceTooltip(watch))+'" aria-label="'+esc(presenceTooltip(watch))+'">'+eyeIcon+'</span>'+
-    (watch.state==='working'||watch.state==='confirming'?'<span class="presence-progress" title="'+esc(readablePresenceState(watch))+'">'+(watch.state==='working'?tr('scanning'):tr('confirming'))+'</span>':''):'')+
-  '<button type="button" class="presence-trigger" data-presence-kind="'+esc(kind)+'" data-presence-target="'+esc(target)+'" title="'+tr('copy_and_presence')+'" aria-label="'+tr('settings_for')+esc(kind.toUpperCase())+' '+esc(target)+'">⋮</button></span>';
+    (watch.state==='working'||watch.state==='confirming'?'<span class="presence-progress" title="'+esc(readablePresenceState(watch))+'">'+(watch.state==='working'?tr('scanning'):tr('confirming'))+'</span>':'')+(watch.notifications?'<span class="presence-bell" tabindex="0" title="'+esc(tr('notifications_requested'))+'" aria-label="'+esc(tr('notifications_requested'))+'">'+bellIcon+'</span>':''):'')+
+  '<button type="button" class="presence-trigger" aria-expanded="'+(!!presenceSelection&&presenceSelection.kind===kind&&presenceSelection.target===target)+'" data-presence-kind="'+esc(kind)+'" data-presence-target="'+esc(target)+'" title="'+tr('copy_and_presence')+'" aria-label="'+tr('settings_for')+esc(kind.toUpperCase())+' '+esc(target)+'">⋮</button></span>';
 }
 function closePresenceMenu(){
  document.getElementById('presence-menu').hidden=true;
  presenceSelection=null;
+ body.querySelectorAll('[data-presence-kind]').forEach(b=>b.setAttribute('aria-expanded','false'));
 }
 function openPresenceMenu(button,kind,target){
  const el=document.getElementById('presence-menu'),watch=activePresence(kind,target);
  presenceSelection={kind,target};
+ body.querySelectorAll('[data-presence-kind]').forEach(b=>b.setAttribute('aria-expanded',String(b===button)));
+ const saved=presenceSubscriptions.find(x=>x.kind===kind&&x.target===target);
+ const device=devices.find(d=>kind==='ip'?d.ipv4===target:d.mac===target);
+ const suggested=saved?saved.label||'':String(device?.note||'').trim().slice(0,80);
  const check=watch?' checked':'',notify=watch&&watch.notifications?' checked':'';
  const summary=watch?presenceTooltip(watch):tr('presence_is_off');
  el.innerHTML='<div class="menu-heading">'+(kind==='ip'?'IP Presence':'MAC Presence')+' · '+esc(target)+'</div>'+
@@ -790,7 +834,7 @@ function openPresenceMenu(button,kind,target){
   '<label for="menu-presence">'+tr('track_address')+'<input id="menu-presence" type="checkbox"'+check+'></label>'+
   '<label for="menu-notify">'+tr('dh_notifications')+'<input id="menu-notify" type="checkbox"'+notify+'></label>'+
   '<label class="menu-name-label" for="menu-name">'+tr('notification_label')+'</label>'+
-  '<input id="menu-name" type="text" maxlength="80" placeholder="'+tr('for_example_my_laptop')+'" autocomplete="off" value="'+esc(watch?.label||'')+'">'+
+  '<input id="menu-name" type="text" maxlength="80" placeholder="'+tr('for_example_my_laptop')+'" autocomplete="off" value="'+esc(suggested)+'">'+
   '<small>'+tr('optional_the_label_belongs_to')+'</small>'+
   '<div class="toolbar"><button id="menu-save" type="button">'+tr('save')+'</button></div>'+
   '<div class="menu-info" id="presence-summary">'+esc(summary).replace(/\n/g,'<br>')+'</div>';
@@ -805,7 +849,7 @@ function openPresenceMenu(button,kind,target){
   const name=el.querySelector('#menu-name').value.trim();
   // Keep a previously saved name when turning a disabled watch back on.
   // Explicitly permit clearing a name on an already active watch.
-  savePresence(kind,target,enabled,notifications,name,!!watch||!!name);
+  savePresence(kind,target,enabled,notifications,name,!!saved||!!name);
  });
 }
 async function savePresence(kind,target,enabled,notifications,label='',includeLabel=false){
@@ -848,24 +892,27 @@ function connectPresenceMenus(){
  }));
 }
 function renderTable(){
+ const previousGrid=body.querySelector('.device-grid');
+ const scrollTop=previousGrid?.scrollTop||0,scrollLeft=previousGrid?.scrollLeft||0;
  const found=sortedDeviceRows();
+ renderDeviceFilters();
  devicesCount.textContent=tr('devices_3')+found.length+')';
  if(!devices.length){body.innerHTML='<p>'+tr('no_devices_yet_check_sources')+'<code>device_tracker</code>'+tr('entities')+'</p>';return}
- body.innerHTML='<div class="grid-scroll"><table class="devices-table" style="width:'+columnTotalWidth()+'px">'+columnGroup()+'<thead><tr>'+sortedHeaders()+'</tr></thead><tbody>'+
+ body.innerHTML='<div class="grid-scroll device-grid"><table class="devices-table" style="width:'+columnTotalWidth()+'px">'+columnGroup()+'<thead><tr>'+sortedHeaders()+'</tr></thead><tbody>'+
  found.map((d,index)=>{
-  const name=visibleDeviceName(d);
+  const discovered=visibleDeviceName(d),custom=String(d.note||'').trim(),name=effectiveDeviceName(d);
   const address=[d.ipv4,d.ipv6].filter(Boolean).join(' / ');
   const time=d.last_seen?noteTime(d.last_seen):'';
   const from=sourcesForSort(d.id);
   return '<tr><td class="num-cell">'+(index+1)+'</td>'+
-   '<td class="name-cell"><div class="name-content"><strong class="name-value" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+'</div>'+copyAction(name,tr('name_2'))+'</td>'+
-   '<td class="ip-cell">'+esc(d.ipv4||d.ipv6||'—')+(d.ipv4&&d.ipv6?'<small> / '+esc(d.ipv6)+'</small>':'')+presenceCellAction('ip',d.ipv4)+'</td>'+
-   '<td class="mac-cell">'+esc(d.mac||'—')+presenceCellAction('mac',d.mac)+'</td>'+
+   '<td class="name-cell"><div class="name-content"><strong class="name-value'+(custom?' custom-name':'')+'" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+noteAction(d)+'</div>'+(custom&&discovered&&custom!==discovered?'<small class="discovered-name" title="'+esc(discovered)+'">'+esc(discovered)+'</small>':'')+copyAction(name,tr('name_2'))+'</td>'+
+   '<td class="ip-cell"><div class="address-content"><span class="address-value" title="'+esc(address)+'">'+esc(d.ipv4||d.ipv6||'—')+(d.ipv4&&d.ipv6?'<small> / '+esc(d.ipv6)+'</small>':'')+'</span>'+presenceCellAction('ip',d.ipv4)+'</div></td>'+
+   '<td class="mac-cell"><div class="address-content"><span class="address-value" title="'+esc(d.mac||'')+'">'+esc(d.mac||'—')+'</span>'+presenceCellAction('mac',d.mac)+'</div></td>'+
    '<td><span class="tag '+esc(d.presence)+'" tabindex="0" title="'+esc(onlineTooltip(d))+'" aria-label="'+esc(statusTitle(d.presence)+'. '+onlineTooltip(d))+'">'+esc(statusTitle(d.presence))+'</span>'+copyAction(d.presence,tr('presence_2'))+'</td>'+
    '<td class="source-cell">'+sourcesForDisplay(d.id)+copyAction(from,tr('sources_2'))+'</td>'+
-   '<td class="time-cell">'+esc(noteTime(d.last_seen))+copyAction(time,tr('last_online_2'))+'</td>'+
-   '<td class="note-cell">'+noteAction(d)+copyAction(d.note,tr('note'))+'</td></tr>';
+   '<td class="time-cell" title="'+esc(noteTime(d.last_seen))+'"><span class="relative-time">'+esc(relativeTime(d.last_seen))+'</span>'+(d.last_seen?'<small>'+esc(noteTime(d.last_seen))+'</small>':'')+copyAction(time,tr('last_online_2'))+'</td></tr>';
  }).join('')+'</tbody></table></div>';
+ const grid=body.querySelector('.device-grid');if(grid){grid.scrollTop=scrollTop;grid.scrollLeft=scrollLeft;}
  body.querySelectorAll('button[data-sort]').forEach(b=>b.addEventListener('click',()=>changeSort(b.dataset.sort)));
  body.querySelectorAll('button[data-id]').forEach(b=>b.addEventListener('click',()=>edit(b.dataset.id)));
  enableColumnResize();
@@ -874,7 +921,7 @@ function renderTable(){
 }
 async function edit(id){
  const d=devices.find(x=>x.id===id);if(!d)return;
- const note=prompt(tr('note_for')+(visibleDeviceName(d)||d.ipv4||d.mac||d.id),d.note||'');
+ const note=prompt(tr('custom_name_for')+(visibleDeviceName(d)||d.ipv4||d.mac||d.id),d.note||'');
  if(note===null)return;
  try{
   const r=await request('devices/'+encodeURIComponent(id)+'/note',{method:'PUT',headers:{'Content-Type':'application/json','X-DH-UI':'1'},body:JSON.stringify({note})});
@@ -1034,6 +1081,7 @@ async function load(){
    return;
   }
   devicesTools.hidden=true;
+  document.getElementById('device-filters').hidden=true;
   filterArea.innerHTML='';
   if(page==='settings'){await renderSettings();return;}
   if(page==='help'){renderHelp();return;}
@@ -1118,7 +1166,7 @@ async function resetInventoryFromUI(){
   await checkResponse(r);
   const result=await responseJSON(r);
   if(!result.reset)throw new Error(tr('the_server_did_not_confirm'));
-  filter='';page='devices';sortKey='ip';sortDirection='asc';
+  filter='';page='devices';sortKey='ip';sortDirection='asc';deviceFilter='all';
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page==='devices'));
   filterArea.innerHTML='';
   message.textContent=tr('inventory_cleared')+Number(result.previous_devices||0)+tr('devices_discovery_has_restarted');
