@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .config import UpsConfig
+from .guest_runtime_files import read_runtime_running_ids
 from .pve_cache import parse_pve_vmlist, read_pve_rrd
 from .ups_policy import (
     GuestShutdownTask,
@@ -215,22 +216,15 @@ def _policy_facts(config, qemu_dir, lxc_dir, datacenter_path, runner,
         ups_poweroff_delay_seconds=_ups_poweroff_delay(config, runner),
     )
 
-def _cached_running_ids(*, pve_root: Path, node_name: str, now_epoch: float,
-                        qemu_dir: Path, lxc_dir: Path) -> tuple[set[int], set[int]]:
-    """Only a complete, fresh local inventory can support passive diagnostics."""
+def _local_inventory(*, pve_root: Path, node_name: str,
+                     qemu_dir: Path, lxc_dir: Path):
     raw = json.loads((pve_root / ".vmlist").read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or not isinstance(raw.get("ids"), dict):
         raise ValueError("invalid VM inventory")
     inventory = parse_pve_vmlist(raw)
     if len(inventory.guests) != len(raw["ids"]):
         raise ValueError("unsupported VM inventory")
-    runtime = read_pve_rrd(pve_root / ".rrd", node_name=node_name,
-                           now_epoch=now_epoch, stale_after_seconds=30)
-    if runtime.node is None or not 0 <= now_epoch - runtime.node.ctime <= 30:
-        raise ValueError("node RRD is unavailable")
     local = {i.vmid: i for i in inventory.guests.values() if i.node == node_name}
-    # Check membership against local config files to catch migration/removal
-    # races. Never interpret a missing or stale guest sample as stopped.
     expected = {kind: {i.vmid for i in local.values() if i.kind == kind}
                 for kind in ("vm", "lxc")}
     for kind, directory in (("vm", qemu_dir), ("lxc", lxc_dir)):
@@ -239,8 +233,33 @@ def _cached_running_ids(*, pve_root: Path, node_name: str, now_epoch: float,
         if entries != expected[kind]:
             raise ValueError("guest configuration inventory changed")
         for vmid in entries:
-            # Reject unreadable files rather than accepting an empty config.
             (directory / f"{vmid}.conf").read_text(encoding="utf-8")
+    return raw, local, expected
+
+
+def _runtime_running_ids(*, pve_root: Path, node_name: str,
+                         qemu_dir: Path, lxc_dir: Path,
+                         qemu_runtime: Path, proc_root: Path) -> tuple[set[int], set[int]]:
+    before, _, expected = _local_inventory(pve_root=pve_root, node_name=node_name,
+        qemu_dir=qemu_dir, lxc_dir=lxc_dir)
+    running = read_runtime_running_ids(qemu_runtime=qemu_runtime, proc_root=proc_root,
+                                       vm_ids=expected["vm"], ct_ids=expected["lxc"])
+    after, _, _ = _local_inventory(pve_root=pve_root, node_name=node_name,
+        qemu_dir=qemu_dir, lxc_dir=lxc_dir)
+    if after != before:
+        raise ValueError("guest inventory changed during runtime read")
+    return running
+
+
+def _cached_running_ids(*, pve_root: Path, node_name: str, now_epoch: float,
+                        qemu_dir: Path, lxc_dir: Path) -> tuple[set[int], set[int]]:
+    """Only a complete, fresh local inventory can support passive diagnostics."""
+    raw, local, _ = _local_inventory(pve_root=pve_root, node_name=node_name,
+        qemu_dir=qemu_dir, lxc_dir=lxc_dir)
+    runtime = read_pve_rrd(pve_root / ".rrd", node_name=node_name,
+                           now_epoch=now_epoch, stale_after_seconds=30)
+    if runtime.node is None or not 0 <= now_epoch - runtime.node.ctime <= 30:
+        raise ValueError("node RRD is unavailable")
     running = {"vm": set(), "lxc": set()}
     for vmid, item in local.items():
         guest = runtime.guests.get(vmid)
@@ -258,6 +277,7 @@ def _cached_running_ids(*, pve_root: Path, node_name: str, now_epoch: float,
 def read_passive_policy_facts(
     config: UpsConfig, *, pve_root: Path = Path("/etc/pve"),
     node_name: str | None = None, now_epoch: Callable[[], float] = time.time,
+    qemu_runtime: Path = Path("/run/qemu-server"), proc_root: Path = Path("/proc"),
     qemu_dir: Path = DEFAULT_QEMU_DIR, lxc_dir: Path = DEFAULT_LXC_DIR,
     datacenter_path: Path = DEFAULT_DATACENTER_PATH,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
@@ -269,8 +289,13 @@ def read_passive_policy_facts(
             node_name=node_name or platform.node(), now_epoch=now_epoch(),
             qemu_dir=qemu_dir, lxc_dir=lxc_dir)
     except (OSError, ValueError, UnicodeError):
-        return read_policy_safety_facts(config, qemu_dir=qemu_dir, lxc_dir=lxc_dir,
-            datacenter_path=datacenter_path, runner=runner,
-            shutdown_policy_reader=shutdown_policy_reader)
+        try:
+            qemu, lxc = _runtime_running_ids(pve_root=pve_root,
+                node_name=node_name or platform.node(), qemu_dir=qemu_dir,
+                lxc_dir=lxc_dir, qemu_runtime=qemu_runtime, proc_root=proc_root)
+        except (OSError, ValueError, UnicodeError):
+            return read_policy_safety_facts(config, qemu_dir=qemu_dir, lxc_dir=lxc_dir,
+                datacenter_path=datacenter_path, runner=runner,
+                shutdown_policy_reader=shutdown_policy_reader)
     return _policy_facts(config, qemu_dir, lxc_dir, datacenter_path, runner,
                          shutdown_policy_reader, qemu, lxc)
