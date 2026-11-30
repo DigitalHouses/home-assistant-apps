@@ -7,25 +7,22 @@ VALIDATOR = ROOT / "scripts" / "validators" / "products" / "pve_agent.py"
 
 
 def test_0545_version_contract():
-    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.5.109"
+    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.5.110"
 
     validator = VALIDATOR.read_text(encoding="utf-8")
-    assert 'EXPECTED_VERSION = "0.5.109"' in validator
+    assert 'EXPECTED_VERSION = "0.5.110"' in validator
 
     readme = (APP / "README.md").read_text(encoding="utf-8")
     changelog = (APP / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Current source version: `VERSION` is `0.5.109`." in readme
+    assert "Current source version: `VERSION` is `0.5.110`." in readme
     assert "## 0.5.88" in changelog
 
 
 def test_0545_operational_docs_use_current_release_tag():
-    for path in (
-        APP / "README.md",
-        APP / "digitalhouses_pve_agent.txt",
-        APP / "hardware" / "beelink" / "README.md",
-    ):
+    for path in (APP / "README.md", APP / "digitalhouses_pve_agent.txt", APP / "dh-pve-agent.txt"):
         text = path.read_text(encoding="utf-8")
-        assert "digitalhouses_pve_agent-v0.5.109" in text
+        assert "main/digitalhouses_pve_agent/install.sh" in text
+        assert "TAG=digitalhouses_pve_agent-v" not in text
 
 
 def test_0545_keeps_0536_runtime_cleanup_and_full_manual_refresh():

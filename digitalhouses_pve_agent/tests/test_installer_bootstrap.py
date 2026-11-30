@@ -53,3 +53,99 @@ def test_installer_uses_native_port_validation():
             else:
                 raise AssertionError('invalid port accepted')
         assert path.read_text() == '[mqtt]\nhost=broker\n'
+
+import io
+import json
+import sys
+from unittest.mock import patch
+
+import pytest
+
+
+def resolve_fixture(tmp_path, pages, *, installed=None):
+    source = _installer_text().split("<<'PYRELEASE'\n", 1)[1].split("\nPYRELEASE", 1)[0]
+    path = tmp_path / "VERSION"
+    if installed is not None:
+        path.write_text(installed)
+    replies = [io.BytesIO(json.dumps(page).encode()) for page in pages]
+    with patch.object(sys, "argv", ["resolver", "digitalhouses_pve_agent", str(path)]), patch("urllib.request.urlopen", side_effect=replies) as opener:
+        exec(compile(source, "embedded-install-resolver", "exec"), {})
+        return opener.call_count
+
+
+def release(tag, **changes):
+    return dict(tag_name=tag, draft=False, prerelease=False, published_at="2026-11-30") | changes
+
+
+def test_embedded_resolver_product_pagination_semver(tmp_path, capsys):
+    a = release("digitalhouses_pve_agent-v0.5.99")
+    filler = release("digitalhouses_plex_agent-v99.0.0")
+    pages = [[a] + [filler] * 99, [
+        release("digitalhouses_pve_agent-v0.5.110"),
+        release("digitalhouses_pve_agent-v9.0.0", draft=True),
+        release("digitalhouses_pve_agent-v8.0.0", prerelease=True),
+        release("digitalhouses_pve_agent-v7.0.0", published_at=None),
+        release("digitalhouses_pve_agent-v6.0.0-rc.1"),
+        filler]]
+    assert resolve_fixture(tmp_path, pages) == 2
+    assert capsys.readouterr().out.strip() == "digitalhouses_pve_agent-v0.5.110"
+
+
+@pytest.mark.parametrize("pages,installed", [
+    ([[]], None),
+    ([[release("digitalhouses_pve_agent-v0.5.109", prerelease=True)]], None),
+    ([[release("digitalhouses_pve_agent-v0.5.109")]], "0.5.110"),
+    ([{"message": "rate limit"}], None),
+])
+def test_embedded_resolver_fails_closed(tmp_path, capsys, pages, installed):
+    with pytest.raises(SystemExit) as e:
+        resolve_fixture(tmp_path, pages, installed=installed)
+    assert e.value.code == 1
+    result = capsys.readouterr()
+    assert not result.out and "ERROR:" in result.err
+
+
+def test_resolver_passes_arguments_to_pinned_installer():
+    text = _installer_text()
+    assert 'INSTALL_ARGS=("$@")' in text
+    assert 'bash "${bootstrap_dir}/install.sh" "${INSTALL_ARGS[@]}"' in text
+    assert 'https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/refs/tags/${SOURCE_REF}/${SOURCE_PRODUCT_DIR}/install.sh' in text
+
+def test_bootstrap_forwards_arguments_and_protected_stdin(tmp_path):
+    import subprocess
+    text = _installer_text()
+    block = text[text.index('case "${INSTALL_MODE}" in'):text.index('# Product Telemetry Policy 3: consent')]
+    runner = tmp_path / "bootstrap.sh"
+    runner.write_text("""set -euo pipefail
+PRODUCT_ID=digitalhouses_pve_agent
+SOURCE_PRODUCT_DIR=$PRODUCT_ID
+APP_DIR=/nonexistent
+SOURCE_REF=""
+INSTALL_MODE=production
+INSTALL_ARGS=("$@")
+python3() { cat >/dev/null; printf '%s\n' digitalhouses_pve_agent-v0.5.110; }
+curl() {
+    local output=""
+    while [[ $# -gt 0 ]]; do
+        if [[ "$1" == "-o" ]]; then output="$2"; shift; fi
+        shift
+    done
+    cat > "$output" <<'PINNED'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'REF=%s\n' "$DIGITALHOUSES_SOURCE_REF"
+printf 'ARG=%s\n' "$@"
+IFS= read -r secret
+[[ "$secret" == 'test-protected-stdin' ]] && echo STDIN_OK
+PINNED
+}
+""" + block)
+    result = subprocess.run(["bash", str(runner), "--non-interactive", "--set", "mqtt_host=broker", "--mqtt-password-stdin"],
+                            input="test-protected-stdin\n", text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "Latest stable release: digitalhouses_pve_agent-v0.5.110",
+        "REF=digitalhouses_pve_agent-v0.5.110",
+        "ARG=--non-interactive", "ARG=--set", "ARG=mqtt_host=broker",
+        "ARG=--mqtt-password-stdin", "STDIN_OK"]
+    assert 'test-protected-stdin' not in result.stdout

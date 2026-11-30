@@ -86,6 +86,53 @@ class NativeManagementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Policy 3 acceptance required'):
             cli.set_config(self.path, ['telemetry_enabled=true'])
 
+    def test_interactive_status_accepts_and_starts_enabled_unit(self):
+        from types import SimpleNamespace
+        from app.config import POLICY3_ACCEPTANCE
+        with patch.object(cli, 'print_status') as status, patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', return_value='Y'), patch.object(cli, 'service_info', return_value={'ActiveState': 'inactive'}), patch.object(cli, 'guard_restart') as guard, patch.object(cli.subprocess, 'run', side_effect=[SimpleNamespace(returncode=0, stdout='enabled'), SimpleNamespace(returncode=0)]) as systemctl:
+            cli.status_with_consent(self.path)
+        self.assertEqual(status.call_count, 2)
+        self.assertTrue(load_config(self.path).telemetry.activation_allowed)
+        self.assertIn(POLICY3_ACCEPTANCE, self.path.read_text())
+        self.assertIn('password = old', self.path.read_text())
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o640)
+        guard.assert_called_once()
+        self.assertEqual(systemctl.call_args.args[0], ['systemctl', 'start', cli.SERVICE])
+
+    def test_status_noninteractive_and_refusal_are_read_only(self):
+        original = self.path.read_bytes()
+        for stdin, stdout, reply in [(False, True, 'Y'), (True, False, 'Y'), (True, True, 'N'), (True, True, 'yes'), (True, True, ''), (True, True, 'Y ')]:
+            with self.subTest(stdin=stdin, stdout=stdout, reply=reply), patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=stdin), patch('sys.stdout.isatty', return_value=stdout), patch('builtins.input', return_value=reply) as ask, patch.object(cli, 'service_info', side_effect=AssertionError('mutation')):
+                cli.status_with_consent(self.path)
+                if not (stdin and stdout):
+                    ask.assert_not_called()
+            self.assertEqual(original, self.path.read_bytes())
+
+    def test_status_eof_and_already_accepted(self):
+        original = self.path.read_bytes()
+        with patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', side_effect=EOFError):
+            cli.status_with_consent(self.path)
+        self.assertEqual(original, self.path.read_bytes())
+        self.path.write_text(cli.telemetry_acceptance_text(self.path.read_text()))
+        with patch.object(cli, 'print_status'), patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), patch('builtins.input', side_effect=AssertionError('already accepted')):
+            cli.status_with_consent(self.path)
+
+    def test_status_consent_does_not_enable_disabled_unit(self):
+        from types import SimpleNamespace
+        with patch.object(cli, 'service_info', return_value={'ActiveState':'inactive'}), patch.object(cli.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout='disabled')) as systemctl, patch.object(cli, 'guard_restart') as guard:
+            self.assertTrue(cli.set_config(self.path, ['telemetry_enabled=true'], accept_policy3=True))
+        self.assertTrue(load_config(self.path).telemetry.activation_allowed)
+        systemctl.assert_called_once()
+        guard.assert_not_called()
+
+    def test_consent_unsafe_restart_preserves_config(self):
+        original = self.path.read_bytes()
+        with patch.object(cli, 'service_info', return_value={'ActiveState':'active'}), patch.object(cli, 'guard_restart', side_effect=RuntimeError('UPS unsafe')), patch.object(cli, 'restart_service') as restart:
+            with self.assertRaisesRegex(RuntimeError, 'UPS unsafe'):
+                cli.set_config(self.path, ['telemetry_enabled=true'], accept_policy3=True)
+        self.assertEqual(original, self.path.read_bytes())
+        restart.assert_not_called()
+
     def test_invalid_batch_no_partial_write(self):
         original = self.path.read_bytes()
         with self.assertRaises(ValueError):
