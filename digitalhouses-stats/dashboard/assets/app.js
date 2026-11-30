@@ -116,6 +116,17 @@ function setDistributionMode(mode) {
 }
 
 const expandedCountries = new Set();
+let countryTreeExpandedByDefault = false;
+const collapsedCountries = new Set();
+function isCountryExpanded(key) {
+  return countryTreeExpandedByDefault ? !collapsedCountries.has(key) : expandedCountries.has(key);
+}
+function setAllCountriesExpanded(open) {
+  countryTreeExpandedByDefault = open;
+  expandedCountries.clear();
+  collapsedCountries.clear();
+  renderCountries(geoRows);
+}
 let siteTimezone = "UTC", timezoneFallback = true;
 
 function formatSiteTime(value) {
@@ -358,10 +369,19 @@ function renderCountries(rows) {
       body.append(tr); return tr;
     });
     function update() {
-      const open=expandedCountries.has(key); toggle.setAttribute("aria-expanded",String(open));
+      const open=isCountryExpanded(key); toggle.setAttribute("aria-expanded",String(open));
       for(const tr of details) tr.hidden=!open;
     }
-    toggle.addEventListener("click",()=>{if(expandedCountries.has(key))expandedCountries.delete(key);else expandedCountries.add(key);update();});
+    toggle.addEventListener("click",()=>{
+      if (countryTreeExpandedByDefault) {
+        if (collapsedCountries.has(key)) collapsedCountries.delete(key);
+        else collapsedCountries.add(key);
+      } else {
+        if (expandedCountries.has(key)) expandedCountries.delete(key);
+        else expandedCountries.add(key);
+      }
+      update();
+    });
     update();
   }
   $("country-total").textContent=total;
@@ -613,6 +633,8 @@ async function loadData() {
 
 for (const name of ["products","countries","versions"]) $("tab-"+name).addEventListener("click",()=>setView(name));
 for (const [mode,id] of Object.entries(geoModeIds)) $(id).addEventListener("click",()=>setGeoMode(mode));
+$("geo-expand-all").addEventListener("click",()=>setAllCountriesExpanded(true));
+$("geo-collapse-all").addEventListener("click",()=>setAllCountriesExpanded(false));
 $("geo-world").addEventListener("click",()=>setGeoArea("world"));
 $("geo-europe").addEventListener("click",()=>setGeoArea("europe"));
 $("show-versions").addEventListener("click", () => setDistributionMode("version"));
