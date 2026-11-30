@@ -37,10 +37,10 @@ const watches=[{
 ctx.watchData=watches;
 vm.runInContext('devices=watchData',ctx);
 
-test('all seven columns are resizeable, with fixed colgroup and accessible resize handles',()=>{
+test('all six columns are resizeable, with fixed colgroup and accessible resize handles',()=>{
  vm.runInContext('renderTable()',ctx);
  const source=body.innerHTML;
- assert.equal((source.match(/class="col-resizer"/g)||[]).length,7);
+ assert.equal((source.match(/class="col-resizer"/g)||[]).length,6);
  assert.match(source,/<colgroup><col style="width:42px">/);
  assert.match(source,/data-column="name"/);
  assert.match(source,/role="separator" aria-orientation="vertical" tabindex="0"/);
@@ -72,7 +72,7 @@ test('invalid saved widths are safely ignored and reset to defaults',()=>{
  assert.equal(vm.runInContext('columnWidths.name',ctx),230);
  assert.equal(vm.runInContext('columnWidths.ip',ctx),190);
  assert.equal(vm.runInContext('columnWidths.evil',ctx),undefined);
- vm.runInContext("updateColumnWidth('ip',116)",ctx);
+ vm.runInContext("updateColumnWidth('ip',165)",ctx);
 });
 test('duplicate whole-name echoes are collapsed only in UI projection',()=>{
  const name=vm.runInContext('visibleDeviceName(watchData[0])',ctx);
@@ -81,9 +81,9 @@ test('duplicate whole-name echoes are collapsed only in UI projection',()=>{
  assert.equal(vm.runInContext("recognizableName('Living Livingroom', '')",ctx),'Living Livingroom');
  assert.equal(vm.runInContext("recognizableName('Home Assistant Prod Home Assistant Prod','')",ctx),'Home Assistant Prod');
 });
-test('copy actions remain for name and Note while IP/MAC move into address menus',()=>{
+test('copy actions use the effective name while IP/MAC move into address menus',()=>{
  vm.runInContext('renderTable()',ctx);
- assert.match(body.innerHTML,/data-copy="U7 Pro 1 floor"/);
+ assert.match(body.innerHTML,/class="discovered-name"[^>]*>U7 Pro 1 floor/);
  assert.match(body.innerHTML,/data-presence-target="192.168.2.2"/);
  assert.match(body.innerHTML,/data-presence-target="8C:30:66:70:22:6C"/);
  assert.match(body.innerHTML,/data-copy="Отдельный этаж"/);
@@ -95,11 +95,11 @@ test('copy actions remain for name and Note while IP/MAC move into address menus
  assert.match(malicious,/&quot;/);
  assert.match(malicious,/&amp;/);
 });
-test('empty cells have no copy button, Note editor remains available',()=>{
+test('empty cells have no copy button, custom name editor remains available',()=>{
  const empty=vm.runInContext("copyAction('', 'имя')",ctx);
  assert.equal(empty,'');
  assert.equal(vm.runInContext("copyAction('—','IP')",ctx),'');
- assert.match(body.innerHTML,/class="note-action note-filled"/);
+ assert.match(body.innerHTML,/class="name-edit"/);
  assert.match(body.innerHTML,/data-id="a"/);
  assert.match(html,/\.devices-table td:hover \.copy-action/);
  assert.match(html,/@media\(hover:none\)\{\.devices-table \.copy-action\{opacity:1\}/);
@@ -128,4 +128,10 @@ test('clipboard failure falls back to legacy copy without changing server state'
  assert.equal(ok,true);
  assert.equal(mock.value,'192.168.2.33');
  assert.deepEqual(actions,['append','focus','select','copy','remove']);
+});
+
+test('visible resize handles and sticky header are present',()=>{
+ assert.match(html,/\.col-resizer::after\{[^}]*background:#60788b/);
+ assert.match(html,/\.device-grid \.devices-table th\{position:sticky/);
+ assert.match(html,/\.grid-scroll\.device-grid\{[^}]*max-height:/);
 });

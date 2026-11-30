@@ -44,9 +44,9 @@ test('numeric IPv4 descending, missing addresses still last', () => {
  setSort('ip','desc');
  assert.deepEqual(rows(),['thirty','ten','two','blank']);
 });
-test('all seven headers allow sorting and keep selected ARIA direction', () => {
+test('all six headers allow sorting and keep selected ARIA direction', () => {
  const names=Array.from(vm.runInContext('deviceColumns().map(x=>x[0])',ctx));
- assert.deepEqual(names,['name','ip','mac','presence','sources','last_seen','note']);
+ assert.deepEqual(names,['name','ip','mac','presence','sources','last_seen']);
  assert.match(vm.runInContext('sortedHeaders()',ctx),/^<th scope="col" class="index-col"[^>]*>№<\/th>/);
  for(const key of names){
   setSort(key,'asc');
@@ -54,8 +54,8 @@ test('all seven headers allow sorting and keep selected ARIA direction', () => {
   assert.match(vm.runInContext('sortedHeaders()',ctx), /aria-sort="ascending"/);
  }
 });
-test('Note and last online sort with missing values at the bottom', () => {
- setSort('note','asc');
+test('custom names and last online sort with missing values at the bottom', () => {
+ setSort('name','asc');
  assert.deepEqual(rows().slice(0,2),['two','ten']);
  setSort('last_seen','desc');
  assert.deepEqual(rows().slice(0,3),['two','ten','thirty']);
@@ -109,8 +109,8 @@ test('visible names drive name sorting, missing genuine names stay at the end', 
   {id:'bonjour-mac-only',ipv4:'192.168.11.12',display_name:'54ef44a716c9',mac:'18:C2:3C:7B:AF:41',hostname:'54ef44a716c9.local',presence:'online',last_seen:'',note:'sample'}
  ]);
  vm.runInContext("devices=__devices;filter='';sortKey='name';sortDirection='asc'",ctx);
- assert.equal(rows().at(-2)==='mac-as-name'||rows().at(-2)==='bonjour-mac-only',true);
- assert.deepEqual(rows().slice(0,4),['blank','ten','thirty','two']);
+ assert.equal(rows().at(-1),'mac-as-name');
+ assert.deepEqual(rows().slice(0,5),['two','ten','blank','bonjour-mac-only','thirty']);
  vm.runInContext('renderTable()',ctx);
  assert.doesNotMatch(view.innerHTML,/class="name-value"[^>]*>02:11:22:33:44:55<\/strong>/);
  assert.doesNotMatch(view.innerHTML,/class="name-value"[^>]*>54ef44a716c9<\/strong>/);
@@ -130,22 +130,39 @@ test('row numbers are sequential and react to sorting and filtering', () => {
  assert.match(script,/displayed_columns:selectedTab==='devices'\?\['№',\.\.\.deviceColumns/);
  vm.runInContext("filter='';sortKey='ip';sortDirection='asc'",ctx);
 });
-test('Note is either a compact Add button or the note itself, with safe one-line tooltip', () => {
- const filled=vm.runInContext("noteAction({id:'noted',note:'apple-ТВ'})",ctx);
- assert.match(filled,/class="note-action note-filled"/);
- assert.match(filled,/>apple-ТВ<\/button>/);
- assert.doesNotMatch(filled,/>Изменить<\/button>/);
- const empty=vm.runInContext("noteAction({id:'empty',note:''})",ctx);
- assert.match(empty,/class="note-action note-empty"/);
- assert.match(empty,/>Добавить<\/button>/);
- const longNote=vm.runInContext("noteAction({id:'safe',note:'<script>bad</script> \"long\"'})",ctx);
- assert.doesNotMatch(longNote,/<script>/);
- assert.match(longNote,/&lt;script&gt;bad&lt;\/script&gt;/);
- assert.match(longNote,/&quot;long&quot;/);
- assert.match(longNote,/title="Редактировать заметку:/);
- assert.match(html,/\.devices-table td\.note-cell \.note-action\{[^}]*text-overflow:ellipsis/);
+test('custom name overrides detected name; edit stays available, escaped text, no Note column', () => {
+ const saved=ctx.__devices;
+ ctx.__devices=[{id:'safe',display_name:'Detected',note:'<script>bad</script> "long"'}];
+ vm.runInContext("devices=__devices;filter='';renderTable()",ctx);
+ assert.match(view.innerHTML,/class="name-value custom-name"/);
+ assert.match(view.innerHTML,/&lt;script&gt;bad&lt;\/script&gt;/);
+ assert.match(view.innerHTML,/&quot;long&quot;/);
+ assert.match(view.innerHTML,/class="discovered-name"[^>]*>Detected/);
+ assert.match(view.innerHTML,/class="name-edit" data-id="safe"/);
+ assert.doesNotMatch(view.innerHTML,/class="note-cell"/);
+ ctx.__devices=saved;
+ vm.runInContext('devices=__devices',ctx);
 });
-
+test('NEW tooltip shows elapsed time in both languages, including exact expiry', () => {
+ const now=Date.parse('2026-10-28T08:00:00Z');
+ vm.runInContext("deviceBirths={two:'2026-10-28T01:00:00Z'};language='en'",ctx);
+ assert.match(vm.runInContext('newBadge({id:"two"},'+now+')',ctx),/First discovered 7 hours ago/);
+ vm.runInContext("language='ru'",ctx);
+ assert.match(vm.runInContext('newBadge({id:"two"},'+now+')',ctx),/Впервые обнаружено 7 часов назад/);
+ assert.equal(vm.runInContext('newBadge({id:"two"},'+(now+17*3600000)+')',ctx),'');
+ vm.runInContext("deviceBirths={}",ctx);
+});
+test('quick filters use inventory evidence, watch state, names and combine with search', () => {
+ vm.runInContext("deviceBirths={two:new Date(Date.now()-3600000).toISOString()};presenceSubscriptions=[{kind:'ip',target:'192.168.11.10',enabled:true}];filter='';deviceFilter='new'",ctx);
+ assert.deepEqual(rows(),['two']);
+ vm.runInContext("deviceFilter='tracked'",ctx);
+ assert.deepEqual(rows(),['ten']);
+ vm.runInContext("deviceFilter='not_observed'",ctx);
+ assert.deepEqual(rows(),['blank']);
+ vm.runInContext("deviceFilter='online';filter='192.168.11.30'",ctx);
+ assert.deepEqual(rows(),['thirty']);
+ vm.runInContext("deviceFilter='all';filter='';deviceBirths={};presenceSubscriptions=[]",ctx);
+});
 test('compact single header keeps navigation visible and all cards collapsed by default', () => {
  const headerStart=html.indexOf('<header class="app-header">');
  const headerEnd=html.indexOf('</header>',headerStart);

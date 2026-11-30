@@ -14,7 +14,7 @@ Network App combines these independent sources without treating every report as 
 - Read-only import of existing Home Assistant router device trackers.
 - Bonjour/mDNS, SSDP and WS-Discovery enrichment with source attribution and conservative identity matching.
 - Persistent SQLite inventory: stable device IDs, MAC/IP history, notes and positive observations.
-- Sortable, searchable device table, NEW badges, event journal and JSON diagnostics.
+- Sortable, searchable device table, quick filters, NEW badges, event journal and JSON diagnostics. NEW remains visible for 24 hours from first confirmed discovery; hover to see how long ago it occurred.
 - Optional IP/MAC Presence watches using confirmed global ARP scans, with configurable confirmation thresholds.
 - Optional MQTT machine events and DH Sync announcement. MQTT is not required for local discovery.
 - Russian and English Ingress UI; change the language in the header. The browser remembers the choice. Device names, notes and machine identifiers are not translated.
@@ -38,11 +38,11 @@ Requires Home Assistant OS. The app supports amd64 and aarch64.
 3. Install **DigitalHouses Network App**, read Policy 3 and explicitly enable `telemetry_enabled` in Configuration before starting it.
 4. Select **Open Web UI**; optionally enable **Show in sidebar**.
 
-Version 0.1.34 integrates the shared telemetry and Sync libraries using immutable GHCR delivery; the Ingress interface is unchanged. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
+The app uses immutable GHCR delivery and shared telemetry and Sync libraries. Version 0.1.35 improves the Devices interface without changing discovery or storage. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
 
 ## How to use
 
-- **Devices:** search and sort the inventory, add notes, inspect discovery sources and enable a Presence watch from an IP/MAC cell.
+- **Devices:** search, filter and sort the inventory, edit custom names (stored in the existing note field), inspect discovered names and enable a Presence watch from an IP/MAC menu. Drag visible header dividers to resize columns.
 - **Sources:** check scan health and distinguish empty results from errors.
 - **Event log:** inspect new-device and monitored-availability events and copy HA automation trigger templates.
 - **Settings:** configure shared scan intervals, confirmation thresholds and retention; export JSON diagnostics.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.35
+
+- Streamline Devices: prioritize editable custom names above discovered names using the existing note field; remove the separate Note column without changing stored data.
+- Make column-resize handles and IP/MAC menus visible; highlight open menus, preserve scroll position, and keep the table header visible while scrolling.
+- Add quick filters, notification intent indicators, and relative last-observed times with exact timestamps retained.
+- Show elapsed time since first positive discovery on NEW hover; the 24-hour window is unchanged. Suggest the custom name for new Presence notification labels without overwriting saved labels.
+- No discovery, SQLite schema, event payload, telemetry or Sync changes.
+
 ## 0.1.34
 
 - Integrate unmodified DH Lib Telemetry 1.0.0 (Protocol 2 / Policy 3) and DH Lib Sync 1.0.0 using the existing workers, MQTT client, and telemetry state file.

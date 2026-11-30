@@ -1,5 +1,9 @@
 # DH Network App — architecture and implementation notes
 
+## 0.1.35 — Devices UX
+
+Custom names are the existing note field, displayed ahead of the independent detected name. Sorting and search include the displayed name; clearing the custom name restores the detected name. No database or API migration. Six resizable data columns retain browser-local width preferences. Quick filters use the loaded inventory and active IP/MAC watches; NEW uses persistent first-positive timestamps and expires after 24 hours. Relative time is browser-local presentation only, with exact last-seen time retained. The bell indicates requested notifications, not confirmed delivery. A new address watch may suggest the device custom name; existing labels are preserved unless explicitly edited. No scan or MQTT changes.
+
 ## 0.1.34 — shared libraries
 
 - Bundled unmodified DH Lib Telemetry 1.0.0 and DH Lib Sync 1.0.0 from their versioned upstream releases.
@@ -42,7 +46,7 @@ Performance:
 - Compact namespace: `dh_network_app`
 - Web UI: Home Assistant Ingress (not a second externally exposed admin service)
 - Storage: SQLite `/data/network.sqlite3`
-- Current version: `0.1.26`, experimental, no GHCR artifact and no telemetry
+- Current version: see `config.yaml`. The historical 0.1.26 release was experimental, without a GHCR artifact or telemetry.
 
 This App deliberately follows the existing product-naming and HAOS packaging standards. Its **Ingress** UI is the accepted departure from the usual MQTT-discovered Lovelace control card: UI state, notes and inventory are App-owned instead of built from MQTT entities. Any future machine events must follow DigitalHouses Events & Notifications Standard; local alert delivery belongs to HA, not the public App.
 
