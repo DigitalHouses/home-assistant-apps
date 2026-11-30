@@ -1,100 +1,105 @@
-DIGITALHOUSES PVE AGENT — ОПЕРАТИВНАЯ ПАМЯТКА
-===================================
+DIGITALHOUSES PVE AGENT — OPERATOR QUICK REFERENCE
+================================================
 
-Этот файл устанавливается как:
+This file is installed at:
   /root/digitalhouses_pve_agent.txt
 
-Каноническая версия хранится в репозитории:
+Canonical source in the repository:
   digitalhouses_pve_agent/digitalhouses_pve_agent.txt
 
-Installer добавляет выше этой памятки фактические version/source/commit
-установленной сборки. При каждом обновлении /root/digitalhouses_pve_agent.txt обновляется.
+The installer prepends the actual version/source/commit of the installed build.
+The root quick reference is refreshed with every update.
 
-Установка
----------
+Installation
+------------
 
-Production установка автоматически выбирает последний стабильный релиз:
+Production installation automatically selects the latest stable release:
 
   bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
 
-При первой установке installer запросит MQTT-параметры.
+The installer prompts for MQTT settings on first installation.
 
-Branch/main/arbitrary SHA не являются production-путём. Они допустимы только
-явно для development/recovery:
+Branches, main and arbitrary commit SHAs are not production installation
+sources. Explicit refs are reserved for development/recovery:
 
   REF=<branch-or-full-sha>
   DIGITALHOUSES_INSTALL_MODE=development \
   DIGITALHOUSES_SOURCE_REF="$REF" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$REF/digitalhouses_pve_agent/install.sh")
 
-Обновление
-----------
+Updates
+-------
 
-После установки используйте команду без указания номера версии:
+After installation, use the version-independent CLI command:
 
   dh-pve-agent update
 
-Она проверяет последний опубликованный GitHub Release и выполняет обновление
-через штатный отдельный сервис с резервной копией и откатом. MQTT не требуется.
-Если новой версии нет, команда ничего не меняет.
+It checks for the latest published stable GitHub Release and updates through
+the independent transaction worker, with backup and rollback. MQTT is not
+required. If no newer version exists, the command makes no changes.
 
-Автоматическое обновление (по умолчанию ON; явный OFF сохраняется):
+Automatic updates (ON by default; explicit OFF is preserved):
 
   dh-pve-agent auto-update on
   dh-pve-agent auto-update off
   dh-pve-agent auto-update status
 
-То же самое доступно в Home Assistant через
+The same preference is available in Home Assistant:
   switch.dh_pve_agent_auto_update
 
-Используется уже существующая проверка GitHub Releases каждые 24 часа.
-Установка выполняется штатным сервисом с UPS-проверкой и откатом.
+The existing release check runs every 24 hours. Installation uses the
+transaction worker with UPS safety checks and rollback when necessary.
 
-Ручная переустановка/обновление до последнего стабильного релиза:
-Существующие config/state сохраняются.
+Manual reinstall/update to the latest stable release:
+Existing configuration and state are preserved.
 
   bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
 
-После обновления проверить:
+Use this permanent installer for the initial migration from a pre-0.6.0
+agent, rather than relying on its older installed update worker.
 
+After updating, check:
+
+  dh-pve-agent status
   cat /opt/digitalhouses/digitalhouses_pve_agent/BUILD_INFO
   systemctl status digitalhouses_pve_agent --no-pager
   journalctl -u digitalhouses_pve_agent -n 100 --no-pager
 
-Основные команды
-----------------
+Basic commands
+--------------
 
-Статус:
+Status:
 
+  dh-pve-agent status
   systemctl status digitalhouses_pve_agent --no-pager
 
-Перезапуск:
+Restart (agent only, with safety checks):
 
-  systemctl restart digitalhouses_pve_agent
+  dh-pve-agent restart
 
-Диагностическая MQTT-кнопка в Home Assistant:
+Diagnostic MQTT button in Home Assistant:
   button.dh_pve_agent_restart_agent
 
-Кнопка перезапускает только агент, а не PVE, VM/LXC или NUT.
-При аварии питания, неопределённом статусе настроенного UPS или
-запущенном UPS shutdown перезапуск отклоняется с записью причины в журнал.
+The button restarts only the agent, not PVE, VM/LXC guests or NUT.
+A power failure, unknown status of a configured UPS, or committed UPS
+shutdown blocks the restart and records the reason in the journal.
 
-Последние логи:
+Recent logs:
 
   journalctl -u digitalhouses_pve_agent -n 100 --no-pager
 
-Логи online:
+Live logs:
 
   journalctl -u digitalhouses_pve_agent -f
 
-Установленная версия / source / commit:
+Installed version / source / commit:
 
   cat /opt/digitalhouses/digitalhouses_pve_agent/BUILD_INFO
 
-Конфигурация:
+Configuration:
 
   nano /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf
 
-Проверка конфигурации без запуска второго runtime:
+Validate configuration without starting a second runtime:
 
   PYTHONPATH=/opt/digitalhouses/digitalhouses_pve_agent \
   /opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main \
@@ -105,7 +110,7 @@ Branch/main/arbitrary SHA не являются production-путём. Они д
 Read-only UPS preflight
 -----------------------
 
-Без FSD и без изменения NUT/UPS:
+Without FSD or changes to NUT/UPS:
 
   PYTHONPATH=/opt/digitalhouses/digitalhouses_pve_agent \
   /opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main \
@@ -113,81 +118,81 @@ Read-only UPS preflight
     --state-dir /var/lib/digitalhouses_pve_agent \
     --ups-policy-preflight
 
-Вентиляторы / Fan RPM
-----------------------
+Fan RPM
+-------
 
-Для Beelink/AZW с ITE IT8613E может потребоваться отдельный hardware-profile
-`it87`. Он намеренно не является частью автоматической установки App.
+Beelink/AZW systems with ITE IT8613E may require the separate hardware
+profile for the it87 driver. It is intentionally not part of automatic
+agent installation.
 
-Актуальные команды установки/repair, read-only проверки и rollback находятся
-в GitHub:
+Current installation/repair, read-only check and rollback commands are
+documented in the GitHub repository:
   digitalhouses_pve_agent/hardware/beelink/README.md
 
-dh_pve_agent_agent получает обороты вентиляторов напрямую из Linux hwmon:
+DH PVE Agent reads fan speed directly from Linux hwmon:
 
   /sys/class/hwmon/hwmon*/fan*_input
 
-Для обычного FAST-сбора не запускаются sensors, vendor utilities или другие
-тяжёлые subprocess-команды. Если Linux не создал fan*_input, App не может
-достоверно получить RPM, даже если Windows-утилита на том же компьютере
-показывает обороты.
+Normal FAST collection does not invoke sensors, vendor utilities or other
+expensive subprocess commands. If Linux does not expose fan*_input, the
+agent cannot obtain reliable RPM readings, even if a Windows utility on
+the same computer displays fan speed.
 
-Реальный пример: Beelink S12 Pro / MINI S с Super I/O ITE IT8613E.
-На тестовой системе с Proxmox VE 8.4 и kernel 6.8.12-13-pve штатный it87
-не предоставлял hwmon для IT8613E, хотя AIDA64 под Windows видела физический
-вентилятор (~3000-3900 RPM). После загрузки более нового внешнего it87 драйвер
-определил:
+Real example: Beelink S12 Pro / MINI S with ITE IT8613E Super I/O.
+On a test system running Proxmox VE 8.4 and kernel 6.8.12-13-pve, the
+in-tree it87 driver did not expose hwmon for IT8613E, although AIDA64 on
+Windows detected the physical fan (~3000-3900 RPM). After loading a newer
+external it87 driver, the driver detected:
 
   IT8613E at 0x0a30, revision 12
 
-и Linux создал hwmon с:
+Linux then exposed hwmon with:
 
   fan2_input = ~3000-3900 RPM
   fan3_input = 0 RPM
 
-В этом Beelink fan2 является подтверждённым физическим вентилятором.
-fan3 — дополнительный tachometer input, экспортируемый Super I/O/драйвером;
-нулевое значение само по себе не доказывает наличие второго физического
-вентилятора.
+On this Beelink, fan2 is the confirmed physical fan.
+fan3 is an additional tachometer input exposed by the Super I/O/driver;
+a zero reading alone does not establish that a second physical fan exists.
 
-Начиная с 0.5.5 App подтверждает новый fan-канал только после двух
-последовательных положительных RPM-чтений. Подтверждённый вентилятор при
-последующем 0 RPM остаётся entity.
+Since 0.5.5, the agent confirms a new fan channel only after two consecutive
+positive RPM readings. A confirmed fan remains an entity when its RPM
+subsequently drops to zero.
 
-Начиная с 0.5.6 unconfirmed fan-каналы просто не публикуются как RPM entities.
-App не удаляет MQTT entity только потому, что канал сейчас unconfirmed или
-показывает 0 RPM: это не является доказательством отсутствия физического
-вентилятора. Tombstone cleanup допустим только для отдельной достоверной
-migration/removal операции.
+Since 0.5.6, unconfirmed fan channels are not published as RPM entities.
+The agent does not remove an MQTT entity merely because its channel is
+currently unconfirmed or reads zero RPM: neither proves the absence of a
+physical fan. Tombstone cleanup is permitted only as part of a separate,
+verified migration/removal operation.
 
-У каждого обнаруженного вентилятора в Home Assistant есть числовое поле
-«Fan N 100% RPM» (в режиме box). Введите известные максимальные обороты:
-например, fan2 = 1700 RPM. Если фактически 850 RPM, агент покажет 50%.
-0 — максимум не задан, тогда отображается только RPM.
+Each detected fan has a numeric Home Assistant field named "Fan N 100% RPM"
+(in box mode). Enter the known maximum speed, for example fan2 = 1700 RPM.
+If the actual speed is 850 RPM, the agent reports 50%.
+A value of 0 means the maximum is not set; only RPM is displayed.
 
-Значения сохраняются агентом по идентификаторам вентиляторов в файле:
+The agent stores these values by fan identifier in:
 
   /var/lib/digitalhouses_pve_agent/fan_max_rpm.json
 
-Никакой автоматической калибровки, обучения максимумов и кнопки
-«Калибровать вентиляторы» больше нет. Агент не управляет PWM или
-скоростью вентилятора; изменение поля влияет только на расчёт процентов.
+Automatic calibration, maximum-speed learning and the "Calibrate fans"
+button are no longer available. The agent does not control PWM or fan
+speed; changing this field affects only the percentage calculation.
 
-Старая автоматическая калибровка не переносится в ручные настройки.
-При обновлении остаётся только однократное восстановление управления,
-если предыдущая версия прервалась во время калибровки.
+Old automatic calibration values are not migrated to manual settings.
+An update retains only the one-time control recovery if a previous
+version was interrupted during calibration.
 
-Важно:
+Important:
 
-- fan*_input отсутствует -> у dh_pve_agent_agent нет RPM-источника;
-- fan*_input > 0 -> канал подтверждает реально наблюдаемое вращение;
-- fan*_input = 0 не означает автоматически "канал лишний": настоящий
-  вентилятор может поддерживать fan-stop;
-- наличие pwm* также не доказывает, что к соответствующему tach-input
-  физически подключён вентилятор;
-- /sys/class/thermal/cooling_device* не является источником RPM для App.
+- Missing fan*_input -> the agent has no RPM source.
+- fan*_input > 0 -> the channel confirms observed rotation.
+- fan*_input = 0 does not automatically mean an unused channel: a real
+  fan may support fan-stop.
+- The presence of pwm* does not prove that a physical fan is connected
+  to the corresponding tachometer input.
+- /sys/class/thermal/cooling_device* is not an RPM source for the agent.
 
-Безопасная read-only проверка:
+Safe read-only check:
 
   for h in /sys/class/hwmon/hwmon*; do
     [ -e "$h" ] || continue
@@ -198,46 +203,50 @@ migration/removal операции.
     done
   done
 
-Дополнительно можно посмотреть:
+Additional diagnostics:
 
   sensors
   lsmod | grep -Ei 'it87|nct|coretemp|hwmon'
   dmesg | grep -Ei 'it87|hwmon|fan'
 
-Не использовать для обычной диагностики fan RPM destructive/изменяющие
-железо инструменты вроде pwmconfig и не писать значения в pwm*/hwmon sysfs.
+Do not use destructive or hardware-modifying tools such as pwmconfig for
+routine fan RPM diagnostics. Do not write to pwm*/hwmon sysfs attributes.
 
-Если RPM появился только после установки внешнего hwmon-драйвера, после
-обновления kernel обязательно повторно проверить, что модуль собран/загружен
-и fan*_input снова существует. Внешний драйвер — платформенная мера
-совместимости, а не часть dh_pve_agent.
+If RPM became available only after installing an external hwmon driver,
+verify after each kernel update that the module is built and loaded and
+that fan*_input is still exposed. The external driver is a platform
+compatibility measure, not part of DH PVE Agent.
 
 Telemetry
 ---------
 
-Policy 3 / Protocol 2: при новой установке требуется Y/y или явный
---non-interactive после ознакомления с условиями. Сохраняется единственная
-настройка:
+Policy 3 / Protocol 2: a new installation requires Y/y or explicit
+--non-interactive after reviewing the terms. The native configuration
+contains the following setting:
 
   [telemetry]
   enabled = true
 
-Без согласия Policy 3 агент не активируется. Автообновление без ранее
-принятого Policy 3 останавливается до изменения хоста или остановки старой
-версии. Для принятия условий запустите dh-pve-agent status интерактивно
-или установщик и ответьте Y либо явно
-используйте --non-interactive. CLI status показывает блок TELEMETRY.
-set telemetry_enabled=false отзывает согласие и останавливает агент
-после проверки безопасности UPS.
-DH Lib Telemetry использует только /etc/machine-id, не отправляя исходный ID.
-Файл telemetry.json сохраняется и меняется только после успешного HTTP 204.
-Сетевые ошибки не останавливают агент. Команды сброса/удаления нет.
+The agent cannot activate without Policy 3 acceptance. An automatic update
+without prior acceptance is blocked before changing the host or stopping
+the old version. To accept the terms, run dh-pve-agent status or update
+interactively, or run the installer and answer Y. Alternatively, explicitly
+use --non-interactive on the installer after reviewing the terms.
+
+The CLI status displays the TELEMETRY section.
+dh-pve-agent set telemetry_enabled=false withdraws acceptance and stops
+the agent after the UPS safety check.
+
+DH Lib Telemetry derives its identity from /etc/machine-id without sending
+the raw ID. telemetry.json is preserved and updated only after a successful
+HTTP 204. Network errors do not stop the agent. No reset/delete command
+is provided.
 https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md
 
-Основные пути
--------------
+Key paths
+---------
 
-App:
+Agent:
   /opt/digitalhouses/digitalhouses_pve_agent/
 
 Config:
@@ -252,29 +261,31 @@ Telemetry identity/state:
 Systemd:
   /etc/systemd/system/digitalhouses_pve_agent.service
 
-Памятка:
+Quick reference:
   /root/digitalhouses_pve_agent.txt
 
-Удаление
---------
+Uninstallation
+--------------
 
-Обычное удаление сохраняет config/state:
+Standard uninstallation preserves configuration and state:
 
   /opt/digitalhouses/digitalhouses_pve_agent/uninstall.sh
 
-Полное удаление config/state:
+Complete removal of configuration and state:
 
   /opt/digitalhouses/digitalhouses_pve_agent/uninstall.sh --purge
 
-Uninstall сначала полностью удаляет retained MQTT namespace текущего
-instance `DigitalHouses/Global/digitalhouses_pve_agent/<instance_id>/#` и
-canonical/known legacy MQTT Discovery. Config/state на диске без --purge
-сохраняются. При ошибке MQTT cleanup локальная установка сохраняется.
+The uninstaller first removes the retained MQTT namespace of the current
+instance, DigitalHouses/Global/digitalhouses_pve_agent/<instance_id>/#,
+and canonical/known legacy MQTT Discovery entries. Local configuration
+and state are preserved unless --purge is specified. If MQTT cleanup fails,
+the local installation is retained.
 
-Важно
------
+Important
+---------
 
-Не выполнять для обычной проверки FSD, UPS load/output off или другие
-destructive UPS-команды. Для диагностики использовать read-only preflight.
+Do not execute FSD, UPS load/output off or other destructive UPS commands
+for routine checks. Use the read-only preflight for diagnostics.
 
-Вентиляторы: отдельно доступны MQTT-сенсоры *_rpm и *_rpm_percent для Recorder.
+Fan monitoring: separate *_rpm and *_rpm_percent MQTT sensors are available
+for Recorder.

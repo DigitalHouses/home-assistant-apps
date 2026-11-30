@@ -637,7 +637,7 @@ if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
 fi
 
 {
-    printf 'DIGITALHOUSES PVE AGENT — УСТАНОВЛЕННАЯ СБОРКА\n'
+    printf 'DIGITALHOUSES PVE AGENT — INSTALLED BUILD\n'
     printf '===================================\n'
     printf 'version = %s\n' "${VERSION}"
     printf 'source = %s\n' "${SOURCE_REF}"

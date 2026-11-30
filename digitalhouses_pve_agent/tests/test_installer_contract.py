@@ -81,9 +81,11 @@ def test_installer_deploys_root_quick_reference_with_build_metadata():
 
     assert guide.is_file()
     guide_text = guide.read_text(encoding="utf-8")
+    assert not any("\u0400" <= char <= "\u04ff" for char in guide_text)
+    assert "DIGITALHOUSES PVE AGENT — INSTALLED BUILD" in installer_text
     for token in (
-        "Установка",
-        "Обновление",
+        "Installation",
+        "Updates",
         "systemctl status digitalhouses_pve_agent",
         "/etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf",
         "/opt/digitalhouses/digitalhouses_pve_agent/uninstall.sh",

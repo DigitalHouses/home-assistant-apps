@@ -1104,8 +1104,8 @@ def validate_digitalhouses_pve_agent(
     _require_text(
         guide_path,
         (
-            "Установка",
-            "Обновление",
+            "Installation",
+            "Updates",
             "main/digitalhouses_pve_agent/install.sh",
             "digitalhouses_pve_agent/digitalhouses_pve_agent.txt",
             "DIGITALHOUSES_INSTALL_MODE=development",

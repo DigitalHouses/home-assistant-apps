@@ -6,6 +6,7 @@
 - Check consent and stage configuration before creating rollback state; preserve runtime on preflight refusal.
 - Persist retry and GitHub API rate-limit gates across restarts.
 - Report actionable updater errors and preserve administratively disabled units.
+- Provide the installed operator quick reference and build heading entirely in English.
 
 ## 0.5.110
 
