@@ -13,7 +13,7 @@ from app.telemetry import DEFAULT_TELEMETRY_STATE_FILE, TelemetryClient, Telemet
 from dh_lib_telemetry import derive_identity, linux_machine_id
 
 MACHINE = "0123456789abcdef0123456789abcdef"
-VERSION = "0.5.108"
+VERSION = "0.5.109"
 OLD_ID = "ddfcf12e-c19e-4d4c-8c44-4dbaf3bd0790"
 OLD_TOKEN = "ab" * 32
 
@@ -141,42 +141,63 @@ def test_new_install_authorizes_existing_single_switch(tmp_path, non_interactive
     prepare(path, [], non_interactive=non_interactive, telemetry_mode="accept")
     c = load_config(path).telemetry
     assert c.enabled and c.policy3_accepted and c.activation_allowed
-    assert not c.legacy_runtime
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_automatic_upgrade_keeps_legacy_choice_and_protection(tmp_path, enabled):
-    path = config(tmp_path, enabled=enabled)
-    prepare(path, [], non_interactive=False, telemetry_mode="preserve", legacy_runtime=True)
-    c = load_config(path).telemetry
-    assert c.enabled is enabled
-    assert not c.policy3_accepted
-    assert c.legacy_runtime and c.activation_allowed
+def test_automatic_upgrade_rejects_legacy_without_mutating_config(tmp_path, enabled):
+    path = config(tmp_path, enabled=enabled, legacy=True)
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Policy 3 acceptance required"):
+        prepare(path, [], non_interactive=False, telemetry_mode="preserve")
+    assert path.read_bytes() == original
+    assert not load_config(path).telemetry.activation_allowed
 
 
 def test_explicit_existing_migration_and_followup_update(tmp_path):
-    path = config(tmp_path, enabled=False)
-    prepare(path, ["telemetry_enabled=true"], non_interactive=True,
-            telemetry_mode="accept-existing", legacy_runtime=True)
+    path = config(tmp_path, enabled=False, legacy=True)
+    prepare(path, [], non_interactive=True, telemetry_mode="accept")
     c = load_config(path).telemetry
     assert c.enabled and c.policy3_accepted and c.activation_allowed
+    assert LEGACY_RUNTIME not in path.read_text()
     prepare(path, [], non_interactive=False, telemetry_mode="preserve")
     assert load_config(path).telemetry == c
 
 
-def test_refusal_and_unaccepted_runtime_gate(tmp_path, monkeypatch):
-    path = config(tmp_path)
-    with pytest.raises(ValueError):
-        prepare(path, ["telemetry_enabled=false"], non_interactive=True, telemetry_mode="accept")
+@pytest.mark.parametrize("enabled,accepted,legacy", [
+    (False, False, False), (True, False, True), (False, True, True), (True, False, False),
+])
+def test_unaccepted_runtime_and_systemd_gate(tmp_path, monkeypatch, enabled, accepted, legacy):
+    path = config(tmp_path, enabled=enabled, accepted=accepted, legacy=legacy)
     assert not load_config(path).telemetry.activation_allowed
-    monkeypatch.setattr("sys.argv", ["agent", "--config", str(path), "--state-dir", str(tmp_path)])
+    args = ["agent", "--config", str(path), "--state-dir", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", args)
     run = Mock()
     monkeypatch.setattr(main, "run", run)
     assert main.main() == 0
     run.assert_not_called()
-    path = config(tmp_path, legacy=True)
-    main.main()
+    monkeypatch.setattr("sys.argv", args + ["--check-telemetry-consent"])
+    assert main.main() == 1
+    run.assert_not_called()
+
+
+def test_authorized_runtime_and_systemd_gate(tmp_path, monkeypatch):
+    path = config(tmp_path, enabled=True, accepted=True)
+    args = ["agent", "--config", str(path), "--state-dir", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", args + ["--check-telemetry-consent"])
+    run = Mock(return_value=0)
+    monkeypatch.setattr(main, "run", run)
+    assert main.main() == 0
+    run.assert_not_called()
+    monkeypatch.setattr("sys.argv", args)
+    assert main.main() == 0
     run.assert_called_once()
+
+
+def test_refusal_does_not_authorize(tmp_path):
+    path = config(tmp_path)
+    with pytest.raises(ValueError):
+        prepare(path, ["telemetry_enabled=false"], non_interactive=True, telemetry_mode="accept")
+    assert not load_config(path).telemetry.activation_allowed
 
 
 def test_purge_no_longer_removes_telemetry_identity():

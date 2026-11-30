@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 import logging
 import signal
@@ -326,7 +327,7 @@ def _telemetry_client(config: AppConfig, state_dir: Path) -> TelemetryClient:
     version = _version()
     return TelemetryClient(
         product=PRODUCT,
-        enabled=config.telemetry.enabled and config.telemetry.policy3_accepted,
+        enabled=config.telemetry.activation_allowed,
         version=version,
         released=is_released_build(version, APP_ROOT / "BUILD_INFO"),
         state_file=_telemetry_state_file(state_dir),
@@ -901,6 +902,7 @@ def main() -> int:
         action="store_true",
         help="Validate configuration and exit.",
     )
+    parser.add_argument("--check-telemetry-consent", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--ups-policy-preflight",
         action="store_true",
@@ -927,6 +929,11 @@ def main() -> int:
         identity = resolve_identity(config.general)
         _configure_logging(config.general.log_level)
         return 0 if cleanup_mqtt(config, identity) else 3
+    if args.check_telemetry_consent:
+        if not config.telemetry.activation_allowed:
+            print("Policy 3 acceptance required; run the installer to activate.", file=sys.stderr)
+            return 1
+        return 0
     if args.check_config:
         resolve_identity(config.general)
         return 0

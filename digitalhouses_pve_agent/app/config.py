@@ -40,11 +40,10 @@ class MqttConfig:
 class TelemetryConfig:
     enabled: bool = False
     policy3_accepted: bool = False
-    legacy_runtime: bool = False
 
     @property
     def activation_allowed(self) -> bool:
-        return self.legacy_runtime or (self.enabled and self.policy3_accepted)
+        return self.enabled and self.policy3_accepted
 
 
 @dataclass(frozen=True)
@@ -241,7 +240,6 @@ def load_config(path: Path) -> AppConfig:
         telemetry=TelemetryConfig(
             enabled=telemetry_enabled,
             policy3_accepted=POLICY3_ACCEPTANCE in comments,
-            legacy_runtime=LEGACY_RUNTIME in comments,
         ),
         events=EventConfig(
             pve_problem_debounce_seconds=pve_problem_debounce_seconds,

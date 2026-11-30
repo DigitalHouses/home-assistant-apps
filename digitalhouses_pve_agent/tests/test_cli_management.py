@@ -58,6 +58,34 @@ class NativeManagementTests(unittest.TestCase):
             self.assertIn(expected, summary)
         self.assertNotIn('{"', summary)
 
+    def test_telemetry_status_and_withdrawal(self):
+        from app.config import POLICY3_ACCEPTANCE, LEGACY_RUNTIME
+        base = self.path.read_text()
+        for enabled, accepted, expected in [
+            (False, False, 'BLOCKED'), (True, False, 'BLOCKED'),
+            (False, True, 'BLOCKED'), (True, True, 'ALLOWED'),
+        ]:
+            self.path.write_text(base + '\n[telemetry]\nenabled=' + str(enabled).lower() + '\n'
+                                 + LEGACY_RUNTIME + '\n'
+                                 + (POLICY3_ACCEPTANCE + '\n' if accepted else ''))
+            with patch.object(cli, 'service_info', return_value={'ActiveState':'inactive'}), patch('app.runtime_status.host_identity', return_value={}), patch('app.runtime_status.read_status', return_value=({}, False)), contextlib.redirect_stdout(io.StringIO()) as out:
+                cli.print_status(self.path)
+            result = out.getvalue()
+            self.assertIn('TELEMETRY', result)
+            self.assertIn('Consent:   ' + ('ACCEPTED' if accepted else 'NOT ACCEPTED'), result)
+            self.assertIn('Activation: ' + expected, result)
+            self.assertIn('Enabled:   ' + ('YES' if enabled else 'NO'), result)
+        with patch.object(cli, 'service_info', return_value={'ActiveState':'active'}), patch.object(cli, 'guard_restart') as guard, patch.object(cli, 'restart_service') as restart, patch.object(cli.subprocess, 'run') as stop:
+            stop.return_value.returncode = 0
+            self.assertTrue(cli.set_config(self.path, ['telemetry_enabled=false']))
+            guard.assert_called_once()
+            stop.assert_called_once_with(['systemctl', 'stop', cli.SERVICE], capture_output=True, timeout=120)
+            restart.assert_not_called()
+        self.assertFalse(load_config(self.path).telemetry.activation_allowed)
+        self.assertNotIn(POLICY3_ACCEPTANCE, self.path.read_text())
+        with self.assertRaisesRegex(ValueError, 'Policy 3 acceptance required'):
+            cli.set_config(self.path, ['telemetry_enabled=true'])
+
     def test_invalid_batch_no_partial_write(self):
         original = self.path.read_bytes()
         with self.assertRaises(ValueError):
@@ -100,7 +128,7 @@ class NativeManagementTests(unittest.TestCase):
         config = load_config(self.path)
         for section in fields(config):
             for field in fields(getattr(config, section.name)):
-                if (section.name, field.name) in {('ups', 'poll_interval_seconds'), ('telemetry', 'policy3_accepted'), ('telemetry', 'legacy_runtime')}:
+                if (section.name, field.name) in {('ups', 'poll_interval_seconds'), ('telemetry', 'policy3_accepted')}:
                     continue  # Explicitly ignored compatibility field, not configurable.
                 self.assertIn((section.name, field.name), cli.KEYS.values())
 

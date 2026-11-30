@@ -12,6 +12,7 @@ Type=simple
 User=root
 Group=root
 WorkingDirectory=/opt/digitalhouses/digitalhouses_pve_agent
+ExecCondition=/opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main --config /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf --check-telemetry-consent
 ExecStartPre=/opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.ups_policy_state_migration --state-dir /var/lib/digitalhouses_pve_agent
 ExecStart=/opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main --config /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf --state-dir /var/lib/digitalhouses_pve_agent
 ExecReload=/bin/kill -HUP $MAINPID

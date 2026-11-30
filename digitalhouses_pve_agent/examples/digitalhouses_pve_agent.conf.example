@@ -46,6 +46,6 @@ pve_problem_debounce_seconds = 30
 [telemetry]
 # Installer records Policy 3 acceptance in this INI and sets enabled=true.
 # An unaccepted example is not authorized to activate or report.
-# Existing automatic updates preserve the operator choice and PVE/UPS runtime.
+# Automatic updates without prior acceptance abort before replacing the old runtime.
 # Policy: docs/standards/PRODUCT_TELEMETRY_POLICY.md
 enabled = false

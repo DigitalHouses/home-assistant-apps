@@ -15,7 +15,7 @@ Installer добавляет выше этой памятки фактическ
 
 Production установка выполняется только из canonical release tag:
 
-  TAG=digitalhouses_pve_agent-v0.5.108
+  TAG=digitalhouses_pve_agent-v0.5.109
   DIGITALHOUSES_SOURCE_REF="$TAG" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
 
 При первой установке installer запросит MQTT-параметры.
@@ -53,7 +53,7 @@ Branch/main/arbitrary SHA не являются production-путём. Они д
 Ручное обновление конкретным release tag также поддерживается.
 Существующие config/state сохраняются.
 
-  TAG=digitalhouses_pve_agent-v0.5.108
+  TAG=digitalhouses_pve_agent-v0.5.109
   DIGITALHOUSES_SOURCE_REF="$TAG" bash <(curl -fsSL "https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/$TAG/digitalhouses_pve_agent/install.sh")
 
 После обновления проверить:
@@ -224,10 +224,12 @@ Policy 3 / Protocol 2: при новой установке требуется Y
   [telemetry]
   enabled = true
 
-Автоматическое обновление старых установок не означает новое согласие и
-не прерывает PVE/UPS защиту. Для принятия Policy 3 повторно запустите
-установщик интерактивно и ответьте Y; для явной автоматизированной миграции
-используйте --non-interactive --set telemetry_enabled=true.
+Без согласия Policy 3 агент не активируется. Автообновление без ранее
+принятого Policy 3 останавливается до изменения хоста или остановки старой
+версии. Для принятия условий запустите установщик и ответьте Y либо явно
+используйте --non-interactive. CLI status показывает блок TELEMETRY.
+set telemetry_enabled=false отзывает согласие и останавливает агент
+после проверки безопасности UPS.
 DH Lib Telemetry использует только /etc/machine-id, не отправляя исходный ID.
 Файл telemetry.json сохраняется и меняется только после успешного HTTP 204.
 Сетевые ошибки не останавливают агент. Команды сброса/удаления нет.

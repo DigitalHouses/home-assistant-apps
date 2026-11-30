@@ -14,35 +14,33 @@ from .cli import KEYS, SECRETS, CliError, _atomic_write, _edit_ini, _validate, s
 from .config import POLICY3_ACCEPTANCE, LEGACY_RUNTIME
 
 
-def prepare_telemetry(path: Path, mode: str, *, legacy: bool, pairs: list[str]) -> None:
-    """Record installer acceptance in the existing INI, or grandfather an old runtime."""
+def prepare_telemetry(path: Path, mode: str, *, pairs: list[str]) -> None:
+    """Authorize explicitly, or preserve an existing Policy 3 authorization."""
     config = _validate(path)
     explicit = [value.strip().lower() for pair in pairs
                 for key, sep, value in [pair.partition('=')]
                 if sep and KEYS.get(key) == ('telemetry', 'enabled')]
-    if mode == 'accept' and 'false' in explicit:
+    if 'false' in explicit:
         raise CliError('Telemetry refusal: installation not authorized')
-    # A fresh or explicit interactive acceptance sets the existing switch.
-    # Existing unattended config choices are preserved unless explicitly enabled.
-    accepted = mode == 'accept' or (
-        mode == 'accept-existing' and (config.telemetry.enabled or 'true' in explicit)
-    )
+    if mode not in ('accept', 'preserve'):
+        raise CliError('Unknown telemetry consent mode')
+    if mode == 'preserve' and not config.telemetry.activation_allowed:
+        raise CliError('Policy 3 acceptance required; rerun installer interactively or explicitly with --non-interactive')
     text = path.read_text(encoding='utf-8')
-    comments = {line.strip() for line in text.splitlines()}
-    if accepted:
+    text = ''.join(line for line in text.splitlines(keepends=True)
+                   if line.strip() != LEGACY_RUNTIME)
+    if mode == 'accept':
         text = _edit_ini(text, {('telemetry', 'enabled'): 'true'})
-        if POLICY3_ACCEPTANCE not in comments:
+        if POLICY3_ACCEPTANCE not in {line.strip() for line in text.splitlines()}:
             text = text.rstrip() + '\n' + POLICY3_ACCEPTANCE + '\n'
-    if legacy and LEGACY_RUNTIME not in comments:
-        text = text.rstrip() + '\n' + LEGACY_RUNTIME + '\n'
-    _atomic_write(path, text.encode('utf-8'), path.stat())
-    effective = _validate(path)
-    if not effective.telemetry.activation_allowed:
+    if text != path.read_text(encoding='utf-8'):
+        _atomic_write(path, text.encode('utf-8'), path.stat())
+    if not _validate(path).telemetry.activation_allowed:
         raise CliError('Policy 3 acceptance required before activation')
 
 
 def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
-            telemetry_mode: str | None = None, legacy_runtime: bool = False) -> None:
+            telemetry_mode: str | None = None) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     parser.read(path, encoding='utf-8')
     host = parser.get('mqtt', 'host', fallback='').strip()
@@ -97,7 +95,7 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
     else:
         _validate(path)
     if telemetry_mode is not None:
-        prepare_telemetry(path, telemetry_mode, legacy=legacy_runtime, pairs=pairs)
+        prepare_telemetry(path, telemetry_mode, pairs=pairs)
 
 
 def commit(prepared: Path, target: Path, expected_sha256: str | None = None) -> None:
@@ -130,9 +128,11 @@ def main() -> int:
             if non_interactive:
                 args.pop(0)
             prepare(path, args, non_interactive=non_interactive,
-                    telemetry_mode=os.environ.get('DH_INSTALL_TELEMETRY_MODE'),
-                    legacy_runtime=os.environ.get('DH_INSTALL_LEGACY_RUNTIME') == '1')
+                    telemetry_mode=os.environ.get('DH_INSTALL_TELEMETRY_MODE'))
         return 0
+    except CliError as exc:
+        print("ERROR: " + str(exc), file=sys.stderr)
+        return 1
     except (ValueError, OSError, IndexError, configparser.Error):
         # ConfigParser errors may contain entire source lines including secrets.
         print('ERROR: native configuration preflight failed; check required mqtt.host and key constraints', file=sys.stderr)
