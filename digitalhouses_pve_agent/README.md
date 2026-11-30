@@ -251,7 +251,7 @@ On the verified Beelink/AZW IT8613 `it87.2608/fan2` channel, a readable **0 RPM*
 
 Unconfirmed fan candidates are omitted from normal MQTT Discovery. They are never tombstoned merely because they are still in debounce or currently report `0 RPM`: neither condition proves that a physical fan is absent. Explicit Device Discovery tombstones remain reserved for authoritative migrations/removals that are independent of live fan-presence inference.
 
-`pwm*` and `/sys/class/thermal/cooling_device*` are not used as proof of a physical fan or as RPM sources. The installed `/root/digitalhouses_pve_agent.txt` guide contains generic read-only fan troubleshooting. Beelink/AZW driver installation, verification and rollback are documented separately in `hardware/beelink/README.md`.
+`pwm*` and `/sys/class/thermal/cooling_device*` are not used as proof of a physical fan or as RPM sources. Beelink/AZW driver installation, verification and rollback are documented separately in `hardware/beelink/README.md`.
 
 Each confirmed fan exposes a Home Assistant MQTT `number` entity named `Fan N 100% RPM`, with an ordinary numeric input box (0..30000 RPM). Enter the known physical maximum for that specific fan. The App persists the value by stable fan ID in `/var/lib/digitalhouses_pve_agent/fan_max_rpm.json` and reports `Fan speed % = current RPM / user-entered max RPM × 100` (rounded, capped at 100%). For example, 850 RPM with 1700 configured means 50%.
 
@@ -260,6 +260,26 @@ The existing `sensor.dh_pve_agent_fan_*_speed` remains as the compatibility/UI s
 **Max RPM = 0 means not configured**: the speed-% sensor publishes numeric 0 for an available tachometer, rather than becoming unavailable. If the tachometer itself cannot be read, percent stays unknown. No automatic learning, forced full-speed runs, calibration button, PWM duty changes, or BMC/IPMI fan-control writes are performed by the running App. Changing the number changes only the monitoring denominator and does not change the physical fan speed.
 
 Legacy automatically calibrated maxima from `fan_calibration.json` are intentionally **not imported** into the manual values. For safety when upgrading from previous releases, the startup path can still restore fan control that was left pending by an interrupted **old** calibration. It never initiates a new one. Obsolete calibration diagnostics and button are retired via MQTT Discovery cleanup.
+
+### Read-only fan diagnostics
+
+```bash
+for h in /sys/class/hwmon/hwmon*; do
+  [ -e "$h" ] || continue
+  echo "=== $h: $(cat "$h/name" 2>/dev/null) ==="
+  for f in "$h"/fan*_input; do
+    [ -r "$f" ] || continue
+    echo "$(basename "$f")=$(cat "$f")"
+  done
+done
+sensors
+lsmod | grep -Ei 'it87|nct|coretemp|hwmon'
+dmesg | grep -Ei 'it87|hwmon|fan'
+```
+
+Do not use pwmconfig or write to pwm*/hwmon sysfs attributes for routine
+diagnostics. After a kernel update, verify that any required external hwmon
+driver is built and loaded and that fan*_input is still exposed.
 
 ### Beelink / AZW IT8613E host profile
 
@@ -558,24 +578,28 @@ On first install, the installer asks for Policy 3 acceptance before system chang
 
 After deployment verify the installed version/tag/SHA, `digitalhouses_pve_agent.service`, MQTT availability, canonical Home Assistant entities and UPS preflight before any UPS shutdown commissioning.
 
-## Installed operational guide
+## Installed operator quick reference
 
-After a successful install/update, the installer writes a short operational
-reference to:
+The installer creates one compact English guide at `/root/dh-pve-agent.txt`
+(mode 0600) from `digitalhouses_pve_agent/dh-pve-agent.txt` and actual installed
+Version, Source and full Commit. It is refreshed on install, update and
+reinstall. The guide contains management, installation, auto-update,
+configuration examples, telemetry, diagnostics, paths and the GitHub URL.
 
-```text
-/root/digitalhouses_pve_agent.txt
+The retired extended guide is no longer generated. Protected updates remove
+the previous duplicate only when its contents match the previous product
+template and installed build metadata; modified or unverified files remain
+untouched. Detailed technical reference and uninstall instructions remain here.
+
+Read-only UPS policy preflight (without FSD or NUT/UPS changes):
+
+```bash
+PYTHONPATH=/opt/digitalhouses/digitalhouses_pve_agent \
+/opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python -m app.main \
+  --config /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf \
+  --state-dir /var/lib/digitalhouses_pve_agent \
+  --ups-policy-preflight
 ```
-
-The canonical guide is stored in the repository as
-`digitalhouses_pve_agent/digitalhouses_pve_agent.txt`. The installed copy is regenerated on every
-successful update and is prefixed with the actual installed `version`,
-`source` and `commit`.
-
-The guide contains the normal install/update commands, service/log/config
-commands, read-only UPS preflight, important paths and supported uninstall
-commands. Supported uninstall removes the root guide after successful MQTT
-cleanup so a stale reference is not left behind.
 
 ## Supported uninstall
 

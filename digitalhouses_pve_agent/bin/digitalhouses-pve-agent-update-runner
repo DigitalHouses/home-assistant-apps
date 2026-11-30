@@ -285,6 +285,32 @@ def begin_mutation() -> int:
     return 0
 
 
+def retire_owned_legacy_guide() -> None:
+    """Remove an exact previous product-generated guide only after verification."""
+    legacy = LEGACY_GUIDE
+    if legacy.is_symlink() or not legacy.is_file() or legacy.stat().st_uid != 0:
+        return
+    old_app = BACKUP / "app"
+    old_template = old_app / "digitalhouses_pve_agent.txt"
+    old_info = old_app / "BUILD_INFO"
+    if not old_template.is_file() or not old_info.is_file():
+        return
+    metadata = dict(line.split(" = ", 1) for line in
+                    old_info.read_text(encoding="utf-8").splitlines() if " = " in line)
+    if not all(metadata.get(key) for key in ("version", "source", "commit")):
+        return
+    expected = ("===================================\n"
+                f"version = {metadata['version']}\n"
+                f"source = {metadata['source']}\n"
+                f"commit = {metadata['commit']}\n\n").encode() + old_template.read_bytes()
+    contents = legacy.read_bytes()
+    for title in ("DIGITALHOUSES PVE AGENT — УСТАНОВЛЕННАЯ СБОРКА",
+                  "DIGITALHOUSES PVE AGENT — INSTALLED BUILD"):
+        if contents == (title + "\n").encode() + expected:
+            legacy.unlink()
+            return
+
+
 def execute(tag: str, version: str, script: Path, lock, args: list[str]) -> int:
     active = service_is_active()
     enabled = subprocess.run(["systemctl", "is-enabled", SERVICE], capture_output=True,
@@ -321,6 +347,7 @@ def execute(tag: str, version: str, script: Path, lock, args: list[str]) -> int:
             raise RuntimeError("Agent failed startup verification")
     elif service_is_active():
         raise RuntimeError("An administratively inactive agent was unexpectedly started")
+    retire_owned_legacy_guide()
     (BACKUP / "pending").unlink()
     status("completed", target=tag)
     return 0

@@ -9,7 +9,7 @@ CONFIG_FILE="${CONFIG_DIR}/${APP_NAME}.conf"
 STATE_DIR="/var/lib/${APP_NAME}"
 TELEMETRY_STATE_DIR="/var/lib/digitalhouses/digitalhouses_pve_agent"
 UNIT_FILE="/etc/systemd/system/${SERVICE_NAME}"
-ROOT_GUIDE="/root/digitalhouses_pve_agent.txt"
+ROOT_GUIDE="/root/dh-pve-agent.txt"
 
 purge=0
 if [[ "$#" -gt 1 ]]; then
@@ -110,7 +110,7 @@ rm -f -- /etc/systemd/system/digitalhouses_pve_agent-update.service
 rm -f -- /etc/systemd/system/digitalhouses_pve_agent-update-recover.service
 rm -f -- /usr/local/libexec/digitalhouses-pve-agent-update-runner
 rm -f -- "${UNIT_FILE}"
-rm -f -- "${ROOT_GUIDE}" /root/dh-pve-agent.txt /usr/local/bin/dh-pve-agent
+rm -f -- "${ROOT_GUIDE}" /usr/local/bin/dh-pve-agent
 # Remove only our module-load entry; never unload ec_sys from a running host.
 K15_EC_MODULE_FILE=/etc/modules-load.d/digitalhouses-pve-k15-ec.conf
 if [[ -f "${K15_EC_MODULE_FILE}" ]] \

@@ -16,8 +16,7 @@ CONFIG_FILE="${CONFIG_DIR}/${PRODUCT_ID}.conf"
 STATE_DIR="/var/lib/${PRODUCT_ID}"
 TELEMETRY_STATE_DIR="/var/lib/digitalhouses/${PRODUCT_ID}"
 UNIT_FILE="/etc/systemd/system/${SERVICE_NAME}"
-ROOT_GUIDE="/root/digitalhouses_pve_agent.txt"
-CLI_GUIDE="/root/dh-pve-agent.txt"
+ROOT_GUIDE="/root/dh-pve-agent.txt"
 CANONICAL_TOPIC_PREFIX="DigitalHouses/Global/digitalhouses_pve_agent"
 
 LEGACY_APP_NAME="dh_pve_app"
@@ -559,7 +558,6 @@ fi
 
 install -d -o root -g root -m 0755 /usr/local/bin
 install -o root -g root -m 0750 "${APP_DIR}/bin/dh-pve-agent" /usr/local/bin/dh-pve-agent
-install -o root -g root -m 0600 "${APP_DIR}/dh-pve-agent.txt" "${CLI_GUIDE}"
 
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 \
@@ -636,17 +634,20 @@ if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
     echo "Legacy runtime удален после успешного запуска ${SERVICE_NAME}."
 fi
 
+# Render the verified installed build metadata and atomically publish the guide.
+guide_tmp="$(mktemp /root/.dh-pve-agent-guide.XXXXXX)"
 {
-    printf 'DIGITALHOUSES PVE AGENT — INSTALLED BUILD\n'
-    printf '===================================\n'
-    printf 'version = %s\n' "${VERSION}"
-    printf 'source = %s\n' "${SOURCE_REF}"
-    printf 'commit = %s\n' "${SOURCE_SHA}"
+    printf 'DIGITALHOUSES PVE AGENT\n'
+    printf '======================\n'
+    printf 'Version : %s\n' "${VERSION}"
+    printf 'Source  : %s\n' "${SOURCE_REF}"
+    printf 'Commit  : %s\n' "${SOURCE_SHA}"
     printf '\n'
-    cat "${APP_DIR}/digitalhouses_pve_agent.txt"
-} >"${ROOT_GUIDE}"
-chown root:root "${ROOT_GUIDE}"
-chmod 0600 "${ROOT_GUIDE}"
+    cat "${APP_DIR}/dh-pve-agent.txt"
+} >"${guide_tmp}"
+chown root:root "${guide_tmp}"
+chmod 0600 "${guide_tmp}"
+mv -fT -- "${guide_tmp}" "${ROOT_GUIDE}"
 
 echo
 echo "DigitalHouses PVE Agent установлен."

@@ -22,6 +22,7 @@ def sandbox(tmp_path):
         "RECOVERY_UNIT": tmp_path / "etc" / "recover.service",
         "RUNNER": tmp_path / "bin" / "runner",
         "ROOT_GUIDE": tmp_path / "root" / "guide",
+        "LEGACY_GUIDE": tmp_path / "root" / "legacy-guide",
         "BACKUP": tmp_path / "var" / "update-backup",
         "LOCK": tmp_path / "var" / "update.lock",
     }
@@ -33,6 +34,7 @@ def sandbox(tmp_path):
         "update_unit": paths["UPDATE_UNIT"],
         "recovery_unit": paths["RECOVERY_UNIT"],
         "runner": paths["RUNNER"], "guide": paths["ROOT_GUIDE"],
+        "legacy_guide": paths["LEGACY_GUIDE"],
     }
     return values, scope, paths
 
@@ -226,3 +228,50 @@ def test_manual_transaction_success_verifies_version_and_commit(tmp_path, monkey
     assert values["manual_update"](tag, tmp_path / "install.sh", []) == 0
     assert not (paths["BACKUP"] / "pending").exists()
     assert json.loads((paths["STATE"] / "update_worker.json").read_text())["state"] == "completed"
+
+
+@pytest.mark.parametrize("kind", ["original", "translated", "modified", "unrelated", "symlink", "unowned"])
+def test_retire_only_verified_old_product_guide(tmp_path, monkeypatch, kind):
+    values, scope, paths = sandbox(tmp_path)
+    setup_runtime(paths)
+    old = paths["ROOT"]
+    tag = "digitalhouses_pve_agent-v0.5.107"
+    sha = "a" * 40
+    metadata = f"version = 0.5.107\nsource = {tag}\ncommit = {sha}\n"
+    write(old / "BUILD_INFO", metadata)
+    template = "Old product guide\n"
+    write(old / "digitalhouses_pve_agent.txt", template)
+    title = ("DIGITALHOUSES PVE AGENT — INSTALLED BUILD" if kind == "translated"
+             else "DIGITALHOUSES PVE AGENT — УСТАНОВЛЕННАЯ СБОРКА")
+    content = title + "\n===================================\n" + metadata + "\n" + template
+    legacy = paths["LEGACY_GUIDE"]
+    if kind == "symlink":
+        target = tmp_path / "user-file"
+        write(target, content)
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.symlink_to(target)
+        values["retire_owned_legacy_guide"]()
+        assert legacy.is_symlink() and target.read_text() == content
+        return
+    if kind == "modified":
+        content += "Personal note\n"
+    elif kind == "unrelated":
+        content = "User notes\n"
+    write(legacy, content)
+    values["backup_files"](phase="mutating", was_active=True)
+    real_stat = Path.stat
+    from unittest.mock import Mock
+    def stat(path, *args, **kwargs):
+        result = real_stat(path, *args, **kwargs)
+        if path == legacy:
+            return Mock(wraps=result, st_uid=1000 if kind == "unowned" else 0, st_mode=result.st_mode)
+        return result
+    monkeypatch.setattr(Path, "stat", stat)
+    values["retire_owned_legacy_guide"]()
+    if kind in {"original", "translated"}:
+        assert not legacy.exists()
+        scope["run"] = lambda *a, **kw: None
+        values["rollback"](restart=False)
+        assert legacy.read_text() == content
+    else:
+        assert legacy.read_text() == content

@@ -19,7 +19,7 @@ def test_0545_version_contract():
 
 
 def test_0545_operational_docs_use_current_release_tag():
-    for path in (APP / "README.md", APP / "digitalhouses_pve_agent.txt", APP / "dh-pve-agent.txt"):
+    for path in (APP / "README.md", APP / "dh-pve-agent.txt"):
         text = path.read_text(encoding="utf-8")
         assert "main/digitalhouses_pve_agent/install.sh" in text
         assert "TAG=digitalhouses_pve_agent-v" not in text

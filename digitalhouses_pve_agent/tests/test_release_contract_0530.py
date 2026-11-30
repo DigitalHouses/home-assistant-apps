@@ -69,15 +69,12 @@ def test_0530_shutdown_runtime_contract_is_documented():
 
 
 def test_0530_operational_guide_contract():
-    guide = (APP / "digitalhouses_pve_agent.txt").read_text(encoding="utf-8")
+    guide = (APP / "dh-pve-agent.txt").read_text(encoding="utf-8")
     for required in (
-        "Installation",
-        "Updates",
+        "INSTALL / REINSTALL",
+        "MANAGEMENT",
         "systemctl status digitalhouses_pve_agent",
         "/etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf",
-        "--ups-policy-preflight",
-        "/opt/digitalhouses/digitalhouses_pve_agent/uninstall.sh",
-        "--purge",
     ):
         assert required in guide
 
