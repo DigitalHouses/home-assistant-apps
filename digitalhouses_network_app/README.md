@@ -25,9 +25,15 @@ Network App combines these independent sources without treating every report as 
 
 ### Device inventory — English interface
 
-![DigitalHouses Network App device inventory in English, showing device discovery sources and online status](images/devices-en.png)
+![DigitalHouses Network App device inventory in English, showing device discovery sources and online status](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/devices-en.png)
 
-*Actual Home Assistant OS Ingress, v0.1.33. Device names and network identifiers have been anonymized for privacy; discovery sources, statuses and device count are retained.*
+*Actual Home Assistant OS Ingress, v0.1.34. Device names, addresses and notes have been anonymized; discovery sources, statuses and device count are retained.*
+
+### Event log — English interface
+
+![DigitalHouses Network App event log, showing new-device events, MQTT acknowledgement and expandable JSON details](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/event-log-en.png)
+
+*Actual Ingress, v0.1.34. Network addresses and event/device identifiers have been replaced with demonstration values.*
 
 ## Installation
 
@@ -38,7 +44,7 @@ Requires Home Assistant OS. The app supports amd64 and aarch64.
 3. Install **DigitalHouses Network App**, read Policy 3 and explicitly enable `telemetry_enabled` in Configuration before starting it.
 4. Select **Open Web UI**; optionally enable **Show in sidebar**.
 
-Version 0.1.34 integrates the shared telemetry and Sync libraries using immutable GHCR delivery; the Ingress interface is unchanged. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
+Version 0.1.34 integrates the shared telemetry and Sync libraries using immutable GHCR delivery; the Ingress interface is unchanged. Do not replace an existing installation by deleting or recreating it.
 
 ## How to use
 
@@ -49,6 +55,18 @@ Version 0.1.34 integrates the shared telemetry and Sync libraries using immutabl
 - **Help:** read explanations of positive evidence, Presence and MQTT event delivery.
 
 The first discovery census is quiet for 120 seconds. After that, first positive discovery of a new device can generate a non-retained MQTT event. MQTT delivery acknowledgement means the broker accepted the event, not that a notification was delivered.
+
+## Events and Home Assistant automations
+
+The Event log is a local record of outbound machine events. It supports searching by IP, MAC or event name and filtering by delivery status. Expand an event to inspect its original JSON, copy the machine-readable event type or use **Copy HA trigger** to start building an automation.
+
+- `device_discovered`: a new device with first positive evidence after the initial quiet census.
+- `tracked_device_present` / `tracked_device_absent`: confirmed monitored presence changes.
+- `tracked_device_reachable` / `tracked_device_unreachable`: confirmed availability changes for applicable legacy monitoring methods.
+
+Events use MQTT QoS 1 without retention. The journal shows delivery attempts and broker acknowledgement (PUBACK); acknowledgement does not prove that a Home Assistant automation ran. Consumers should use the event ID to deduplicate retries where necessary.
+
+With MQTT configured, use the Home Assistant event entity `event.dh_network_app_network` and the generated trigger, or the optional [local notification package](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml). The package is installed by the HA administrator, not by Network App. Notification delivery and channels are owned by Home Assistant.
 
 ## Data, security and privacy
 
@@ -75,3 +93,7 @@ DH Stats telemetry requires explicit acceptance before activation (`telemetry_en
 - [Report an issue](https://github.com/DigitalHouses/home-assistant-apps/issues)
 
 Feedback on real-world discovery accuracy, router integrations and false positives is welcome.
+
+## Support
+
+DigitalHouses projects are developed independently and provided free of charge. [Support DigitalHouses on Ko-fi](https://ko-fi.com/digitalhouses).
