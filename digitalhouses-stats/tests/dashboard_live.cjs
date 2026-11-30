@@ -69,6 +69,11 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-donut-total").textContent,50);
   assert.equal(get("product-legend").children[0].children[1].textContent,"PVE");
   assert.equal(get("geo-country-count").textContent,2);
+  assert.equal(get("countries").children[0].children[3].textContent,47);
+  assert.equal(get("countries").children[0].children[2].textContent,"94.0%");
+  assert.equal(get("geo-total-active").textContent,47);
+  assert.equal(get("geo-total-share").textContent,"100.0%");
+  assert.equal(get("geo-active-share").textContent,"94.0% of installations");
   assert.equal(get("product-new").textContent,3);
   assert.equal(get("product-total").textContent,50);
   assert.equal(get("product-total-24").textContent,48);
