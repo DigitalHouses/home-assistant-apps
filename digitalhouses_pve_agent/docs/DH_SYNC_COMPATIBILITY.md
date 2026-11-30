@@ -47,7 +47,7 @@ canonical notification package and a local copy of the same automation.
 
 Each canonical View is a self-contained Lovelace View with a stable `path`.
 View metadata comments are informational; GitHub commit history tracks changes.
-View/Package updates do not require a Linux Agent release.
+View/Package updates do not require a Linux Agent release. UPS View 1.0.2 uses the existing setup status and capability entities (backend since 0.5.103); unknown/unavailable setup status shows a diagnostic card without actions. Agent 0.6.3 additionally suppresses stale action permissions while executing and refreshing setup.
 
 ## English dashboard alternatives
 

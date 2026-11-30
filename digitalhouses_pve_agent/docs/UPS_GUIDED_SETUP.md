@@ -1,6 +1,6 @@
-# Guided USB UPS / NUT setup — released agent, preview UI
+# Guided USB UPS / NUT setup — canonical UI
 
-The guided commissioning backend is included in stable releases since 0.5.103. The current canonical UPS View does not expose all setup controls; the historical Preview v13 is a separate example, not the canonical View. Supervised hardware acceptance remains required. Existing SNMP/network UPS configurations are read-only to this wizard.
+The guided commissioning backend is included in stable releases since 0.5.103. Since 0.6.3, canonical RU and EN UPS Views (1.0.2) expose the existing guided setup. Preview v13 remains a historical reference. The protection card is independent of physical UPS health; stage actions appear only for blocked protection and explicit capability ON. Unknown/missing setup data does not authorize actions. External/SNMP configurations are read-only. A single automatic global Fix is not implemented; operators perform allowed stages individually. During execution and until post-operation inspection, setup permissions are suppressed. Supervised hardware acceptance remains required. Existing SNMP/network UPS configurations are read-only to this wizard.
 
 ## Home Assistant interface
 

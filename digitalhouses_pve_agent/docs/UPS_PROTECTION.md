@@ -12,7 +12,7 @@ In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Conf
 
 ## Guided setup status
 
-The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. The current canonical View does not expose all guided controls; the separate historical Preview v13 does. Do not treat the preview as the current production View. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
+The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. Canonical RU/EN UPS Views 1.0.2 expose the guided controls; Preview v13 is a historical reference. Physical UPS health and PVE protection readiness are separate; only explicitly permitted stages are actionable. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
 
 ## Optional UPS UI contract
 

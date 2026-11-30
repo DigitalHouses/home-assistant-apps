@@ -18,8 +18,8 @@ HEADERS = {
     ),
     "11_pve_ups.yaml": (
         "# DH-View: dh_pve_agent\n"
-        "# DH-View-Version: 1.0.1\n"
-        "# DH-View-Date: 2026-11-24\n"
+        "# DH-View-Version: 1.0.2\n"
+        "# DH-View-Date: 2026-11-30\n"
         "\n"
     ),
 }
@@ -93,6 +93,11 @@ class DhSyncCanonicalPveResourcesTests(unittest.TestCase):
                         "        heading: Приложение\n",
                         1,
                     ).replace(AUTO_UPDATE_CARD, "", 1)
+                if filename == "11_pve_ups.yaml":
+                    # Preserve all of the accepted UPS view outside the additive guide.
+                    start = body.index("      # BEGIN UPS GUIDED SETUP\n")
+                    end = body.index("      # END UPS GUIDED SETUP\n", start) + len("      # END UPS GUIDED SETUP\n")
+                    body = body[:start] + body[end:]
                 self.assertEqual(body.count("show_icon_and_title: false"), 1)
                 restored = body.replace(
                     "show_icon_and_title: false\n",
