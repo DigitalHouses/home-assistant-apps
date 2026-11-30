@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.9
+
+- Passive UPS diagnostics: when the complete fresh PVE RRD snapshot is unavailable, read local QEMU PID/process identity and LXC command socket membership directly from runtime files.
+- Verify inventory consistency and repeat runtime observations; incomplete, changing or unsupported input retains the existing live qm/pct fallback.
+- Critical CLI/root activation preflight, NUT shutdown authority, QGA, polling intervals and MQTT contracts remain unchanged.
+
 ## 0.6.8
 
 - Read supported Backup Pools directly from user.cfg and .vmlist, including direct membership of nested pools.

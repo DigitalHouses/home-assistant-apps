@@ -197,6 +197,7 @@ def test_passive_policy_uses_complete_fresh_cache_and_live_fallback(tmp_path):
         rrd = tmp_path / ".rrd"
         rrd.write_text("\n".join(lines))
         kwargs = dict(pve_root=tmp_path, node_name="pve", now_epoch=lambda: now,
+                      qemu_runtime=tmp_path / "missing-runtime", proc_root=tmp_path / "proc",
                       qemu_dir=qemu, lxc_dir=lxc, datacenter_path=datacenter,
                       runner=tracked, shutdown_policy_reader=_shutdown_policy)
         calls.clear()
@@ -213,4 +214,50 @@ def test_passive_policy_uses_complete_fresh_cache_and_live_fallback(tmp_path):
     calls.clear()
     assert read_policy_safety_facts(_ups_config(), qemu_dir=qemu, lxc_dir=lxc,
         datacenter_path=datacenter, runner=tracked, shutdown_policy_reader=_shutdown_policy) == cached
+    assert calls == ["qm", "pct", "nproc", "upsc"]
+
+
+def test_passive_runtime_fallback_keeps_same_budget_and_critical_cli(tmp_path):
+    import json
+    from app.ups_policy_host import read_passive_policy_facts
+    qemu, lxc, datacenter = _topology(tmp_path)
+    live = {"110", "501", "700", "101", "149", "200", "333", "1011", "10001", "10004"}
+    ids = {}
+    runtime = tmp_path / "run"
+    proc = tmp_path / "proc"
+    runtime.mkdir()
+    sockets = ["Num RefCount Protocol Flags Type St Inode Path"]
+    for directory, kind in ((qemu, "qemu"), (lxc, "lxc")):
+        for file in directory.glob("*.conf"):
+            vmid = file.stem
+            ids[vmid] = {"node": "pve", "type": kind, "version": 1}
+            if vmid not in live:
+                continue
+            if kind == "qemu":
+                pid = str(int(vmid) + 100000)
+                _write(runtime / f"{vmid}.pid", pid + "\n")
+                fields = ["S"] + ["0"] * 18 + ["12345"] + ["0"] * 5
+                _write(proc / pid / "stat", f"{pid} (kvm) " + " ".join(fields))
+                (proc / pid / "cmdline").write_bytes(
+                    f"/usr/bin/kvm\0-id\0{vmid}\0-pidfile\0/var/run/qemu-server/{vmid}.pid\0".encode())
+            else:
+                sockets.append(f"000: 0002 0000 00010000 0001 01 {vmid} @/var/lib/lxc/{vmid}/command")
+    _write(proc / "net/unix", "\n".join(sockets))
+    _write(tmp_path / ".vmlist", json.dumps({"version": 1, "ids": ids}))
+    calls = []
+    runner = _runner()
+    def tracked(command, **kwargs):
+        calls.append(command[0])
+        return runner(command, **kwargs)
+    shared = dict(qemu_dir=qemu, lxc_dir=lxc, datacenter_path=datacenter,
+                  runner=tracked, shutdown_policy_reader=_shutdown_policy)
+    passive = dict(pve_root=tmp_path, node_name="pve", qemu_runtime=runtime, proc_root=proc, **shared)
+    expected = read_policy_safety_facts(_ups_config(), **shared)
+    assert calls == ["qm", "pct", "nproc", "upsc"]
+    calls.clear()
+    assert read_passive_policy_facts(_ups_config(), **passive) == expected
+    assert calls == ["nproc", "upsc"]
+    (proc / "net/unix").unlink()
+    calls.clear()
+    assert read_passive_policy_facts(_ups_config(), **passive) == expected
     assert calls == ["qm", "pct", "nproc", "upsc"]
