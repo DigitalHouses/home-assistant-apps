@@ -93,6 +93,7 @@ def test_guest_payload_exposes_effective_shutdown_configuration(tmp_path):
     manager = ShutdownAwareTopologyManager(
         runner=_Runner(),
         dri_to_pci={},
+        file_passthrough_reader=None,
         config_reader=_config_reader,
         pve_root=tmp_path,
         node_name="pve",

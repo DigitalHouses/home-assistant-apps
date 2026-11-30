@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.6`.
+Current source version: `VERSION` is `0.6.7`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -93,7 +93,7 @@ PVE
 
 A disk behind a passed-through SATA controller is normally invisible to host SMART tools. With QEMU Guest Agent and smartctl available in the guest, the agent can retrieve physical disk SMART data, temperature and wear while preserving stable disk identity. A temporary guest-agent failure is reported as telemetry unavailable, not a missing or healthy disk.
 
-PCI-passed GPUs remain identifiable with PCI address and VM owner; temperature and usage are not invented when the host cannot measure them. Native Proxmox PCI/USB resource mappings are resolved where unambiguous.
+PCI-passed GPUs remain identifiable with PCI address and VM owner; temperature and usage are not invented when the host cannot measure them. PCI/USB assignment inventory reads current VM configuration, mappings and sysfs directly for supported configurations. Complex or uncertain inputs retain the native Proxmox helper fallback; ambiguous ownership is never guessed.
 
 ## SMART & storage health
 

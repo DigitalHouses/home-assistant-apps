@@ -1,7 +1,7 @@
-"""Validate JSON from the read-only Proxmox PCI helper.
+"""Validate the shared schema-1 passthrough inventory.
 
-The helper uses PVE::QemuServer::PCI::parse_hostpci, not an independent
-hostpci grammar or an interpretation of lspci's human-readable output.
+The Files First reader and authoritative native Proxmox helper fallback
+both emit this contract. Ownership is never inferred from lspci text.
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def parse_native_usb_inventory(
     raw: str,
     requested_vmids: set[str],
 ) -> tuple[dict[str, tuple[UsbPassthroughConfig, ...]], dict[str, str]]:
-    """Decode selectors emitted by native Proxmox USB parser, never VM config text."""
+    """Decode validated selectors from the shared inventory contract."""
     payload = json.loads(raw)
     if not isinstance(payload, dict) or payload.get("schema") != 1:
         raise ValueError("unsupported native passthrough inventory schema")

@@ -173,6 +173,7 @@ def _manager(tmp_path: Path, runner: FakeRunner) -> TopologyManager:
     return TopologyManager(
         runner=runner,
         dri_to_pci={},
+        file_passthrough_reader=None,
         config_reader=config_reader,
         pve_root=tmp_path,
         usb_sys_root=tmp_path / "usb",
@@ -213,6 +214,7 @@ def test_full_scan_discovers_vm700_storage_with_functionless_hostpci(tmp_path: P
     manager = TopologyManager(
         runner=runner,
         dri_to_pci={},
+        file_passthrough_reader=None,
         config_reader=read_slot_only_config,
         pve_root=tmp_path,
         usb_sys_root=tmp_path / "usb",
@@ -510,3 +512,30 @@ def test_usb_topology_keeps_duplicate_vm_assignments_and_host_devices(tmp_path: 
     guests = manager.guest_payload()
     assert guests["vms"]["110"]["passthrough_count"] == 1
     assert guests["vms"]["99100"]["passthrough_count"] == 1
+
+
+def test_files_first_topology_does_not_start_perl_and_falls_back_when_needed(tmp_path):
+    _write_pve_cache(tmp_path, vm700_status="running")
+    _write_usb_inventory(tmp_path)
+    pci = tmp_path / "pci"
+    for addr, pci_class, device in (("0000:00:02.0", "0x030000", "0x46d1"),
+                                    ("0000:00:17.0", "0x010601", "0x54d3")):
+        root = pci / addr
+        root.mkdir(parents=True)
+        for key, value in (("vendor", "0x8086"), ("device", device), ("class", pci_class)):
+            (root / key).write_text(value + "\n")
+    runner = FakeRunner()
+    manager = TopologyManager(runner=runner, dri_to_pci={}, config_reader=config_reader,
+        pve_root=tmp_path, pci_sys_root=pci, usb_sys_root=tmp_path / "usb",
+        node_name="pve", now_epoch=lambda: 110.0)
+    initial = manager.full_scan()
+    assert initial.pci["0000:00:17.0"].owner_id == "700"
+    assert initial.pci["0000:00:02.0"].owner_id == "501"
+    assert initial.usb["usb_vm_110_usb0"].resolution == "ambiguous"
+    assert not any(call[0] == "perl" for call in runner.calls)
+    (pci / "0000:00:17.0" / "vendor").unlink()
+    runner.calls.clear()
+    fallback = manager.full_scan()
+    assert fallback.pci == initial.pci
+    assert fallback.usb == initial.usb
+    assert len([call for call in runner.calls if call[0] == "perl"]) == 1
