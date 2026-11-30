@@ -220,17 +220,27 @@ class NotificationPackageContract(unittest.TestCase):
     def test_local_ha_package_is_opt_in_and_filters_notification_requested(self):
         import yaml
         path=Path(__file__).resolve().parents[1]/"examples"/"ha_packages"/"dh_network_notifications.yaml"
-        data=yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertIn("input_boolean",data)
-        self.assertIn("automation",data)
+        data=yaml.safe_load(path.read_text(encoding="utf-8"))["dh_network_local_notifications"]
+        self.assertIn("dh_network_notify_new_devices",data["input_boolean"])
         spec=data["automation"][0]
-        self.assertEqual(spec["triggers"][0]["trigger"],"mqtt")
-        self.assertEqual(spec["triggers"][0]["topic"],"DigitalHouses/Global/dh_network_app/event")
+        expected={"device_discovered","tracked_device_reachable","tracked_device_unreachable",
+                  "tracked_device_present","tracked_device_absent"}
+        self.assertEqual({t["id"] for t in spec["triggers"]},expected)
+        for t in spec["triggers"]:
+            self.assertEqual(t["trigger"],"event.received")
+            self.assertEqual(t["target"]["entity_id"],"event.dh_network_app_network")
+            self.assertEqual(t["options"]["event_type"],[t["id"]])
         condition=spec["conditions"][0]["value_template"]
         self.assertIn("notifications_requested",condition)
         self.assertIn("device_discovered",condition)
-        self.assertIn("persistent_notification.create",spec["actions"][-1]["action"])
-        self.assertIn("event_identity",spec["actions"][-1]["data"]["notification_id"])
+        branches=spec["actions"][0]["choose"]
+        self.assertEqual({c["conditions"][0]["id"] for c in branches},expected)
+        for branch in branches:
+            self.assertEqual(len(branch["sequence"]),1)
+            action=branch["sequence"][0]
+            self.assertEqual(action["action"],"persistent_notification.create")
+            self.assertIn("event_id",action["data"]["notification_id"])
+            self.assertNotIn("device_id",action["data"]["message"])
 
 if __name__=="__main__":
     unittest.main()
