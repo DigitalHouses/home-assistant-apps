@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from .pve_cache import parse_pve_vmlist
+from .backup_files import parse_legacy_jobs, parse_pool_members, valid_pool_name
 
 LOG = logging.getLogger(__name__)
 _UPID = re.compile(r"UPID:([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?):([0-9A-Fa-f]{8}):([0-9A-Fa-f]{8,9}):([0-9A-Fa-f]{8}):([^:\s/]+):([^:\s/]*):([^:\s/]+):")
@@ -62,7 +63,10 @@ class NativeBackupApi:
         if path.startswith(base + "/") and path.endswith("/log"):
             upid = path[len(base) + 1:-4]
             return self.log(upid, int(args[args.index("--limit") + 1]))
-        # Pool resolution still uses the authoritative API. Never guess ACL/pool syntax.
+        if path.startswith("/pools/"):
+            return self.pool(path[len("/pools/"):])
+        if path == "/pools" and args[:1] == ["--poolid"] and len(args) >= 2:
+            return [self.pool(args[1])]
         raise ValueError("unsupported native endpoint")
 
     def _vmlist(self):
@@ -79,21 +83,18 @@ class NativeBackupApi:
         self._vmlist()
         legacy = self.pve_root / "vzdump.cron"
         try:
-            cron = legacy.read_text()
+            cron = legacy.read_bytes()
         except FileNotFoundError:
-            cron = ""
-        for line in cron.splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", line):
-                raise ValueError("legacy cron requires PVE parser")
+            cron = b""
         source = self.pve_root / "jobs.cfg"
         try:
             raw = source.read_text()
         except FileNotFoundError:
             raw = ""
-        if raw == self._jobs_key:
+        cache_key = (raw, cron)
+        if cache_key == self._jobs_key:
             return self._jobs
-        jobs = []
+        jobs = parse_legacy_jobs(cron)
         current = None
         seen = set()
         for line in raw.splitlines():
@@ -117,8 +118,24 @@ class NativeBackupApi:
                 if key in current:
                     raise ValueError("duplicate job option")
                 current[key] = value.strip()
-        self._jobs_key, self._jobs = raw, jobs
+        self._jobs_key, self._jobs = cache_key, jobs
         return jobs
+
+    def pool(self, name):
+        if not valid_pool_name(name):
+            raise ValueError("invalid pool ID")
+        inventory = self._vmlist().guests
+        # Never persist or publish unrelated users, ACLs, or tokens.
+        pools = parse_pool_members((self.pve_root / "user.cfg").read_text(encoding="utf-8"))
+        if name not in pools:
+            raise ValueError("pool not found")
+        members = []
+        for vmid in sorted(pools[name]):
+            item = inventory.get(str(vmid))
+            if item is not None:
+                members.append({"vmid": vmid, "type": "qemu" if item.kind == "vm" else "lxc",
+                                "node": item.node})
+        return {"poolid": name, "members": members}
 
     def inventory(self):
         # .vmlist gives authoritative membership; config supplies name even

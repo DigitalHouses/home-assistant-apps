@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 from typing import Any, Callable
+
+from .backup_files import valid_pool_name
 
 def _vmids(value: object) -> set[int]:
     if value is None or value == "":
@@ -97,9 +98,16 @@ def collect_inventory(node: str, configured: list, get: Callable[..., object]) -
                 pool_members = None
                 if job.get("pool"):
                     pool = str(job["pool"])
-                    if not re.fullmatch(r"[A-Za-z0-9_.-]+", pool):
+                    if not valid_pool_name(pool):
                         raise ValueError("invalid pool")
-                    result = get("/pools/" + pool)
+                    if "/" in pool:
+                        # PVE 8/9 nested pools require the non-deprecated endpoint.
+                        rows = get("/pools", "--poolid", pool)
+                        if not isinstance(rows, list) or len(rows) != 1:
+                            raise ValueError("invalid nested pool inventory")
+                        result = rows[0]
+                    else:
+                        result = get("/pools/" + pool)
                     if not isinstance(result, dict) or not isinstance(result.get("members"), list):
                         raise ValueError("invalid pool inventory")
                     pool_members = set()

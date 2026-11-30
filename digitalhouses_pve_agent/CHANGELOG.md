@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.8
+
+- Read supported Backup Pools directly from user.cfg and .vmlist, including direct membership of nested pools.
+- Read common generated legacy vzdump.cron jobs without pvesh, preserving exact whole-file SHA-1 plus ordinal IDs, enabled state and normalized schedule. Invalidate parsed jobs when either configuration file changes.
+- Preserve read-only API fallback for unsupported or malformed records. No change to backup execution, task history, MQTT contracts, polling or UPS protection.
+
 ## 0.6.7
 
 - Files First PCI/USB passthrough inventory for supported current VM configuration, direct selectors and validated simple node-local mappings using sysfs.

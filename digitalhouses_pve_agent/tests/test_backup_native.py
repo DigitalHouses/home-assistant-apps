@@ -87,7 +87,7 @@ def test_fallback_is_source_specific_and_not_false_empty(sources):
         calls.append(argv[2])
         return [{"id": "legacy"}]
     api = NativeBackupApi("pve", fallback, pve_root=pve, task_root=tasks)
-    (pve / "vzdump.cron").write_text("0 3 * * * root vzdump 101\n")
+    (pve / "vzdump.cron").write_text("0 3 * * * root vzdump 101 --future-option 1\n")
     assert api(["pvesh", "get", "/cluster/backup"]) == [{"id": "legacy"}]
     assert len(api.tasks(100)) == 4
     (pve / ".vmlist").write_text("{}")
@@ -140,3 +140,91 @@ def test_jobs_cache_invalidates_and_unsupported_pool_keeps_api(sources):
     assert result["job_inventory"]["jobs"][0]["id"] == "new"
     assert result["job_inventory"]["jobs"][0]["members"] == [101]
     assert calls == ["/pools/production"]
+
+
+def test_file_pool_membership_direct_nested_and_empty(sources):
+    pve, tasks = sources
+    (pve / "user.cfg").write_text(
+        "pool:production::101,103,999:pbs:\n"
+        "pool:production/child::102:::\n"
+        "pool:empty::::\n"
+        "pool:implicit/child::::\n")
+    api = NativeBackupApi("pve", no_fallback, pve_root=pve, task_root=tasks)
+    assert [m["vmid"] for m in api.pool("production")["members"]] == [101, 103]
+    assert api.pool("empty")["members"] == []
+    assert api.pool("implicit")["members"] == []
+    (pve / "jobs.cfg").write_text(
+        "vzdump: parent\n\tpool production\n\n"
+        "vzdump: child\n\tpool production/child\n")
+    result = BackupReader("pve", api).read(10)
+    assert result["job_inventory"]["status"] == "available"
+    assert {j["id"]: j["members"] for j in result["job_inventory"]["jobs"]} == {
+        "parent": [101], "child": [102]}
+    (pve / "user.cfg").write_text("pool:production::102::\n")
+    assert [m["vmid"] for m in api.pool("production")["members"]] == [102]
+
+
+def test_unknown_nested_pool_uses_api_and_not_empty_membership(sources):
+    pve, tasks = sources
+    (pve / "jobs.cfg").write_text("vzdump: new\n\tpool production/child\n")
+    calls = []
+    def fallback(argv):
+        calls.append(argv[2:5])
+        return [{"members": [{"type": "lxc", "vmid": 102}]}]
+    api = NativeBackupApi("pve", fallback, pve_root=pve, task_root=tasks)
+    result = BackupReader("pve", api).read(10)
+    assert result["job_inventory"]["jobs"][0]["members"] == [102]
+    assert calls == [["/pools", "--poolid", "production/child"]]
+
+
+def test_legacy_cron_exact_ids_schedule_disabled_and_invalidation(sources):
+    from hashlib import sha1
+    pve, tasks = sources
+    raw = (b"# cluster wide vzdump cron schedule\nPATH=\"/usr/sbin:/usr/bin\"\n"
+           b"5 3 * * * root vzdump 101 --storage pbs --mode snapshot --quiet 1\n"
+           b"15 4 * * 0,2,5 root #vzdump --all 1 --exclude 103,104 --compress zstd\n"
+           b"0 6 * * mon-fri root /usr/sbin/vzdump --pool production --storage pbs\n")
+    (pve / "vzdump.cron").write_bytes(raw)
+    (pve / "user.cfg").write_text("pool:production::102::\n")
+    api = NativeBackupApi("pve", no_fallback, pve_root=pve, task_root=tasks)
+    jobs = api.jobs()
+    assert [j["id"] for j in jobs] == [f"{sha1(raw).hexdigest()}:{i}" for i in (1, 2, 3)] + ["nightly"]
+    assert [j["schedule"] for j in jobs[:3]] == ["03:05", "tue,fri,sun 04:15", "mon,tue,wed,thu,fri 06:00"]
+    assert [j["enabled"] for j in jobs[:3]] == [1, 0, 1]
+    result = BackupReader("pve", api).read(10)
+    assert result["job_inventory"]["jobs"][0]["members"] == [101]
+    assert result["job_inventory"]["jobs"][1]["status"] == "disabled"
+    assert result["job_inventory"]["jobs"][2]["members"] == [102]
+    changed = raw + b"# comment changed\n"
+    (pve / "vzdump.cron").write_bytes(changed)
+    assert api.jobs()[0]["id"] == f"{sha1(changed).hexdigest()}:1"
+
+
+@pytest.mark.parametrize("raw", [
+    b"0 3 * * 1-5 root vzdump 101\n",
+    b"0 3 * * * root vzdump 101 --future-option 1\n",
+    b"0 3 * * * root vzdump --all 1 --pool a\n",
+    b"0 3 * * * root vzdump --all 1 --mode bad\n",
+    b"0 3 * * * root vzdump 101 --storage pbs --storage other\n",
+    b"0 3 * * * root vzdump 101; echo test\n",
+    b"60 3 * * * root vzdump 101\n",
+    b"0 3 * * * root vzdump 101 --exclude 102\n",
+])
+def test_legacy_unsupported_declines(raw):
+    from app.backup_files import parse_legacy_jobs
+    with pytest.raises(ValueError):
+        parse_legacy_jobs(raw)
+
+
+@pytest.mark.parametrize("raw", [
+    "pool:a::101::\npool:b::101::\n",
+    "pool:a::101::\npool:a::102::\n",
+    "pool:a::wrong::\n",
+    "pool:a/b/c/d::101::\n",
+    "pool:../a::101::\n",
+    "pool:bad::101\n",
+])
+def test_invalid_pool_records_decline(raw):
+    from app.backup_files import parse_pool_members
+    with pytest.raises(ValueError):
+        parse_pool_members(raw)

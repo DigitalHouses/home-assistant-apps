@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.7`.
+Current source version: `VERSION` is `0.6.8`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -156,7 +156,7 @@ Illustrative English messages; the canonical notification package is Russian. Th
 
 ## Backup monitoring
 
-Observe native PVE vzdump runs and their actual VM/LXC outcomes, durations and verified sizes. The Cache First reader uses PVE-maintained local configuration, inventory and task files; routine backup monitoring no longer starts Perl CLI tools for supported native sources. Legacy cron, pools and incompatible/unavailable sources use the existing read-only API fallback. Configured backup job coverage is separate from proof of a successful backup.
+Observe native PVE vzdump runs and their actual VM/LXC outcomes, durations and verified sizes. The Cache First reader uses PVE-maintained local configuration, inventory and task files; routine backup monitoring no longer starts Perl CLI tools for supported native sources. Supported legacy cron and backup pools are also file-based. Unsupported or unavailable sources use the existing read-only API fallback. Configured backup job coverage is separate from proof of a successful backup.
 
 ```text
 29 Nov · 03:00 · Daily Backup
