@@ -43,7 +43,7 @@ from .mqtt_ui import (
 )
 from .scan import scan_once
 from dh_lib_runtime import Operations, AppLifecycle
-from dh_lib_ha import SupervisorAPI
+from dh_lib_ha import SupervisorAPI, HATimezone
 from .supervisor import SupervisorOptions
 from .telemetry import TelemetryClient, TelemetryRunner
 
@@ -133,7 +133,7 @@ class Application:
                  registry: HARegistryClient | None = None,
                  last_scan_path: Path = Path("/data/last_scan.json"),
                  version: str | None = None, ha_client: HAClient | None = None,
-                 event_log_path: Path | None = None):
+                 event_log_path: Path | None = None, journal=None):
         self.version = version if version is not None else os.environ["APP_VERSION"]
         self.options = options or SupervisorOptions()
         self.registry = registry or HARegistryClient(os.environ.get("SUPERVISOR_TOKEN", ""))
@@ -164,6 +164,14 @@ class Application:
         self._ha_client = ha_client
         self._jobs = queue.Queue(maxsize=64)
         self.event_log = EventLog(event_log_path)
+        self.journal = journal
+        self._diagnostic_mqtt = None
+        self._diagnostic_scan = None
+        self.ha_timezone = HATimezone(last_scan_path.with_name("ha_timezone")) if journal is not None else None
+        if self.ha_timezone is not None:
+            zone, fallback = self.ha_timezone.snapshot()
+            if not fallback:
+                self.event_log.set_timezone(zone)
         self._last_action = {"state": "idle", "at": None, "switch": None,
                              "action": None, "target": None, "error": None}
         self._last_action_at = {}
@@ -469,11 +477,31 @@ class Application:
                 if self._publish(ROOT + "/problems",diagnostic):
                     self._last_problems_payload = diagnostic
 
+    def diagnostic(self, level, code, **params):
+        if self.journal is not None:
+            try:
+                self.journal.record(level, code, **params)
+            except Exception:
+                LOG.warning("Actions diagnostic journal unavailable")
+
+    def _mqtt_diagnostic(self, state, rc=None):
+        if state == self._diagnostic_mqtt:
+            return
+        self._diagnostic_mqtt = state
+        if state == "connected":
+            self.diagnostic("success", "mqtt_connected")
+        elif state == "disconnected":
+            self.diagnostic("warning", "mqtt_disconnected")
+        else:
+            self.diagnostic("warning", "mqtt_connect_failed", rc=int(rc))
+
     def _on_connect(self, client, userdata, flags, rc):
         del client, userdata, flags
         if rc != 0:
             LOG.error("MQTT connect failed: %s", rc)
+            self._mqtt_diagnostic("failed", rc)
             return
+        self._mqtt_diagnostic("connected")
         with self._mutex:
             self._subscribed.clear()
             self._networks.clear()
@@ -506,6 +534,7 @@ class Application:
         del client, userdata
         if rc:
             LOG.warning("MQTT disconnected: %s", rc)
+            self._mqtt_diagnostic("disconnected")
         with self._mutex:
             self._subscribed.clear()
             self._networks.clear()
@@ -1656,6 +1685,8 @@ class Application:
         self._scan = {"state": "updating", "started_at": now,
                       "finished_at": None, "duration_seconds": None, "error": None}
         self._publish(ROOT + "/scan_state", self._scan)
+        error = None
+        report = {}
         try:
             if not snapshots:
                 raise CatalogError("No confirmed Zigbee2MQTT network snapshot available")
@@ -1693,6 +1724,13 @@ class Application:
                           "error": error}
             self._publish(ROOT + "/scan_state", self._scan)
             self._scan_lock.release()
+            outcome = ("failed",) if error else ("ok", report.get("scanned", 0), len(report.get("problems", [])))
+            if foreground or outcome != self._diagnostic_scan:
+                self._diagnostic_scan = outcome
+                if error:
+                    self.diagnostic("warning", "scan_failed")
+                else:
+                    self.diagnostic("success", "scan_completed", count=outcome[1], problems=outcome[2])
 
     def request_operation(self, operation):
         if operation != "refresh":
@@ -1727,6 +1765,7 @@ class Application:
                     self._last_refresh = self._refresh_state["finished_at"]
                     self._publish(ROOT + "/last_refresh", self._last_refresh)
                 self._publish_card()
+            self.diagnostic("warning" if error else "success", "refresh_failed" if error else "refresh_completed")
 
     def restart_app(self, *, confirmed):
         if confirmed is not True:
@@ -1755,14 +1794,19 @@ class Application:
                 self._temperature_unit = None
         states = self.registry.fetch_states()
         self.event_log.ha_observations(states)
-        if self.event_log.timezone is None and hasattr(self.registry,"fetch_timezone"):
+        zone = None
+        if refresh_registry or self.event_log.timezone is None or self.config.get("schedules"):
             try:
-                self.event_log.set_timezone(self.registry.fetch_timezone())
+                zone = self.registry.fetch_timezone()
             except Exception:
-                pass  # HA unavailable: keep UTC explicitly labelled in UI.
+                pass
+            if self.ha_timezone is not None:
+                effective, fallback = self.ha_timezone.update(zone)
+                if not fallback:
+                    self.event_log.set_timezone(effective)
+            elif isinstance(zone, str):
+                self.event_log.set_timezone(zone)
         if self.config.get("schedules"):
-            try:zone=self.registry.fetch_timezone()
-            except Exception:zone=None
             with self._mutex:
                 engine=self.schedule_engine
                 if zone!=getattr(engine.zone,"key",None) or (zone is not None and not engine.ready):

@@ -14,10 +14,10 @@ const targets=[
 let posts=[], unexpected=[], phase="idle";
 const server=http.createServer((req,res)=>{
   const name=new URL(req.url,"http://localhost").pathname;
-  if(name==="/api/state"||name==="/api/log"||name==="/api/test-light"){
+  if(name==="/api/state"||name==="/api/action-log"||name==="/api/test-light"){
     res.setHeader("Content-Type","application/json");
     if(name==="/api/state")return res.end(JSON.stringify({version:"0.3.18",targets,devices:[],scan:{state:"idle"},revision:"test"}));
-    if(name==="/api/log"){
+    if(name==="/api/action-log"){
       const status=phase==="confirmed"?"confirmed":"sent";
       return res.end(JSON.stringify({rows:phase==="idle"?[]:[{id:1,action:"TEST",at:new Date().toISOString(),targets:{"light.rgb":{status,before:"on",desired:"off",observed:phase==="confirmed"?"off":undefined}}}],states:phase==="confirmed"?{"light.rgb":"off"}:{},cursor:phase==="idle"?0:1,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     }

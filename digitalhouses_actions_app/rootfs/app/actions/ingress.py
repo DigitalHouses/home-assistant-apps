@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 from .catalog import CatalogError
+from dh_lib_journal import StorageUnavailable
+from dh_lib_journal.http import get as journal_get
 from . import climate_rules, media_rules, profiles, sensor_rules, schedule_rules, lights
 from .binding_store import binding_document, validate_document, decode_json
 from .entity_options import parse_rows, render_rows, project
@@ -421,7 +423,7 @@ def start_ingress(app, port=8099):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
-        def reply(self, code, data, mime="application/json; charset=utf-8"):
+        def reply(self, code, data, mime="application/json; charset=utf-8", filename=None):
             if not isinstance(data,bytes):
                 data=json.dumps(data,ensure_ascii=False).encode()
             self.send_response(code)
@@ -429,6 +431,8 @@ def start_ingress(app, port=8099):
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'")
+            if filename:
+                self.send_header("Content-Disposition", 'attachment; filename="'+filename+'"')
             self.send_header("Content-Length",str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -450,17 +454,29 @@ def start_ingress(app, port=8099):
                     self.reply(200,snapshot(app))
                 elif path == "/api/bindings":
                     self.reply(200,export_bindings(app))
-                elif path == "/api/log/export":
+                elif path == "/api/action-log/export":
                     self.reply(200,export_log(app))
-                elif path == "/api/log":
+                elif path == "/api/action-log":
                     query=parse_qs(urlsplit(self.path).query)
                     cursor=max(0,int(query.get("cursor",["0"])[0]))
                     self.reply(200,live_log(app,cursor,query.get("generation",[None])[0]))
                 elif path in files:
                     name,mime=files[path]
                     self.reply(200,(WEB/name).read_bytes(),mime+"; charset=utf-8")
+                elif getattr(app, "journal", None) is not None:
+                    zone, fallback = app.ha_timezone.snapshot()
+                    result = journal_get(app.journal, self.path, None if fallback else zone)
+                    if result is None:
+                        self.reply(404, {"error":"Not found"})
+                    else:
+                        data, mime, filename = result
+                        self.reply(200, data, mime + "; charset=utf-8", filename)
                 else:
                     self.reply(404,{"error":"Not found"})
+            except StorageUnavailable:
+                self.reply(503, {"error":"Journal storage unavailable"})
+            except ValueError:
+                self.reply(400, {"error":"Invalid journal request"})
             except Exception:
                 self.reply(503,{"error":"Данные приложения недоступны"})
         def do_POST(self):
@@ -474,7 +490,13 @@ def start_ingress(app, port=8099):
                     raise CatalogError("Invalid body size")
                 payload=decode_json(self.rfile.read(size))
                 path=urlsplit(self.path).path
-                if path == "/api/scan":
+                if path == "/api/log/clear" and getattr(app, "journal", None) is not None:
+                    if payload != {"confirm": True} or payload.get("confirm") is not True:
+                        raise CatalogError("Explicit journal clear confirmation required")
+                    cleared = app.journal.clear()
+                    self.reply(200 if cleared else 409, {"ok":True} if cleared else {"error":"Journal storage unavailable"})
+                    return
+                elif path == "/api/scan":
                     if not app.request_scan(foreground=False):
                         raise CatalogError("Сканирование уже выполняется")
                 elif path == "/api/restart":

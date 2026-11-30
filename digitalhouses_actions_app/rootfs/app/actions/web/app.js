@@ -19,6 +19,11 @@ function renderPickerPreferences(){
 }
 pickerLanguage.onchange=()=>pickerLocale.setLanguage(pickerLanguage.value);
 pickerThemeSelect.onchange=()=>pickerTheme.setMode(pickerThemeSelect.value);
+function updateJournalLink(){
+  const link=document.querySelector("#diagnostic-log");
+  if(link)link.href="log?ui=1&lang="+encodeURIComponent(pickerLocale.language)+"&theme="+encodeURIComponent(pickerTheme.effective);
+}
+pickerLocale.subscribe(updateJournalLink);pickerTheme.subscribe(updateJournalLink);updateJournalLink();
 pickerLocale.subscribe(renderPickerPreferences);pickerTheme.subscribe(renderPickerPreferences);renderPickerPreferences();
 let assignmentPicker=null;
 function closeAssignmentPicker(){assignmentPicker?.close();assignmentPicker=null}
@@ -960,7 +965,7 @@ function renderAllLog(){
 async function pollLog(){
   if(logBusy)return;logBusy=true;
   try{
-    const data=await api("log?cursor="+cursor+"&generation="+encodeURIComponent(generation||""));
+    const data=await api("action-log?cursor="+cursor+"&generation="+encodeURIComponent(generation||""));
     const changedZone=data.timezone!==logTimezone;
     logTimezone=data.timezone;liveStates=data.states||{};
     if(data.reset){
@@ -1000,7 +1005,7 @@ logButton.onclick=()=>{
 };
 document.querySelector("#export-log").onclick=async()=>{
   try{
-    const doc=await api("log/export"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
+    const doc=await api("action-log/export"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob),a=el("a");
     a.href=url;a.download="dh-actions-log-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);

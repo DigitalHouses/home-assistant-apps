@@ -15,7 +15,7 @@ const server=http.createServer((req,res)=>{
     res.setHeader("Content-Type","application/json");
     if(req.method==="POST"){posts.push(pathname);return res.end("{}")}
     if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.3.18",targets,devices,sensors,schedules,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
-    if(pathname==="/api/log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
+    if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
   const file=path.join(web,pathname==="/"?"/index.html":pathname);

@@ -27,7 +27,7 @@
       <input id="import-file" type="file" accept=".json,application/json" hidden>
       <button id="view-json" type="button">JSON</button>
       <div class="picker-preference"><span>Entity Picker</span><select id="picker-language" aria-label="Entity Picker language"></select><select id="picker-theme" aria-label="Entity Picker theme"></select></div>
-      <button id="toggle-log" type="button" aria-expanded="false">LOG</button>
+      <button id="toggle-log" type="button" aria-expanded="false">Actions</button><a id="diagnostic-log" href="log">LOG</a>
     </div>
   </header>
   <div class="workspace" id="workspace">
@@ -37,7 +37,7 @@
     <section id="main">Загрузка…</section>
   </main>
   <aside id="log-panel" hidden aria-label="Журнал нажатий">
-    <div class="log-header"><strong>LOG</strong><small id="log-info">Подключение…</small><button id="export-log" type="button" title="Выгрузить весь журнал в JSON">Выгрузить</button></div>
+    <div class="log-header"><strong>Actions</strong><small id="log-info">Подключение…</small><button id="export-log" type="button" title="Выгрузить весь журнал в JSON">Выгрузить</button></div>
     <div class="log-legend">✓ отправлено · ✓✓ подтверждение · ⚠ нет подтверждения</div>
     <div id="log-scroll"><div id="log-rows"></div></div>
   </aside>

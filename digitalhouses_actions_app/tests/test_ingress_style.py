@@ -142,7 +142,7 @@ for(const domain of ['light','switch','cover','climate','media_player','future_d
         self.assertIn('t.dispatch_ms!=null',js)
         self.assertIn('t.confirmation_ms!=null',js)
         self.assertIn('"Подтверждение: "',js)
-        self.assertIn('api("log/export")',js)
+        self.assertIn('api("action-log/export")',js)
         self.assertIn('id="export-log"',(WEB/"index.html").read_text())
         self.assertIn('t.status==="accepted"',js)
         self.assertIn('t.status==="skipped"&&t.reason',js)

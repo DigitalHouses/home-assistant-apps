@@ -8,6 +8,7 @@ from pathlib import Path
 from actions.runtime import Application
 from actions.binding_store import BindingStore
 from actions.supervisor import SupervisorOptions
+from actions.diagnostics import make_journal
 
 
 def main() -> int:
@@ -26,9 +27,19 @@ def main() -> int:
         logging.error("Telemetry terms have not been accepted; official App activation is disabled")
         return 1
     import paho.mqtt.client as mqtt
-    application = Application(mqtt, version=version, options=BindingStore(SupervisorOptions()),
-                              event_log_path=Path("/data/actions_log.sqlite3"))
-    application.run()
+    journal = make_journal(Path("/data/journal.sqlite3"))
+    journal.start(version)
+    try:
+        application = Application(mqtt, version=version, options=BindingStore(SupervisorOptions()),
+                                  event_log_path=Path("/data/actions_log.sqlite3"), journal=journal)
+        application.run()
+    except BaseException:
+        journal.error("app_failed")
+        raise
+    else:
+        journal.stop()
+    finally:
+        journal.close()
     return 0
 
 
