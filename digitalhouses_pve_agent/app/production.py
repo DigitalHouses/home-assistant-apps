@@ -25,7 +25,8 @@ from .collectors.cpu import (
     thermal_throttling_active,
 )
 from .collectors.disks import stable_disk_id
-from .collectors.host import build_hardware_identity, parse_pve_manager_version
+from .collectors.host import (build_hardware_identity, parse_pve_manager_version,
+                              read_installed_pve_manager_version)
 from .collectors.memory import collect_memory, collect_memory_inventory
 from .collectors.smart import SmartSnapshot, parse_smart_json
 from .daily_disk_stats import DailyDiskStats, update_daily_stats
@@ -138,7 +139,10 @@ class ProductionCollectors:
             )
         }
         hardware = build_hardware_identity(values)
-        pve_text = _run(["pveversion", "-v"], timeout=15)
+        pve_version = read_installed_pve_manager_version()
+        if pve_version is None:
+            # Preserve the previous authoritative fallback on unusual installs.
+            pve_version = parse_pve_manager_version(_run(["pveversion", "-v"], timeout=15))
         topology = parse_lscpu(_run(["lscpu"], timeout=10))
         try:
             memory_inventory = collect_memory_inventory()
@@ -161,7 +165,7 @@ class ProductionCollectors:
             "node_name": self.node_name,
             "hostname": platform.node(),
             "kernel_version": platform.release(),
-            "proxmox_version": parse_pve_manager_version(pve_text),
+            "proxmox_version": pve_version,
             "manufacturer": hardware.manufacturer,
             "model": hardware.model,
             "product_version": hardware.product_version,

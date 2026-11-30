@@ -8,7 +8,7 @@
 
 A native Linux agent running on the Proxmox VE host. It collects hardware and guest data, detects problems, publishes MQTT Discovery entities and provides Home Assistant Views, historical graphs and ready-to-use notifications. It is not an HA add-on and does not require HA for local collection or the NUT shutdown path.
 
-Current source version: `VERSION` is `0.6.4`.
+Current source version: `VERSION` is `0.6.5`.
 
 [Quick start](#quick-start) · [UPS protection](#ups-monitoring--intelligent-shutdown-protection) · [CLI](#native-cli--ansible) · [Events](docs/EVENTS.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 

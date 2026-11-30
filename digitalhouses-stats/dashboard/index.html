@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=history-values-20261129-v1">
+  <link rel="stylesheet" href="/assets/styles.css?v=tabs-20261130-v1">
   <link rel="stylesheet" href="./toast.css?v=1.1.2">
 </head>
 <body>
@@ -18,8 +18,8 @@
       </div>
       <div class="header-actions"><div class="distribution-toggle" role="group" aria-label="Statistics scope">
         <button id="scope-all" type="button" aria-pressed="false">All</button>
-        <button id="scope-clients" type="button" aria-pressed="true">Client</button>
-        <button id="scope-my" type="button" aria-pressed="false">My</button>
+        <button id="scope-clients" type="button" aria-pressed="true">Clients</button>
+        <button id="scope-my" type="button" aria-pressed="false">Ours</button>
       </div><a class="log-button" href="/log.html">LOG</a>
       <details class="notification-settings"><summary class="log-button" aria-label="Settings" title="Settings">⚙</summary><div id="toast-settings" class="notification-panel"></div></details><div class="status">
         <span id="status-dot" class="dot"></span>
@@ -27,7 +27,15 @@
       </div></div>
     </header>
 
-    <section class="cards" aria-label="Summary">
+    <nav class="stats-tabs" aria-label="Dashboard views">
+      <button id="tab-products" type="button" aria-pressed="true">Products</button>
+      <button id="tab-countries" type="button" aria-pressed="false">Countries</button>
+      <button id="tab-versions" type="button" aria-pressed="false">Versions</button>
+      <button id="tab-tech" type="button" aria-pressed="false">Tech</button>
+    </nav>
+    <section id="view-products" class="dashboard-view">
+      <section class="cards tab-kpis product-kpis" aria-label="Product summary">
+        <article class="card"><span>Products</span><strong id="product-count">—</strong><small>Apps and agents</small></article>
       <article class="card">
         <span>Known</span>
         <strong id="known">—</strong>
@@ -48,6 +56,130 @@
         <strong id="active30">—</strong>
         <small>installations</small>
       </article>
+        <article class="card"><span>New installations (7d)</span><strong id="product-new">—</strong><small>New registrations</small></article>
+      </section>
+      <div class="analytics-grid">
+        <article class="panel product-table-panel">
+          <div class="panel-head"><div><h2>Products — overview</h2><p>All observed apps and agents · installations and activity</p></div>
+            <div class="distribution-toggle" role="group" aria-label="Product type"><button id="product-all" type="button" aria-pressed="true">All products</button><button id="product-apps" type="button" aria-pressed="false">Apps</button><button id="product-agents" type="button" aria-pressed="false">Agents</button></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Product</th><th>Installations</th><th>Share</th><th>Active 24h</th><th>Active 7d</th><th>Active 30d</th><th>New 7d</th></tr></thead><tbody id="product-rows"></tbody><tfoot><tr class="country-total-row"><th>Total</th><td id="product-total">—</td><td id="product-total-share">—</td><td id="product-total-24">—</td><td id="product-total-7">—</td><td id="product-total-30">—</td><td id="product-total-new">—</td></tr></tfoot></table></div>
+        </article>
+        <div class="product-right">
+    <article class="panel product-chart-panel">
+      <div class="panel-head">
+        <div><h2>Installations by product</h2><p>Share of known installations</p></div>
+
+      </div>
+      <div class="country-chart-layout">
+        <div id="product-donut" class="donut" role="img" aria-label="No product data">
+          <div class="donut-center"><strong id="product-donut-total">—</strong><small>installations</small></div>
+        </div>
+        <div id="product-legend" class="country-legend" aria-label="Product chart legend"></div>
+      </div>
+    </article>
+    <article class="panel chart-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Installations history</h2>
+          <p>Last 30 days · UTC · Inactive = no heartbeat in the preceding 7 days</p>
+        </div>
+      </div>
+      <div class="chart-legend" aria-label="Chart legend">
+        <span><i class="legend-active"></i>Active 7d</span>
+        <span><i class="legend-inactive"></i>Inactive</span>
+        <span class="chart-hint">One bar per day · Known = Active + Inactive</span>
+      </div>
+      <div id="chart" class="chart chart-stacked" aria-label="Thirty-day history of active and inactive registered installations"></div>
+    </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-countries" class="countries-view dashboard-view" hidden>
+      <section class="country-kpis tab-kpis" aria-label="Country summary">
+        <article class="card"><span>Countries</span><strong id="geo-country-count">—</strong><small id="geo-new-countries">—</small></article>
+        <article class="card"><span>Installations</span><strong id="geo-known">—</strong><small>All reported countries</small></article>
+        <article class="card"><span>Active 7d</span><strong id="geo-active">—</strong><small id="geo-active-share">—</small></article>
+        <article class="card"><span>New installations (7d)</span><strong id="geo-new">—</strong><small id="geo-new-share">—</small></article>
+      </section>
+      <div class="geo-grid">
+      <article class="panel geo-table-panel">
+        <div class="panel-head country-panel-head">
+          <div>
+            <h2 id="geo-ranking-title">Countries — by installations</h2>
+            <p>Expand a country to see its Apps and Agents</p>
+          </div>
+          <div class="distribution-toggle" role="group" aria-label="Country ranking metric">
+            <button id="geo-known-mode" type="button" aria-pressed="true">Installations</button>
+            <button id="geo-active-mode" type="button" aria-pressed="false">Active 7d</button>
+            <button id="geo-new-mode" type="button" aria-pressed="false">New 7d</button>
+          </div>
+          <div class="country-metrics">
+            <div class="country-metric">
+              <span>Newest country</span>
+              <strong id="country-newest-name">—</strong>
+              <small id="country-newest-first-seen">—</small>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="country-table">
+            <thead><tr><th><div class="country-column-head"><span>Country / App or Agent</span><div class="country-tree-actions" role="group" aria-label="Country tree">
+              <button id="geo-expand-all" type="button" title="Expand all countries" aria-label="Expand all countries"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 3 4 4 4-4M4 9l4 4 4-4"/></svg></button>
+              <button id="geo-collapse-all" type="button" title="Collapse all countries" aria-label="Collapse all countries"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 4-4 4 4M4 13l4-4 4 4"/></svg></button>
+            </div></div></th><th>Installations</th><th>Share</th><th>Active 7d</th><th>New 7d</th></tr></thead>
+            <tbody id="countries"></tbody>
+            <tfoot><tr class="country-total-row"><th scope="row">Total</th><td id="country-total">—</td><td id="geo-total-share">—</td><td id="geo-total-active">—</td><td id="geo-total-new">—</td></tr></tfoot>
+          </table>
+        </div>
+      </article>
+
+      <div class="geo-right">
+        <article class="panel geo-map-panel">
+          <div class="panel-head"><div><h2 id="geo-map-title">Installations by country</h2><p>Latest reported country · hover for counts</p></div>
+            <div class="distribution-toggle" role="group" aria-label="Map area"><button id="geo-world" type="button" aria-pressed="true">World</button><button id="geo-europe" type="button" aria-pressed="false">Europe</button></div>
+          </div>
+          <div id="geo-map" class="geo-map"></div>
+          <div class="geo-map-legend"><span>0</span><i></i><span id="geo-map-max">—</span><span id="geo-map-unmapped"></span></div>
+        </article>
+        <div class="geo-bottom">
+          <article class="panel geo-region-panel"><div class="panel-head"><div><h2>By region</h2><p id="geo-region-caption">Known installations</p></div></div>
+            <div class="geo-region-layout"><div id="geo-region-donut" class="donut" role="img"><div class="donut-center"><strong id="geo-region-total">—</strong><small>installations</small></div></div><div id="geo-region-legend" class="country-legend"></div></div>
+          </article>
+          <article class="panel geo-trend-panel"><div class="panel-head"><div><h2>Installations trend</h2><p>Known · last 7 days · UTC</p></div><div class="country-metric"><strong id="geo-trend-total">—</strong><small id="geo-trend-growth">—</small></div></div><div id="geo-trend"></div></article>
+        </div>
+      </div>
+      </div>
+    </section>
+    <section id="view-versions" class="dashboard-view" hidden>
+      <section class="cards tab-kpis version-kpis" aria-label="Version summary">
+        <article class="card"><span>Products</span><strong id="version-product-count">—</strong><small>Reporting versions</small></article>
+        <article class="card"><span>Installations</span><strong id="version-known">—</strong><small>Latest reported versions</small></article>
+        <article class="card"><span>Product / version pairs</span><strong id="version-count">—</strong><small>Observed distribution</small></article>
+        <article class="card"><span>Active 7d</span><strong id="version-active">—</strong><small>Installations</small></article>
+      </section>
+      <article class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="distribution-title">Versions</h2>
+            <p id="distribution-description">Latest reported version per installation</p>
+          </div>
+          <div class="distribution-toggle" role="group" aria-label="Installation distribution">
+            <button id="show-versions" type="button" aria-pressed="true">Version</button>
+            <button id="show-countries" type="button" aria-pressed="false">Country</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Product</th><th id="distribution-column">Version</th><th>Known</th><th>7d</th></tr></thead>
+            <tbody id="versions"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section id="view-tech" class="dashboard-view" hidden>
+      <section class="cards tab-kpis tech-kpis" aria-label="Technical summary">
       <article class="card">
         <span>Heartbeats</span>
         <strong id="heartbeats">—</strong>
@@ -77,99 +209,19 @@
           <small id="protocol-v2-count">—</small>
         </div>
       </article>
+      </section>
+      <div class="tech-grid">
+        <article class="panel tech-history-panel"><div class="panel-head"><div><h2>Heartbeats history</h2><p>Accepted heartbeats per day · last 30 days · UTC</p></div></div><div id="tech-history" class="tech-history"></div></article>
+        <article class="panel"><div class="panel-head"><div><h2>Telemetry protocol</h2><p>Latest accepted policy per installation</p></div></div><div class="country-chart-layout"><div id="tech-donut" class="donut" role="img"><div class="donut-center"><strong id="tech-donut-total">—</strong><small>installations</small></div></div><div id="tech-legend" class="country-legend"></div></div></article>
+      </div>
     </section>
-
-    <section class="visual-grid">
-    <article class="panel chart-panel">
-      <div class="panel-head">
-        <div>
-          <h2>Installations history</h2>
-          <p>Last 30 days · UTC · Inactive = no heartbeat in the preceding 7 days</p>
-        </div>
-      </div>
-      <div class="chart-legend" aria-label="Chart legend">
-        <span><i class="legend-active"></i>Active 7d</span>
-        <span><i class="legend-inactive"></i>Inactive</span>
-        <span class="chart-hint">One bar per day · Known = Active + Inactive</span>
-      </div>
-      <div id="chart" class="chart chart-stacked" aria-label="Thirty-day history of active and inactive registered installations"></div>
-    </article>
-    <article class="panel product-chart-panel">
-      <div class="panel-head">
-        <div><h2>Installations by product</h2><p>Share of known installations</p></div>
-        <div class="country-metric"><span>Products</span><strong id="product-count">—</strong></div>
-      </div>
-      <div class="country-chart-layout">
-        <div id="product-donut" class="donut" role="img" aria-label="No product data">
-          <div class="donut-center"><strong id="product-donut-total">—</strong><small>installations</small></div>
-        </div>
-        <div id="product-legend" class="country-legend" aria-label="Product chart legend"></div>
-      </div>
-    </article>
-    <article class="panel country-chart-panel">
-      <div class="panel-head">
-        <div><h2>Installations by country</h2><p>Share of known installations</p></div>
-        <div class="country-metric"><span>Countries</span><strong id="country-count">—</strong></div>
-      </div>
-      <div class="country-chart-layout">
-        <div id="country-donut" class="donut" role="img" aria-label="No country data">
-          <div class="donut-center"><strong id="donut-total">—</strong><small>installations</small></div>
-        </div>
-        <div id="country-legend" class="country-legend" aria-label="Country chart legend"></div>
-      </div>
-    </article>
-    </section>
-
-    <section class="grid">
-      <article class="panel">
-        <div class="panel-head country-panel-head">
-          <div>
-            <h2>Installations by Country</h2>
-            <p>Expand a country to see its Apps and Agents</p>
-          </div>
-          <div class="country-metrics">
-            <div class="country-metric">
-              <span>Newest country</span>
-              <strong id="country-newest-name">—</strong>
-              <small id="country-newest-first-seen">—</small>
-            </div>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="country-table">
-            <thead><tr><th>Country / App or Agent</th><th>Installations</th></tr></thead>
-            <tbody id="countries"></tbody>
-            <tfoot><tr class="country-total-row"><th scope="row">Total</th><td id="country-total">—</td></tr></tfoot>
-          </table>
-        </div>
-      </article>
-
-      <article class="panel">
-        <div class="panel-head">
-          <div>
-            <h2 id="distribution-title">Versions</h2>
-            <p id="distribution-description">Latest reported version per installation</p>
-          </div>
-          <div class="distribution-toggle" role="group" aria-label="Installation distribution">
-            <button id="show-versions" type="button" aria-pressed="true">Version</button>
-            <button id="show-countries" type="button" aria-pressed="false">Country</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Product</th><th id="distribution-column">Version</th><th>Known</th><th>7d</th></tr></thead>
-            <tbody id="versions"></tbody>
-          </table>
-        </div>
-      </article>
-    </section>
-
     <footer>
       <span id="updated">Not updated yet</span>
       <button id="refresh" type="button">Refresh</button>
     </footer>
   </main>
-  <script src="/assets/app.js?v=history-values-20261129-v1"></script>
+  <script src="/assets/world-map.js?v=5.1.2"></script>
+  <script src="/assets/app.js?v=tabs-20261130-v1"></script>
   <script src="./toast.js?v=1.1.2"></script>
   <script src="./assets/toast-init.js?v=0.4.9"></script>
 </body>

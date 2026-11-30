@@ -111,6 +111,7 @@ def products(db: Session, *, scope: str = "all") -> list[dict[str, object]]:
             SELECT
                 i.product,
                 count(*) AS observed_installations,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '7 days') AS new_7d,
                 count(*) FILTER (
                     WHERE l.last_seen >= now() - interval '24 hours'
                 ) AS active_24h,
@@ -141,6 +142,7 @@ def products(db: Session, *, scope: str = "all") -> list[dict[str, object]]:
                 "observed_installations": (
                     int(row["observed_installations"]) if row is not None else 0
                 ),
+                "new_7d": int(row["new_7d"]) if row is not None else 0,
                 "active_24h": int(row["active_24h"]) if row is not None else 0,
                 "active_7d": int(row["active_7d"]) if row is not None else 0,
                 "active_30d": int(row["active_30d"]) if row is not None else 0,
@@ -232,6 +234,7 @@ def countries(
                 l.product,
                 f.first_seen,
                 count(*) AS observed_installations,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '7 days') AS new_7d,
                 count(*) FILTER (
                     WHERE l.received_at >= now() - interval '7 days'
                 ) AS active_7d,
@@ -240,6 +243,7 @@ def countries(
                 ) AS active_30d
             FROM latest AS l
             JOIN first_seen AS f ON f.country = l.country
+            JOIN scoped_installations i ON i.product = l.product AND i.installation_id = l.installation_id
             GROUP BY l.country, l.product, f.first_seen
             ORDER BY l.country, observed_installations DESC, l.product
             """
@@ -258,6 +262,7 @@ def countries(
                 "observed_installations": 0,
                 "active_7d": 0,
                 "active_30d": 0,
+                "new_7d": 0,
                 "products": [],
             },
         )
@@ -269,6 +274,7 @@ def countries(
             count = int(row[counter])
             entry[counter] = count
             group[counter] += count
+        group["new_7d"] += int(row["new_7d"])
         group["products"].append(entry)
 
     return sorted(
@@ -289,8 +295,8 @@ def history(
             """
             WITH series AS (
                 SELECT generate_series(
-                    CURRENT_DATE - (:days - 1),
-                    CURRENT_DATE,
+                    (now() AT TIME ZONE 'UTC')::date - (:days - 1),
+                    (now() AT TIME ZONE 'UTC')::date,
                     interval '1 day'
                 )::date AS day
             ),
@@ -302,11 +308,11 @@ def history(
                     count(*) AS heartbeats
                 FROM scoped_heartbeats
                 WHERE received_at >= (
-                    CURRENT_DATE - (:days - 1)
-                )::timestamptz
+                    (now() AT TIME ZONE 'UTC')::date - (:days - 1)
+                )::timestamp AT TIME ZONE 'UTC'
                   AND received_at < (
-                    CURRENT_DATE + 1
-                )::timestamptz
+                    (now() AT TIME ZONE 'UTC')::date + 1
+                )::timestamp AT TIME ZONE 'UTC'
                   AND (CAST(:product AS text) IS NULL OR product = CAST(:product AS text))
                 GROUP BY (received_at AT TIME ZONE 'UTC')::date
             )

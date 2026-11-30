@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5
+
+- Ignore volatile SDN status broadcasts in the pmxcfs static topology fingerprint; preserve genuine configuration, inventory and mapping invalidation. Prevent unnecessary full hardware/guest scans.
+- Read installed pve-manager version from the local Debian package database instead of launching pveversion -v during normal inventory; preserve the existing fallback. No changes to monitoring intervals or UPS safety.
+
 ## 0.6.4
 
 - Optimize Backup History and Backup Coverage with native read-only Proxmox job configuration, VM inventory, task indexes and logs instead of recurring Perl CLI launches. Keep the existing event/notification contracts and 60-second reconciliation. Explicit read-only API compatibility fallback for legacy cron, pools and unavailable or unsupported native data.

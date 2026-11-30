@@ -32,7 +32,15 @@ Active legacy cron jobs and pool membership use the existing authoritative API. 
 
 HOME, PVE 8.4.21, read-only candidate comparison: 1 job, 17 local guests, 53 backup task records, 836 lines across three logs, last 10 parsed history runs and coverage all matched the API. Candidate CPU time was 0.0303 s for reading 10 runs with zero fallback calls; earlier measured CPU cost of three mandatory pvesh requests alone was 2.47 s per scan. These are point measurements, not a guarantee of whole-service CPU reduction.
 
-PVE 9: task/config formats reviewed in upstream 9.0.3 source; shared format regression cases cover active/archived/rotated tasks, token UPID, missing/invalid sources, fallback, rename and configuration changes. Live acceptance on the separate PVE 9 test host is pending SSH authorization. No claim of measured PVE 9 performance.
+PVE 9: task/config formats reviewed in upstream 9.0.3 source; shared format regression cases cover active/archived/rotated tasks, token UPID, missing/invalid sources, fallback, rename and configuration changes. Live read-only comparison on GMKtec PVE 9.2.28 passed: two VMs, no jobs or vzdump tasks, history and coverage match the API, zero fallbacks. The comparison used the candidate adapter with the installed inventory parser. Nonempty backup history on PVE 9 remains unverified. No claim of measured PVE 9 backup performance.
+
+## 0.6.5: avoid false static invalidation
+
+On HOME, two consecutive /etc/pve/.version samples 10 seconds apart showed unchanged vmlist and configuration revisions, while tasklist advanced 4171 to 4173 and kv/sdn advanced 4155 to 4156. Upstream pvestatd broadcasts SDN runtime status. The existing fingerprint already ignored tasklist; it now ignores kv/sdn only, while actual SDN configuration files, mapping files, guest inventory and other revisions remain tracked. A regression drives five successive status-only updates without another static scan, then verifies that a real guest inventory change triggers a scan.
+
+The host collector consumes the installed pve-manager version from /var/lib/dpkg/status, with the existing pveversion -v path retained only if the package record is unavailable or invalid. The published version remains the installed package version, as before.
+
+The audit retains direct QGA probes on actual guest/topology transitions, live SMART/temperature reads through passthrough owners, on-demand native Perl PCI resolution, and qm/pct in UPS policy preflight. These are not equivalent to the ordinary RRD cache. No changes to NUT, safety preflight, polling cadence, or guest execution.
 
 ## Follow-up
 
