@@ -121,7 +121,7 @@ def test_storage_config_ignores_comments_and_blank_lines(tmp_path: Path):
     assert cfg["local"].options["path"] == "/var/lib/vz"
 
 
-def test_pve_version_fingerprint_ignores_volatile_tasklist_but_tracks_config_revision(
+def test_pve_version_fingerprint_ignores_volatile_tasklist_and_sdn_but_tracks_config_revision(
     tmp_path: Path,
 ):
     path = tmp_path / ".version"
@@ -137,6 +137,7 @@ def test_pve_version_fingerprint_ignores_volatile_tasklist_but_tracks_config_rev
                 "kv/static-info": 0,
                 "kv/version-info": 0,
                 "tasklist": 653,
+                "kv/sdn": 4155,
             }
         },
     }
@@ -152,6 +153,7 @@ def test_pve_version_fingerprint_ignores_volatile_tasklist_but_tracks_config_rev
             "pve": {
                 **base["kvstore"]["pve"],
                 "tasklist": 654,
+                "kv/sdn": 4156,
             }
         },
     }
@@ -164,3 +166,17 @@ def test_pve_version_fingerprint_ignores_volatile_tasklist_but_tracks_config_rev
 
     assert first.fingerprint == second.fingerprint
     assert third.fingerprint != second.fingerprint
+
+
+def test_static_fingerprint_keeps_real_sdn_config_and_mapping_changes(tmp_path):
+    import json
+    path = tmp_path / ".version"
+    base = {"starttime": 10, "vmlist": 57, "sdn/vnets.cfg": 1, "mapping/pci.cfg": 1,
+            "kvstore": {"pve": {"kv/sdn": 4155, "kv/version-info": 1}}}
+    def fp(data):
+        path.write_text(json.dumps(data))
+        return read_pve_version(path).fingerprint
+    initial = fp(base)
+    for key in ("starttime", "vmlist", "sdn/vnets.cfg", "mapping/pci.cfg"):
+        assert fp({**base, key: base[key] + 1}) != initial
+    assert fp({**base, "kvstore": {"pve": {"kv/sdn": 4156, "kv/version-info": 2}}}) != initial

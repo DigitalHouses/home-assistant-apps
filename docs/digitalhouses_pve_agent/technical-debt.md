@@ -212,13 +212,13 @@ Design rules:
 
 ## TD-009 — Cache First / minimum subprocesses
 
-**Priority:** High; performance work precedes TD-008. **Status:** Backup History and Coverage native reader implemented for 0.6.4; HOME PVE 8.4.21 native/API parity passed in read-only candidate comparison. PVE 9 live acceptance and post-upgrade whole-service CPU measurement pending.
+**Priority:** High; performance work precedes TD-008. **Status:** Backup History and Coverage native reader implemented for 0.6.4; HOME PVE 8.4.21 native/API parity passed in read-only candidate comparison. GMKtec PVE 9.2.28 native/API parity passed for two VMs with empty backup history; nonempty PVE 9 history and post-upgrade whole-service CPU measurement pending. 0.6.5 suppresses false static scans from volatile kv/sdn and uses installed package version directly.
 
 - Audit the actual CPU cost of every recurring external command, including children in the systemd service cgroup.
 - Prefer native PVE cache/configuration/events and Linux interfaces; explicit source-specific compatibility fallback.
 - Preserve collector/event cadence, semantics, and all NUT shutdown safety checks.
 - First increment: eliminate the three routine pvesh requests and task log requests on supported local backup sources. Legacy cron and pools retain read-only API compatibility. See [PVE Cache First](../../digitalhouses_pve_agent/docs/PVE_CACHE_FIRST.md).
-- Next increment: profile remaining qm/pct/pveversion/QGA calls and replace only confirmed redundant noncritical work.
+- 0.6.5 audit: real SDN status counter changes without configuration changes caused false static invalidation; ignore kv/sdn only. Replace routine pveversion -v with the installed package record. Keep live QGA, SMART, NUT and safety preflight; measure remaining cost before another change.
 - Acceptance: PVE 8/9 data parity, missing/stale/mixed-version cases, regression/CI and post-release comparison of whole-service CPU. Target mean below 5% of one logical CPU in routine operation, not a hard limit or a promise.
 
 ## Additional candidates — not approved implementation scope

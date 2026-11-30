@@ -120,7 +120,9 @@ def _static_version_payload(raw: Mapping[str, object]) -> dict[str, object]:
                 normalized[str(node)] = {
                     str(key): value
                     for key, value in node_raw.items()
-                    if str(key) != "tasklist"
+                    # pvestatd broadcasts SDN runtime status even without
+                    # configuration changes. Keep SDN config revisions above.
+                    if str(key) not in {"tasklist", "kv/sdn"}
                 }
             else:
                 normalized[str(node)] = node_raw
