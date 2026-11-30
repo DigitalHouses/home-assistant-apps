@@ -59,7 +59,7 @@ unconditionally before local removal.
 
 ## TD-002 — Complete disk wearout change events and notifications
 
-**Status:** Open — audit 2026-11-30 (0.5.107).
+**Status:** Implementation in 0.6.1 candidate; verified SMART wear increases and checkpoint/outbox tests; HOME acceptance pending.
 
 ### Current gap
 
@@ -91,7 +91,7 @@ outbox where applicable.
 
 ## TD-003 — Audit existing unsafe shutdown counter events and notifications
 
-**Status:** Open (verification and documentation; no confirmed runtime defect).
+**Status:** Verified existing producer/discovery/transport and notifications; observation time and unique IDs after counter resets corrected in 0.6.1 candidate; HOME acceptance pending.
 
 The existing `disk_unsafe_shutdowns_increased` event already compares SMART
 counter values, persists pending events, publishes through MQTT and has a
@@ -111,7 +111,7 @@ canonical HA notification handler. Do not replace this working mechanism.
 
 ## TD-004 — Complete PVE diagnostic events: agent CPU overload, OOM and memory pressure
 
-**Priority:** High. **Status:** Open — confirmed event registration gap; OOM/PSI extension requires design.
+**Priority:** High. **Status:** Implemented CPU Discovery/notifications, OOM and PSI start/clear in 0.6.1 candidate; HOME acceptance pending.
 
 ### Agent CPU overload
 
@@ -155,7 +155,7 @@ Review the released guided USB/NUT setup backend, its existing MQTT entities and
 
 ## TD-006 — Notification package parity and end-to-end event contract
 
-**Priority:** High. **Status:** Open — coverage audit and confirmed differences between notification examples.
+**Priority:** High. **Status:** Implemented structured producer/Discovery/notification contract and RU/EN/admin parity in 0.6.1 candidate; HOME acceptance pending.
 
 Audit baseline: 50 event types handled by the canonical Russian package (17 PVE, 32 UPS, one backup failure), plus an hourly Replace Battery reminder. English and opt-in admin examples differ in coverage. Recheck against current main.
 

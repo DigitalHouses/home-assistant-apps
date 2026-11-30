@@ -95,3 +95,28 @@ class MachineEventOutbox:
         except Exception:
             self._pending.insert(index, removed)
             raise
+
+
+def flush_checkpoint_events(store, key, publish, *, before_publish=None, acknowledged=None) -> bool:
+    """Drain an outbox committed atomically with a collector checkpoint.
+
+    The caller owns serialization with the collector. Preserve the existing
+    checkpoint and remove each item only after successful MQTT QoS 1 publish.
+    A failure to commit an acknowledgement permits at-least-once replay.
+    """
+    saved = store.load()
+    pending = saved.get(key, [])
+    if not isinstance(pending, list):
+        return False
+    if pending and before_publish is not None and not before_publish():
+        return False
+    while pending:
+        event = pending[0]
+        if not isinstance(event, dict) or not publish(event):
+            return False
+        pending = pending[1:]
+        saved[key] = pending
+        store.save(saved)
+        if acknowledged is not None:
+            acknowledged(event)
+    return True

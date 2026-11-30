@@ -5,6 +5,7 @@ from collections.abc import Mapping
 
 from .problems import PveProblemEngine, ProblemState, ProblemTransition
 from .production_v1 import PENDING_DISK_EVENTS_KEY
+from .machine_event_outbox import flush_checkpoint_events
 from .pve_problem_events import (
     PveProblemEventDebouncer,
     pve_problem_context,
@@ -205,20 +206,9 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         if store is None:
             return True
         try:
-            saved = store.load()
-            pending = saved.get(PENDING_DISK_EVENTS_KEY, [])
-            if not isinstance(pending, list):
-                return False
-            while pending:
-                event = pending[0]
-                if not isinstance(event, dict):
-                    return False
-                if not self.bridge.publish_diagnostic_event(event):
-                    return False
-                pending = pending[1:]
-                saved[PENDING_DISK_EVENTS_KEY] = pending
-                store.save(saved)
-            return True
+            return flush_checkpoint_events(
+                store, PENDING_DISK_EVENTS_KEY, self.bridge.publish_diagnostic_event
+            )
         except Exception:
             return False
 
@@ -273,7 +263,11 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         transitions_ok = self._flush_pending_transitions()
         events_ok = self._flush_due_problem_events()
         snapshot_ok = self._sync_current_problem_states()
-        disk_events_ok = self._flush_disk_events() if "smart" in selected else True
+        disk_events_ok = (
+            self._flush_disk_events()
+            if "smart" in selected and state_ok and transitions_ok and snapshot_ok
+            else True
+        )
         return state_ok and transitions_ok and events_ok and snapshot_ok and disk_events_ok
 
 

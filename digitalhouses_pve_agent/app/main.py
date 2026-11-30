@@ -440,6 +440,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     memory_last_check: float | None = None
     memory_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dh-pve-memory")
     memory_pending = None
+    memory_event_retry_at = 0.0
     memory_force_due = False
     try:
         nfs_monitor = NfsFailureMonitor(
@@ -724,6 +725,15 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                     bridge.publish_memory_diagnostics(memory_monitor.payload())
 
                 memory_now = time.monotonic()
+                if (
+                    memory_pending is None and memory_monitor.pending_machine_events
+                    and bridge.connected.is_set() and memory_now >= memory_event_retry_at
+                ):
+                    memory_event_retry_at = memory_now + 5.0
+                    try:
+                        memory_monitor.flush_pending(bridge)
+                    except Exception:
+                        log.exception("Memory event outbox delivery failed")
                 memory_interval = runtime.settings.get("memory_check_interval") * 60
                 if (
                     memory_pending is None

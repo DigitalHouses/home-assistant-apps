@@ -218,6 +218,13 @@ def test_problem_aggregate_and_native_mqtt_event_are_canonical():
         "disk_smart_failed",
         "disk_smart_restored",
         "disk_unsafe_shutdowns_increased",
+        "agent_cpu_overload_started",
+        "agent_cpu_overload_cleared",
+        "disk_wearout_increased",
+        "host_oom_detected",
+        "lxc_oom_detected",
+        "memory_pressure_started",
+        "memory_pressure_cleared",
     ]
     assert event["qos"] == 1
     assert event["entity_category"] == "diagnostic"

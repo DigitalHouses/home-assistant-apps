@@ -2,10 +2,14 @@
 
 [Back to overview](../README.md)
 
-The canonical package handles 50 event types: 17 PVE diagnostic, 32 UPS diagnostic and one backup failure. A separate hourly reminder covers active Replace Battery. This is a static coverage count, not a guarantee of delivery when HA is offline.
+The canonical package handles 57 event types: 24 PVE diagnostic, 32 UPS diagnostic and one backup failure. A separate hourly reminder covers active Replace Battery. This is a static coverage count, not a guarantee of delivery when HA is offline.
 
 | PVE diagnostic | Event types |
 | --- | --- |
+| Agent CPU overload | `agent_cpu_overload_started`, `agent_cpu_overload_cleared` |
+| Disk wear increase | `disk_wearout_increased` |
+| OOM | `host_oom_detected`, `lxc_oom_detected` |
+| PSI FULL pressure | `memory_pressure_started`, `memory_pressure_cleared` |
 | CPU temperature | `cpu_temperature_high`, `cpu_temperature_normal` |
 | CPU throttling | `cpu_throttling_started`, `cpu_throttling_cleared` |
 | Storage usage | `storage_usage_high`, `storage_usage_normal` |
@@ -41,9 +45,15 @@ Backup Event entity: `event.dh_pve_agent_backup`. It exposes `backup_job_complet
 
 ## Scope and limitations
 
-Agent CPU overload has a binary problem sensor and history, but its generated event types are not registered in the current Discovery/package. OOM and memory pressure are incident history, not standard notification events. Disk wear is recorded without dedicated change notifications. Readiness, battery-test results and backup coverage are diagnostics, not guaranteed alerts.
+Agent CPU overload uses the existing cgroup monitor (>80% for 300 seconds, <40% for 120 seconds) and problem debounce. Offline CPU transitions are not replayed; the retained current state is reconciled after reconnect.
 
-The canonical locale package is Russian. English and admin-chat examples are manual alternatives and do not have identical coverage (the separate optional backup admin handler is available). Do not install duplicate automation IDs.
+Disk wear events require a physical WWN/serial and matching, explicitly interpretable SMART percentage source. An increase emits one event (including all crossed 70/90 percent thresholds), with info/warning/critical severity based on the current wear. NVMe percentages may exceed 100. Ambiguous normalized ATA wear attributes remain telemetry-only. First discovery, lower/unchanged values, missing readings and a changed metric source do not emit events. The baseline and event queue share the existing disk checkpoint.
+
+Host and LXC OOM events distinguish confirmed kills from unconfirmed OOM observations. A host kernel kill of a QEMU process is a host event, not proof of a VM-internal OOM. PSI FULL episodes start at 5% of the actual valid sampling interval and clear on a valid zero-FULL interval; unavailable/reset counters and guest restart do not imply recovery. Both transitions notify. The existing memory history and its outbox commit together; first activation suppresses historical backfill. New disk and memory events keep their IDs on retries and can be delivered more than once; local persistent notifications use the event ID. A broker acknowledgement is not HA receipt.
+
+Readiness, battery-test results and backup coverage remain diagnostics, not guaranteed alerts. Backup completion is intentionally available for custom automations without a default notification.
+
+The canonical locale package is Russian. Manual English and Russian local examples have the same event coverage; opt-in admin chat uses its separate backup handler and hourly replacement reminder. Do not install duplicate automation IDs.
 
 ## Problems and diagnostics
 

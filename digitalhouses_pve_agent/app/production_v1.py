@@ -5,6 +5,7 @@ import shlex
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Mapping
+from uuid import uuid4
 
 from .app import CollectorSample
 from .collectors.disks import stable_disk_id
@@ -19,7 +20,43 @@ from .collectors.cooling import collect_fans
 from .publish_policy import MetricValue
 
 MISSING_CONFIRMATIONS = 3
+# Preserve the persisted key for upgrades and pending unsafe-shutdown events.
 PENDING_DISK_EVENTS_KEY = "pending_unsafe_shutdown_events"
+DISK_EVENT_TYPES = ("disk_unsafe_shutdowns_increased", "disk_wearout_increased")
+
+
+def wearout_growth_event(disk_id, snapshot, previous, *, source=None, observed_at=None):
+    """Compare verified percentages from the same physical disk and metric source."""
+    from math import isfinite
+
+    if not disk_id.startswith(("wwn_", "serial_")) or not isinstance(previous, Mapping):
+        return None
+    current = _checkpoint(snapshot)
+    old = previous.get("wear_used_percent")
+    new = current.get("wear_used_percent")
+    if (
+        not current.get("wear_event_source")
+        or previous.get("wear_event_source") != current.get("wear_event_source")
+        or not isinstance(old, (int, float)) or isinstance(old, bool)
+        or not isfinite(old) or old < 0
+        or not isinstance(new, (int, float)) or new <= old
+    ):
+        return None
+    event = {
+        "schema_version": 2, "event_type": "disk_wearout_increased",
+        "event_id": f"disk:{disk_id}:wear:{uuid4().hex}",
+        "observed_at": observed_at or datetime.now(timezone.utc).isoformat(),
+        "category": "disk", "severity": "critical" if new >= 90 else "warning" if new >= 70 else "info",
+        "object_id": disk_id, "object_name": snapshot.model or snapshot.device_path or disk_id,
+        "metric": "wear_used_percent", "previous_value": old, "current_value": new,
+        "delta": new - old, "crossed_thresholds": [t for t in (70, 90) if old < t <= new],
+        "disk_type": snapshot.disk_type, "device_path": snapshot.device_path,
+        "detection_source": current["wear_event_source"],
+    }
+    for key in ("source_type", "source_guest_id", "source_guest_name"):
+        if isinstance(source, Mapping) and source.get(key) is not None:
+            event[key] = source[key]
+    return event
 
 
 def unsafe_shutdown_growth_event(
@@ -46,7 +83,7 @@ def unsafe_shutdown_growth_event(
     result: dict[str, object] = {
         "schema_version": 2,
         "event_type": "disk_unsafe_shutdowns_increased",
-        "event_id": f"disk:{disk_id}:unsafe_shutdowns:{new}",
+        "event_id": f"disk:{disk_id}:unsafe_shutdowns:{new}:{uuid4().hex}",
         "observed_at": observed_at or datetime.now(timezone.utc).isoformat(),
         "category": "disk",
         "severity": "warning",
@@ -451,6 +488,7 @@ class ResilientProductionCollectors(ProductionCollectors):
                 "recommendation": health.recommendation,
                 "daily": asdict(daily_stats),
             }
+            item.pop("wear_event_source", None)
             if source_attrs:
                 item.update(dict(source_attrs))
             output[disk_id] = item
@@ -467,6 +505,9 @@ class ResilientProductionCollectors(ProductionCollectors):
             )
             if event is not None:
                 pending_events.append(event)
+            wear_event = wearout_growth_event(disk_id, snapshot, prior, source=source_attrs)
+            if wear_event is not None:
+                pending_events.append(wear_event)
             last_data[disk_id] = dict(item)
             missing_counts[disk_id] = 0
             present_ids.add(disk_id)

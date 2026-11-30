@@ -11,15 +11,22 @@ import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 from typing import Callable, Mapping
 
 from .state_store import StateStore
+from .machine_event_outbox import flush_checkpoint_events
 
 LOG = logging.getLogger(__name__)
 RETENTION_DAYS = 30
 # 30 seconds of PSI FULL per 10 minutes, scaled to the actual observation window.
 PRESSURE_THRESHOLD_PERCENT = 5
 PRESSURE_EVENT_POLICY = "full-5pct-v1"
+MEMORY_EVENT_TYPES = (
+    "host_oom_detected", "lxc_oom_detected",
+    "memory_pressure_started", "memory_pressure_cleared",
+)
+PENDING_MEMORY_EVENTS_KEY = "pending_machine_events"
 # Home Assistant's state attributes have a finite size; keep the complete
 # 30-day history locally and publish only a bounded newest-first window.
 PUBLISHED_EVENTS = 60
@@ -172,6 +179,60 @@ class MemoryDiagnostics:
         self.boot_id = state.get("boot_id") if isinstance(state.get("boot_id"), str) else None
         self.journal_status = "unknown"
         self.pressure_status = "unknown"
+        self.notifications_initialized = state.get("notifications_initialized") is True
+        self.notifications_since = _as_datetime(state.get("notifications_since"))
+        pending = state.get(PENDING_MEMORY_EVENTS_KEY, [])
+        self.pending_machine_events = list(pending) if isinstance(pending, list) else []
+
+    def _queue_machine_event(self, event_type, *, at, guest, severity, **facts):
+        if not self.notifications_initialized:
+            return False
+        self.pending_machine_events.append({
+            "schema_version": 2, "event_type": event_type,
+            "event_id": f"memory:{uuid4().hex}",
+            "observed_at": at.isoformat(), "category": "memory",
+            "severity": severity, "object_id": guest,
+            "object_name": "PVE Host" if guest == "PVE" else f"CT {guest}",
+            **facts,
+        })
+        return True
+
+    def _queue_oom(self, *, now, at, guest, kind, confirmed, source, kills=None, oom=None):
+        if source == "kernel_journal" and self.notifications_since is not None and at <= self.notifications_since:
+            return
+        # A host kernel kill of a QEMU process is not a guest-kernel OOM.
+        scope = "lxc" if kind == "LXC" else "host"
+        facts = {"scope": scope, "kill_confirmed": confirmed,
+                 "detection_source": source}
+        if source == "kernel_journal":
+            facts["incident_at"] = at.isoformat()
+        if kills is not None:
+            facts["oom_kill_delta"] = kills
+        if oom is not None:
+            facts["oom_delta"] = oom
+        if kind == "VM":
+            facts["affected_vm_id"] = guest
+        self._queue_machine_event(
+            "lxc_oom_detected" if scope == "lxc" else "host_oom_detected",
+            at=now, guest=guest if scope == "lxc" else "PVE",
+            severity="critical" if confirmed else "warning", **facts,
+        )
+
+    def flush_pending(self, bridge):
+        """Called only by the main loop while the existing memory worker is idle."""
+        if not self.pending_machine_events:
+            return True
+        def acknowledged(event):
+            self.pending_machine_events = [
+                item for item in self.pending_machine_events
+                if item.get("event_id") != event.get("event_id")
+            ]
+
+        return flush_checkpoint_events(
+            self.store, PENDING_MEMORY_EVENTS_KEY, bridge.publish_diagnostic_event,
+            before_publish=lambda: bridge.publish_memory_diagnostics(self.payload()),
+            acknowledged=acknowledged,
+        )
 
     def _event(self, *, at: datetime, guest: str, kind: str, level: str, description: str, amount: int = 0) -> dict[str, object]:
         event = {
@@ -215,6 +276,17 @@ class MemoryDiagnostics:
             "elapsed_us": elapsed_us, "some_us": some_delta, "full_us": full_delta,
         })
         if not full_delta:
+            if previous.get("pressure_notified") and previous.get("pressure_event") is not None:
+                episode = next((item for item in self.events
+                                if item.get("id") == previous["pressure_event"]), None)
+                if episode is not None:
+                    self._queue_machine_event(
+                        "memory_pressure_cleared", at=now, guest=guest, severity="info",
+                        scope="host" if guest == "PVE" else "lxc",
+                        episode_id=episode["id"], full_percent=0.0,
+                        threshold_percent=PRESSURE_THRESHOLD_PERCENT,
+                        elapsed_us=elapsed_us, episode_full_us=episode["amount"],
+                    )
             return  # Zero FULL ends the previously active or pending episode.
 
         active_id = previous.get("pressure_event")
@@ -240,6 +312,16 @@ class MemoryDiagnostics:
                 description="Memory Pressure FULL", amount=0,
             )
             active["policy"] = PRESSURE_EVENT_POLICY
+            if self._queue_machine_event(
+                "memory_pressure_started", at=now, guest=guest, severity="warning",
+                scope="host" if guest == "PVE" else "lxc", episode_id=active["id"],
+                full_percent=100 * (psi["full"] - int(previous["full"])) / elapsed_us,
+                threshold_percent=PRESSURE_THRESHOLD_PERCENT,
+                elapsed_us=elapsed_us, episode_full_us=full_delta,
+            ):
+                counters["pressure_notified"] = True
+        elif previous.get("pressure_notified"):
+            counters["pressure_notified"] = True
         active["amount"] = int(active.get("amount", 0)) + full_delta
         active["description"] = (
             f"Memory Pressure FULL · задержки {active['amount'] / 1_000_000:.2f} с"
@@ -314,6 +396,8 @@ class MemoryDiagnostics:
                     else "процесс уничтожен"
                 )
                 self._event(at=at, guest=guest, kind="oom", level="red", description=description)
+                self._queue_oom(now=now, at=at, guest=guest, kind=kind,
+                                confirmed=True, source="kernel_journal")
                 found.add(key)
             else:
                 # Kernel logs a separate oom-kill header before "Killed
@@ -326,6 +410,8 @@ class MemoryDiagnostics:
                     at=at, guest=key[1], kind="oom", level="orange",
                     description="Обнаружен OOM (kill не подтверждён)",
                 )
+                self._queue_oom(now=now, at=at, guest=key[1], kind=key[0],
+                                confirmed=False, source="kernel_journal")
                 found.add(key)
         return found
 
@@ -372,6 +458,9 @@ class MemoryDiagnostics:
                         ),
                         amount=kills or oom,
                     )
+                    self._queue_oom(now=now, at=now, guest=guest, kind="LXC",
+                                    confirmed=kills > 0, source="cgroup_memory_events",
+                                    kills=kills, oom=oom)
             if psi is not None:
                 self._observe_psi(
                     guest=guest, now=now, psi=psi, previous=previous, counters=counters,
@@ -469,7 +558,12 @@ class MemoryDiagnostics:
             "last_scan": self.last_scan.isoformat() if self.last_scan else None,
             "checked_at": self.checked_at.isoformat(),
             "seen_journal": sorted(self.seen_journal)[-2000:],
+            "notifications_initialized": True,
+            "notifications_since": (self.notifications_since or now).isoformat(),
+            PENDING_MEMORY_EVENTS_KEY: self.pending_machine_events,
         })
+        self.notifications_initialized = True
+        self.notifications_since = self.notifications_since or now
         return self.payload()
 
     def payload(self) -> dict[str, object]:

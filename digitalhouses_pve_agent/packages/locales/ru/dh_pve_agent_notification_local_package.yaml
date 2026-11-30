@@ -16,6 +16,62 @@ dh_pve_agent_notification_local_package:
       max: 60
 
       triggers:
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - agent_cpu_overload_started
+          id: agent_cpu_overload_started
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - agent_cpu_overload_cleared
+          id: agent_cpu_overload_cleared
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - disk_wearout_increased
+          id: disk_wearout_increased
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - host_oom_detected
+          id: host_oom_detected
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - lxc_oom_detected
+          id: lxc_oom_detected
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - memory_pressure_started
+          id: memory_pressure_started
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - memory_pressure_cleared
+          id: memory_pressure_cleared
+
         # PVE semantic events
         # Высокая температура CPU
         - trigger: event.received
@@ -463,6 +519,95 @@ dh_pve_agent_notification_local_package:
 
       actions:
         - choose:
+            - conditions:
+                - condition: trigger
+                  id:
+                    - agent_cpu_overload_started
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: высокая нагрузка агента
+                    message: >-
+                      CPU агента: {{ trigger.to_state.attributes.agent_process_cpu_usage_percent }}%. Порог 80% превышен в течение 5 минут.
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - agent_cpu_overload_cleared
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ✅ PVE: нагрузка агента нормализовалась
+                    message: >-
+                      CPU агента: {{ trigger.to_state.attributes.agent_process_cpu_usage_percent }}%. Ниже 40% в течение 2 минут.
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - disk_wearout_increased
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      {% if trigger.to_state.attributes.severity == "critical" %}💾🚨 PVE: критический износ диска{% elif trigger.to_state.attributes.severity == "warning" %}💾⚠️ PVE: высокий износ диска{% else %}💾 PVE: увеличился износ диска{% endif %} · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      Износ: {{ trigger.to_state.attributes.previous_value }}% → {{ trigger.to_state.attributes.current_value }}% (+{{ trigger.to_state.attributes.delta }} п.п.).{% if trigger.to_state.attributes.crossed_thresholds %} Достигнуты пороги: {{ trigger.to_state.attributes.crossed_thresholds | join(", ") }}%.{% endif %} Обнаружено: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - host_oom_detected
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: OOM на хосте
+                    message: >-
+                      {% if trigger.to_state.attributes.kill_confirmed %}OOM Killer уничтожил процесс.{% else %}OOM обнаружен; уничтожение процесса не подтверждено.{% endif %} Источник: {{ trigger.to_state.attributes.detection_source }}. Обнаружено: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - lxc_oom_detected
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: OOM · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      {% if trigger.to_state.attributes.kill_confirmed %}OOM Killer уничтожил процесс.{% else %}OOM обнаружен; уничтожение процесса не подтверждено.{% endif %} Источник: {{ trigger.to_state.attributes.detection_source }}. Обнаружено: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - memory_pressure_started
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: Memory Pressure · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      PSI FULL: {{ "%.2f" | format(trigger.to_state.attributes.full_percent) }}% · порог: {{ trigger.to_state.attributes.threshold_percent }}%. Обнаружено: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - memory_pressure_cleared
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ✅ PVE: Memory Pressure завершён · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      PSI FULL: {{ trigger.to_state.attributes.full_percent }}%. Задержки за эпизод: {{ "%.2f" | format(trigger.to_state.attributes.episode_full_us / 1000000) }} с. Обнаружено: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
             # Хранилище NFS перестало отвечать
             - conditions:
                 - condition: trigger
@@ -670,7 +815,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "💾⚠️ PVE: некорректное выключение диска · {{ trigger.to_state.attributes.object_name | default('Диск', true) }}"
                     message: >-
-                      SMART unsafe shutdowns: {{ trigger.to_state.attributes.previous_value }} → {{ trigger.to_state.attributes.current_value }} (+{{ trigger.to_state.attributes.delta }}).
+                      SMART unsafe shutdowns: {{ trigger.to_state.attributes.previous_value }} → {{ trigger.to_state.attributes.current_value }} (+{{ trigger.to_state.attributes.delta }}). Обнаружено: {{ trigger.to_state.attributes.observed_at }}.
                       Устройство: {{ trigger.to_state.attributes.device_path | default('—', true) }}.
                       Причина не определена; проверь питание и корректность завершения работы PVE.
 

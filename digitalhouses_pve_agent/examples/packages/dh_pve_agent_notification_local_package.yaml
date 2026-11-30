@@ -16,6 +16,62 @@ dh_pve_agent_notification_local_package:
       max: 60
 
       triggers:
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - agent_cpu_overload_started
+          id: agent_cpu_overload_started
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - agent_cpu_overload_cleared
+          id: agent_cpu_overload_cleared
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - disk_wearout_increased
+          id: disk_wearout_increased
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - host_oom_detected
+          id: host_oom_detected
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - lxc_oom_detected
+          id: lxc_oom_detected
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - memory_pressure_started
+          id: memory_pressure_started
+
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_diagnostic
+          options:
+            event_type:
+              - memory_pressure_cleared
+          id: memory_pressure_cleared
+
         # PVE semantic events
         # High CPU temperature
         - trigger: event.received
@@ -463,6 +519,95 @@ dh_pve_agent_notification_local_package:
 
       actions:
         - choose:
+            - conditions:
+                - condition: trigger
+                  id:
+                    - agent_cpu_overload_started
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: agent CPU overload
+                    message: >-
+                      Agent CPU: {{ trigger.to_state.attributes.agent_process_cpu_usage_percent }}%. Above 80% for 5 minutes.
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - agent_cpu_overload_cleared
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ✅ PVE: agent CPU recovered
+                    message: >-
+                      Agent CPU: {{ trigger.to_state.attributes.agent_process_cpu_usage_percent }}%. Below 40% for 2 minutes.
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - disk_wearout_increased
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      💾 PVE: disk wear increased · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      Wear: {{ trigger.to_state.attributes.previous_value }}% → {{ trigger.to_state.attributes.current_value }}% (+{{ trigger.to_state.attributes.delta }} pp). Severity: {{ trigger.to_state.attributes.severity }}. Observed: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - host_oom_detected
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: host OOM
+                    message: >-
+                      {% if trigger.to_state.attributes.kill_confirmed %}OOM killer killed a process.{% else %}OOM detected; process kill not confirmed.{% endif %} Source: {{ trigger.to_state.attributes.detection_source }}. Observed: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - lxc_oom_detected
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: OOM · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      {% if trigger.to_state.attributes.kill_confirmed %}OOM killer killed a process.{% else %}OOM detected; process kill not confirmed.{% endif %} Source: {{ trigger.to_state.attributes.detection_source }}. Observed: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - memory_pressure_started
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ⚠️ PVE: Memory Pressure · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      PSI FULL: {{ "%.2f" | format(trigger.to_state.attributes.full_percent) }}% · threshold: {{ trigger.to_state.attributes.threshold_percent }}%. Observed: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
+            - conditions:
+                - condition: trigger
+                  id:
+                    - memory_pressure_cleared
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      ✅ PVE: Memory Pressure cleared · {{ trigger.to_state.attributes.object_name }}
+                    message: >-
+                      PSI FULL: {{ trigger.to_state.attributes.full_percent }}%. Total episode stalls: {{ "%.2f" | format(trigger.to_state.attributes.episode_full_us / 1000000) }} s. Observed: {{ trigger.to_state.attributes.observed_at }}.
+                    notification_id: "{{ trigger.to_state.attributes.event_id }}"
+
             # NFS storage unavailable
             - conditions:
                 - condition: trigger
@@ -670,7 +815,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "💾⚠️ PVE: unexpected disk shutdown · {{ trigger.to_state.attributes.object_name | default('Disk', true) }}"
                     message: >-
-                      SMART unsafe shutdowns: {{ trigger.to_state.attributes.previous_value }} → {{ trigger.to_state.attributes.current_value }} (+{{ trigger.to_state.attributes.delta }}).
+                      SMART unsafe shutdowns: {{ trigger.to_state.attributes.previous_value }} → {{ trigger.to_state.attributes.current_value }} (+{{ trigger.to_state.attributes.delta }}). Observed: {{ trigger.to_state.attributes.observed_at }}.
                       Device: {{ trigger.to_state.attributes.device_path | default('—', true) }}.
                       Cause unknown; check power supply and whether PVE shut down cleanly.
 
@@ -1080,3 +1225,61 @@ dh_pve_agent_notification_local_package:
             title: "🔋🔴 UPS: battery still requires replacement"
             message: >-
               {% set charge = states('sensor.dh_pve_agent_ups_battery_charge') %}{% set voltage = states('sensor.dh_pve_agent_ups_battery_voltage') %}REPLACE BATTERY remains active · charge: {{ '—' if charge in ['unknown', 'unavailable', 'none', ''] else charge }}% · battery voltage: {{ '—' if voltage in ['unknown', 'unavailable', 'none', ''] else voltage }} V. This reminder repeats every hour until the UPS clears the condition.
+
+    # Independent backup failure handler.
+    - id: dh_pve_agent_backup_failed_notification
+      alias: DH PVE Agent · Backup failure
+      mode: queued
+      max: 20
+
+      triggers:
+        - trigger: event.received
+          target:
+            entity_id: event.dh_pve_agent_backup
+          options:
+            event_type:
+              - backup_job_failed
+          id: backup_job_failed
+
+      variables:
+        backup_title: "🚨💾 PVE: backup failure"
+        backup_message: >-
+          {%- set a = trigger.to_state.attributes -%}
+          {%- set guests = a.guests | default([], true) -%}
+          {%- set ns = namespace(parts=['Job: ' ~ (a.job_name | default('vzdump', true))], missing=[], skipped=[], unknown=[]) -%}
+          {%- for g in guests -%}
+            {%- if g.status == 'failed' -%}
+              {%- set label = g.kind ~ ' ' ~ g.id -%}
+              {%- if g.name | default('') -%}{%- set label = label ~ ' (' ~ g.name ~ ')' -%}{%- endif -%}
+              {%- if g.error | default('') -%}{%- set label = label ~ ' — ' ~ g.error -%}{%- endif -%}
+              {%- set ns.missing = ns.missing + [label] -%}
+            {%- elif g.status == 'skipped' -%}
+              {%- set ns.skipped = ns.skipped + [g.kind ~ ' ' ~ g.id] -%}
+            {%- elif g.status == 'unknown' -%}
+              {%- set ns.unknown = ns.unknown + [g.kind ~ ' ' ~ g.id] -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- if ns.missing -%}
+            {%- set ns.parts = ns.parts + ['Failed: ' ~ (ns.missing | join('; '))] -%}
+          {%- elif a.error | default('') -%}
+            {%- set ns.parts = ns.parts + ['Error: ' ~ a.error] -%}
+          {%- else -%}
+            {%- set ns.parts = ns.parts + ['Backup success not confirmed'] -%}
+          {%- endif -%}
+          {%- if ns.skipped -%}
+            {%- set ns.parts = ns.parts + ['Skipped: ' ~ (ns.skipped | join(', '))] -%}
+          {%- endif -%}
+          {%- if ns.unknown -%}
+            {%- set ns.parts = ns.parts + ['Unconfirmed: ' ~ (ns.unknown | join(', '))] -%}
+          {%- endif -%}
+          {%- if guests -%}
+            {%- set success_count = (guests | selectattr('status', 'eq', 'success') | list | length) -%}
+            {%- set ns.parts = ns.parts + ['Successful: ' ~ success_count ~ ' of ' ~ (guests | length) ~ ' processed guests'] -%}
+          {%- endif -%}
+          {{- ns.parts | join(' · ') -}}
+
+      actions:
+        - action: persistent_notification.create
+          data:
+            title: "{{ backup_title }}"
+            message: "{{ backup_message }}"
