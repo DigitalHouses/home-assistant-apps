@@ -1,6 +1,7 @@
 """Conservative product CI selection for the monorepo."""
 import json
 import os
+import re
 import subprocess
 
 PRODUCT_JOBS = {
@@ -37,21 +38,62 @@ def is_documentation(path):
             (relative.startswith("images/") and relative.lower().endswith(".png")))
 
 
-def select_jobs(paths):
+def validator_job(path):
+    prefix = "scripts/validators/products/"
+    if path.startswith(prefix) and path.endswith(".py"):
+        return PRODUCT_JOBS.get("digitalhouses_" + path[len(prefix):-3])
+    return None
+
+
+def version_only_paths(base, head, paths):
+    """A config/Dockerfile edit is metadata-only only for a sole version line."""
+    patterns = {
+        "config.yaml": r"""version:\s*['"]?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?['"]?\s*(?:#.*)?""",
+        "Dockerfile": r"""ARG BUILD_VERSION=['"]?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?['"]?\s*""",
+    }
+    result = set()
+    for path in paths:
+        root, _, relative = path.partition("/")
+        if root not in PRODUCT_JOBS or relative not in patterns:
+            continue
+        diff = subprocess.check_output(
+            ["git", "diff", "--no-ext-diff", "--no-renames", "--unified=0", base, head, "--", path],
+            text=True,
+        ).splitlines()
+        if any(line.startswith(("new file mode ", "deleted file mode ", "old mode ", "new mode ", "Binary files ")) for line in diff):
+            continue
+        edits = [line for line in diff if line.startswith(("+", "-"))
+                 and not line.startswith(("+++ ", "--- "))]
+        if (len(edits) == 2 and edits[0].startswith("-") and edits[1].startswith("+")
+                and all(re.fullmatch(patterns[relative], line[1:]) for line in edits)):
+            result.add(path)
+    return result
+
+
+def select_jobs(paths, version_metadata=()):
     """Unknown/shared paths or empty diffs must run every job."""
     paths = list(paths)
     if not paths:
         return ALL_JOBS
+    version_metadata = set(version_metadata)
     selected = set()
     contract_changes = set()
     for path in paths:
         if is_documentation(path):
             continue
-        root, sep, _ = path.partition("/")
+        validator = validator_job(path)
+        if validator:
+            selected.add(validator)
+            continue
+        root, sep, relative = path.partition("/")
         if not sep or root not in PRODUCT_JOBS or path in SHARED_PATHS:
             return ALL_JOBS
         job = PRODUCT_JOBS[root]
         selected.add(job)
+        # Metadata-only changes still test the owning product.
+        if path in version_metadata or relative == "CHANGELOG.md" or (
+                relative == "VERSION" and job.endswith("-agent")):
+            continue
         # Only explicitly isolated frontend and frontend-test paths can skip
         # external consumer checks. All other product paths remain conservative.
         if not (job == "network-app" and (
@@ -77,8 +119,9 @@ def changed_paths(base, head):
 
 def main():
     try:
-        paths = changed_paths(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
-        jobs = select_jobs(paths)
+        base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
+        paths = changed_paths(base, head)
+        jobs = select_jobs(paths, version_only_paths(base, head, paths))
     except (KeyError, OSError, subprocess.CalledProcessError) as exc:
         print(f"Cannot establish exact diff; full validation: {exc}")
         jobs = ALL_JOBS

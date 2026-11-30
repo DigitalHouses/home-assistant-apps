@@ -33,6 +33,8 @@ jobs:
     outputs:
       jobs: ${{ steps.scope.outputs.jobs }}
       merge_sha: ${{ steps.pin.outputs.merge_sha }}
+      base_sha: ${{ steps.pin.outputs.base_sha }}
+      release_products: ${{ steps.scope.outputs.release_products }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,6 +54,21 @@ jobs:
           [[ "$EXPECTED_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$EXPECTED_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "${{ github.sha }}" = "$EXPECTED_HEAD_SHA"
+          for attempt in 1 2 3 4; do
+            if [ "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE_SHA" ] &&
+               [ "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD_SHA" ]; then
+              break
+            fi
+            if [ "$attempt" = 4 ]; then
+              echo "::error::GitHub PR merge ref has not caught up with the exact requested base/head."
+              exit 1
+            fi
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_BASE_SHA"
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" >/dev/null
+            sleep 2
+            git fetch origin "refs/pull/$PR_NUMBER/merge"
+            git checkout --detach FETCH_HEAD
+          done
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE_SHA"
           test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD_SHA"
           pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
@@ -61,7 +78,6 @@ jobs:
           test "$(jq -r .head.repo.full_name <<<"$pr")" = "$GITHUB_REPOSITORY"
           test "$(jq -r .head.sha <<<"$pr")" = "$EXPECTED_HEAD_SHA"
           test "$(jq -r .base.ref <<<"$pr")" = main
-          test "$(jq -r .base.sha <<<"$pr")" = "$EXPECTED_BASE_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_BASE_SHA"
 
       - name: Restrict main recovery validation
@@ -70,26 +86,44 @@ jobs:
 
       - name: Pin exact tested merge revision
         id: pin
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || inputs.expected_head_sha }}
+          EVENT_BASE: ${{ inputs.expected_base_sha || github.event.before }}
         shell: bash
         run: |
           set -Eeuo pipefail
           merge_sha="$(git rev-parse HEAD)"
           [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]
+          base_sha="$EVENT_BASE"
+          if [ -n "$PR_NUMBER" ]; then
+            base_sha="$(git rev-parse HEAD^1)"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          fi
           echo "merge_sha=$merge_sha" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
 
       - name: Determine affected jobs
         id: scope
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.expected_base_sha || github.event.before }}
+          BASE_SHA: ${{ steps.pin.outputs.base_sha }}
           HEAD_SHA: ${{ steps.pin.outputs.merge_sha }}
-        run: python3 scripts/ci_scope.py
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          python3 scripts/ci_scope.py
+          if [ -n "$PR_NUMBER" ]; then
+            python3 scripts/release_candidates.py --base "$BASE_SHA" --head "$HEAD_SHA" --json-output ci-candidates.json
+            echo "release_products=$(jq -c '[.[].product]' ci-candidates.json)" >> "$GITHUB_OUTPUT"
+          else
+            echo 'release_products=[]' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Record exact validation provenance
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pr_number)
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.expected_base_sha }}
+          BASE_SHA: ${{ steps.pin.outputs.base_sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -97,8 +131,9 @@ jobs:
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           jq -n --argjson pr "$PR_NUMBER" --arg head "$HEAD_SHA" --arg base "$BASE_SHA" \
+            --arg tree "$(git rev-parse HEAD^{tree})" \
             --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            '{pr: $pr, head: $head, base: $base, run: $run, attempt: $attempt}' \
+            '{pr: $pr, head: $head, base: $base, tree: $tree, run: $run, attempt: $attempt}' \
             > ci-provenance.json
 
       - name: Upload validated PR identity
@@ -168,11 +203,12 @@ jobs:
         run: bash -n digitalhouses_actions_app/rootfs/run.sh
 
       - name: Build installable Actions App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_actions_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_actions_app/config.yaml)"
           test -n "$APP_VERSION"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag digitalhouses-actions-ci:"$APP_VERSION" digitalhouses_actions_app
-          docker run --rm --entrypoint python3 digitalhouses-actions-ci:"$APP_VERSION" -c 'import sys; sys.path.insert(0, "/app"); from actions.runtime import Application; import paho.mqtt.client; print("Actions App MQTT runtime OK")'
+          bash scripts/smoke_image.sh digitalhouses_actions_app digitalhouses-actions-ci:"$APP_VERSION"
 
   zigbee-monitor-app:
     name: Zigbee Monitor App
@@ -207,16 +243,17 @@ jobs:
         run: bash -n digitalhouses_zigbee_monitor_app/rootfs/run.sh
 
       - name: Build Zigbee Monitor App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_zigbee_monitor_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_zigbee_monitor_app/config.yaml)"
           test -n "$APP_VERSION"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag digitalhouses-zigbee-monitor-ci:"$APP_VERSION" digitalhouses_zigbee_monitor_app
 
       - name: Smoke test installed Alpine MQTT client
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_zigbee_monitor_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_zigbee_monitor_app/config.yaml)"
-          docker run --rm --entrypoint python3 "digitalhouses-zigbee-monitor-ci:$APP_VERSION" \
-            -c 'import sys; sys.path.insert(0, "/app"); import paho.mqtt.client as mqtt; from zigbee_monitor.mqtt_compat import create_mqtt_client; c = create_mqtt_client(mqtt, client_id="dh-zigbee-image-smoke"); assert c is not None; print("HAOS container MQTT client OK")'
+          bash scripts/smoke_image.sh digitalhouses_zigbee_monitor_app "digitalhouses-zigbee-monitor-ci:$APP_VERSION"
 
   speedtest-app:
     name: Speedtest App
@@ -265,6 +302,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: "1.23"
+          cache-dependency-path: digitalhouses_network_app/go.mod
       - name: Install monitoring YAML parser
         run: python -m pip install PyYAML==6.0.2
       - name: Validate Python source
@@ -275,14 +313,16 @@ jobs:
         working-directory: digitalhouses_network_app
         run: go test ./...
       - name: Test Ingress JavaScript table, sorting, resizing, and Presence
-        run: node --test digitalhouses_network_app/tests/ui_sort.test.cjs digitalhouses_network_app/tests/ui_table.test.cjs digitalhouses_network_app/tests/ui_presence.test.cjs digitalhouses_network_app/tests/ui_export.test.cjs digitalhouses_network_app/tests/ui_presence_refresh.test.cjs
+        run: node --test digitalhouses_network_app/tests/ui_*.test.cjs
       - name: Check launcher
         run: bash -n digitalhouses_network_app/rootfs/run.sh
       - name: Build HAOS App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_network_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_network_app/config.yaml)"
           test -n "$APP_VERSION"
           docker build --build-arg "BUILD_VERSION=$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag "digitalhouses-network-ci:$APP_VERSION" digitalhouses_network_app
+          bash scripts/smoke_image.sh digitalhouses_network_app "digitalhouses-network-ci:$APP_VERSION"
 
   internet-app:
     name: Internet App
@@ -314,6 +354,7 @@ jobs:
         run: bash -n digitalhouses_internet_app/rootfs/run.sh
 
       - name: Build Internet App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_internet_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_internet_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -322,6 +363,7 @@ jobs:
             --build-arg BUILD_ARCH=amd64 \
             --tag digitalhouses-internet-ci:"$APP_VERSION" \
             digitalhouses_internet_app
+          bash scripts/smoke_image.sh digitalhouses_internet_app "digitalhouses-internet-ci:$APP_VERSION"
 
   presence-app:
     name: Presence App
@@ -355,10 +397,12 @@ jobs:
         run: bash -n digitalhouses_presence_app/rootfs/run.sh
 
       - name: Build Presence App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_presence_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_presence_app/config.yaml)"
           test -n "$APP_VERSION"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag digitalhouses-presence-ci:"$APP_VERSION" digitalhouses_presence_app
+          bash scripts/smoke_image.sh digitalhouses_presence_app "digitalhouses-presence-ci:$APP_VERSION"
 
   recorder-app:
     name: Recorder App
@@ -392,6 +436,7 @@ jobs:
           bash -n digitalhouses_recorder_app/scripts/create_storage_ssh_user.sh
 
       - name: Build Recorder App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_recorder_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_recorder_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -400,6 +445,7 @@ jobs:
             --build-arg BUILD_ARCH=amd64 \
             --tag digitalhouses-recorder-ci:"$APP_VERSION" \
             digitalhouses_recorder_app
+          bash scripts/smoke_image.sh digitalhouses_recorder_app "digitalhouses-recorder-ci:$APP_VERSION"
 
   backblaze-app:
     name: Backblaze App
@@ -431,10 +477,12 @@ jobs:
         run: bash -n digitalhouses_backblaze_app/rootfs/run.sh
 
       - name: Build Backblaze App image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_backblaze_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_backblaze_app/config.yaml)"
           test -n "$APP_VERSION"
           docker build             --build-arg BUILD_VERSION="$APP_VERSION"             --build-arg BUILD_ARCH=amd64             --tag digitalhouses-backblaze-ci:"$APP_VERSION"             digitalhouses_backblaze_app
+          bash scripts/smoke_image.sh digitalhouses_backblaze_app "digitalhouses-backblaze-ci:$APP_VERSION"
 
   plex-agent:
     name: Plex Agent
@@ -617,13 +665,15 @@ jobs:
       - name: Check launcher
         run: bash -n digitalhouses_sync_app/rootfs/run.sh
       - name: Build HAOS App preview
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_sync_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {gsub(/"/,"",$2);print $2;exit}' digitalhouses_sync_app/config.yaml)"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag dh-sync-preview:"$APP_VERSION" digitalhouses_sync_app
       - name: Smoke-test Alpine Paho compatibility in built HAOS image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_sync_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {gsub(/"/,"",$2);print $2;exit}' digitalhouses_sync_app/config.yaml)"
-          docker run --rm --entrypoint python3 "dh-sync-preview:$APP_VERSION" -c 'import sys; sys.path.insert(0, "/app"); from app import create_mqtt_client, on_connect; from resource_preview import PreviewCatalog; from local_audit import LocalAuditor; c = create_mqtt_client(); assert c is not None; assert PreviewCatalog(); assert LocalAuditor(); print("HAOS MQTT + preview + local audit imports OK")'
+          bash scripts/smoke_image.sh digitalhouses_sync_app "dh-sync-preview:$APP_VERSION"
 
   system-globals-app:
     name: System Globals App
@@ -656,10 +706,11 @@ jobs:
           DH_TEST_MOSQUITTO: /usr/sbin/mosquitto
         run: python -m unittest discover -s digitalhouses_system_globals_app/tests -v
       - name: Build and smoke-test HAOS image
+        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_system_globals_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2;exit}' digitalhouses_system_globals_app/config.yaml)"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag "dh-system-globals-ci:$APP_VERSION" digitalhouses_system_globals_app
-          docker run --rm --entrypoint python3 "dh-system-globals-ci:$APP_VERSION" -c 'import sys; sys.path.insert(0, "/app"); from runtime import Session; from service import Service; from discovery import discovery; assert Session("127.0.0.1",1883,None,None); assert discovery("0.1.0")'
+          bash scripts/smoke_image.sh digitalhouses_system_globals_app "dh-system-globals-ci:$APP_VERSION"
 
   stats-server:
     name: Stats Server
@@ -725,10 +776,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check out exact PR head
+      - name: Check out exact tested merge revision
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ needs.validation-scope.outputs.merge_sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -738,10 +789,59 @@ jobs:
 
       - name: Validate automatic release candidates
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.expected_base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ needs.validation-scope.outputs.base_sha }}
+          HEAD_SHA: ${{ needs.validation-scope.outputs.merge_sha }}
         run: |
           python scripts/release_candidates.py \
             --base "$BASE_SHA" \
             --head "$HEAD_SHA" \
             --validate
+
+
+  ci-pass:
+    name: CI PASS
+    if: always()
+    needs:
+      - validation-scope
+      - repository-contract
+      - aqara-switch-app
+      - zigbee-monitor-app
+      - speedtest-app
+      - network-app
+      - internet-app
+      - presence-app
+      - recorder-app
+      - backblaze-app
+      - plex-agent
+      - pbs-agent
+      - pve-agent
+      - sync-app
+      - system-globals-app
+      - stats-server
+      - release-readiness
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required and affected checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          SELECTED: ${{ needs.validation-scope.outputs.jobs }}
+          PR_CHECK: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '') }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          results = json.loads(os.environ["RESULTS"])
+          if results["validation-scope"]["result"] != "success":
+              raise SystemExit("Validation scope failed")
+          selected = set(json.loads(os.environ["SELECTED"]))
+          required = selected | {"validation-scope", "repository-contract"}
+          if os.environ["PR_CHECK"] == "true":
+              required.add("release-readiness")
+          missing = required - results.keys()
+          if missing:
+              raise SystemExit(f"Missing checks: {sorted(missing)}")
+          for name, check in results.items():
+              expected = "success" if name in required else "skipped"
+              if check["result"] != expected:
+                  raise SystemExit(f"{name}: {check['result']}, expected {expected}")
+          print("All required and affected checks passed")
+          PYTHON

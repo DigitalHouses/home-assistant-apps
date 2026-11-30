@@ -6,7 +6,6 @@ from typing import Any
 
 from validators.common import fail, require_files
 
-EXPECTED_VERSION = "0.7.1"
 EXPECTED_TOPIC_PREFIX = "DigitalHouses/Global/digitalhouses_pve_agent"
 EXPECTED_DEVICE_NAME = "DH PVE"
 EXPECTED_REFRESH_ENTITY = "button.dh_pve_agent_refresh"
@@ -97,8 +96,8 @@ def validate_digitalhouses_pve_agent(
         fail("DH PVE HA helpers must be consolidated into dh_pve_agent_package.yaml")
 
     version = (app / "VERSION").read_text(encoding="utf-8").strip()
-    if context.get("version") != EXPECTED_VERSION or version != EXPECTED_VERSION:
-        fail(f"DH PVE release version must be {EXPECTED_VERSION}")
+    if context.get("version") != version:
+        fail(f"DH PVE release version must match VERSION ({version})")
 
     _require_text(
         app / "app/config.py",
@@ -1121,7 +1120,7 @@ def validate_digitalhouses_pve_agent(
 
     hardware_guide = (app / "hardware/beelink/README.md").read_text(encoding="utf-8")
     for required in (
-        f"TAG=digitalhouses_pve_agent-v{EXPECTED_VERSION}",
+        f"TAG=digitalhouses_pve_agent-v{version}",
         "development/recovery",
         "REF=<branch-or-full-sha>",
     ):
@@ -1136,7 +1135,7 @@ def validate_digitalhouses_pve_agent(
 
     readme = (app / "README.md").read_text(encoding="utf-8")
     for required in (
-        f"Current source version: `VERSION` is `{EXPECTED_VERSION}`.",
+        f"Current source version: `VERSION` is `{version}`.",
         "main/digitalhouses_pve_agent/install.sh",
         "digitalhouses_pve_agent/dh-pve-agent.txt",
     ):

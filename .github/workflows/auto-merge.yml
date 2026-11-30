@@ -81,6 +81,8 @@ jobs:
           artifact_head="$(jq -er .head "$provenance")"
           artifact_run="$(jq -er .run "$provenance")"
           artifact_attempt="$(jq -er .attempt "$provenance")"
+          tested_tree="$(jq -r '.tree // ""' "$provenance")"
+          [[ -z "$tested_tree" || "$tested_tree" =~ ^[0-9a-f]{40}$ ]]
           [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
           [[ "$VALIDATED_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$artifact_head" = "$VALIDATED_HEAD_SHA"
@@ -98,7 +100,6 @@ jobs:
           state="$(jq -r .state <<<"$pr_json")"
           draft="$(jq -r .draft <<<"$pr_json")"
           base_ref="$(jq -r .base.ref <<<"$pr_json")"
-          base_sha="$(jq -r .base.sha <<<"$pr_json")"
           head_repo="$(jq -r .head.repo.full_name <<<"$pr_json")"
           head_ref="$(jq -r .head.ref <<<"$pr_json")"
           head_sha="$(jq -r .head.sha <<<"$pr_json")"
@@ -124,7 +125,7 @@ jobs:
             echo "merged=false" >> "$GITHUB_OUTPUT"
           }
 
-          if [ "$current_main" != "$VALIDATED_BASE_SHA" ] || [ "$base_sha" != "$VALIDATED_BASE_SHA" ]; then
+          if [ "$current_main" != "$VALIDATED_BASE_SHA" ]; then
             revalidate_current_base
             exit 0
           fi
@@ -157,8 +158,7 @@ jobs:
               exit 0
             fi
             current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-            if [ "$current_main" != "$VALIDATED_BASE_SHA" ] ||
-               [ "$(jq -r .base.sha <<<"$retry_pr_json")" != "$VALIDATED_BASE_SHA" ]; then
+            if [ "$current_main" != "$VALIDATED_BASE_SHA" ]; then
               revalidate_current_base
               exit 0
             fi
@@ -171,6 +171,11 @@ jobs:
           [[ "$merge_sha" =~ ^[0-9a-f]{40}$ ]]
           release_base_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge_sha" --jq '.parents[0].sha')"
           [[ "$release_base_sha" =~ ^[0-9a-f]{40}$ ]]
+          test "$release_base_sha" = "$VALIDATED_BASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge_sha" --jq '.parents[1].sha')" = "$VALIDATED_HEAD_SHA"
+          if [ -n "$tested_tree" ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge_sha" --jq '.tree.sha')" = "$tested_tree"
+          fi
 
           echo "merged=true" >> "$GITHUB_OUTPUT"
           echo "release_base_sha=$release_base_sha" >> "$GITHUB_OUTPUT"
@@ -295,6 +300,8 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$(python scripts/registry_manifest.py "$arch_ref" digest)" = "$digest"
           python scripts/release_source.py "$product" "$version" "$MERGE_SHA" "$source_sha" "$platform" < <(python scripts/registry_manifest.py "$arch_ref" raw)
+          docker pull --platform "$platform" "$image@$digest"
+          bash scripts/smoke_image.sh "$product" "$image@$digest"
           mkdir -p image-digests
           printf '%s\n' "$digest" > "image-digests/$product-$arch"
       - uses: actions/upload-artifact@v4

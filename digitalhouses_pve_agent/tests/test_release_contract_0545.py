@@ -3,19 +3,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "digitalhouses_pve_agent"
-VALIDATOR = ROOT / "scripts" / "validators" / "products" / "pve_agent.py"
 
 
 def test_0545_version_contract():
-    assert (APP / "VERSION").read_text(encoding="utf-8").strip() == "0.7.1"
-
-    validator = VALIDATOR.read_text(encoding="utf-8")
-    assert 'EXPECTED_VERSION = "0.7.1"' in validator
+    version = (APP / "VERSION").read_text(encoding="utf-8").strip()
 
     readme = (APP / "README.md").read_text(encoding="utf-8")
     changelog = (APP / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Current source version: `VERSION` is `0.7.1`." in readme
-    assert "## 0.5.88" in changelog
+    assert f"Current source version: `VERSION` is `{version}`." in readme
+    assert f"## {version}" in changelog
 
 
 def test_0545_operational_docs_use_current_release_tag():
