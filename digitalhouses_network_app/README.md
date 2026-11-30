@@ -2,7 +2,25 @@
 
 A local network inventory and device presence monitor for Home Assistant OS.
 
-## Why this app exists
+**Know what's on your network. Keep it simple. Stay native to Home Assistant.**
+
+## Why I created this app
+
+I wanted a lightweight and simple way to see what was happening on my home network.
+
+Many devices and servers appeared without recognizable names, sometimes identified only by their MAC addresses. I wanted to be able to identify them, add my own notes and maintain a persistent network inventory.
+
+I also wanted to know when a new device appeared on my network and receive notifications through Telegram or Home Assistant's persistent notifications. Another important requirement was monitoring the availability of specific devices, such as network-connected Zigbee coordinators, file servers and other essential smart home infrastructure.
+
+I tried several existing network monitoring solutions. Although powerful, many of them were more complex and resource-intensive than I needed. Some required a separate container or additional infrastructure.
+
+That led me to create DigitalHouses Network App — a lightweight application integrated directly into Home Assistant through Ingress.
+
+Instead of implementing its own notification system, the application generates machine-readable events that can be processed by native Home Assistant automations. This allows users to decide what should happen, when and how they want to be notified.
+
+The goal was never to build another comprehensive network management platform, but to make everyday network visibility simple, accessible and native to Home Assistant.
+
+## How discovery works
 
 A smart home may contain dozens of network devices. Router trackers, ARP observations and advertised service names do not always agree: DHCP addresses change, old router entries remain, and some devices never answer ICMP ping.
 
@@ -23,11 +41,23 @@ Network App combines these independent sources without treating every report as 
 
 ## Screenshots
 
-### Device inventory — English interface
+Actual Home Assistant OS Ingress, version 0.1.37. Device names and network identifiers have been replaced with demonstration values; the interface, counters, sources and event delivery states are retained.
 
-![DigitalHouses Network App device inventory in English, showing device discovery sources and online status](images/devices-en.png)
+### Device inventory
 
-*Actual Home Assistant OS Ingress, v0.1.33. Device names and network identifiers have been anonymized for privacy; discovery sources, statuses and device count are retained.*
+![DH Network App 0.1.37 device inventory with custom names, quick filters, online/offline status and discovery sources](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/devices-en.png)
+
+### IP and MAC Presence configuration
+
+Select the three-dot menu next to an IP or MAC address to configure individual tracking, optional DH notifications and an event label. The label is suggested from the custom device name when creating a new watch.
+
+| IP Presence | MAC Presence |
+| --- | --- |
+| ![IP Presence configuration](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/presence-ip-en.png) | ![MAC Presence configuration](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/presence-mac-en.png) |
+
+### Event log
+
+![DH Network App 0.1.37 event log showing new-device events, MQTT acknowledgements and delivery attempts](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/event-log-en.png)
 
 ## Installation
 
@@ -38,17 +68,29 @@ Requires Home Assistant OS. The app supports amd64 and aarch64.
 3. Install **DigitalHouses Network App**, read Policy 3 and explicitly enable `telemetry_enabled` in Configuration before starting it.
 4. Select **Open Web UI**; optionally enable **Show in sidebar**.
 
-The app uses immutable GHCR delivery and shared telemetry and Sync libraries. Version 0.1.36 improves the Devices layout without changing discovery or storage. The Offline label means not currently observed, not proof of power-off. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
+The app uses immutable GHCR delivery and shared telemetry and Sync libraries. Version 0.1.37 includes a full-width inventory, inline custom name editing and the updated event log without changing discovery or storage. The Offline label means not currently observed, not proof of power-off. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
 
 ## How to use
 
-- **Devices:** search, filter and sort the inventory, edit custom names (stored in the existing note field), inspect discovered names and enable a Presence watch from an IP/MAC menu. Drag visible header dividers to resize columns.
+- **Devices:** search, filter and sort the inventory, edit custom names inline using the pencil, Save or Cancel (Enter or Escape); clear the custom name to restore the detected name. Inspect discovered names and enable a Presence watch from an IP/MAC menu. Drag visible header dividers to resize columns.
 - **Sources:** check scan health and distinguish empty results from errors.
 - **Event log:** inspect new-device and monitored-availability events and copy HA automation trigger templates.
 - **Settings:** configure shared scan intervals, confirmation thresholds and retention; export JSON diagnostics.
 - **Help:** read explanations of positive evidence, Presence and MQTT event delivery.
 
 The first discovery census is quiet for 120 seconds. After that, first positive discovery of a new device can generate a non-retained MQTT event. MQTT delivery acknowledgement means the broker accepted the event, not that a notification was delivered.
+
+## Events and Home Assistant automations
+
+The Event log is a local record of outbound machine events. It supports searching by IP, MAC or event name and filtering by delivery status. Expand an event to inspect its original JSON, copy the machine-readable event type or use **Copy HA trigger** to start building an automation.
+
+- `device_discovered`: a new device with first positive evidence after the initial quiet census.
+- `tracked_device_present` / `tracked_device_absent`: confirmed monitored presence changes.
+- `tracked_device_reachable` / `tracked_device_unreachable`: confirmed availability changes for applicable legacy monitoring methods.
+
+Events use MQTT QoS 1 without retention. The journal shows delivery attempts and broker acknowledgement (PUBACK); acknowledgement does not prove that a Home Assistant automation ran. Consumers should use the event ID to deduplicate retries where necessary.
+
+With MQTT configured, use the Home Assistant event entity `event.dh_network_app_network` and the generated trigger, or the optional [local notification package](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml). The package is installed by the HA administrator, not by Network App. Notification delivery and channels are owned by Home Assistant.
 
 ## Data, security and privacy
 
@@ -58,7 +100,7 @@ The management interface is administrator-only Supervisor Ingress. Host networki
 
 Diagnostics contain local device identifiers, addresses, notes, source details and event history. Review and redact them before sharing.
 
-DH Stats telemetry requires explicit acceptance before activation (`telemetry_enabled: false` by default for new installations). Protocol 2 / Policy 3 sends only the product, version, protocol/policy numbers, product-scoped reproducible UUID and nullable previous UUID. HAOS Machine ID is never transmitted; no network inventory, IP/MAC addresses, names, notes or credentials enter the payload. The existing identity file is reconciled only after server acceptance. Without consent the App does not start. Telemetry service failures do not affect an activated App. There is no in-app reset/delete operation. Read and accept the [Policy 3 terms](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) before enabling or upgrading a previously enabled installation. Existing Policy 1 consent alone does not establish Policy 3 acceptance.
+DH Stats telemetry requires explicit acceptance before activation (`telemetry_enabled: false` by default for new installations). Protocol 2 / Policy 3 sends only the product, version, protocol/policy numbers, product-scoped reproducible UUID and nullable previous UUID. HAOS Machine ID is never transmitted; no network inventory, IP/MAC addresses, names, notes or credentials enter the payload. The existing identity file is reconciled only after server acceptance. Without consent the App does not start. Telemetry service failures do not affect an activated App. There is no in-app reset/delete operation. Read and accept the [Policy 3 terms](https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md) before enabling or upgrading a previously enabled installation. Existing Policy 1 consent alone does not establish Policy 3 acceptance.
 
 ## Limitations
 
@@ -69,9 +111,13 @@ DH Stats telemetry requires explicit acceptance before activation (`telemetry_en
 
 ## Documentation and feedback
 
-- [Technical documentation](DOCS.md)
-- [Changelog](CHANGELOG.md)
-- [International release acceptance checklist](INTERNATIONAL_ACCEPTANCE.md)
+- [Technical documentation](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/DOCS.md)
+- [Changelog](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/CHANGELOG.md)
+- [International release acceptance checklist](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/INTERNATIONAL_ACCEPTANCE.md)
 - [Report an issue](https://github.com/DigitalHouses/home-assistant-apps/issues)
 
 Feedback on real-world discovery accuracy, router integrations and false positives is welcome.
+
+## Support
+
+DigitalHouses projects are developed independently and provided free of charge. [Support DigitalHouses on Ko-fi](https://ko-fi.com/digitalhouses).

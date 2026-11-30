@@ -1,5 +1,31 @@
 # DH Network App — architecture and implementation notes
 
+For installation, configuration and automation guidance, see the [user guide](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/README.md).
+
+## Screenshots
+
+Actual Home Assistant OS Ingress, version 0.1.37. Device names and network identifiers have been replaced with demonstration values; the interface, counters, sources and event delivery states are retained.
+
+### Device inventory
+
+![DH Network App 0.1.37 device inventory with custom names, quick filters, online/offline status and discovery sources](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/devices-en.png)
+
+### IP and MAC Presence configuration
+
+Select the three-dot menu next to an IP or MAC address to configure individual tracking, optional DH notifications and an event label. The label is suggested from the custom device name when creating a new watch.
+
+| IP Presence | MAC Presence |
+| --- | --- |
+| ![IP Presence configuration](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/presence-ip-en.png) | ![MAC Presence configuration](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/presence-mac-en.png) |
+
+### Event log
+
+![DH Network App 0.1.37 event log showing new-device events, MQTT acknowledgements and delivery attempts](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/event-log-en.png)
+
+## 0.1.37 — inline names and event delivery
+
+Inline custom name editing uses the existing UUID-based note API. Save/Cancel and Enter/Escape preserve the draft during editing. The event log uses separate status and attempt lines. The full-width table layout and Offline label introduced in 0.1.36 do not change the underlying not_observed evidence semantics.
+
 ## 0.1.35 — Devices UX
 
 Custom names are the existing note field, displayed ahead of the independent detected name. Sorting and search include the displayed name; clearing the custom name restores the detected name. No database or API migration. Six resizable data columns retain browser-local width preferences. Quick filters use the loaded inventory and active IP/MAC watches; NEW uses persistent first-positive timestamps and expires after 24 hours. Relative time is browser-local presentation only, with exact last-seen time retained. The bell indicates requested notifications, not confirmed delivery. A new address watch may suggest the device custom name; existing labels are preserved unless explicitly edited. No scan or MQTT changes.
@@ -20,7 +46,7 @@ The canonical image repository is `ghcr.io/digitalhouses/digitalhouses_network_a
 
 The primary private IPv4 Ethernet subnet (/24 through /30) is supported; IPv6, VLAN and larger subnets remain out of scope. Source reconciliation, scanner timing, Presence, retention and database schema are unchanged. MQTT remains optional; the DH Sync announcement is retained with QoS 1. Installation statistics remain explicitly opt-in (policy v1, disabled by default). No network inventory is transmitted to DH Stats.
 
-See [README](README.md) for current user-facing behavior and [acceptance checklist](INTERNATIONAL_ACCEPTANCE.md) for verification. The following sections are historical implementation notes; descriptions of older UI layouts and release stages are not the current user interface.
+See [README](README.md) for current user-facing behavior and [acceptance checklist](INTERNATIONAL_ACCEPTANCE.md) for verification. The following sections are historical implementation notes; descriptions of older UI layouts, optional telemetry behavior and release stages are historical, not the current user interface or activation contract.
 
 
 ## 0.1.26 — resource efficiency and retention
@@ -88,7 +114,7 @@ This App deliberately follows the existing product-naming and HAOS packaging sta
 - Each scanner captures an epoch before network IO and rechecks it under a read-lock before persisting: any result begun before Reset is discarded. A fresh cycle starts router import, then ARP/local interface, then mDNS/SSDP/WSD enrichment; regular intervals continue independently. No manual service restart required.
 - Reset may intentionally change all generated device UUIDs, and previous Notes are **not recovered**. No IP-based merging, direct hardware reconfiguration, or old-media-server reconciliation is attempted.
 
-## 1.0 agreed scope
+## Original 1.0 design scope (historical, not shipped functionality)
 
 - Periodic self-contained IPv4/IPv6 LAN discovery (on-link ARP/NDP, active ICMP/TCP checks where permitted, Bonjour/DNS-SD and SSDP), no required external Nmap.
 - Consume **existing router integrations exposed through HA APIs** (ASUSWRT, UniFi and similar). Do not reimplement router vendor protocols merely to duplicate existing HA integrations.
