@@ -45,11 +45,12 @@ class SafePlatformTests(unittest.TestCase):
             status=200
             def __enter__(self): return self
             def __exit__(self,*a): pass
-            def read(self): return b'{"state":"off"}'
+            def read(self, size): return json.dumps({"entity_id": TV, "state":"off"}).encode()
         def urlopen(request,timeout):
             calls.append((request.full_url,request.get_method()))
             return Response()
-        with patch("urllib.request.urlopen",side_effect=urlopen):
+        with patch("dh_lib_ha.api.request.build_opener") as builder:
+            builder.return_value.open = urlopen
             state=HAClient("t").read_light_state(TV)
         self.assertEqual(state,"off")
         self.assertEqual(calls,[("http://supervisor/core/api/states/"+TV,"GET")])

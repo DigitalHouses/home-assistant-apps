@@ -9,7 +9,7 @@ from collections.abc import Mapping
 import json
 import logging
 import re
-import urllib.request
+from dh_lib_ha import CoreAPI
 
 from .actions import ActionError, plan_action
 from .catalog import CatalogError, candidate_from_mqtt
@@ -141,12 +141,12 @@ def settings_drift(saved: Mapping, observed: Mapping) -> dict:
 class HAClient:
     """Home Assistant action via Supervisor Core REST proxy."""
     def __init__(self, token: str, *, url: str = "http://supervisor/core/api",
-                 timeout: float = 8.0):
+                 timeout: float = 8.0, core=None):
         if not token:
             raise ValueError("SUPERVISOR_TOKEN missing")
-        self.token = token
-        self.url = url.rstrip("/")
-        self.timeout = timeout
+        if url.rstrip("/") != "http://supervisor/core/api":
+            raise ValueError("Only native Supervisor Core API is permitted")
+        self.core = core if core is not None else CoreAPI(token, timeout=timeout)
 
     def read_lab_state(self, entity_id: str) -> str:
         """Preserve the fixed six-lamp LAB exception."""
@@ -159,15 +159,7 @@ class HAClient:
         """Read one explicitly authorized HA-native light; caller verifies origin."""
         if not isinstance(entity_id, str) or not re.fullmatch(r"light\.[a-z0-9_]+", entity_id):
             raise ValueError("HA light entity_id must be a valid light.*")
-        req = urllib.request.Request(
-            self.url + "/states/" + entity_id,
-            method="GET", headers={"Authorization": "Bearer " + self.token,
-                                   "Accept":"application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
-            if response.status != 200:
-                raise RuntimeError("HA LAB state query failed")
-            data = json.loads(response.read())
-        state = data.get("state") if isinstance(data, Mapping) else None
+        state = self.core.state(entity_id).get("state")
         return state if state in ("on", "off") else "unavailable"
 
     def toggle(self, entity_id: str) -> None:
@@ -194,39 +186,19 @@ class HAClient:
             data = validate_data(service, command.get("data", {}))
         except CatalogError as exc:
             raise ValueError(str(exc)) from exc
-        payload = json.dumps({"entity_id": ids, **data}).encode("utf-8")
-        endpoint = {"light.toggle": "/services/light/toggle",
-                    "light.turn_on": "/services/light/turn_on",
-                    "light.turn_off": "/services/light/turn_off"}[service]
-        req = urllib.request.Request(
-            self.url + endpoint, method="POST", data=payload,
-            headers={"Authorization": "Bearer " + self.token,
-                     "Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
-            if response.status != 200:
-                raise RuntimeError("Home Assistant light command was not accepted")
-
+        domain, operation = service.split(".")
+        self.core.call_service(domain, operation, {"entity_id": ids, **data})
 
     def read_switch_state(self, entity_id: str) -> str:
         if not isinstance(entity_id, str) or not re.fullmatch(r"switch\.[a-z0-9_]+", entity_id):
             raise ValueError("Expected switch.* entity")
-        req = urllib.request.Request(self.url + "/states/" + entity_id,
-                                     headers={"Authorization": "Bearer " + self.token})
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
-            state = json.load(response).get("state")
+        state = self.core.state(entity_id).get("state")
         return state if state in ("on", "off") else "unavailable"
 
     def execute_switch(self, entity_id: str, state: str) -> None:
         if not re.fullmatch(r"switch\.[a-z0-9_]+", entity_id) or state not in ("on", "off"):
             raise ValueError("Invalid explicit switch command")
-        req = urllib.request.Request(self.url + "/services/switch/turn_" + state,
-                  data=json.dumps({"entity_id": entity_id}).encode(),
-                  headers={"Authorization": "Bearer " + self.token,
-                           "Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
-            if response.status != 200:
-                raise RuntimeError("HA switch service was not accepted")
+        self.core.call_service("switch", "turn_" + state, {"entity_id": entity_id})
 
     def read_cover_or_window(self, entity_id: str) -> dict:
         return self.read_domain_state(entity_id)
@@ -234,13 +206,7 @@ class HAClient:
     def read_domain_state(self, entity_id: str) -> dict:
         if not isinstance(entity_id,str) or not re.fullmatch(r"(light|switch|cover|binary_sensor|climate|media_player)\.[a-z0-9_]+",entity_id):
             raise ValueError("Expected cover, climate or window sensor")
-        req = urllib.request.Request(self.url + "/states/" + entity_id,
-                                     headers={"Authorization":"Bearer "+self.token})
-        with urllib.request.urlopen(req,timeout=self.timeout) as response:
-            state = json.load(response)
-        if not isinstance(state,dict) or state.get("entity_id") != entity_id:
-            raise ValueError("HA state identity mismatch")
-        return state
+        return self.core.state(entity_id)
 
     def execute_cover(self, entity_id, operation, data):
         if not isinstance(entity_id,str) or not re.fullmatch(r"cover\.[a-z0-9_]+",entity_id) or operation not in ("open","close","stop","position"):
@@ -248,14 +214,8 @@ class HAClient:
         data = cover_rules.validate_data(operation,data)
         if "window_sensors" in data:
             raise ValueError("Guard metadata is not service data")
-        endpoint = cover_rules.SERVICES[operation].replace(".","/")
-        req = urllib.request.Request(self.url+"/services/"+endpoint,
-                   data=json.dumps({"entity_id":entity_id,**data}).encode(),
-                   headers={"Authorization":"Bearer "+self.token,"Content-Type":"application/json"},
-                   method="POST")
-        with urllib.request.urlopen(req,timeout=self.timeout) as response:
-            if response.status != 200:
-                raise RuntimeError("HA cover command not accepted")
+        domain, service = cover_rules.SERVICES[operation].split(".")
+        self.core.call_service(domain, service, {"entity_id": entity_id, **data})
 
     def execute_climate(self, entity_id, operation, data):
         if not isinstance(entity_id,str) or not re.fullmatch(r"climate\.[a-z0-9_]+",entity_id) or operation not in ("on","off","hvac_mode","temperature"):
@@ -266,13 +226,8 @@ class HAClient:
                 raise ValueError("Invalid temperature service data")
         else:
             data=climate_rules.validate_data(operation,data)
-        endpoint=climate_rules.SERVICES[operation].replace(".","/")
-        req=urllib.request.Request(self.url+"/services/"+endpoint,
-                    data=json.dumps({"entity_id":entity_id,**data}).encode(),
-                    headers={"Authorization":"Bearer "+self.token,"Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=self.timeout) as response:
-            if response.status!=200:
-                raise RuntimeError("HA climate command not accepted")
+        domain, service = climate_rules.SERVICES[operation].split(".")
+        self.core.call_service(domain, service, {"entity_id": entity_id, **data})
 
     def execute_media(self, entity_id, operation, data):
         if not isinstance(entity_id,str) or not re.fullmatch(r"media_player\.[a-z0-9_]+",entity_id) or operation not in media_rules.SERVICES or operation=="play_pause":
@@ -286,10 +241,5 @@ class HAClient:
             data=media_rules.media_ref(data)
         elif data:
             raise ValueError("Unexpected media service data")
-        endpoint=media_rules.SERVICES[operation].replace(".","/")
-        req=urllib.request.Request(self.url+"/services/"+endpoint,
-                   data=json.dumps({"entity_id":entity_id,**data}).encode(),
-                   headers={"Authorization":"Bearer "+self.token,"Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=self.timeout) as response:
-            if response.status!=200:
-                raise RuntimeError("HA media command not accepted")
+        domain, service = media_rules.SERVICES[operation].split(".")
+        self.core.call_service(domain, service, {"entity_id": entity_id, **data})

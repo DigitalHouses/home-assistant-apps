@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from collections.abc import Mapping
+from dh_lib_ha import CoreAPI, HAError, authenticate, command
 from .catalog import CatalogError
 
 
@@ -109,6 +110,7 @@ class HARegistryClient:
         if not token:
             raise CatalogError("SUPERVISOR_TOKEN is missing")
         self.token, self.url, self.timeout = token, url, timeout
+        self.core = CoreAPI(token, timeout=timeout)
 
     def _fetch(self, commands: tuple) -> list:
         """Authenticate each read-only HA registry session; never perform writes."""
@@ -116,24 +118,18 @@ class HARegistryClient:
         ws = websocket.create_connection(self.url, timeout=self.timeout,
                                          http_proxy_host=None)
         try:
-            welcome = json.loads(ws.recv())
-            if welcome.get("type") != "auth_required":
-                raise CatalogError("HA WebSocket did not request authentication")
-            ws.send(json.dumps({"type": "auth", "access_token": self.token}))
-            authorized = json.loads(ws.recv())
-            if authorized.get("type") != "auth_ok":
-                raise CatalogError("HA WebSocket authorization failed")
+            authenticate(ws, self.token)
             result = []
-            for ident, command in enumerate(commands, 1):
-                request={"type":command} if isinstance(command,str) else command
-                ws.send(json.dumps({**request,"id":ident}))
-                answer = json.loads(ws.recv())
-                if (answer.get("id") != ident or answer.get("type") != "result"
-                        or answer.get("success") is not True
-                        or not isinstance(answer.get("result"), list if isinstance(command,str) else dict)):
-                    raise CatalogError("HA Registry call failed: " + request["type"])
-                result.append(answer["result"])
+            for ident, item in enumerate(commands, 1):
+                request = {"type": item} if isinstance(item, str) else dict(item)
+                kind = request.pop("type")
+                value = command(ws, ident, kind, timeout=self.timeout, **request)
+                if not isinstance(value, list if isinstance(item, str) else dict):
+                    raise CatalogError("HA Registry call failed: " + kind)
+                result.append(value)
             return result
+        except HAError as exc:
+            raise CatalogError(str(exc)) from exc
         finally:
             ws.close()
 
@@ -152,18 +148,10 @@ class HARegistryClient:
 
     def fetch_timezone(self) -> str:
         """Read authoritative HA timezone from the Core config endpoint."""
-        import urllib.request
-        req = urllib.request.Request("http://supervisor/core/api/config",
-                                     headers={"Authorization":"Bearer "+self.token})
-        with urllib.request.urlopen(req, timeout=self.timeout) as response:
-            return json.load(response)["time_zone"]
+        return self.core.config()["time_zone"]
 
     def fetch_temperature_unit(self) -> str:
-        import urllib.request
-        req=urllib.request.Request("http://supervisor/core/api/config",
-                                   headers={"Authorization":"Bearer "+self.token})
-        with urllib.request.urlopen(req,timeout=self.timeout) as response:
-            return json.load(response)["unit_system"]["temperature"]
+        return self.core.config()["unit_system"]["temperature"]
 
     def browse_media(self, entity_id, ref=None):
         from .media_rules import media_ref, browse_result
@@ -182,11 +170,7 @@ class HARegistryClient:
         ws = websocket.create_connection(self.url, timeout=self.timeout,
                                          http_proxy_host=None)
         try:
-            if json.loads(ws.recv()).get("type") != "auth_required":
-                raise CatalogError("HA WebSocket authentication unavailable")
-            ws.send(json.dumps({"type":"auth","access_token":self.token}))
-            if json.loads(ws.recv()).get("type") != "auth_ok":
-                raise CatalogError("HA WebSocket authorization failed")
+            authenticate(ws, self.token)
             ws.send(json.dumps({"id":1,"type":"subscribe_events","event_type":"state_changed"}))
             ack = json.loads(ws.recv())
             if ack.get("id") != 1 or ack.get("success") is not True:

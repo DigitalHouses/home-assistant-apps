@@ -2,6 +2,14 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.0
+
+- Integrate DH Lib UI 0.7.0, Journal 2.1.0, HA 1.1.0, Runtime 1.2.0, Sync 1.1.0 and Telemetry 1.1.0.
+- Shared Workbench with persistent Explorer, editor, settings and native HAOS update management. Preserve device bindings and action engine.
+- Separate diagnostic LOG from the existing mutable action history and confirmation tracking. Preserve both persistent data and command safeguards.
+- Protocol 2 / Policy 3: existing installations must explicitly accept the updated terms using the same native option before activation. The first upgrade start clears prior consent once; enable the option and start again. Existing telemetry identity is retained.
+- Experimental stage and manual boot retained; no automatic rollout.
+
 ## 0.3.18
 
 - Adopt pinned DH Lib UI 0.4.0 Tree for Keys, Sensors and Schedules; retain existing draft editors, Entity Picker and Test controls. Stable occurrence IDs, keyed refreshes, live target state and action highlighting. Sort physical key actions by press count (Hold last); preserve MQTT IDs and saved assignments, including unavailable saved actions for remediation. No automation or configuration schema change.

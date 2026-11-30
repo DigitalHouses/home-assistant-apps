@@ -15,7 +15,7 @@ from actions.ingress import save_device, revision, validate_assignment
 from actions.ingress_catalog import target_catalog, safe_switch_targets, normalize
 from actions.light_rules import parse_rule
 from actions.scan import scan_once
-from actions.operation_ui import AppCard, latest_release
+from dh_lib_runtime import Operations
 from test_scan_integration import snap, Registry, IEEE, COORD
 
 KEY = "switch.aqara_button"
@@ -134,18 +134,22 @@ class IngressTests(unittest.TestCase):
                 self.assertEqual(sum(len(r["switches"]) for r in renamed["rooms"]),1)
 
     def test_aggregate_operation_lifecycle(self):
-        events=[]
-        card=AppCard(events.append,result_seconds=60)
-        self.assertTrue(card.begin("refresh"))
-        self.assertFalse(card.begin("check"))
-        self.assertTrue(card.finish("refresh",measured_seconds=2.5))
-        self.assertEqual([e["state"] for e in events],["running","success"])
-        self.assertEqual(events[-1]["duration_seconds"],2.5)
-        card._reset_success(card._generation)
-        self.assertEqual(events[-1]["state"],"idle")
-        self.assertTrue(card.begin("check"))
-        card.finish("check",error="offline")
-        self.assertEqual(events[-1]["state"],"error")
+        clock=[0.0]
+        ops=Operations(names=("refresh",),clock=lambda:clock[0])
+        self.assertTrue(ops.begin("refresh"))
+        self.assertFalse(ops.begin("refresh"))
+        self.assertTrue(ops.finish("refresh",measured_seconds=2.5))
+        self.assertEqual(ops.snapshot()["card"]["state"],"success")
+        self.assertEqual(ops.snapshot()["card"]["duration_seconds"],2.5)
+        clock[0]=5.1
+        self.assertTrue(ops.tick())
+        self.assertEqual(ops.snapshot()["card"]["state"],"idle")
+        self.assertTrue(ops.begin("refresh"))
+        ops.finish("refresh",error="offline")
+        self.assertEqual(ops.snapshot()["card"]["state"],"error")
+        with self.assertRaises(ValueError):
+            ops.begin("check")
+
 
 class SwitchDispatchTests(unittest.TestCase):
     def test_switch_target_and_protected_input_relay(self):

@@ -141,6 +141,6 @@ class LiveParametersTests(unittest.TestCase):
     def test_ingress_ui_contract(self):
         web=Path(__file__).resolve().parents[1]/"rootfs/app/actions/web"
         js=(web/"app.js").read_text()
-        self.assertIn('id="parameters-nav"',(web/"index.html").read_text())
+        self.assertIn('"parameters-nav"',js)
         self.assertIn('api("parameters",{auto_day_night:requested})',js)
         self.assertIn('check.checked=model.auto_day_night===true',js)

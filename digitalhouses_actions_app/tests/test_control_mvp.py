@@ -151,10 +151,12 @@ class ControlTests(TestCase):
             status=200
             def __enter__(self): return self
             def __exit__(self,*a): pass
+            def read(self, size): return b"[]"
         def openurl(req,timeout):
             requests.append((req.full_url,json.loads(req.data)))
             return Response()
-        with patch("urllib.request.urlopen",side_effect=openurl):
+        with patch("dh_lib_ha.api.request.build_opener") as builder:
+            builder.return_value.open = openurl
             HAClient("fake").toggle_targets(TARGETS)
         self.assertEqual(requests,[(
             "http://supervisor/core/api/services/light/toggle",

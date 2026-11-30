@@ -7,7 +7,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from actions.runtime import Application
-from actions.mqtt_ui import SCAN_REQUEST, SYNC_TOPIC
+from actions.mqtt_ui import SCAN_REQUEST, SYNC_TOPIC, ROOT, configuration, PRODUCT_ID
+from dh_lib_runtime import AppLifecycle
+from actions.catalog import CatalogError
 
 
 class MQTTResult:
@@ -56,6 +58,34 @@ class RuntimeManualTests(unittest.TestCase):
                 msg.retain=False
                 app._on_message(None,None,msg)
                 self.assertEqual(scan.call_count,1)
+
+    def test_native_update_only_and_explicit_restart(self):
+        options = Mock()
+        options.read.return_value = {"switches": "[]"}
+        with tempfile.TemporaryDirectory() as td:
+            app = Application(types.SimpleNamespace(Client=FakeClient),
+                              options=options, registry=Mock(),
+                              last_scan_path=Path(td)/"last.json", version="0.3.18")
+            supervisor = Mock()
+            supervisor.restart_self.return_value = True
+            app.lifecycle = AppLifecycle(PRODUCT_ID, app.version, supervisor)
+            app._on_connect(None,None,None,0)
+            self.assertNotIn(ROOT+"/command/check_updates", app.client.subscriptions)
+            self.assertFalse(app.request_operation("check"))
+            for key in ("latest_version","update_available","check_updates"):
+                self.assertNotIn(key, configuration(app.version)["components"])
+            with self.assertRaises(CatalogError):
+                app.restart_app(confirmed=False)
+            app._operations.begin("refresh")
+            with self.assertRaises(CatalogError):
+                app.restart_app(confirmed=True)
+            app._operations.finish("refresh")
+            supervisor.restart_self.assert_not_called()
+            state = app.restart_app(confirmed=True)
+            self.assertEqual(state["operation"],"restart_requested")
+            app.restart_app(confirmed=True)
+            supervisor.restart_self.assert_called_once()
+            self.assertFalse(app.request_operation("refresh"))
 
     def test_dh_sync_retained_qos1_on_connect_and_reconnect(self):
         options = Mock()
