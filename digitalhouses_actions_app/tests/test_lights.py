@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from actions import lights
 from actions.catalog import CatalogError
-from actions.ingress import save_lights, revision
+from actions.ingress import save_lights, revision, lighting_readings
 from test_profiles import CAP, SNAP, binding
 import test_auto_profiles as auto_tests
 from test_ha_native_output import TV
@@ -277,3 +277,26 @@ class LightsTests(TestCase):
         self.assertEqual(results[0]["state"],"sent")
         ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
             "data":{"brightness_pct":42,"rgb_color":[18,52,86]}})
+
+    def test_table_readings_use_observed_ha_and_independent_policy_targets(self):
+        settings={TV:row(True,True)}
+        engine=SimpleNamespace(ready=True,states={TV:{"state":"on","attributes":{
+            "brightness":128,"color_mode":"color_temp","color_temp_kelvin":3600,
+            "rgb_color":[255,10,0]}}})
+        self.assertEqual(lighting_readings(settings,{TV:CAP},engine,SNAP,.5)[TV],
+            {"actual":{"brightness":50,"cct":3600},"desired":{"brightness":30,"cct":3500}})
+        engine.states[TV]["state"]="off"
+        self.assertEqual(lighting_readings(settings,{TV:CAP},engine,SNAP,.5)[TV]["actual"],{})
+        engine.states[TV]["state"]="on";engine.ready=False
+        self.assertEqual(lighting_readings(settings,{TV:CAP},engine,SNAP,.5)[TV]["actual"],{})
+        self.assertEqual(lighting_readings(settings,{TV:CAP},engine,None,None)[TV]["desired"],{})
+
+    def test_table_readings_fixed_and_active_color_mode(self):
+        settings={TV:{"rgb":{"mode":"fixed","value":[18,52,86]}}}
+        engine=SimpleNamespace(ready=True,states={TV:{"state":"on","attributes":{
+            "color_mode":"rgb","rgb_color":[18,52,86],"color_temp_kelvin":3500}}})
+        self.assertEqual(lighting_readings(settings,{TV:CAP},engine,None,None)[TV],
+            {"actual":{"rgb":[18,52,86]},"desired":{"rgb":[18,52,86]}})
+        engine.states[TV]["attributes"]["rgb_color"]=[True,52,86]
+        self.assertEqual(lighting_readings(settings,{TV:CAP},engine,None,None)[TV]["actual"],{})
+        self.assertEqual(lighting_readings(settings,{},engine,None,None)[TV],{"actual":{},"desired":{}})

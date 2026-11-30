@@ -11,6 +11,7 @@ devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z
 const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
 sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
 const schedules=[{entity_id:"schedule.test",name:"Morning",enabled:true,trigger:{kind:"time",time:"08:00"},assignments:[assignment]}];
+let lightReadings={"light.cct":{actual:{brightness:50,cct:3600},desired:{brightness:30,cct:3500}}};
 let live={},logs=[],posts=[],lighting={"light.cct":{day_night:true,adaptive:true,color_source:"cct"}};
 const server=http.createServer((req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
@@ -24,7 +25,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.5",targets,devices,sensors,schedules,lights:lighting,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},solar_factor:.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.6",targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},solar_factor:.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -184,6 +185,24 @@ const server=http.createServer((req,res)=>{
     assert.equal((await labels()).filter(x=>x==="Temperature lamp").length,2);
     assert.equal((await labels()).includes("Lamp"),false);
     assert.equal((await labels()).filter(x=>x==="Room").length,2);
+    assert.ok(await page.$(".dh-lib-ui-tree-grid-header"));
+    const cells=()=>page.$$eval(".dh-lib-ui-tree-grid-row",xs=>xs.filter(x=>x.querySelector(".dh-lib-ui-tree-label")?.textContent==="Temperature lamp").map(x=>[...x.querySelectorAll(".dh-lib-ui-tree-grid-cell")].map(c=>c.textContent)));
+    assert.deepEqual(await cells(),[["on","50%","30%"],["on","3600 K","3500 K"]]);
+    await page.evaluate(()=>activeTree.setColumnWidth("actual",111));
+    await page.evaluate(()=>activeTree.setSort({id:"actual",direction:"asc"}));
+    const gridState=await page.evaluate(()=>activeTree.getState());
+    lightReadings["light.cct"].actual.cct=3450;
+    await page.evaluate(()=>load());
+    assert.deepEqual(await cells(),[["on","50%","30%"],["on","3450 K","3500 K"]]);
+    assert.deepEqual(await page.evaluate(()=>activeTree.getState().columnWidths),gridState.columnWidths);
+    live["light.cct"]="off";await page.evaluate(()=>pollLog());
+    assert.deepEqual(await cells(),[["off","","30%"],["off","","3500 K"]]);
+    live["light.cct"]="on";await page.evaluate(()=>pollLog());
+    await page.click("#devices-nav");await page.click("#lights-nav");
+    assert.equal(await page.evaluate(()=>activeTree.getState().columnWidths.actual),111);
+    assert.deepEqual(await page.evaluate(()=>activeTree.getState().sort),{id:"actual",direction:"asc"});
+    await page.reload();await page.waitForSelector(".dh-lib-ui-tree-grid-header");
+    assert.equal(await page.evaluate(()=>activeTree.getState().columnWidths.actual),111);
     await clickLabel("Adaptive");
     assert.match(await page.$eval("#main",x=>x.textContent),/3500 K/);
     assert.equal(await page.$("#main input"),null);
