@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const VERSION = "0.8.2";
+  const VERSION = "0.8.5";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
   const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
@@ -631,6 +631,7 @@
       for(const c of [hierarchyColumn,...columns]){
         const head=make("div","grid-column"),b=make(c.id==="$hierarchy"?"span":"button",c.id==="$hierarchy"?"grid-title":"grid-sort"),handle=make("span","grid-resize");
         head.setAttribute("role","columnheader");
+        if(c.id!=="$hierarchy")b.style.textAlign=c.align??"start";
         if(c.id!=="$hierarchy"){b.type="button";b.disabled=c.sortable===false;b.addEventListener("click",()=>setSort({id:c.id,direction:sort?.id===c.id&&sort.direction==="asc"?"desc":"asc"}))}
         b.textContent=displayLabel(c.label);
         handle.setAttribute("role","separator");handle.setAttribute("aria-orientation","vertical");handle.tabIndex=0;
@@ -645,7 +646,7 @@
         handle.addEventListener("pointerup",stop);handle.addEventListener("pointercancel",stop);handle.addEventListener("lostpointercapture",stop);
         head.append(b,handle);header.append(head);headers.set(c.id,{head,b,handle});
       }
-      const last=make("span","grid-title");last.setAttribute("role","columnheader");header.append(last);
+      const last=make("span","grid-title");last.classList.add("dh-lib-ui-tree-grid-status-title");last.setAttribute("role","columnheader");header.append(last);
       root.append(header,rowsHost);root.setAttribute("aria-colcount",String(columns.length+2));
     }
     root.dataset.hasActions=String(!!getActions);root.tabIndex=-1;
@@ -811,6 +812,17 @@
     }
     // Shared delegated listeners, independent of the number of rows.
     const rowFor=e=>{const row=e.target.closest?.("[data-dh-lib-ui-tree-id]");return row&&rowsHost.contains(row)?row.getAttribute("data-dh-lib-ui-tree-id"):null};
+    // One lightweight gradient per row, with a stripe only for an ancestor
+    // that has multiple children. The 12-bit mask follows existing depth cap.
+    function guideBackground(mask){
+      if(!mask)return "linear-gradient(transparent,transparent)";
+      const stops=[];
+      for(let level=0;level<12;level++)if(mask&(1<<level)){
+        const x=level*8;
+        stops.push("transparent "+x+"px","var(--dh-tree-guide-idle) "+x+"px "+(x+1)+"px","transparent "+(x+1)+"px");
+      }
+      return "linear-gradient(to right,"+stops.join(",")+",transparent 100%)";
+    }
     function setActiveGuide(id,force=false){
       const n=model.map.get(id),branch=n?(n.children.length&&expanded.has(id)?id:n.parent):null;
       if(!force&&activeGuide===branch)return;
@@ -819,7 +831,7 @@
       for(const [key,r] of records){
         let parent=model.map.get(key)?.parent,found=false;
         while(parent!=null){if(parent===branch){found=true;break}parent=model.map.get(parent)?.parent}
-        if(found&&depth<=12)r.hierarchy.style.setProperty("--dh-tree-active-guide",((depth-1)*8)+"px");
+        if(found&&depth<=12&&(r.guideMask&(1<<(depth-1))))r.hierarchy.style.setProperty("--dh-tree-active-guide",((depth-1)*8)+"px");
         else r.hierarchy.style.removeProperty("--dh-tree-active-guide");
       }
     }
@@ -881,7 +893,16 @@
         const n=model.map.get(id), x=n.node;
         let r=records.get(id);if(!r){r=createRow(id);records.set(id,r)}
         if(r.row!==cursor)rowsHost.insertBefore(r.row,cursor);else cursor=cursor.nextSibling;
-        r.hierarchy.style.setProperty("--dh-tree-indent",Math.min(n.depth-1,12)*8+"px");
+        const indent=Math.min(n.depth-1,12)*8;
+        // Visible rows are processed parent-first. Preserve qualifying ancestor
+        // guides through nested singleton branches, without drawing their own.
+        const parent=model.map.get(n.parent);
+        const guideMask=parent?((records.get(n.parent)?.guideMask??0)|(parent.depth<=12&&parent.children.length>1?1<<(parent.depth-1):0)):0;
+        if(r.guideMask!==guideMask){
+          r.guideMask=guideMask;
+          r.hierarchy.style.setProperty("--dh-tree-guides",guideBackground(guideMask));
+        }
+        r.hierarchy.style.setProperty("--dh-tree-indent",indent+"px");
         if(grid)r.row.setAttribute("aria-rowindex",String(visibleIndex+2));
         if(grid)columns.forEach((c,i)=>{const v=cellValue(x,c),formatted=v===null?"":c.format?c.format(v,x):String(v);put(r.cells[i],String(formatted??""));r.cells[i].title=String(formatted??"")});
         if(!grid?.flat){r.row.setAttribute("aria-level",String(n.depth));r.row.setAttribute("aria-posinset",String(n.pos));r.row.setAttribute("aria-setsize",String(n.size))}

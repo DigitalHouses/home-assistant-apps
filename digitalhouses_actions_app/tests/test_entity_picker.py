@@ -55,7 +55,7 @@ assert.deepEqual(merged,[old[1],old[0],{entity_id:"switch.b",operation:"toggle",
 
     def test_pinned_ui_assets(self):
         lock=json.loads((WEB.parents[3]/"dh-lib-ui.lock.json").read_text())
-        self.assertEqual(lock["version"],"0.8.2")
-        self.assertEqual(lock["commit"],"0b2b11c3019f25d780dce119413412d4572ce23a")
+        self.assertEqual(lock["version"],"0.8.5")
+        self.assertEqual(lock["commit"],"763a07152d853f697b671d473aa7ba6f42510463")
         for name, expected in lock["files"].items():
             self.assertEqual(hashlib.sha256((WEB/name).read_bytes()).hexdigest(),expected)
