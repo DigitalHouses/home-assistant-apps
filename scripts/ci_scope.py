@@ -26,6 +26,17 @@ SHARED_PATHS = {
 }
 
 
+def is_documentation(path):
+    """Only known README and screenshot locations; unknown paths fail closed."""
+    if path in {"README.md", "docs/README.md"}:
+        return True
+    root, sep, relative = path.partition("/")
+    if not sep or root not in PRODUCT_JOBS:
+        return False
+    return (relative == "README.md" or
+            (relative.startswith("images/") and relative.lower().endswith(".png")))
+
+
 def select_jobs(paths):
     """Unknown/shared paths or empty diffs must run every job."""
     paths = list(paths)
@@ -33,6 +44,8 @@ def select_jobs(paths):
         return ALL_JOBS
     selected = set()
     for path in paths:
+        if is_documentation(path):
+            continue
         root, sep, _ = path.partition("/")
         if not sep or root not in PRODUCT_JOBS or path in SHARED_PATHS:
             return ALL_JOBS

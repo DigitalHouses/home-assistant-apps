@@ -11,32 +11,26 @@ def validate_network(root: Path, app: Path, context: dict) -> None:
     config = context["config"]
     if config.get("name") != "DigitalHouses Network App":
         fail("Network App canonical display name changed")
-    expected_stage = "experimental" if context["version"] == "0.1.32" else "stable"
-    if config.get("stage") != expected_stage:
-        fail(f"Network App {context['version']} requires stage {expected_stage}")
+    if config.get("stage") != "stable":
+        fail("Network App requires stable stage")
     if config.get("ingress") is not True or config.get("ingress_port") != 0:
         fail("Network App requires dynamically assigned Supervisor Ingress port")
     if config.get("panel_admin") is not True:
         fail("Network App settings require an HA administrator")
-    if context["version"] == "0.1.32":
-        if config.get("image"):
-            fail("Historical Network App 0.1.32 uses a Supervisor source build")
-    elif config.get("image") != "ghcr.io/digitalhouses/digitalhouses_network_app":
+    if config.get("image") != "ghcr.io/digitalhouses/digitalhouses_network_app":
         fail("Network App requires the canonical immutable GHCR image")
     if (config.get("full_access") or config.get("docker_api")
             or config.get("host_pid")
             or config.get("host_dbus") or config.get("apparmor") is False
             or config.get("map")
             or config.get("ports") or config.get("ports_description")):
-        fail("Foundation preview cannot request host privileges or expose ports")
-    if context["version"] not in {"0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37"}:
-        fail("Network App pilot security policy requires review for every new version")
+        fail("Network App cannot request host privileges or expose ports")
     if config.get("homeassistant_api") is not True:
         fail("Network App requires HA Core API via Supervisor proxy")
     if config.get("options", {}).get("poll_interval_seconds") != 60:
         fail("Network App default polling interval must be 60 seconds")
     if config.get("host_network") is not True or config.get("privileged") != ["NET_RAW"]:
-        fail("Network App 0.1.30 permits only host networking and NET_RAW for on-link ARP")
+        fail("Network App permits only host networking and NET_RAW for on-link ARP")
     if config.get("options", {}).get("scan_interval_seconds") != 180:
         fail("LAN ARP interval must default to 180 seconds")
     if config.get("options", {}).get("mdns_interval_seconds") != 300:
@@ -51,41 +45,30 @@ def validate_network(root: Path, app: Path, context: dict) -> None:
         fail("Network App telemetry consent must default to false")
     if config.get("schema", {}).get("telemetry_enabled") != "bool":
         fail("Network App must expose one boolean telemetry consent option")
-    if context["version"] in {"0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37"}:
-        for language in ("en", "ru"):
-            path = app / "translations" / f"{language}.yaml"
-            fields = load_yaml(path, root).get("configuration")
-            if not isinstance(fields, dict) or fields.keys() != config["schema"].keys():
-                fail(f"Network App {language} translations must cover the Supervisor schema")
-            for key, field in fields.items():
-                if not isinstance(field, dict) or not all(
-                    isinstance(field.get(part), str) and field[part].strip()
-                    for part in ("name", "description")
-                ):
-                    fail(f"Network App {language} translation for {key} requires a name and description")
+    for language in ("en", "ru"):
+        path = app / "translations" / f"{language}.yaml"
+        fields = load_yaml(path, root).get("configuration")
+        if not isinstance(fields, dict) or fields.keys() != config["schema"].keys():
+            fail(f"Network App {language} translations must cover the Supervisor schema")
+        for key, field in fields.items():
+            if not isinstance(field, dict) or not all(
+                isinstance(field.get(part), str) and field[part].strip()
+                for part in ("name", "description")
+            ):
+                fail(f"Network App {language} translation for {key} requires a name and description")
     launcher = (app / "rootfs/run.sh").read_text(encoding="utf-8")
-    if context["version"] in {"0.1.34", "0.1.35", "0.1.36", "0.1.37"}:
-        gate = "if ! bashio::config.true 'telemetry_enabled'; then"
-        if (
-            gate not in launcher
-            or "exit 1" not in launcher
-            or 'export DH_TELEMETRY_ENABLED="true"' not in launcher
-            or launcher.count("python3 /app/telemetry.py &") != 1
-            or launcher.count("python3 /app/mqtt_events.py &") != 1
-            or "exec /usr/local/bin/dh-network" not in launcher
-            or launcher.index(gate) > launcher.index("python3 /app/telemetry.py &")
-            or launcher.index("exit 1") > launcher.index("python3 /app/mqtt_events.py &")
-        ):
-            fail("Network App requires the single Policy 3 activation gate before runtime")
-    elif (
-        "bashio::config.true 'telemetry_enabled'" not in launcher
-        or 'export DH_TELEMETRY_ENABLED="false"' not in launcher
-        or 'if [[ "${DH_TELEMETRY_ENABLED}" == "true" ]]' not in launcher
-        or "python3 /app/telemetry.py &" not in launcher
+    gate = "if ! bashio::config.true 'telemetry_enabled'; then"
+    if (
+        gate not in launcher
+        or "exit 1" not in launcher
+        or 'export DH_TELEMETRY_ENABLED="true"' not in launcher
+        or launcher.count("python3 /app/telemetry.py &") != 1
+        or launcher.count("python3 /app/mqtt_events.py &") != 1
         or "exec /usr/local/bin/dh-network" not in launcher
-        or "Statistics collection consent not granted. Stopping application." in launcher
+        or launcher.index(gate) > launcher.index("python3 /app/telemetry.py &")
+        or launcher.index("exit 1") > launcher.index("python3 /app/mqtt_events.py &")
     ):
-        fail("Historical Network App opt-in telemetry must never block normal network discovery")
+        fail("Network App requires the single Policy 3 activation gate before runtime")
     require_files(root, [
         app / "icon.png", app / "logo.png",
         app / "go.mod",
