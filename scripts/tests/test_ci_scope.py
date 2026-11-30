@@ -5,7 +5,7 @@ from unittest.mock import patch
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ci_scope import ALL_JOBS, PRODUCT_JOBS, changed_paths, select_jobs
+from ci_scope import ALL_JOBS, PRODUCT_JOBS, changed_paths, select_jobs, version_only_paths
 
 
 class ScopeTests(unittest.TestCase):
@@ -72,7 +72,33 @@ class ScopeTests(unittest.TestCase):
     def test_multiple_products(self):
         self.assertEqual(select_jobs(["digitalhouses_plex_agent/VERSION",
                                       "digitalhouses_pbs_agent/VERSION"]),
-                         {"plex-agent", "pbs-agent", "sync-app", "stats-server"})
+                         {"plex-agent", "pbs-agent"})
+
+    def test_product_validator_scope(self):
+        self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py"]), {"pve-agent"})
+        self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py",
+                                      "digitalhouses_pve_agent/app/main.py"]),
+                         {"pve-agent", "sync-app", "stats-server"})
+        self.assertEqual(select_jobs(["scripts/validators/common.py"]), ALL_JOBS)
+
+    def test_network_ui_release_metadata(self):
+        paths = ["digitalhouses_network_app/config.yaml", "digitalhouses_network_app/Dockerfile",
+                 "digitalhouses_network_app/CHANGELOG.md",
+                 "digitalhouses_network_app/cmd/dh-network/ui/index.html"]
+        diffs = [
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -2 +2 @@\n-version: 0.1.37\n+version: 0.1.38\n",
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -4 +4 @@\n-ARG BUILD_VERSION=0.1.37\n+ARG BUILD_VERSION=0.1.38\n",
+        ]
+        with patch("ci_scope.subprocess.check_output", side_effect=diffs):
+            metadata = version_only_paths("base", "head", paths)
+        self.assertEqual(metadata, set(paths[:2]))
+        self.assertEqual(select_jobs(paths, metadata), {"network-app"})
+        with patch("ci_scope.subprocess.check_output", side_effect=[
+            diffs[0] + "-host_network: false\n+host_network: true\n", diffs[1],
+        ]):
+            metadata = version_only_paths("base", "head", paths)
+        self.assertEqual(metadata, {paths[1]})
+        self.assertEqual(select_jobs(paths, metadata), {"network-app", "sync-app", "stats-server"})
 
     def test_every_job_mapped(self):
         for directory, job in PRODUCT_JOBS.items():

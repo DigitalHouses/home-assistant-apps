@@ -24,7 +24,8 @@ class AutoMergeWorkflowTests(unittest.TestCase):
     def test_stale_base_dispatches_new_validation_without_branch_update(self):
         text = self._text()
         self.assertIn('current_main" != "$VALIDATED_BASE_SHA"', text)
-        self.assertIn('base_sha" != "$VALIDATED_BASE_SHA"', text)
+        self.assertNotIn('.base.sha', text)
+        self.assertIn('test "$release_base_sha" = "$VALIDATED_BASE_SHA"', text)
         self.assertIn('actions/workflows/validate.yml/dispatches', text)
         self.assertIn('-f "inputs[expected_head_sha]=$head_sha"', text)
         self.assertIn('-f "inputs[expected_base_sha]=$current_main"', text)
@@ -66,7 +67,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertEqual(text.count("format('refs/pull/{0}/merge'"), 1)
         self.assertEqual(
             text.count('ref: ${{ needs.validation-scope.outputs.merge_sha }}'),
-            text.count('uses: actions/checkout@v6') - 2,
+            text.count('uses: actions/checkout@v6') - 1,
         )
         self.assertIn(
             'repository-contract:\n    name: Repository contract\n    needs: validation-scope',
@@ -101,6 +102,59 @@ class AutoMergeWorkflowTests(unittest.TestCase):
         self.assertIn("needs.integrate.outputs.has_candidates == 'true'", jobs["publish"]["if"])
         self.assertIn('--github-output "$GITHUB_OUTPUT"', self._text())
         self.assertIn("--include-pending-existing", self._text())
+
+    def test_release_build_once_and_smoke_before_publication(self):
+        import yaml
+        jobs = yaml.safe_load(VALIDATE.read_text())["jobs"]
+        for name, product in (
+            ("aqara-switch-app", "digitalhouses_actions_app"),
+            ("zigbee-monitor-app", "digitalhouses_zigbee_monitor_app"),
+            ("network-app", "digitalhouses_network_app"),
+            ("internet-app", "digitalhouses_internet_app"),
+            ("presence-app", "digitalhouses_presence_app"),
+            ("recorder-app", "digitalhouses_recorder_app"),
+            ("backblaze-app", "digitalhouses_backblaze_app"),
+            ("sync-app", "digitalhouses_sync_app"),
+            ("system-globals-app", "digitalhouses_system_globals_app"),
+        ):
+            with self.subTest(product=product):
+                steps = [step for step in jobs[name]["steps"]
+                         if "docker build" in step.get("run", "")
+                         or "scripts/smoke_image.sh" in step.get("run", "")]
+                self.assertTrue(steps)
+                for step in steps:
+                    self.assertIn("!contains(fromJSON(needs.validation-scope.outputs.release_products)", step["if"])
+                    self.assertIn(product, step["if"])
+        release = self._text()
+        self.assertIn('docker pull --platform "$platform" "$image@$digest"', release)
+        self.assertLess(release.index('bash scripts/smoke_image.sh "$product" "$image@$digest"'),
+                        release.index('name: image-digest-'))
+        self.assertIn("needs.build-native.result == 'success'", release)
+
+    def test_aggregate_check_fails_closed(self):
+        import json
+        import os
+        import subprocess
+        import yaml
+        jobs = yaml.safe_load(VALIDATE.read_text())["jobs"]
+        final = jobs["ci-pass"]
+        self.assertEqual(set(final["needs"]), set(jobs) - {"ci-pass"})
+        run = final["steps"][0]["run"]
+        required = {"validation-scope", "repository-contract", "release-readiness", "network-app"}
+        results = {name: {"result": "success" if name in required else "skipped"}
+                   for name in final["needs"]}
+        def check(data, selected=("network-app",), pr=True):
+            env = dict(os.environ, RESULTS=json.dumps(data), SELECTED=json.dumps(selected),
+                       PR_CHECK="true" if pr else "false")
+            return subprocess.run(["bash", "-c", run], env=env, capture_output=True).returncode
+        self.assertEqual(check(results), 0)
+        for name in required:
+            for status in ("failure", "cancelled", "skipped"):
+                with self.subTest(name=name, status=status):
+                    self.assertNotEqual(check({**results, name: {"result": status}}), 0)
+        self.assertNotEqual(check(results, ("unknown-job",)), 0)
+        self.assertNotEqual(check({**results, "stats-server": {"result": "failure"}}), 0)
+        self.assertEqual(check({**results, "release-readiness": {"result": "skipped"}}, pr=False), 0)
 
     def test_write_permissions_are_job_scoped(self):
         import yaml

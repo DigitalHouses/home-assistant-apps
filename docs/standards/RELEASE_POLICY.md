@@ -309,7 +309,7 @@ New releases are published automatically by the repository integration workflow 
 
 ### 10.1 Dependency-aware validation
 
-The CI scope is determined from the exact tested Git revision and its base. Repository contract and release readiness checks remain mandatory for PRs. Existing product check names are preserved; unrelated product jobs may be skipped when the complete diff is confined to explicitly mapped product directories and known documentation paths. Changes limited to root README.md, docs/README.md, product-root README.md and product images/*.png skip product jobs; repository contract and release readiness still run. Runtime assets and standards are not documentation-only paths. Changes to shared files, the product registry, CI tooling, unknown paths, or an unverifiable/empty diff trigger the full suite. Product changes also validate DH Sync and Stats consumer contracts, except explicitly isolated Network App Ingress HTML and UI tests when no other runtime or contract path changes. All ambiguous changes retain consumer checks. Actions and System Globals are validated together. Renames include both old and new paths. No release provenance, exact revision, or artifact checks are relaxed.
+The CI scope is determined from the exact tested Git revision and its base. Repository contract and release readiness checks remain mandatory for PRs. Existing product check names are preserved; unrelated product jobs may be skipped when the complete diff is confined to explicitly mapped product directories and known documentation paths. Changes limited to root README.md, docs/README.md, product-root README.md and product images/*.png skip product jobs; repository contract and release readiness still run. Runtime assets and standards are not documentation-only paths. Changes to shared files, the product registry, CI tooling, unknown paths, or an unverifiable/empty diff trigger the full suite. Product changes also validate DH Sync and Stats consumer contracts, except explicitly isolated Network App Ingress HTML and UI tests, product-only validators, and release metadata (CHANGELOG.md, agent VERSION, or a sole version-line edit in config.yaml or Dockerfile). These paths still run the owning product checks; all ambiguous changes retain consumer checks. Actions and System Globals are validated together. Renames include both old and new paths. No release provenance, exact revision, or artifact checks are relaxed.
 
 ### 10.2 Release candidate validation
 
@@ -340,7 +340,7 @@ After merge, the workflow:
 
 For products that already have canonical release history, the integration workflow may also reconcile a newer current source version that predates adoption of automatic release. This is limited to products with an existing canonical `<release_identifier>-v*` tag so enabling automation cannot unexpectedly create a first release for an unadopted product.
 
-For Home Assistant Apps, the release mechanism must additionally build and publish the versioned GHCR artifact from the exact release source, resolve its digest, and verify the complete version/tag/commit/image relationship. The successful release record must retain the image name and digest.
+For Home Assistant Apps, the release mechanism must additionally build and publish the versioned GHCR artifact from the exact release source, resolve its digest, and verify the complete version/tag/commit/image relationship. A PR introducing a version runs product tests before merge and defers its duplicate preview Docker build to the native release matrix. Each native architecture image is smoke-tested by its verified digest before the stable manifest and GitHub Release are published. Non-release changes retain existing CI image checks. The successful release record must retain the image name and digest.
 
 The implementation may order publication steps transactionally to avoid partial releases, but it must not represent a release as complete until every artifact and provenance check required for that product type has passed.
 
@@ -363,7 +363,7 @@ revision exactly once, and the dispatched run checks that its first parent is
 the expected `main` SHA and its second parent is the expected PR head. It
 exports the resolved immutable merge commit SHA to every dependent validation
 job; each job checks out that exact SHA, not a moving PR merge ref.
-Release readiness checks the exact PR head SHA. Integration refuses a stale base, an
+Release readiness checks the pinned tested merge tree and its actual first parent. PR API base metadata is not treated as authoritative: the actual merge parents, current main ref and exact PR head establish provenance. A stale synthetic merge ref is refreshed with bounded retries; unverifiable refs fail closed. Integration refuses a stale base, an
 unexpected head, a draft PR, or an unresolved branch policy/check failure. No
 checks or branch protections are bypassed.
 
