@@ -38,7 +38,7 @@ Requires Home Assistant OS. The app supports amd64 and aarch64.
 3. Install **DigitalHouses Network App**, read Policy 3 and explicitly enable `telemetry_enabled` in Configuration before starting it.
 4. Select **Open Web UI**; optionally enable **Show in sidebar**.
 
-The app uses immutable GHCR delivery and shared telemetry and Sync libraries. Version 0.1.35 improves the Devices interface without changing discovery or storage. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
+The app uses immutable GHCR delivery and shared telemetry and Sync libraries. Version 0.1.36 improves the Devices layout without changing discovery or storage. The Offline label means not currently observed, not proof of power-off. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
 
 ## How to use
 

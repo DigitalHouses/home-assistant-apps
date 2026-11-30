@@ -135,3 +135,10 @@ test('visible resize handles and sticky header are present',()=>{
  assert.match(html,/\.device-grid \.devices-table th\{position:sticky/);
  assert.match(html,/\.grid-scroll\.device-grid\{[^}]*max-height:/);
 });
+
+test('tabular pages use the available Ingress width and settings/help retain their limit',()=>{
+ assert.match(html,/main\{[^}]*width:100%/);
+ assert.match(html,/main\[data-page="settings"\],main\[data-page="help"\]\{max-width:1250px\}/);
+ assert.match(html,/\.devices-table\{[^}]*min-width:100%/);
+ assert.match(script,/setAttribute\('data-page',page\)/);
+});
