@@ -91,11 +91,11 @@ assert.equal(isSmartLight({missing:true}),false);
         self.assertIn('n.max=t.max_temp',js)
         self.assertIn('n.step=t.target_temp_step',js)
 
-    def test_bound_targets_show_full_domain_and_friendly_name(self):
+    def test_bound_targets_show_compact_name_with_full_entity_identity(self):
         import shutil
         import subprocess
         js=(WEB/"app.js").read_text()
-        self.assertIn('label:targetLabel(id,t)',js)
+        self.assertIn('label:t?.name||id,entity:id,tooltip:[id,description]',js)
         self.assertIn('assignmentNode(ap,t,delayLabel(',js)
         self.assertIn('state=t?(liveStates[id]??t.state):undefined',js)
         if shutil.which("node"):

@@ -38,16 +38,35 @@ const server=http.createServer((req,res)=>{
       if(!r)throw Error("missing row "+label);
       (disclosure?r.querySelector(".dh-lib-ui-tree-toggle"):r).click();
     },label,disclosure);
-    assert.deepEqual((await labels()).filter(x=>actions.includes(x)),["single_left","double_left","tripple_left","quadruple_left","5_click_left","6_click_left","hold_left","single_right"]);
-    assert.equal((await labels()).filter(x=>x==="light.rgb - Lamp").length,2);
+    assert.deepEqual((await labels()).filter(x=>actions.includes(x)),["single_left","double_left"]);
+    assert.equal((await labels()).filter(x=>x==="Lamp").length,2);
+    assert.equal(await page.$eval(row,x=>Math.round(x.getBoundingClientRect().height)),22);
+    assert.equal(await page.$eval(".dh-lib-ui-explorer-title",x=>x.textContent),"Клавиши");
+    // Existing objects only: creating a binding opens a draft; no tree node/write until Save.
+    await page.evaluate(()=>pickerLocale.setLanguage("en"));
+    const context=async label=>page.evaluate(label=>{
+      const r=[...document.querySelectorAll(".dh-lib-ui-tree-row")].find(x=>x.querySelector(".dh-lib-ui-tree-label").textContent===label);
+      if(!r)throw Error("missing context row "+label);
+      const rect=r.getBoundingClientRect();r.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:rect.x+15,clientY:rect.y+10}));
+    },label);
+    const menuClick=async label=>page.evaluate(label=>{
+      const b=[...document.querySelectorAll('[role="menuitem"]')].find(x=>x.textContent.trim()===label);
+      if(!b)throw Error("missing menu item "+label);b.click();
+    },label);
+    await context("Room Panel");await menuClick("Add assignment");await menuClick("hold_left");
+    assert.equal(await page.evaluate(()=>editing.id),"switch.panel");
+    assert.equal(await page.evaluate(()=>[...document.querySelectorAll("details.action")].find(x=>x.querySelector("summary").textContent.startsWith("hold_left")).open),true);
+    assert.equal((await labels()).includes("hold_left"),false);
+    assert.deepEqual(posts,[]);
+    await page.evaluate(()=>{goBack();pickerLocale.setLanguage("ru")});
     await page.evaluate(()=>{window.oldRows=[...document.querySelectorAll(".dh-lib-ui-tree-row")];oldRows[0].focus()});
-    await clickLabel("Panel - Room Panel",true);
+    await clickLabel("Room Panel",true);
     assert.equal(await page.$eval(row,x=>x.getAttribute("aria-expanded")),"false");
     await page.evaluate(()=>load());
     assert.equal(await page.$eval(row,x=>x.getAttribute("aria-expanded")),"false");
     assert.equal(await page.evaluate(()=>oldRows[0]===document.querySelector(".dh-lib-ui-tree-row")),true);
     assert.equal(await page.evaluate(()=>document.activeElement===oldRows[0]),true);
-    await clickLabel("Panel - Room Panel",true);
+    await clickLabel("Room Panel",true);
     live={"light.rgb":"on"};logs=[{id:1,at:new Date().toISOString(),action:"double_left",device:"Panel",network:"z2m",targets:{}}];
     await page.evaluate(()=>pollLog());
     assert.equal(await page.$eval('[data-highlight="true"] .dh-lib-ui-tree-label',x=>x.textContent),"double_left");
@@ -72,12 +91,15 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{dirty=true;window.confirm=()=>false});
     await page.click("#sensors-nav");assert.equal(await page.evaluate(()=>section),"keys");
     await page.evaluate(()=>{window.confirm=()=>true});await page.click("#sensors-nav");await page.waitForSelector(row);
-    assert.deepEqual(await labels(),["binary_sensor.motion - Motion","light.rgb - Lamp"]);
+    assert.deepEqual(await labels(),["Motion","Lamp"]);
     await page.evaluate(()=>pickerLocale.setLanguage("en"));
     assert.match(await page.$eval("#summary",x=>x.textContent),/Sensors/);
     assert.match(await page.$eval(".dh-lib-ui-tree",x=>x.textContent),/Day: ON/);
-    await clickLabel("binary_sensor.motion - Motion");assert.equal(await page.evaluate(()=>editing.sensor),true);
-    await page.click("#schedules-nav");await page.waitForSelector(row);assert.deepEqual(await labels(),["Morning","light.rgb - Lamp"]);
+    await clickLabel("Motion");assert.equal(await page.evaluate(()=>editing.sensor),true);
+    await page.click("#schedules-nav");await page.waitForSelector(row);assert.deepEqual(await labels(),["Morning","Lamp"]);
+    await page.click('.dh-lib-ui-explorer-tools button[aria-label="New schedule"]');
+    assert.equal(await page.evaluate(()=>editing.isNew),true);
+    assert.deepEqual(await labels(),["Morning","Lamp"]);await page.evaluate(()=>goBack());
     await page.evaluate(()=>pickerTheme.setMode("light"));
     assert.equal(await page.$eval(".actions-tree",x=>getComputedStyle(x).backgroundColor),"rgb(255, 255, 255)");
     await page.evaluate(()=>pickerTheme.setMode("dark"));
@@ -100,7 +122,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.$eval('[aria-selected="true"] .dh-lib-ui-tree-label',x=>x.textContent),"single_left");
     assert.equal(Number(await page.$eval(".dh-lib-ui-split-separator",x=>x.getAttribute("aria-valuenow"))),width+10);
     assert.deepEqual(posts,[]);assert.deepEqual(errors,[]);
-    console.log("PASS: Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes");
+    console.log("PASS: Compact Explorer, context creation, no phantom actions, Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes");
   }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
 
