@@ -108,7 +108,7 @@ class LightsTests(TestCase):
                     "data":{"color_temp_kelvin":3500}})
             else:ha.execute.assert_not_called()
 
-    def test_adaptive_and_daynight_night_override(self):
+    def test_adaptive_is_independent_of_home_night_mode(self):
         helper=auto_tests.AutoProfileTests();app,ha,_=helper.app()
         app.light_settings={TV:row(True,True)}
         app.sensor_engine.ready=True
@@ -117,7 +117,7 @@ class LightsTests(TestCase):
         with patch.object(app.solar_clock,"factor",return_value=1):
             app._adapt_home_profile(app._home_profile,adaptive_only=True)
         ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
-            "data":{"color_temp_kelvin":2700}})
+            "data":{"color_temp_kelvin":4300}})
 
     def test_tick_only_once_per_interval(self):
         helper=auto_tests.AutoProfileTests();app,_,_=helper.app(enabled=False)
@@ -180,7 +180,7 @@ class LightsTests(TestCase):
             app._adapt_home_profile(snap,adaptive_only=True)
         ha.execute.assert_not_called()
 
-    def test_both_flags_day_uses_solar_cct_but_step_brightness(self):
+    def test_daynight_transition_changes_only_brightness_when_adaptive(self):
         helper=auto_tests.AutoProfileTests();app,ha,_=helper.app()
         app.light_settings={TV:row(True,True)}
         app._accept_home_profile(deepcopy(SNAP),retained=True)
@@ -189,7 +189,7 @@ class LightsTests(TestCase):
         with patch.object(app.solar_clock,"factor",return_value=.5):
             app._adapt_home_profile(job[6],job[5])
         ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
-            "data":{"brightness_pct":100,"color_temp_kelvin":3500}})
+            "data":{"brightness_pct":100}})
 
     def test_explicit_adjustment_preserves_fixed_presence_owner(self):
         import test_sensor_engine as sensor_tests
@@ -205,3 +205,75 @@ class LightsTests(TestCase):
         engine.tick()
         self.assertEqual(helper.run_job(app)[0]["state"],"sent")
         self.assertEqual(ha.execute.call_args.args[0]["service"],"light.turn_off")
+
+    def test_independent_policy_fields_fixed_and_global(self):
+        policy={"brightness":{"mode":"fixed","value":42},"cct":{"mode":"adaptive"}}
+        self.assertEqual(lights.validate({TV:policy}),{TV:policy})
+        lights.validate_target(TV,policy,CAP)
+        self.assertEqual(lights.parameters(policy,CAP,SNAP,.5),{"brightness_pct":42,"color_temp_kelvin":3500})
+        self.assertEqual(lights.parameters(policy,CAP,SNAP,.5,phase="adaptive"),{"color_temp_kelvin":3500})
+        self.assertEqual(lights.parameters(policy,CAP,SNAP,.5,phase="day_night"),{})
+        self.assertEqual(lights.parameters(policy,CAP,None,None),{"brightness_pct":42})
+        rgb={"rgb":{"mode":"fixed","value":[255,20,0]},"brightness":{"mode":"day_night"}}
+        self.assertEqual(lights.parameters(rgb,CAP,SNAP,.5),{"rgb_color":[255,20,0],"brightness_pct":30})
+        self.assertEqual(lights.parameters(rgb,CAP,SNAP,.5,phase="day_night"),{"brightness_pct":30})
+        for bad in ({"cct":{"mode":"adaptive"},"rgb":{"mode":"day_night"}},
+                    {"brightness":{"mode":"adaptive"}},
+                    {"brightness":{"mode":"fixed","value":True}},
+                    {"rgb":{"mode":"fixed","value":[256,0,0]}}):
+            with self.assertRaises(CatalogError):lights.validate({TV:bad})
+        with self.assertRaises(CatalogError):
+            lights.validate_target(TV,{"cct":{"mode":"fixed","value":2000}},CAP)
+
+    def test_schema_one_is_read_without_rewrite_and_mixed_save_is_lossless(self):
+        import json
+        with TemporaryDirectory() as td:
+            path=Path(td)/"lights.json"
+            old={TV:row(True,True),"light.other":row(True,False,"rgb")}
+            raw=json.dumps({"schema":1,"lights":old})
+            path.write_text(raw)
+            self.assertEqual(lights.read(path),old)
+            self.assertEqual(path.read_text(),raw)
+            converted=lights.policy(old[TV],CAP)
+            self.assertEqual(converted,{"brightness":{"mode":"day_night"},"cct":{"mode":"adaptive"}})
+            updated={**old,TV:converted}
+            lights.write(path,updated)
+            self.assertEqual(json.loads(path.read_text())["schema"],2)
+            self.assertEqual(lights.read(path),updated)
+
+    def test_explicit_action_values_override_policy_defaults_without_color_conflict(self):
+        defaults={"brightness_pct":30,"color_temp_kelvin":3500}
+        self.assertEqual(lights.with_defaults({"rgb_color":[1,2,3]},defaults),
+                         {"brightness_pct":30,"rgb_color":[1,2,3]})
+        self.assertEqual(lights.with_defaults({"brightness_step_pct":10},defaults),
+                         {"brightness_step_pct":10,"color_temp_kelvin":3500})
+        self.assertEqual(lights.with_defaults({"brightness_pct":80},defaults),
+                         {"brightness_pct":80,"color_temp_kelvin":3500})
+
+    def test_turn_on_uses_independent_policies_for_plain_and_current_profile(self):
+        import test_ha_native_output as native
+        from test_profiles import publish_profiles
+        for data in ({}, {"profile":"current","color_source":"cct"}, {"brightness_pct":80}):
+            app,ha,_=native.NativeLightIntegration().build([TV],tv="off")
+            app.target_catalog={TV:CAP}
+            app.light_settings={TV:{"brightness":{"mode":"day_night"},"cct":{"mode":"adaptive"}}}
+            app.config["rooms"][0]["switches"][0]["bindings"]["double"]=parse_rule({"assignments":[
+                {"entity_id":TV,"operation":"on","data":data}]})
+            publish_profiles(app)
+            with patch.object(app.solar_clock,"factor",return_value=.5):
+                results,_=native.NativeLightIntegration().run_button(app)
+            self.assertEqual(results[0]["state"],"sent")
+            ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
+                "data":{"brightness_pct":data.get("brightness_pct",30),"color_temp_kelvin":3500}})
+
+    def test_turn_on_with_fixed_policy_without_globals(self):
+        import test_ha_native_output as native
+        app,ha,_=native.NativeLightIntegration().build([TV],tv="off")
+        app.target_catalog={TV:CAP}
+        app.light_settings={TV:{"brightness":{"mode":"fixed","value":42},"rgb":{"mode":"fixed","value":[18,52,86]}}}
+        app.config["rooms"][0]["switches"][0]["bindings"]["double"]=parse_rule({"assignments":[
+            {"entity_id":TV,"operation":"on","data":{}}]})
+        results,_=native.NativeLightIntegration().run_button(app)
+        self.assertEqual(results[0]["state"],"sent")
+        ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
+            "data":{"brightness_pct":42,"rgb_color":[18,52,86]}})

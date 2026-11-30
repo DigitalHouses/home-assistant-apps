@@ -3,6 +3,7 @@ const assert=require("node:assert/strict"),http=require("node:http"),fs=require(
 const puppeteer=require(process.env.DH_PUPPETEER||"puppeteer");
 const web=path.resolve(__dirname,"../rootfs/app/actions/web");
 const targets=[{entity_id:"light.rgb",name:"Lamp",state:"off",rgb:true,area:"Room",area_id:"room"},{entity_id:"switch.relay",name:"Relay",state:"off",area:"Room",area_id:"room"}];
+targets.push({entity_id:"light.cct",name:"Temperature lamp",state:"on",brightness:true,cct:true,min_kelvin:2200,max_kelvin:6500,area:"Room",area_id:"room"});
 const actions=["hold_left","5_click_left","double_left","single_left","tripple_left","quadruple_left","6_click_left","single_right"];
 const assignment={entity_id:"light.rgb",operation:"toggle",data:{}};
 const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment,{entity_id:"switch.relay",operation:"toggle",data:{}}]},disabled_actions:[]}];
@@ -10,7 +11,7 @@ devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z
 const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
 sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
 const schedules=[{entity_id:"schedule.test",name:"Morning",enabled:true,trigger:{kind:"time",time:"08:00"},assignments:[assignment]}];
-let live={},logs=[],posts=[];
+let live={},logs=[],posts=[],lighting={"light.cct":{day_night:true,adaptive:true,color_source:"cct"}};
 const server=http.createServer((req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
   if(pathname.startsWith("/api/")){
@@ -19,10 +20,11 @@ const server=http.createServer((req,res)=>{
       posts.push(pathname);let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{
         const payload=JSON.parse(body);
         if(pathname==="/api/save"){const d=devices.find(d=>d.id===payload.id);if(d){d.enabled=payload.enabled;d.bindings=payload.bindings;d.disabled_actions=payload.disabled_actions}}
+        if(pathname==="/api/save-lights")lighting=payload.lights;
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.4",targets,devices,sensors,schedules,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.5",targets,devices,sensors,schedules,lights:lighting,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},solar_factor:.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -178,8 +180,35 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(devices[0].bindings.single_left[0],assignment);
     await page.click('.dh-lib-ui-explorer-tools button[aria-label="Collapse all"]');
     assert.equal((await labels()).includes("single_left"),false);
+    await page.click("#lights-nav");await page.waitForSelector(row);
+    assert.equal((await labels()).filter(x=>x==="Temperature lamp").length,2);
+    assert.equal((await labels()).includes("Lamp"),false);
+    assert.equal((await labels()).filter(x=>x==="Room").length,2);
+    await clickLabel("Adaptive");
+    assert.match(await page.$eval("#main",x=>x.textContent),/3500 K/);
+    assert.equal(await page.$("#main input"),null);
+    assert.equal(await page.$("#main .dh-lib-ui-tree"),null);
+    await page.click('.dh-lib-ui-explorer-tools button[aria-label="Add lights"]');
+    await menuClick("Color");await menuClick("Fixed");
+    const picker=".dh-lib-ui-entity-picker";
+    await page.waitForSelector(picker);
+    await page.click(picker+' [data-dh-lib-ui-entity="light.rgb"]');
+    await page.click(picker+" .dh-lib-ui-primary");
+    assert.equal((await labels()).includes("Lamp"),false);
+    assert.deepEqual(posts,["/api/save","/api/save"]);
+    await page.$eval('#main input[type="color"]',input=>{input.value="#123456";input.dispatchEvent(new Event("input"))});
+    assert.deepEqual(await page.evaluate(()=>lightsDraft["light.rgb"]),{rgb:{mode:"fixed",value:[18,52,86]}});
+    await page.evaluate(()=>save());
+    assert.deepEqual(posts,["/api/save","/api/save","/api/save-lights"]);
+    assert.deepEqual(lighting["light.rgb"],{rgb:{mode:"fixed",value:[18,52,86]}});
+    assert.equal((await labels()).includes("Lamp"),true);
+    await clickLabel("Lamp");assert.equal(await page.$eval('#main input[type="color"]',x=>x.value),"#123456");
+    await page.evaluate(()=>pickerLocale.setLanguage("ru"));
+    assert.match(await page.$eval(".dh-lib-ui-tree",x=>x.textContent),/Цветовая температура/);
+    await page.setViewport({width:375,height:740});
+    assert.equal(await page.$eval(".actions-tree",x=>x.scrollWidth<=x.clientWidth),true);
     assert.deepEqual(errors,[]);
-    console.log("PASS: Compact Explorer, context creation, no phantom actions, Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes before explicit Save");
+    console.log("PASS: Compact Explorer, context creation, no phantom actions, Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes before explicit Save, Lighting policy tree and fixed RGB picker");
   }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1});
 

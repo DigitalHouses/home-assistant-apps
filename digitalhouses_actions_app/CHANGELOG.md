@@ -2,6 +2,12 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.5
+
+- Lighting Explorer: independent Brightness, Color temperature and Color policies grouped by mode and HA area. Shared Entity Picker, explicit Save and fixed values.
+- Day/Night no longer changes solar color temperature; Adaptive uses solar position regardless of home mode. Apply configured defaults on Actions turn-on while preserving explicit action values.
+- Preserve existing lighting settings, accept schema 1 and schema 2. Existing sunrise/sunset schedule engine retained; clearer trigger names.
+
 ## 0.4.4
 
 - Restore button presses, command dispatch, observed confirmations and skipped/timeout results in common LOG. Preserve the separate execution ledger, no replay, no Toast notifications or extra polling.

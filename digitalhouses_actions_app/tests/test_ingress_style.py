@@ -5,25 +5,15 @@ from unittest import TestCase
 WEB = Path(__file__).resolve().parents[1] / "rootfs/app/actions/web"
 
 class IngressStyleTests(TestCase):
-    def test_lights_smart_filter(self):
-        import shutil, subprocess
+    def test_lighting_policy_explorer_and_save(self):
         html=(WEB/"index.html").read_text()
         js=(WEB/"app.js").read_text()
-        self.assertIn('id="lights-filter" hidden',html)
-        self.assertIn('id="smart-lights-only" type="checkbox" checked',html)
-        self.assertIn('targets=targets.filter(isSmartLight)',js)
-        self.assertIn('lightsFilter.hidden=id!=="lights"',js)
+        self.assertNotIn('id="lights-filter"',html)
+        self.assertIn('function lightingTree()',js)
+        self.assertIn('lightingPolicy(row,t)',js)
         self.assertIn('lights:lightsDraft',js)
-        if shutil.which("node"):
-            source=js[js.index("function isSmartLight("):js.index("smartLightsOnly.onchange=")]
-            subprocess.run(["node","-e",source+"""
-const assert=require('node:assert/strict');
-assert.equal(isSmartLight({brightness:true}),true);
-assert.equal(isSmartLight({cct:true}),true);
-assert.equal(isSmartLight({rgb:true}),true);
-assert.equal(isSmartLight({brightness:false,cct:false,rgb:false}),false);
-assert.equal(isSmartLight({missing:true}),false);
-"""],check=True)
+        self.assertIn('explorer:["keys","sensors","schedules","lights"].includes(id)',js)
+        self.assertIn('openAssignmentPicker({items:list,domains:["light"]',js)
 
     def test_shared_header_workbench_and_theme_tokens(self):
         html=(WEB/"index.html").read_text()
@@ -220,7 +210,7 @@ assert.equal(disabled.children[2].textContent,'Отключён');
         html=(WEB/"index.html").read_text()
         self.assertIn('"schedules-nav"',js)
         self.assertIn('function renderScheduleEdit()',js)
-        self.assertIn('["time","Время"],["sunrise","Рассвет"],["sunset","Закат"]',js)
+        self.assertIn('["time",pickerText("По времени","Time")],["sunrise",pickerText("По восходу","Sunrise")],["sunset",pickerText("По закату","Sunset")]',js)
         self.assertIn('n.min=-720;n.max=720;n.step=1',js)
         self.assertIn('for(const a of existing)assignedRow(action,a,main)',js)
         self.assertIn('api("save-schedule",{revision:draft.revision,config})',js)
