@@ -23,7 +23,7 @@ class HAPermissionsTest(unittest.TestCase):
         self.assertEqual(conf["hassio_role"], "default", "Do not escalate Supervisor privileges")
         self.assertIn("mqtt:need", conf["services"])
         self.assertEqual(conf["boot"], "manual")
-        self.assertEqual(conf["version"], "0.4.16")
+        self.assertEqual(conf["version"], "0.4.17")
 
     def test_registry_adapter_uses_shared_cache(self):
         from unittest.mock import Mock

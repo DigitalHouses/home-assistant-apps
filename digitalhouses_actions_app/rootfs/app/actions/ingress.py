@@ -12,7 +12,7 @@ from urllib.parse import urlsplit, parse_qs
 from .catalog import CatalogError
 from dh_lib_journal import StorageUnavailable
 from dh_lib_journal.http import get as journal_get
-from . import climate_rules, media_rules, profiles, sensor_rules, schedule_rules, lights
+from . import climate_rules, media_rules, profiles, sensor_rules, schedule_rules, lights, sensitivity
 from .binding_store import binding_document, validate_document, decode_json
 from .entity_options import parse_rows, render_rows, project
 from .ingress_catalog import normalize, supported_actions, required_keep
@@ -120,6 +120,7 @@ def snapshot(app):
         report = deepcopy(app._previous)
         maintenance = getattr(app,"globals",{}).get("maintenance_mode",False)
         sensor_catalog=deepcopy(getattr(app,"sensor_catalog",{}))
+        sensitivity_routes=app.sensitivity_routes() if hasattr(app,"sensitivity_routes") else {}
         engine=getattr(app,"sensor_engine",None)
         if engine:
             for eid,target in targets.items():
@@ -173,7 +174,8 @@ def snapshot(app):
     sensors=[]
     for eid in sorted(set(sensor_catalog)|set(sensor_rows)):
         entry=sensor_catalog.get(eid,{"entity_id":eid,"name":eid,"state":"unavailable","area":"—","lux_sources":[],"missing":True})
-        sensors.append({**entry,"config":sensor_rows.get(eid,{"entity_id":eid,"enabled":False,"assignments":[]})})
+        row=sensor_rows.get(eid,{"entity_id":eid,"enabled":False,"assignments":[]})
+        sensors.append({**entry,"config":row,"sensitivity":sensitivity.presentation(sensitivity_routes.get(eid),row.get("sensitivity",{}))})
     devices = []
     for room in details or config["rooms"]:
         for sw in room["switches"]:
@@ -356,12 +358,46 @@ def save_sensor(app,payload):
             raise CatalogError("Настройки изменились — обновите страницу")
         old=next((r for r in rows if r["entity_id"]==row["entity_id"]),None)
         with app._mutex:
+            # A normal automation Save must not edit or discard hardware targets.
+            row.pop("sensitivity",None)
+            if old and "sensitivity" in old:row["sensitivity"]=deepcopy(old["sensitivity"])
             validate_sensor_assignment(row,app.sensor_catalog,app.target_catalog,old)
             rows=[r for r in rows if r["entity_id"]!=row["entity_id"]]+[row]
             options["switches"]=render_rows(rows)
             projected=project(app.config,options)
             app.options.write(options)
             app.config=projected
+    finally:app._scan_lock.release()
+
+def apply_sensitivity(app,payload):
+    if not isinstance(payload,dict) or set(payload)!={"revision","entity_id","property","value"}:
+        raise CatalogError("Invalid sensitivity request")
+    eid,key,value=payload["entity_id"],payload["property"],payload["value"]
+    if not sensor_rules.is_source(eid) or not isinstance(key,str):
+        raise CatalogError("Invalid sensor or sensitivity property")
+    if not app._scan_lock.acquire(blocking=False):
+        raise CatalogError("Scan in progress")
+    try:
+        options=app.options.read()
+        rows=parse_rows(options)
+        if payload["revision"]!=revision(rows):raise CatalogError("Settings changed; refresh")
+        with app._mutex:
+            route=app.sensitivity_routes().get(eid)
+            feature=route["fields"].get(key) if route else None
+            if not feature or not sensitivity.valid(feature,value):
+                raise CatalogError("Sensitivity not verified or value invalid")
+            row=deepcopy(next((r for r in rows if r["entity_id"]==eid),{"entity_id":eid,"enabled":False,"assignments":[]}))
+            row.setdefault("sensitivity",{})[key]={"ieee":route["ieee"],"coordinator":route["coordinator"],"value":value}
+            rows=[r for r in rows if r["entity_id"]!=eid]+[sensor_rules.validate_row(row)]
+            options["switches"]=render_rows(rows)
+            projected=project(app.config,options)
+            app.options.write(options)
+            app.config=projected
+            if feature["actual"]==value:return {"saved":True,"sent":False,"result":"same"}
+            if not route["online"]:return {"saved":True,"sent":False,"result":"offline"}
+            # Manual single non-retained QoS 1 command only; no optimistic state.
+            sent=app._publish(route["base"]+"/"+route["name"]+"/set",{key:value},retain=False)
+            return {"saved":True,"sent":bool(sent),"result":"sent" if sent else "failed"}
     finally:app._scan_lock.release()
 
 def save_lights(app,payload):
@@ -634,6 +670,9 @@ def start_ingress(app, port=8099):
                     save_schedule(app,payload)
                 elif path == "/api/delete-schedule":
                     delete_schedule(app,payload)
+                elif path == "/api/apply-sensitivity":
+                    self.reply(200,apply_sensitivity(app,payload))
+                    return
                 elif path == "/api/save-sensor":
                     save_sensor(app,payload)
                 elif path == "/api/save":
