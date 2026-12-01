@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.17
+
+- Sensor commissioning: verified writable Zigbee2MQTT detection sensitivity, manual Apply and persistent target in existing bindings. Actual/target column and standard MDI motion sensor icon. No automatic restoration, polling or retries.
+
 ## 0.4.16
 
 - Sensor-first TreeTable: read-only System Globals schedule boundaries on sensor rows, checkmarks for per-mode assignments and active countdown only. Select a target to edit its assignment and inspect direct bindings across Actions. Preserve Editor Area and selection after successful Save in all working sections.

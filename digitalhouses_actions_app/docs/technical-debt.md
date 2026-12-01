@@ -15,7 +15,7 @@ Items in this document require a separate design decision before implementation.
 - Explicitly apply the desired value and persist the user's target in Actions configuration, separately from live device state. Display actual / target; do not claim an actual value before device feedback.
 - Use the standard Home Assistant motion icon (`mdi:motion-sensor`) for the sensor.
 - Do not automatically send the saved sensitivity on startup, reconnect, online transition, or deviation. No periodic polling, automatic retries, distance changes or hardware delay changes.
-- This is an agreed design scope, not a claim that the feature is implemented.
+- Initial manual apply/save is implemented in DH Actions 0.4.17; automatic restoration remains deferred.
 
 ### Deferred decision
 

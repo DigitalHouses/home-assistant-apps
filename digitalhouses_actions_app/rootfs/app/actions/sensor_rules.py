@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from .catalog import CatalogError
 from .light_rules import parse_rule
+from .sensitivity import validate_saved
 
 CLASSES={"motion","occupancy","presence"}
 MAX_LUX_AGE=900  # seconds; stale measurements must not cause automatic ON
@@ -24,10 +25,11 @@ def is_presence(state):
 
 def validate_row(row):
     if (not isinstance(row,Mapping) or not is_source(row.get("entity_id"))
-            or set(row)-{"entity_id","enabled","assignments","lux_entity_id","lux_threshold"}
+            or set(row)-{"entity_id","enabled","assignments","lux_entity_id","lux_threshold","sensitivity"}
             or type(row.get("enabled")) is not bool
             or not isinstance(row.get("assignments"),list) or len(row["assignments"])>16):
         raise CatalogError("Invalid sensor assignment")
+    if "sensitivity" in row:validate_saved(row["sensitivity"])
     lux,threshold=row.get("lux_entity_id"),row.get("lux_threshold")
     if lux is not None or threshold is not None:
         if not isinstance(lux,str) or not re.fullmatch(r"sensor\.[a-z0-9_]+",lux) or type(threshold) not in (int,float) or not 0<=threshold<=1000000 or not math.isfinite(threshold):
