@@ -1,5 +1,5 @@
 # DH-View: dh_recorder_app
-# DH-View-Version: 1.1.2
+# DH-View-Version: 1.1.3
 # DH-View-Date: 2026-12-01
 # Published English Lovelace view; DH Sync automatically maintains this YAML.
 # Requires Mushroom, button-card >= 5.0, mini-graph-card, and entity-progress-card.
@@ -120,7 +120,7 @@ sections:
                 if (s === 'success') return 'mdi:check-circle';
                 if (db === 'off') return 'mdi:database-off';
                 if (writing === 'off') return 'mdi:database-alert';
-                if (storageHigh) return 'mdi:harddisk-alert';
+                if (storageHigh) return 'mdi:harddisk';
                 if (upgrade) return 'mdi:package-up';
                 return 'mdi:robot-outline';
               ]]]
@@ -515,12 +515,7 @@ sections:
           {{ '%.1f' |
           format(states('sensor.dh_recorder_app_db_disk_used_percentage') |
           float(0)) }}
-        icon: >-
-          {% set used = states('sensor.dh_recorder_app_db_disk_used_percentage')
-          | float(0) %} {% set threshold =
-          states('number.dh_recorder_app_db_disk_usage_threshold') | float(80)
-          %} {{ 'mdi:harddisk-alert' if used >= threshold else
-          'mdi:harddisk-check' }}
+        icon: mdi:harddisk
         color: >-
           {% set used = states('sensor.dh_recorder_app_db_disk_used_percentage')
           | float(0) %} {% set threshold =

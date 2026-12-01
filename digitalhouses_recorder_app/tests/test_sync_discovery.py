@@ -84,7 +84,7 @@ class SyncDiscoveryContractTests(unittest.TestCase):
         )
         self.assertTrue(canonical.startswith(
             "# DH-View: dh_recorder_app\n"
-            "# DH-View-Version: 1.1.2\n"
+            "# DH-View-Version: 1.1.3\n"
             "# DH-View-Date: 2026-12-01\n"
         ))
         self.assertIn("\ntitle: DH Recorder\npath: recorder\nicon: mdi:database\n"
