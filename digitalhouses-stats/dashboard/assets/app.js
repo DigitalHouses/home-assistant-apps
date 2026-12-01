@@ -443,16 +443,7 @@ function renderProductDetailHistory(points){
 }
 function setProductFilter(filter) {
   productFilter=filter;
-  $("product-rows").addEventListener("click",event=>{
-  const button=event.target.closest?.(".product-detail-link");
-  if(!button)return;
-  const row=productRows.find(r=>r.product===button.dataset.product);
-  if(row)return openProductDetail(row.product,row.name||row.product);
-});
-$("product-detail-back").addEventListener("click",closeProductDetail);
-$("product-detail-expand").addEventListener("click",()=>setAllDetailExpanded(true));
-$("product-detail-collapse").addEventListener("click",()=>setAllDetailExpanded(false));
-for (const key of ["all","apps","agents"]) $("product-"+key).setAttribute("aria-pressed",String(key===filter));
+  for (const key of ["all","apps","agents"]) $("product-"+key).setAttribute("aria-pressed",String(key===filter));
   renderProductTable(productRows);
 }
 function renderTech(summary,history) {
@@ -952,6 +943,15 @@ async function load(){
 }
 
 for (const name of ["products","countries","versions","updates","tech"]) $("tab-"+name).addEventListener("click",()=>setView(name));
+$("product-rows").addEventListener("click",event=>{
+  const button=event.target.closest?.(".product-detail-link");
+  if(!button)return;
+  const row=productRows.find(r=>r.product===button.dataset.product);
+  if(row)return openProductDetail(row.product,row.name||row.product);
+});
+$("product-detail-back").addEventListener("click",closeProductDetail);
+$("product-detail-expand").addEventListener("click",()=>setAllDetailExpanded(true));
+$("product-detail-collapse").addEventListener("click",()=>setAllDetailExpanded(false));
 for (const key of ["all","apps","agents"]) $("product-"+key).addEventListener("click",()=>setProductFilter(key));
 for (const [mode,id] of Object.entries(geoModeIds)) $(id).addEventListener("click",()=>setGeoMode(mode));
 $("geo-expand-all").addEventListener("click",()=>setAllCountriesExpanded(true));
