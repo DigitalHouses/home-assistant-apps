@@ -55,10 +55,11 @@ def global_policy(options: Mapping) -> dict:
     auto=options.get("auto_day_night",False)
     if type(auto) is not bool:
         raise CatalogError("auto_day_night must be boolean")
-    from .lights import interval_minutes, DEFAULT_INTERVAL_MINUTES
+    from .lights import interval_minutes, DEFAULT_INTERVAL_MINUTES, cct_step, DEFAULT_CCT_STEP_K
     interval=interval_minutes(options.get("adaptive_interval_minutes",DEFAULT_INTERVAL_MINUTES))
     return {"maintenance_mode": mode, "restore_delay": float(delay), "auto_day_night":auto,
-            "adaptive_interval_minutes":interval}
+            "adaptive_interval_minutes":interval,
+            "adaptive_cct_step_k":cct_step(options.get("adaptive_cct_step_k",DEFAULT_CCT_STEP_K))}
 
 
 def capabilities(device: Mapping) -> dict:

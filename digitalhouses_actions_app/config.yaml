@@ -1,5 +1,5 @@
 name: DigitalHouses Actions App
-version: 0.4.9
+version: 0.4.10
 slug: digitalhouses_actions_app
 description: Device actions, Mode Keeper, direct Zigbee2MQTT and verified HA-native light control.
 url: https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_actions_app
@@ -29,6 +29,7 @@ options:
   maintenance_mode: false
   auto_day_night: false
   adaptive_interval_minutes: 30
+  adaptive_cct_step_k: 50
   auto_scan_interval: 60
   restore_delay: 0.6
 schema:
@@ -37,5 +38,6 @@ schema:
   maintenance_mode: bool
   auto_day_night: bool
   adaptive_interval_minutes: int(1,1440)
+  adaptive_cct_step_k: int(10,500)
   auto_scan_interval: int(0,1440)
   restore_delay: float(0.1,30)

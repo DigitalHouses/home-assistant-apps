@@ -11,7 +11,7 @@ devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z
 const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
 sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
 const schedules=[{entity_id:"schedule.test",name:"Morning",enabled:true,trigger:{kind:"time",time:"08:00"},assignments:[assignment]}];
-let lightingFallback=false;
+let lightingFallback=false,cctStep=50;
 let lightReadings={"light.cct":{actual:{brightness:50,cct:3600},desired:{brightness:30,cct:3500}}};
 let live={},logs=[],posts=[],lighting={"light.cct":{day_night:true,adaptive:true,color_source:"cct"}};
 const server=http.createServer((req,res)=>{
@@ -23,10 +23,11 @@ const server=http.createServer((req,res)=>{
         const payload=JSON.parse(body);
         if(pathname==="/api/save"){const d=devices.find(d=>d.id===payload.id);if(d){d.enabled=payload.enabled;d.bindings=payload.bindings;d.disabled_actions=payload.disabled_actions}}
         if(pathname==="/api/save-lights")lighting=payload.lights;
+        if(pathname==="/api/parameters"){cctStep=payload.adaptive_cct_step_k;return res.end(JSON.stringify({adaptive_cct_step_k:cctStep}))}
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.9",targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.10",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -240,9 +241,17 @@ const server=http.createServer((req,res)=>{
     assert.equal((await labels()).includes("Lamp"),true);
     await clickLabel("Lamp");assert.equal(await page.$eval('#main input[type="color"]',x=>x.value),"#123456");
     await page.evaluate(()=>pickerLocale.setLanguage("ru"));
-    assert.match(await page.$eval(".dh-lib-ui-tree",x=>x.textContent),/Цветовая температура/);
+    assert.match(await page.$eval(".dh-lib-ui-tree",x=>x.textContent),/Температура/);
     await page.setViewport({width:375,height:740});
     assert.equal(await page.$eval(".actions-tree",x=>x.scrollWidth<=x.clientWidth),true);
+    await page.click("#parameters-nav");
+    const step='input[aria-label="Минимальный шаг температуры, K"]';
+    await page.waitForSelector(step);
+    assert.equal(await page.$eval(step,x=>x.value),"50");
+    await page.$eval(step,x=>{x.value="100";x.dispatchEvent(new Event("input"))});
+    await page.$eval(step,x=>x.parentElement.querySelector("button").click());
+    await page.waitForFunction(()=>model.adaptive_cct_step_k===100&&!parametersBusy);
+    assert.equal(cctStep,100);
     assert.deepEqual(errors,[]);
     console.log("PASS: Compact Explorer, context creation, no phantom actions, Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes before explicit Save, Lighting policy tree and fixed RGB picker");
   }finally{await browser.close();server.close()}

@@ -144,3 +144,17 @@ class LiveParametersTests(unittest.TestCase):
         self.assertIn('"parameters-nav"',js)
         self.assertIn('api("parameters",{auto_day_night:requested})',js)
         self.assertIn('check.checked=model.auto_day_night===true',js)
+
+    def test_live_adaptive_step_persists_without_restart(self):
+        original=deepcopy(self.settings)
+        bindings=self.store.path.read_bytes()
+        self.assertEqual(self.app.set_adaptive_cct_step(100),{"adaptive_cct_step_k":100})
+        self.assertEqual(self.settings,{**original,"adaptive_cct_step_k":100})
+        self.assertEqual(self.app.globals["adaptive_cct_step_k"],100)
+        self.assertEqual(self.build().globals["adaptive_cct_step_k"],100)
+        self.assertEqual(self.store.path.read_bytes(),bindings)
+        for value in (9,501,True,50.5,"50"):
+            with self.assertRaises(CatalogError):self.app.set_adaptive_cct_step(value)
+        self.supervisor.write.side_effect=OSError("offline")
+        with self.assertRaises(OSError):self.app.set_adaptive_cct_step(200)
+        self.assertEqual(self.app.globals["adaptive_cct_step_k"],100)

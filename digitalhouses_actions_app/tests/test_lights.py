@@ -344,3 +344,38 @@ class LightsTests(TestCase):
         clock.observe(sun)
         source,factor,elevation,fallback=lighting_source(app,engine,now=107)
         self.assertEqual((factor,elevation,fallback),(0.,-21.8,False))
+
+    def test_cct_step_validation_and_exact_boundary(self):
+        for value in (10,50,500):
+            self.assertEqual(lights.cct_step(value),value)
+        for value in (9,501,True,10.5,"50"):
+            with self.assertRaises(CatalogError):lights.cct_step(value)
+        state={"state":"on","attributes":{"color_mode":"color_temp","color_temp_kelvin":3451}}
+        self.assertTrue(lights.cct_within_step(state,3500,50))
+        state["attributes"]["color_temp_kelvin"]=3450
+        self.assertFalse(lights.cct_within_step(state,3500,50))
+        state["attributes"]["color_mode"]="rgb"
+        self.assertFalse(lights.cct_within_step(state,3500,500))
+        report={"state":"ON","color_mode":"color_temp","color_temp":419}
+        self.assertTrue(lights.cct_within_step(report,2402,50,zigbee=True))
+        self.assertFalse(lights.cct_within_step(report,2402,10,zigbee=True))
+        report["state"]="OFF"
+        self.assertFalse(lights.cct_within_step(report,2402,500,zigbee=True))
+
+    def test_adaptive_step_does_not_log_or_send_small_changes(self):
+        helper=auto_tests.AutoProfileTests();app,ha,_=helper.app()
+        app.light_settings={TV:row(False,True)}
+        app.sensor_engine.ready=True
+        state=ha.read_domain_state.return_value
+        state["attributes"].update(color_mode="color_temp",color_temp_kelvin=3480)
+        app.sensor_engine.states[TV]=deepcopy(state)
+        app._home_profile=deepcopy(SNAP)
+        app.globals["adaptive_cct_step_k"]=50
+        before=len(app.event_log.snapshot()["rows"])
+        with patch.object(app.solar_clock,"factor",return_value=.5):
+            app._adapt_home_profile(app._home_profile,adaptive_only=True)
+            ha.execute.assert_not_called()
+            self.assertEqual(len(app.event_log.snapshot()["rows"]),before)
+            app.globals["adaptive_cct_step_k"]=10
+            app._adapt_home_profile(app._home_profile,adaptive_only=True)
+        ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},"data":{"color_temp_kelvin":3500}})
