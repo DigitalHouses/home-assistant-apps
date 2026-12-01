@@ -73,6 +73,7 @@ Telemetry requirements and consent behavior depend on the product and its curren
 ## Engineering documentation
 
 - [Documentation index](docs/README.md)
+- [Engineering Architecture](docs/standards/ENGINEERING_ARCHITECTURE.md) — approved target: DEV quality gate and GitHub Release Factory
 - [Application Standard](docs/standards/DIGITALHOUSES_APP_STANDARD.md)
 - [DH Journal Standard](docs/standards/DH_JOURNAL_STANDARD.md)
 - [Product Naming Standard](docs/standards/PRODUCT_NAMING_STANDARD.md)

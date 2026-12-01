@@ -1,5 +1,7 @@
 # DigitalHouses Release Policy
 
+**Transition notice:** The approved [Engineering Architecture](ENGINEERING_ARCHITECTURE.md) defines the future DEV-centric CI / GitHub-native CD model. This document remains the active policy until its replacement mechanisms are implemented, verified and explicitly adopted.
+
 Status: active for releases created after adoption of this policy.
 
 This policy applies to products in the `DigitalHouses/home-assistant-apps` repository.
