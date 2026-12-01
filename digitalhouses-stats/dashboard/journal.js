@@ -1,17 +1,35 @@
 "use strict";
 const $=id=>document.getElementById(id), rows=$("rows");
 const labels={
- ru:{back:"← Приложение",export:"Выгрузить .log",clear:"Очистить",search:"Поиск по журналу",follow:"Автопрокрутка",all:"Все уровни",confirm:"Очистить весь журнал?",unavailable:"SQLite недоступна. Журналирование остановлено до перезапуска приложения.",rejected:"Отклонено записей",clearUnavailable:"Очистка невозможна без SQLite. История сохранена.",lost:"Нет связи с приложением",copy:"Копировать",details:"Подробности",empty:"Нет записей",copied:"Скопировано",failed:"Не удалось выполнить операцию"},
- en:{back:"← App",export:"Download .log",clear:"Clear",search:"Search journal",follow:"Auto-scroll",all:"All levels",confirm:"Clear the entire journal?",unavailable:"SQLite unavailable. Logging suspended until App restart.",rejected:"Rejected entries",clearUnavailable:"Cannot clear without SQLite. History retained.",lost:"App connection lost",copy:"Copy",details:"Details",empty:"No entries",copied:"Copied",failed:"Operation failed"}
+ ru:{back:"← Приложение",close:"Закрыть журнал",export:"Выгрузить .log",clear:"Очистить",search:"Поиск по журналу",follow:"Автопрокрутка",all:"Все уровни",confirm:"Очистить весь журнал?",unavailable:"SQLite недоступна. Журналирование остановлено до перезапуска приложения.",rejected:"Отклонено записей",clearUnavailable:"Очистка невозможна без SQLite. История сохранена.",lost:"Нет связи с приложением",copy:"Копировать",details:"Подробности",empty:"Нет записей",copied:"Скопировано",failed:"Не удалось выполнить операцию"},
+ en:{back:"← App",close:"Close journal",export:"Download .log",clear:"Clear",search:"Search journal",follow:"Auto-scroll",all:"All levels",confirm:"Clear the entire journal?",unavailable:"SQLite unavailable. Logging suspended until App restart.",rejected:"Rejected entries",clearUnavailable:"Cannot clear without SQLite. History retained.",lost:"App connection lost",copy:"Copy",details:"Details",empty:"No entries",copied:"Copied",failed:"Operation failed"}
 };
 const levels=["debug","info","success","pending","warning","error","lifecycle"];
 let lang="ru",generation=null,cursor=0,epoch=0,busy=false,entries=new Map(),status="",storage="sqlite",product="";
 try{lang=localStorage.getItem("dh-journal-language")==="en"?"en":"ru"}catch{}
+const pageParams=new URLSearchParams(location.search);
+const requestedLanguage=pageParams.get("lang");
+const managed=pageParams.get("ui")==="1";
+const requestedTheme=pageParams.get("theme");
+const theme=["auto","light","dark"].includes(requestedTheme)?requestedTheme:"dark";
+document.documentElement.setAttribute("data-dh-lib-ui-theme",theme);
+$("language").hidden=managed;
+$("language").disabled=managed;
+const sharedLanguage=requestedLanguage==="ru"||requestedLanguage==="en";
+let languageChanged=false,productId="";
+if(requestedLanguage!==null)lang=requestedLanguage==="ru"?"ru":"en";
+function persistLanguage(){
+ try{
+  localStorage.setItem("dh-journal-language",lang);
+  if(sharedLanguage&&productId)localStorage.setItem("dh-lib-ui-language:"+productId,lang);
+ }catch{}
+}
 $("language").value=lang;
 function tr(){return labels[lang]}
 function localize(){
  document.documentElement.lang=lang;
  for(const k of ["back","export","clear"])$(k).textContent=tr()[k];
+ const close=$("dh-lib-journal-close");if(close){close.title=tr().close;close.setAttribute("aria-label",tr().close)}
  $("search").placeholder=tr().search;$("level").setAttribute("aria-label",tr().all);$("language").setAttribute("aria-label",lang==="ru"?"Язык":"Language");$("follow-label").textContent=tr().follow;
  const old=$("level").value||"";$("level").replaceChildren();
  for(const k of ["",...levels]){const o=document.createElement("option");o.value=k;o.textContent=k?(lang==="ru"?({debug:"Отладка",info:"Информация",success:"Успех",pending:"Ожидание",warning:"Предупреждение",error:"Ошибка",lifecycle:"Запуск / остановка"})[k]:k.toUpperCase()):tr().all;$("level").append(o)}
@@ -43,13 +61,14 @@ async function poll(){
  if(generation!==d.generation){reset();generation=d.generation;changed=true}
  for(const [id,e] of entries)if(id<d.oldest||!d.count){e.node.remove();entries.delete(id);changed=true}
  if(d.rows.length){const fragment=document.createDocumentFragment();for(const row of d.rows)if(!entries.has(row.id)){add(row,fragment);changed=true}rows.append(fragment)}
- cursor=d.newest;storage=d.storage;product=d.product_name||d.product;
+ cursor=d.newest;storage=d.storage;product=d.product_name||d.product;productId=d.product;
+ if(languageChanged){persistLanguage();languageChanged=false}
  $("product").textContent=product+(d.app_version?" v"+d.app_version:"");document.title=product+" · LOG";$("count").textContent=(d.count??"—")+" / "+d.limit;
  status=[d.timezone?(d.timezone_fallback?(lang==="ru"?"UTC (временно: часовой пояс HA неизвестен)":"UTC (temporary: HA timezone unavailable)"):d.timezone):"",storage==="unavailable"?tr().unavailable:"",d.rejected?tr().rejected+": "+d.rejected:""].filter(Boolean).join(" · ");$("status").textContent=status;$("clear").disabled=!d.can_clear;$("export").disabled=storage!=="sqlite";
  if(changed)filter();if(storage!=="sqlite")$("footer").textContent=tr().unavailable;if(follow&&changed){rows.scrollTop=rows.scrollHeight;$("follow").checked=true}
  }catch{$("status").textContent=tr().lost}finally{busy=false;if(current!==epoch)poll()}
 }
-$("language").onchange=()=>{lang=$("language").value;try{localStorage.setItem("dh-journal-language",lang)}catch{}epoch++;localize();reset();poll()};
+if(!managed)$("language").onchange=()=>{lang=$("language").value;languageChanged=true;persistLanguage();epoch++;localize();reset();poll()};
 $("search").oninput=filter;$("level").onchange=filter;
 $("follow").onchange=()=>{if($("follow").checked)rows.scrollTop=rows.scrollHeight};
 rows.addEventListener("scroll",()=>{if(rows.scrollHeight-rows.scrollTop-rows.clientHeight>40)$("follow").checked=false});

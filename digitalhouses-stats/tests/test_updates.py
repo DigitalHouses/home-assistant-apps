@@ -25,6 +25,64 @@ def test_semver_and_release_metadata():
     assert parse_release({**base,"published_at":"bad"}) is None
 
 
+
+def test_catalog_returns_cached_snapshot_without_waiting(monkeypatch):
+    import io
+    import json
+    import threading
+    from digitalhouses_stats import release_catalog as catalog
+
+    entered, release, done = threading.Event(), threading.Event(), threading.Event()
+    old = {PRODUCT: {"version":"0.1.0","published_at":"2026-11-01T00:00:00+00:00"}}
+    for name,value in {"_releases":old, "_checked_at":"2026-11-01T00:00:00+00:00",
+                       "_next":0.0, "_status":"fresh", "_refreshing":False}.items():
+        monkeypatch.setattr(catalog,name,value)
+    calls=[]
+    def fetch(req, timeout):
+        calls.append(req.full_url)
+        entered.set()
+        assert release.wait(5)
+        return io.BytesIO(json.dumps([{"tag_name":PRODUCT+"-v0.2.0",
+                                      "published_at":"2026-11-02T00:00:00Z"}]).encode())
+    monkeypatch.setattr(catalog,"urlopen",fetch)
+    original=catalog._refresh
+    def wrapped(*args):
+        try:
+            original(*args)
+        finally:
+            done.set()
+    monkeypatch.setattr(catalog,"_refresh",wrapped)
+    try:
+        rows,meta=catalog.get_releases()
+        assert entered.wait(2)
+        assert rows==old and meta["status"]=="refreshing"
+        for _ in range(4):
+            rows,meta=catalog.get_releases()
+            assert rows==old and meta["status"]=="refreshing"
+        assert len(calls)==1
+    finally:
+        release.set()
+        assert done.wait(5)
+    rows,meta=catalog.get_releases()
+    assert rows[PRODUCT]["version"]=="0.2.0"
+    assert meta["status"]=="fresh"
+    assert len(calls)==1
+
+
+def test_catalog_network_failure_retains_snapshot(monkeypatch):
+    from digitalhouses_stats import release_catalog as catalog
+    old={PRODUCT: {"version":"0.1.0","published_at":"2026-11-01T00:00:00+00:00"}}
+    for name,value in {"_releases":old, "_checked_at":"2026-11-01T00:00:00+00:00",
+                       "_next":0.0, "_status":"fresh", "_refreshing":True}.items():
+        monkeypatch.setattr(catalog,name,value)
+    def fail(*args,**kwargs):
+        raise OSError("offline")
+    monkeypatch.setattr(catalog,"urlopen",fail)
+    catalog._refresh(old.copy(),catalog._checked_at)
+    rows,meta=catalog.get_releases()
+    assert rows==old and meta["status"]=="cached"
+    assert not catalog._refreshing
+
 def test_scoped_upgrades_fixed_cohort_and_baseline(monkeypatch):
     now=datetime(2026,11,30,12,tzinfo=timezone.utc)
     published=now-timedelta(days=3)

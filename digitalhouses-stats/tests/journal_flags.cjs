@@ -24,6 +24,7 @@ test("Stats journal inserts local SVG before the structured country name",()=>{
   assert.equal(run("App started",{}),undefined);
   assert.equal(run("Germany (DE)",{country:"../../etc",country_name:"Germany"}),undefined);
   assert.equal(run("Germany (DE)",{country:"DE",country_name:"France"}),undefined);
-  assert.match(fs.readFileSync(path.join(dashboard,"log.html"),"utf8"),/journal-flags\.js\?v=1.*journal\.js\?v=stats-flags-1/);
+  assert.match(fs.readFileSync(path.join(dashboard,"log.html"),"utf8"),/journal-flags\.js\?v=1.*journal\.js\?v=2\.1\.0-stats-flags/);
+  assert.match(fs.readFileSync(path.join(dashboard,"log.html"),"utf8"),/id="dh-lib-journal-close"[^>]*href="\.\/"/);
   assert.match(fs.readFileSync(path.join(dashboard,"journal.js"),"utf8"),/renderStatsCountryFlag\(m,row\)/);
 });

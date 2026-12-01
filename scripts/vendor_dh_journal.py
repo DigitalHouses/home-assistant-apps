@@ -11,10 +11,10 @@ GLOBALS_LOCK = ROOT / "digitalhouses_system_globals_app/dh-lib-journal.lock.json
 SYNC_PACKAGE = ROOT / "digitalhouses_sync_app/rootfs/app/dh_lib_journal"
 SYNC_LOCK = ROOT / "digitalhouses_sync_app/dh-lib-journal.lock.json"
 STATS_WEB = ROOT / "digitalhouses-stats/dashboard"
-STATS_PACKAGE = ROOT / "digitalhouses-stats/digitalhouses_stats/dh_journal"
-STATS_LOCK = ROOT / "digitalhouses-stats/dh-journal.lock.json"
-WEB_FILES = {"index.html": "log.html", "journal.css": "journal.css", "journal.js": "journal.js",
-             "toast.js": "toast.js", "toast.css": "toast.css"}
+STATS_PACKAGE = ROOT / "digitalhouses-stats/digitalhouses_stats/dh_lib_journal"
+STATS_LOCK = ROOT / "digitalhouses-stats/dh-lib-journal.lock.json"
+WEB_FILES = {"index.html": "log.html", "dh-lib-journal.css": "journal.css", "dh-lib-journal.js": "journal.js",
+             "dh-lib-journal-toast.js": "toast.js", "dh-lib-journal-toast.css": "toast.css"}
 
 def files(path):
     return {p.relative_to(path): p.read_bytes() for p in path.rglob("*")
@@ -23,11 +23,12 @@ def files(path):
 def stats_web_content(source, content):
     """Stats-only presentation adapter; the pinned Journal package is untouched."""
     if source == "index.html":
-        marker = b'<script src="./journal.js"></script>'
+        marker = b'<script src="./dh-lib-journal.js"></script>'
         assert content.count(marker) == 1, "Journal HTML adapter needs review"
+        content = content.replace(b'./dh-lib-journal.css', b'./journal.css?v=2.1.0')
         content = content.replace(b"</head>", b'<link rel="stylesheet" href="./assets/journal-flags.css?v=1"></head>')
-        content = content.replace(marker, b'<script src="./assets/journal-flags.js?v=1"></script><script src="./journal.js?v=stats-flags-1"></script>')
-    elif source == "journal.js":
+        content = content.replace(marker, b'<script src="./assets/journal-flags.js?v=1"></script><script src="./journal.js?v=2.1.0-stats-flags"></script>')
+    elif source == "dh-lib-journal.js":
         marker = b'm.textContent=(row.icon||"")+" "+row.message;'
         assert content.count(marker) == 1, "Journal row adapter needs review"
         content = content.replace(marker, marker + b' const rawMessage=m.textContent; renderStatsCountryFlag(m,row);')
@@ -42,7 +43,7 @@ def main():
     parser.add_argument("--sync-source", type=Path, help="Local checkout of the pinned external Sync library release")
     parser.add_argument("--globals-source", type=Path, help="Local checkout of pinned DH Lib Journal release")
     args = parser.parse_args()
-    for package, lock_path, source_checkout, source_path in ((STATS_PACKAGE, STATS_LOCK, args.stats_source, "dh_journal/dh_journal"),
+    for package, lock_path, source_checkout, source_path in ((STATS_PACKAGE, STATS_LOCK, args.stats_source, "dh_lib_journal/dh_lib_journal"),
                                                 (SYNC_PACKAGE, SYNC_LOCK, args.sync_source, "dh_lib_journal/dh_lib_journal"),
                                                 (GLOBALS_PACKAGE, GLOBALS_LOCK, args.globals_source, "dh_lib_journal/dh_lib_journal")):
         lock = json.loads(lock_path.read_text())

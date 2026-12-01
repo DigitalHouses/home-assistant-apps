@@ -415,3 +415,11 @@ th.distribution-country, td.distribution-country { text-align:left; }
 .release-point:hover,.release-point:focus { stroke:#e9f0f7; stroke-width:2; r:6; }
 .release-foot { display:flex; justify-content:space-between; gap:10px; border-top:1px solid #304154; padding-top:9px; color:#aebed1; font-size:11px; }
 @media(max-width:580px) { .release-dialog { padding:12px; } .release-summary .card { padding:6px; } .release-summary .card strong { font-size:17px; } .release-markers { flex-wrap:wrap; } .release-foot { flex-wrap:wrap; } }
+
+/* Do not show a previously selected scope while a first snapshot is loading. */
+.dashboard-view[data-load-state="loading"] > *, .dashboard-view[data-load-state="error"] > * {visibility:hidden;}
+.dashboard-view[data-load-state="loading"]::before, .dashboard-view[data-load-state="error"]::before {
+  content:"Loading…"; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  color:var(--muted); pointer-events:none;
+}
+.dashboard-view[data-load-state="error"]::before {content:"Data unavailable";}

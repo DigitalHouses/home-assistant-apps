@@ -198,3 +198,23 @@ The scope is inherited. The modal stays open during data refresh and refreshes
 its current endpoint even without new heartbeats, at most every 30 seconds
 through the existing summary poll. Close with Escape, X, or backdrop click.
 No identifiers are returned by the read-only release-detail endpoint.
+
+
+### Cache-first dashboard (0.4.33)
+
+Only the selected tab and scope are fetched and rendered. Previously visited
+tab/scope combinations appear immediately from their in-memory snapshot, with
+the previous update time shown until fresh data arrives. Cold selections show
+a loading state, never another scope's data. Navigation does not wait for an
+unrelated tab's pending request; late responses cannot repaint the current tab.
+The existing toast and summary refresh mechanisms remain in place. Opening
+release detail fetches only that product's release-detail endpoint.
+
+GitHub release refresh is single-flight, demand-driven, and nonblocking.
+The existing seed or last snapshot is served while the catalog is refreshing;
+the existing visible-page summary probe revalidates Versions/Updates while
+refreshing, and at most once per minute for catalog-only changes. The network
+budget and hourly/failed-request TTLs are unchanged. No new service, timer,
+or database schema. DH Lib Journal 2.1.0 provides the top-right close link;
+its original SQLite path, event history, flags adapter and toast settings
+are retained.

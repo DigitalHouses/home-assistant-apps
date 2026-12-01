@@ -47,7 +47,7 @@ const versionStatuses=[
   {key:"ahead",name:"Newer",color:"#699bd4"},
   {key:"unknown",name:"Unknown",color:"#8998ab"}
 ];
-let versionRows=[],versionCatalog=null,versionScope=null,versionExpandDefault=false;
+let versionRows=[],versionCatalog=null,versionExpandDefault=false;
 const versionOverrides=new Set();
 function versionExpanded(key) {
   return versionExpandDefault !== versionOverrides.has(key);
@@ -156,7 +156,7 @@ function openReleaseDetail(product,name) {
   clearReleaseDetail("Loading release history…");
   const dialog=$("release-dialog");
   if(!dialog.open) dialog.showModal();
-  return load();
+  return refreshReleaseDetail(statsScope);
 }
 function closeReleaseDetail() {
   releaseSelection=null;releaseEpoch++;releaseFetchedAt=0;
@@ -383,7 +383,6 @@ function renderTech(summary,history) {
   $("tech-history").innerHTML=points.length?'<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Daily accepted heartbeats" fill="#aebed1" font-size="11">'+grid+bars+'</svg>':"No data";
 }
 let activeView="products";
-let updatesScope=null;
 function renderUpdates(data) {
   $("updates24").textContent=n(data.updates_24h);
   $("updates7").textContent=n(data.updates_7d);
@@ -442,14 +441,8 @@ function setView(view) {
     $("view-"+name).hidden = name !== view;
     $("tab-"+name).setAttribute("aria-pressed",String(name===view));
   }
-  if(view==="versions") {
-    if(versionScope!==statsScope)renderVersionTree([],null);
-    return load();
-  }
-  if(view==="updates") {
-    if(updatesScope!==statsScope) clearUpdates();
-    return load();
-  }
+  showCachedView();
+  return load();
 }
 function setGeoMode(mode) {
   geoMode = mode;
@@ -729,138 +722,137 @@ function renderChart(points) {
   chart.appendChild(axis);
 }
 
-// Manual and event-driven refresh share one queue. A batch received during
-// a request schedules one follow-up, never overlapping requests.
+// At most one refresh per scope/view; switching never waits for an unrelated tab.
 let statsScope = "client";
+const viewCache = new Map(), jobs = new Map(), rendered = new Map();
+let lastSummary = null, probeRunning = false;
+const viewKey = (scope=statsScope,view=activeView) => scope+":"+view;
+const isSelected = (scope,view) => scope===statsScope && view===activeView;
 function setStatsScope(scope) {
-  statsScope = scope;
-  if(releaseSelection){releaseEpoch++;clearReleaseDetail("Loading release history…");}
-  if(activeView==="updates" && updatesScope!==scope) clearUpdates();
-  if(activeView==="versions" && versionScope!==scope)renderVersionTree([],null);
+  if(scope!==statsScope && releaseSelection){
+    releaseEpoch++;clearReleaseDetail("Loading release history…");
+  }
+  statsScope=scope;
+  for(const [key,id] of [["all","scope-all"],["client","scope-clients"],["my","scope-my"]])
+    $(id).setAttribute("aria-pressed",String(scope===key));
+  showCachedView();
   return load();
 }
 function scopedPath(path, scope) {
   return path + (path.includes("?") ? "&" : "?") + "scope=" + scope;
 }
-// A summary probe catches ordinary heartbeats, expiry of activity windows,
-// and Almaty midnight even when no notification is emitted.
-let lastSummary = null;
-let probeRunning = false;
-async function pollSummary() {
-  if (document.hidden || refreshRunning || probeRunning) return;
-  probeRunning = true;
-  const scope = statsScope, previous = lastSummary;
-  try {
-    const summary = await getJson(scopedPath("/api/summary", scope));
-    if (scope !== statsScope || refreshRunning || previous !== lastSummary) return;
-    if (JSON.stringify(summary) !== previous) {
-      await load();
-    } else {
-      $("last-heartbeat").textContent = formatLastHeartbeat(summary.last_heartbeat).relative;
-      if(releaseSelection&&Date.now()-releaseFetchedAt>=30000)await load();
-    }
-  } catch (error) {
-    if (scope === statsScope && !refreshRunning && previous === lastSummary) {
-      lastSummary = null;
-      setStatus(false, "Unavailable");
-    }
-  } finally {
-    probeRunning = false;
+function renderSnapshot(scope,view,snapshot) {
+  const {summary,data}=snapshot;
+  const scrollX=window.scrollX,scrollY=window.scrollY;
+  updateTimezone(summary);
+  const lastHeartbeat=formatLastHeartbeat(summary.last_heartbeat);
+  $("last-heartbeat").textContent=lastHeartbeat.relative;
+  $("last-heartbeat-exact").textContent=lastHeartbeat.exact;
+  if(view==="products"){
+    $("known").textContent=summary.observed_installations;
+    $("active24").textContent=summary.active_24h;
+    $("active7").textContent=summary.active_7d;
+    $("active30").textContent=summary.active_30d;
+    renderProductChart(data.products);renderProductTable(data.products);
+    $("product-new").textContent=data.products.reduce((sum,r)=>sum+n(r.new_7d),0);
+    renderChart(data.history);
+  }else if(view==="countries"){
+    renderCountries(data.countries);renderGeoTrend(data.history);
+  }else if(view==="versions"){
+    renderVersionTree(data.rows,data.catalog);
+  }else if(view==="updates"){
+    renderUpdates(data);
+  }else if(view==="tech"){
+    $("heartbeats").textContent=summary.heartbeats;
+    $("heartbeats-today").textContent=summary.heartbeats_today;
+    renderProtocol(summary);renderTech(summary,data.history);
   }
+  if(window.scrollX!==scrollX||window.scrollY!==scrollY)
+    window.scrollTo({left:scrollX,top:scrollY,behavior:"instant"});
+  rendered.set(view,snapshot);
+  $("view-"+view).setAttribute("data-load-state","ready");
+  $("updated").textContent="Updated "+formatSiteTime(snapshot.at);
+  lastSummary=JSON.stringify(summary);
 }
-let refreshRunning = false;
-let refreshQueued = false;
-async function load() {
-  if (refreshRunning) {
-    refreshQueued = true;
-    return;
+function showCachedView(){
+  const snapshot=viewCache.get(viewKey());
+  if(snapshot){
+    if(rendered.get(activeView)!==snapshot)renderSnapshot(statsScope,activeView,snapshot);
+    else{
+      $("view-"+activeView).setAttribute("data-load-state","ready");
+      $("updated").textContent="Updated "+formatSiteTime(snapshot.at);
+      lastSummary=JSON.stringify(snapshot.summary);
+    }
+  }else{
+    $("view-"+activeView).setAttribute("data-load-state","loading");
+    $("updated").textContent="Loading…";
+    lastSummary=null;
   }
-  refreshRunning = true;
-  try {
-    do {
-      refreshQueued = false;
-      await loadData();
-    } while (refreshQueued);
-  } finally {
-    refreshRunning = false;
-  }
+  $("refresh").disabled=jobs.has(viewKey());
 }
-
-async function loadData() {
-  // Connection status is not a loading indicator. Keep the last known
-  // connectivity state while fetching new data, including scope switches.
-  $("refresh").disabled = true;
-
-  const scope = statsScope;
-  try {
-    const [summary, versions, countries, history, products, heartbeatHistory] = await Promise.all([
-      getJson(scopedPath("/api/summary", scope)),
-      getJson(scopedPath("/api/versions", scope)),
-      getJson(scopedPath("/api/countries", scope)),
-      getJson(scopedPath("/api/installation-history?days=30", scope)),
-      getJson(scopedPath("/api/products", scope)),
-      getJson(scopedPath("/api/history?days=30", scope))
-    ]);
-
-    // Do not display a stale scope if the selection changed during a request.
-    if (scope !== statsScope) return;
-    $("scope-all").setAttribute("aria-pressed", String(scope === "all"));
-    $("scope-clients").setAttribute("aria-pressed", String(scope === "client"));
-    $("scope-my").setAttribute("aria-pressed", String(scope === "my"));
-    // Capture immediately before updating, not before the asynchronous requests.
-    const scrollX = window.scrollX, scrollY = window.scrollY;
-    updateTimezone(summary);
-    $("known").textContent = summary.observed_installations;
-    $("active24").textContent = summary.active_24h;
-    $("active7").textContent = summary.active_7d;
-    $("active30").textContent = summary.active_30d;
-    $("heartbeats").textContent = summary.heartbeats;
-    $("heartbeats-today").textContent = summary.heartbeats_today;
-    renderProtocol(summary);
-
-    const lastHeartbeat = formatLastHeartbeat(summary.last_heartbeat);
-    $("last-heartbeat").textContent = lastHeartbeat.relative;
-    $("last-heartbeat-exact").textContent = lastHeartbeat.exact;
-
-    renderCountries(countries);
-    renderProductChart(versions);
-    renderProductTable(products);
-    $("product-new").textContent = products.reduce((sum,r)=>sum+n(r.new_7d),0);
-    renderTech(summary, heartbeatHistory);
-
-    renderChart(history);
-    renderGeoTrend(history);
-    if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
-      window.scrollTo({left: scrollX, top: scrollY, behavior: "instant"});
+async function fetchView(scope,view){
+  const get=path=>getJson(scopedPath(path,scope));
+  const summaryRequest=get("/api/summary");
+  let dataRequest;
+  if(view==="products")dataRequest=Promise.all([get("/api/products"),get("/api/installation-history?days=30")]).then(([products,history])=>({products,history}));
+  else if(view==="countries")dataRequest=Promise.all([get("/api/countries"),get("/api/installation-history?days=30")]).then(([countries,history])=>({countries,history}));
+  else if(view==="versions")dataRequest=get("/api/version-status").catch(async()=>({rows:await get("/api/versions"),catalog:null}));
+  else if(view==="updates")dataRequest=get("/api/updates");
+  else dataRequest=get("/api/history?days=30").then(history=>({history}));
+  const [summary,data]=await Promise.all([summaryRequest,dataRequest]);
+  return {summary,data,at:new Date()};
+}
+async function pollSummary(){
+  const scope=statsScope,view=activeView,key=viewKey(),previous=lastSummary;
+  if(document.hidden||jobs.has(key)||probeRunning)return;
+  probeRunning=true;
+  try{
+    const summary=await getJson(scopedPath("/api/summary",scope));
+    if(!isSelected(scope,view)||jobs.has(key)||previous!==lastSummary)return;
+    const snapshot=viewCache.get(key);
+    const catalog=snapshot?.data?.catalog;
+    const catalogDue=(view==="versions"||view==="updates")&&
+      (catalog?.status==="refreshing"||!snapshot||Date.now()-snapshot.at.getTime()>=60000);
+    if(JSON.stringify(summary)!==previous||catalogDue)await load();
+    else{
+      $("last-heartbeat").textContent=formatLastHeartbeat(summary.last_heartbeat).relative;
+      if(releaseSelection&&Date.now()-releaseFetchedAt>=30000)await refreshReleaseDetail(scope);
     }
-    $("updated").textContent = "Updated " + formatSiteTime(new Date());
-    lastSummary = JSON.stringify(summary);
-    setStatus(true, "Online");
-    if (activeView==="versions") {
-      try {
-        const data=await getJson(scopedPath("/api/version-status",scope));
-        if(scope===statsScope) {renderVersionTree(data.rows,data.catalog);versionScope=scope;}
-      } catch(error) {
-        if(scope===statsScope){renderVersionTree(versions,null);versionScope=scope;}
-      }
+  }catch(error){
+    if(isSelected(scope,view)&&!jobs.has(key)&&previous===lastSummary){lastSummary=null;setStatus(false,"Unavailable");}
+  }finally{probeRunning=false;}
+}
+async function load(){
+  const scope=statsScope,view=activeView,key=viewKey(scope,view);
+  const existing=jobs.get(key);
+  if(existing){existing.queued=true;return existing.promise;}
+  const job={queued:false,promise:null};
+  jobs.set(key,job);
+  $("refresh").disabled=true;
+  job.promise=(async()=>{
+    try{
+      do{
+        job.queued=false;
+        try{
+          const snapshot=await fetchView(scope,view);
+          viewCache.set(key,snapshot);
+          if(!isSelected(scope,view))break;
+          renderSnapshot(scope,view,snapshot);setStatus(true,"Online");
+          if(view==="versions"&&releaseSelection)await refreshReleaseDetail(scope);
+        }catch(error){
+          if(isSelected(scope,view)){
+            lastSummary=null;console.error(error);setStatus(false,"Unavailable");
+            $("updated").textContent=error.message;
+            if(!viewCache.has(key))$("view-"+view).setAttribute("data-load-state","error");
+          }
+        }
+      }while(job.queued&&isSelected(scope,view));
+    }finally{
+      jobs.delete(key);
+      if(isSelected(scope,view))$("refresh").disabled=false;
     }
-    if (activeView==="versions" && scope===statsScope) await refreshReleaseDetail(scope);
-    if (activeView==="updates") {
-      try {
-        const data=await getJson(scopedPath("/api/updates",scope));
-        if(scope===statsScope) {renderUpdates(data); updatesScope=scope;}
-      } catch (error) {
-        if(scope===statsScope) $("updates-catalog").textContent="Updates data unavailable · "+error.message;
-      }
-    }
-  } catch (error) {
-    lastSummary = null;
-    console.error(error);
-    setStatus(false, "Unavailable");
-    $("updated").textContent = error.message;
-  } finally {
-    $("refresh").disabled = false;
-  }
+  })();
+  return job.promise;
 }
 
 for (const name of ["products","countries","versions","updates","tech"]) $("tab-"+name).addEventListener("click",()=>setView(name));
@@ -884,6 +876,6 @@ $("scope-all").addEventListener("click", () => setStatsScope("all"));
 $("scope-clients").addEventListener("click", () => setStatsScope("client"));
 $("scope-my").addEventListener("click", () => setStatsScope("my"));
 $("refresh").addEventListener("click", load);
-load();
+setStatsScope(statsScope);
 setInterval(pollSummary, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollSummary(); });

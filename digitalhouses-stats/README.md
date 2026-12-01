@@ -88,14 +88,15 @@ Actions App supersedes Aqara Switch App. Both IDs remain in the catalog and tele
 
 ## Local event journal (0.4.5)
 
-The dashboard's **LOG** opens DH Journal 1.1.2 (RU/EN, search, level filter,
+The dashboard's **LOG** opens DH Lib Journal 2.1.0 (RU/EN, search, level filter,
 export and confirmed journal-only clear). It starts collecting on deployment;
 historical heartbeats are not replayed. A routine unchanged heartbeat produces
 no journal row. New registrations, upgrades/downgrades, country changes,
 reporting resumed after at least seven days, and rate-limited validation
 rejections are shown. A rejection records only safe field names, not payload
 values. The derived journal contains product, version, country and event time,
-not installation IDs, tokens, IPs or raw requests. Clearing the journal does
+and, for accepted v2 installation events, the canonical UUIDv8 in Details;
+no tokens, IPs, raw requests, source IDs or machine IDs. Clearing the journal does
 not alter PostgreSQL. Existing authenticated deletion semantics are unchanged.
 
 SQLite is stored at /var/lib/digitalhouses-stats/journal.sqlite3 (3000 records).
@@ -114,11 +115,11 @@ for notification. When both happen together, show one combined toast and retain
 both journal events. Ordinary heartbeats, version changes and rejected requests
 do not display toasts. Unknown country codes XX and ZZ do not create new-country
 notifications. The first toast is at the bottom right; later toasts appear above.
-Settings are browser-local (enabled by default, 60 minutes, adjustable 1–1440).
+Settings are browser-local (enabled by default, 60:00, adjustable from 00:01 to 1440:00).
 Reload establishes a new cursor without replay. Dismissal affects only the UI.
 
 The exact external library tag, commit and SHA-256 file manifest are recorded in
-dh-journal.lock.json. The vendored package and dashboard assets are verified by
+dh-lib-journal.lock.json. The vendored package and dashboard assets are verified by
 scripts/vendor_dh_journal.py --check. To regenerate from an already checked-out
 pinned release, pass --stats-source PATH. No runtime download or extra store.
 
@@ -126,7 +127,7 @@ pinned release, pass --stats-source PATH. No runtime download or extra store.
 
 A new notification event batch invokes the existing dashboard data refresh via
 DH Journal onEvents, even when toast presentation is disabled. Requests are
-serialized and concurrent refresh requests coalesce into one follow-up.
+serialized per scope/view and concurrent refresh requests coalesce into one follow-up.
 Existing toast nodes, dismissal state, expiry timers, settings and expanded
 country rows are independent of dashboard rendering. No new poll or service.
 
