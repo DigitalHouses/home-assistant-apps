@@ -1,4 +1,4 @@
-"""Verify pinned journal snapshots and the canonical external library in CI."""
+"""Verify pinned journal snapshots against the canonical external library."""
 import json
 import os
 from pathlib import Path
@@ -28,9 +28,8 @@ class SharedJournalContract(unittest.TestCase):
                                 lock["repository"] + ".git", str(checkout)], check=True)
             subprocess.run([sys.executable, "scripts/vendor_dh_journal.py", "--check",
                             "--globals-source", str(checkout)], cwd=ROOT, check=True)
-            env = dict(os.environ, PYTHONPATH=str(checkout / "dh_lib_journal"))
-            subprocess.run([sys.executable, "-m", "unittest", "discover", "-s",
-                            str(checkout / "dh_lib_journal/tests"), "-v"], cwd=ROOT, env=env, check=True)
+            # Library behavior is tested in dh-app-libraries. Consumers verify
+            # the exact upstream commit and vendored snapshot instead.
 
     @unittest.skipUnless(shutil.which("node"), "Node.js not installed")
     def test_browser_script(self):

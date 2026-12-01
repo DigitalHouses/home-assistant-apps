@@ -228,7 +228,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check PyYAML paho-mqtt
+        run: python -m pip install --disable-pip-version-check PyYAML paho-mqtt Jinja2
 
       - name: Compile Python
         run: |
@@ -383,7 +383,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install runtime test dependencies
-        run: python -m pip install --disable-pip-version-check paho-mqtt
+        run: python -m pip install --disable-pip-version-check paho-mqtt PyYAML Jinja2
 
       - name: Compile Python
         run: python -m compileall -q digitalhouses_presence_app/rootfs/app digitalhouses_presence_app/tests
@@ -594,7 +594,7 @@ jobs:
 
       - name: Install test and runtime dependencies
         run: |
-          python -m pip install --disable-pip-version-check pytest \
+          python -m pip install --disable-pip-version-check pytest PyYAML Jinja2 \
             -r digitalhouses_pve_agent/requirements.txt
 
       - name: Compile Python

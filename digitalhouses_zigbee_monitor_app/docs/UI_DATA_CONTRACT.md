@@ -153,7 +153,7 @@ Dashboard показывает отсутствие данных, а не фик
   фактического включения/исключения в работающем HA.
 - этот файл сейчас **пример**, а не установленное изменение конфигурации HA.
 
-CI: `scripts/tests/test_zigbee_monitor_ui_design.py`.
+CI: `digitalhouses_zigbee_monitor_app/tests/test_zigbee_monitor_ui_design.py`.
 Он проверяет разбор YAML, стандартную статусную карточку, использование
 детальных сущностей, их исключение из Recorder и отсутствие расчётов HA.
 
