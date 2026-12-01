@@ -5,7 +5,7 @@ from unittest.mock import patch
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ci_scope import ALL_JOBS, PRODUCT_JOBS, changed_paths, select_jobs, version_only_paths
+from ci_scope import ALL_JOBS, IMAGE_JOBS, PRODUCT_JOBS, changed_paths, select_image_jobs, select_jobs, version_only_paths
 
 
 class ScopeTests(unittest.TestCase):
@@ -99,6 +99,36 @@ class ScopeTests(unittest.TestCase):
             metadata = version_only_paths("base", "head", paths)
         self.assertEqual(metadata, {paths[1]})
         self.assertEqual(select_jobs(paths, metadata), {"network-app", "sync-app", "stats-server"})
+
+    def test_unchanged_consumers_do_not_build_preview_images(self):
+        paths = ["digitalhouses_actions_app/rootfs/app/runtime.py"]
+        self.assertEqual(select_jobs(paths),
+                         {"aqara-switch-app", "system-globals-app", "sync-app", "stats-server"})
+        self.assertEqual(select_image_jobs(paths), {"aqara-switch-app"})
+        paths = ["digitalhouses_pve_agent/app/main.py"]
+        self.assertEqual(select_jobs(paths), {"pve-agent", "sync-app", "stats-server"})
+        self.assertEqual(select_image_jobs(paths), set())
+
+    def test_preview_scope_conservative_for_local_and_shared_changes(self):
+        for path in ("rootfs/run.sh", "Dockerfile", "requirements.txt", ".dockerignore", "tests/test_example.py"):
+            self.assertEqual(select_image_jobs(["digitalhouses_sync_app/" + path]), {"sync-app"})
+        self.assertEqual(select_image_jobs(["README.md", "scripts/validators/products/network_app.py"]), set())
+        for paths in ([], [".github/workflows/validate.yml"], ["unknown/file"],
+                      ["digitalhouses-stats/digitalhouses_stats/product_registry.json"]):
+            self.assertEqual(select_image_jobs(paths), IMAGE_JOBS)
+
+    def test_image_jobs_match_preview_steps(self):
+        import yaml
+        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/validate.yml"
+        jobs = yaml.safe_load(workflow.read_text())["jobs"]
+        actual = set()
+        for name, job in jobs.items():
+            for step in job.get("steps", []):
+                if "docker build" in step.get("run", "") or "scripts/smoke_image.sh" in step.get("run", ""):
+                    actual.add(name)
+                    self.assertIn("success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), " + repr(name) + ")", step["if"])
+                    self.assertIn("!contains(fromJSON(needs.validation-scope.outputs.release_products)", step["if"])
+        self.assertEqual(actual, IMAGE_JOBS)
 
     def test_every_job_mapped(self):
         for directory, job in PRODUCT_JOBS.items():
