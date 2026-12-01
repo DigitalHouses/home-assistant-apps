@@ -313,7 +313,7 @@ function lightingTree(){
       const children=[...areas].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([area,group])=>{
         const aid=treeId("lights",f,m,area);
         treeObjects.set(aid,()=>openLightingView(f,m,area));treeActions.set(aid,lightingCommands(f,m,area));
-        return {id:aid,label:group.name,icon:"⌂",cells:lightingRoomCells(group.items),tooltip:pickerText("Включено / назначено; недоступные входят в общее количество","On / assigned; unavailable lights count toward total"),children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
+        return {id:aid,label:group.name,icon:"lighting-room",cells:lightingRoomCells(group.items),tooltip:pickerText("Включено / назначено; недоступные входят в общее количество","On / assigned; unavailable lights count toward total"),children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
           const node=assignmentNode(["lights",f,m,area],{entity_id:id});
           node.selectable=true;node.cells=lightingCells(f,id,t);node.value="";
           if(lightingDeviation(f,id,t)){
@@ -330,9 +330,9 @@ function lightingTree(){
       const cells=lightingModeCells(f,m);
       const tooltip=m==="adaptive"?pickerText("Солнечная фаза: 0% — ночь, 100% — солнечный полдень; цель до ограничения диапазоном светильника","Solar phase: 0% at night, 100% at solar noon; target before device range clamping"):
         m==="day_night"?pickerText("Текущий профиль System Globals; цель до ограничения диапазоном светильника","Current System Globals profile; target before device range clamping"):"";
-      return {id:mid,label:modeLabel(m),icon:m==="day_night"?(model.home_mode==="night"?"☾":"☀"):m==="adaptive"?"☀":"=",cells,tooltip,children,value:String(children.reduce((sum,room)=>sum+room.children.length,0))};
+      return {id:mid,label:modeLabel(m),cells,tooltip,children,value:String(children.reduce((sum,room)=>sum+room.children.length,0))};
     });
-    return {id:fid,label:fieldLabel(f),icon:f==="brightness"?"☀":f==="cct"?"◉":"●",children:modes};
+    return {id:fid,label:fieldLabel(f),icon:"lighting-"+f,children:modes};
   });
 }
 function solarPhase(value){
@@ -527,6 +527,22 @@ function assignmentNode(path,a,description=""){
     value:state??"—",status:!t?treeStatus("error","Сущность не найдена","Entity missing"):!knownState(state)?treeStatus("warning","Сущность недоступна","Entity unavailable"):undefined};
 }
 function treeIcon(node){
+  const lightingIcons={
+    "lighting-brightness":["M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5","M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
+    "lighting-cct":["M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"],
+    "lighting-rgb":["M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1-2.6 1.5 1.5 0 0 1 1-2.6H17a4 4 0 0 0 4-4C21 6.9 17 3 12 3Z","M7 10h.1M10 7h.1M14 7h.1M17 10h.1"],
+    "lighting-room":["M3 10l9-7 9 7M5 9v12h14V9M10 21v-7h4v7"]
+  };
+  if(Object.hasOwn(lightingIcons,node.icon)){
+    const n=el("span",undefined,"target-icon lighting-node-icon");
+    n.dataset.lightingIcon=node.icon;
+    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+    svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+    for(const d of lightingIcons[node.icon]){
+      const path=document.createElementNS(ns,"path");path.setAttribute("d",d);svg.append(path);
+    }
+    n.append(svg);return n;
+  }
   if(!node.entity)return null;
   const t=model.targets.find(x=>x.entity_id===node.entity),ico=targetIcon(t,node.entity);
   markIcon(ico,t?(liveStates[node.entity]??t.state):undefined);

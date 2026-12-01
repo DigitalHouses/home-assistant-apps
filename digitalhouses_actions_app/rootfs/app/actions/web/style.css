@@ -259,3 +259,7 @@ body{height:100dvh;display:flex;flex-direction:column;background:var(--dh-lib-ui
 .target-icon.standard-bulb svg{fill:currentColor;stroke:none;fill-rule:evenodd}
 .target-icon.standard-bulb.is-on{color:var(--dh-lib-ui-warning)}
 .target-icon.standard-bulb.is-off,.target-icon.standard-bulb.is-unknown{color:var(--dh-lib-ui-muted)}
+
+/* Lighting hierarchy: only parameter roots, rooms and physical targets carry icons. */
+.lighting-table .lighting-node-icon{color:var(--dh-lib-ui-text)}
+.lighting-table .lighting-node-icon[data-lighting-icon="lighting-room"]{color:var(--dh-lib-ui-muted)}
