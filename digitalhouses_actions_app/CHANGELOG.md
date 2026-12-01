@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.15
+
+- Group Keys and Sensors by their source HA area, Schedules by target areas (General for mixed areas, No area for unassigned). Preserve stable node IDs, editor behavior and existing Lighting hierarchy. No configuration or control changes.
+
 ## 0.4.14
 
 - Simplify Lighting TreeTable hierarchy: distinct outline icons for Brightness, Temperature and Color roots, room icons and standard lightbulbs. Day/Night, Sun and Fixed policy rows are text-only. No control or library changes.

@@ -6,10 +6,10 @@ const targets=[{entity_id:"light.rgb",name:"Lamp",state:"off",rgb:true,area:"Roo
 targets.push({entity_id:"light.cct",name:"Temperature lamp",state:"on",brightness:true,cct:true,min_kelvin:2200,max_kelvin:6500,area:"Room",area_id:"room"});
 const actions=["hold_left","5_click_left","double_left","single_left","tripple_left","quadruple_left","6_click_left","single_right"];
 const assignment={entity_id:"light.rgb",operation:"toggle",data:{}};
-const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment,{entity_id:"switch.relay",operation:"toggle",data:{}}]},disabled_actions:[],power_meter:true,power_w:12.5,key_observations:{left:{mode:"decoupled",relay:"ON"}},relay_remaining:{left:135}}];
-devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z2m",status:"same",enabled:false,actions:["single"],bindings:{},disabled_actions:[],key_modes:{}});
-const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
-sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
+const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",area_id:"room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment,{entity_id:"switch.relay",operation:"toggle",data:{}}]},disabled_actions:[],power_meter:true,power_w:12.5,key_observations:{left:{mode:"decoupled",relay:"ON"}},relay_remaining:{left:135}}];
+devices.push({id:"switch.spare",name:"Spare",room:"Room",area_id:"room",model:"Test",network:"z2m",status:"same",enabled:false,actions:["single"],bindings:{},disabled_actions:[],key_modes:{}});
+const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",area_id:"room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
+sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",area_id:"room",config:{enabled:false,assignments:[]}});
 const schedules=[{entity_id:"schedule.test",name:"Morning",enabled:true,trigger:{kind:"time",time:"08:00"},assignments:[assignment]}];
 let lightingFallback=false,cctStep=50;
 let lightReadings={"light.cct":{actual:{brightness:50,cct:3600},desired:{brightness:30,cct:3500}}};
@@ -27,7 +27,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.14",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.15",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -58,6 +58,22 @@ const server=http.createServer((req,res)=>{
       (disclosure?r.querySelector(".dh-lib-ui-tree-toggle"):r).click();
     },label,disclosure);
     assert.deepEqual((await labels()).filter(x=>actions.includes(x)),["single_left","double_left"]);
+    assert.equal((await labels())[0],"Room");
+    assert.equal(await page.$eval(row,x=>x.getAttribute("aria-level")),"1");
+    assert.equal(await page.$$eval(row,x=>x[1].getAttribute("aria-level")),"2");
+    assert.equal(await page.evaluate(()=>{
+      const make=(id,label)=>({id,label});
+      const grouped=groupByRoom("keys",[{id:"a",room:"r1",name:"Same"},{id:"b",room:"r2",name:"Same"},{id:"c",room:null,name:"No"}],x=>haRoom(x.room,x.name),x=>make(x.id,x.id));
+      return grouped.length===3&&grouped[0].id!==grouped[1].id&&grouped[2].children[0].id==="c";
+    }),true);
+    assert.equal(await page.evaluate(()=>{
+      const original=model.targets;model.targets=[{entity_id:"light.a",area_id:"a",area:"A"},{entity_id:"light.b",area_id:"b",area:"B"},{entity_id:"light.c"}];
+      try{
+        const room=(...ids)=>scheduleRoom({assignments:ids.map(entity_id=>({entity_id}))});
+        return room("light.a").id==="a"&&room("light.a","light.b").kind==="common"&&room("light.a","light.c").kind==="common"&&room("light.c").kind==="none"&&room("light.unknown").kind==="none"&&room().kind==="none";
+      }finally{model.targets=original}
+    }),true);
+
     assert.equal((await labels()).filter(x=>x==="Lamp").length,2);
     assert.equal(await page.$eval(row,x=>Math.round(x.getBoundingClientRect().height)),22);
     assert.equal(await page.$eval(".dh-lib-ui-explorer-title",x=>x.textContent),"Клавиши");
@@ -89,14 +105,22 @@ const server=http.createServer((req,res)=>{
     assert.equal((await labels()).includes("hold_left"),false);
     assert.deepEqual(posts,[]);
     await page.evaluate(()=>{goBack();pickerLocale.setLanguage("ru")});
-    await page.evaluate(()=>{window.oldRows=[...document.querySelectorAll(".dh-lib-ui-tree-row")];oldRows[0].focus()});
+    await page.evaluate(()=>{window.oldRows=[...document.querySelectorAll(".dh-lib-ui-tree-row")];oldRows[1].focus()});
     await clickLabel("Room Panel",true);
-    assert.equal(await page.$eval(row,x=>x.getAttribute("aria-expanded")),"false");
+    assert.equal(await page.$$eval(row,x=>x[1].getAttribute("aria-expanded")),"false");
     await page.evaluate(()=>load());
-    assert.equal(await page.$eval(row,x=>x.getAttribute("aria-expanded")),"false");
-    assert.equal(await page.evaluate(()=>oldRows[0]===document.querySelector(".dh-lib-ui-tree-row")),true);
-    assert.equal(await page.evaluate(()=>document.activeElement===oldRows[0]),true);
+    assert.equal(await page.$$eval(row,x=>x[1].getAttribute("aria-expanded")),"false");
+    assert.equal(await page.evaluate(()=>oldRows[1]===document.querySelectorAll(".dh-lib-ui-tree-row")[1]),true);
+    assert.equal(await page.evaluate(()=>document.activeElement===oldRows[1]),true);
     await clickLabel("Room Panel",true);
+    await clickLabel("Room",true);
+    assert.deepEqual(await labels(),["Room"]);
+    await page.click("#sensors-nav");await page.click("#devices-nav");
+    assert.deepEqual(await labels(),["Room"]);
+    await page.reload();await page.waitForSelector(row);
+    assert.deepEqual(await labels(),["Room"]);
+    await clickLabel("Room",true);
+    assert.ok((await labels()).includes("single_left"));
     live={"light.rgb":"on"};logs=[{id:1,at:new Date().toISOString(),action:"double_left",device:"Panel",network:"z2m",targets:{}}];
     await page.evaluate(()=>pollLog());
     assert.equal(await page.$eval('[data-highlight="true"] .dh-lib-ui-tree-label',x=>x.textContent),"double_left");
@@ -138,7 +162,7 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{dirty=true;window.confirm=()=>false});
     await page.click("#sensors-nav");assert.equal(await page.evaluate(()=>section),"keys");
     await page.evaluate(()=>{window.confirm=()=>true});await page.click("#sensors-nav");await page.waitForSelector(row);
-    assert.deepEqual(await labels(),["Motion","Lamp"]);
+    assert.deepEqual(await labels(),["Room","Motion","Lamp"]);
     await page.evaluate(()=>pickerLocale.setLanguage("en"));
     assert.match(await page.$eval("#summary",x=>x.textContent),/Sensors/);
     assert.deepEqual(await tableCells("Motion"),[["Enabled","on","","",""]]);
@@ -153,12 +177,12 @@ const server=http.createServer((req,res)=>{
     assert.equal((await labels()).includes("Spare sensor"),false);
     await page.evaluate(()=>goBack());
     await clickLabel("Motion");assert.equal(await page.evaluate(()=>editing.sensor),true);
-    await page.click("#schedules-nav");await page.waitForSelector(row);assert.deepEqual(await labels(),["Morning","Lamp"]);
+    await page.click("#schedules-nav");await page.waitForSelector(row);assert.deepEqual(await labels(),["Room","Morning","Lamp"]);
     assert.deepEqual(await tableCells("Morning"),[["Enabled","08:00","01/12 08:00","",""]]);
     assert.deepEqual(await tableCells("Lamp"),[["","toggle","","","on"]]);
     await page.click('.dh-lib-ui-explorer-tools button[aria-label="New schedule"]');
     assert.equal(await page.evaluate(()=>editing.isNew),true);
-    assert.deepEqual(await labels(),["Morning","Lamp"]);await page.evaluate(()=>goBack());
+    assert.deepEqual(await labels(),["Room","Morning","Lamp"]);await page.evaluate(()=>goBack());
     await page.evaluate(()=>pickerTheme.setMode("light"));
     assert.equal(await page.$eval(".actions-tree",x=>getComputedStyle(x).backgroundColor),"rgb(255, 255, 255)");
     await page.evaluate(()=>pickerTheme.setMode("dark"));
