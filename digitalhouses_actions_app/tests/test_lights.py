@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from actions import lights
 from actions.catalog import CatalogError
-from actions.ingress import save_lights, revision, lighting_readings, solar_elevation
+from actions.ingress import save_lights, revision, lighting_readings, solar_elevation, lighting_source
 from test_profiles import CAP, SNAP, binding
 import test_auto_profiles as auto_tests
 from test_ha_native_output import TV
@@ -314,3 +314,33 @@ class LightsTests(TestCase):
         self.assertEqual(solar_elevation(engine),0)
         engine.ready=False
         self.assertIsNone(solar_elevation(engine))
+
+    def test_lighting_source_uses_bounded_poll_fallback_without_restoring_runtime(self):
+        now=datetime.now(timezone.utc)
+        sun={"entity_id":"sun.sun","state":"below_horizon","attributes":{
+            "elevation":-21.8,**{field:(now+timedelta(hours=i+1)).isoformat()
+                                  for i,field in enumerate(lights.FIELDS)}}}
+        observed={"state":"on","attributes":{"brightness":255,"color_mode":"color_temp","color_temp_kelvin":2008}}
+        engine=SimpleNamespace(ready=False,states={})
+        clock=lights.SolarClock();clock.reset("Asia/Almaty")
+        app=SimpleNamespace(solar_clock=clock,_lighting_snapshot_at=100,
+            _lighting_snapshot={TV:observed,"sun.sun":sun})
+        source,factor,elevation,fallback=lighting_source(app,engine,now=105)
+        self.assertTrue(fallback)
+        self.assertEqual((factor,elevation),(0.,-21.8))
+        self.assertEqual(lighting_readings({TV:row(True,True)},{TV:CAP},source,SNAP,factor)[TV]["actual"],
+                         {"brightness":100,"cct":2008})
+        self.assertFalse(engine.ready)
+        self.assertIsNone(clock.factor())
+        self.assertEqual(lighting_source(app,engine,now=131),(None,None,None,False))
+        engine.ready=True;engine.states={TV:{"state":"off"},"sun.sun":{"state":"unavailable"}}
+        source,factor,elevation,fallback=lighting_source(app,engine,now=106)
+        self.assertIs(source,engine)
+        self.assertFalse(fallback)
+        self.assertIsNone(elevation)
+        self.assertIsNone(factor)
+        self.assertEqual(lighting_readings({TV:row(True,True)},{TV:CAP},source,SNAP,factor)[TV]["actual"],{})
+        engine.states["sun.sun"]=sun
+        clock.observe(sun)
+        source,factor,elevation,fallback=lighting_source(app,engine,now=107)
+        self.assertEqual((factor,elevation,fallback),(0.,-21.8,False))

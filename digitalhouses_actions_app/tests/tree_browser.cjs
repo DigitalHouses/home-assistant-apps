@@ -11,6 +11,7 @@ devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z
 const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
 sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
 const schedules=[{entity_id:"schedule.test",name:"Morning",enabled:true,trigger:{kind:"time",time:"08:00"},assignments:[assignment]}];
+let lightingFallback=false;
 let lightReadings={"light.cct":{actual:{brightness:50,cct:3600},desired:{brightness:30,cct:3500}}};
 let live={},logs=[],posts=[],lighting={"light.cct":{day_night:true,adaptive:true,color_source:"cct"}};
 const server=http.createServer((req,res)=>{
@@ -25,7 +26,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.7",targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.8",targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -194,6 +195,13 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await policyCells("Room"),[["1/1 ON","",""],["1/1 ON","",""]]);
     const changed=()=>page.$$eval(".lighting-table .dh-lib-ui-tree-status[data-tone=changed]",xs=>xs.map(x=>x.closest(".dh-lib-ui-tree-grid-row").querySelectorAll(".dh-lib-ui-tree-grid-cell")[1].textContent));
     assert.deepEqual(await changed(),["50%"]);
+    lightingFallback=true;
+    await page.evaluate(()=>load());
+    assert.match(await page.$eval("#summary",x=>x.textContent),/cached snapshot/);
+    assert.deepEqual(await cells(),[["on","50%","30%"],["on","3600 K","3500 K"]]);
+    assert.deepEqual(await policyCells("Adaptive"),[["−24.5°","","3500 K"]]);
+    lightingFallback=false;await page.evaluate(()=>load());
+    assert.doesNotMatch(await page.$eval("#summary",x=>x.textContent),/cached snapshot/);
     await page.evaluate(()=>activeTree.setColumnWidth("actual",111));
     await page.evaluate(()=>activeTree.setSort({id:"actual",direction:"asc"}));
     const gridState=await page.evaluate(()=>activeTree.getState());

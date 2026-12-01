@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.8
+
+- Keep Lighting readings stable during short HA event subscription reconnects using the existing HA state snapshot (max age 30 seconds). Explicit cached-source indication; no additional polling or changes to control safety.
+
 ## 0.4.7
 
 - Lighting TreeTable shows active Day/Night profile and nominal target, solar elevation and adaptive target, and ON/assigned room counts. Highlight actual brightness deviation above 5 percentage points and color temperature deviation above 100 K; display-only, no automatic correction or additional polling.

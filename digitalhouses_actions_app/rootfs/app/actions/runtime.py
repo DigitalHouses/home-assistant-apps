@@ -212,6 +212,8 @@ class Application:
         self._scan_lock = threading.Lock()
         self._settings_lock = threading.Lock()
         self.target_catalog = {}
+        self._lighting_snapshot = {}
+        self._lighting_snapshot_at = None
         self.sensor_catalog = {}
         self.sensor_engine = SensorEngine(self,last_scan_path.with_name("sensor_timers.json"))
         self.relay_timers = RelayTimers(self)
@@ -1840,6 +1842,12 @@ class Application:
         with self._mutex:
             self._target_registries = registry
             self.target_catalog = target_catalog(registry, states, self.config, self._temperature_unit)
+            # Reuse the already fetched HA snapshot for Ingress only. This
+            # cache is never consulted by any command or automation.
+            self._lighting_snapshot = {s["entity_id"]: s for s in states
+                                       if isinstance(s, dict) and isinstance(s.get("entity_id"), str)
+                                       and (s["entity_id"].startswith("light.") or s["entity_id"] == "sun.sun")}
+            self._lighting_snapshot_at = time.monotonic()
             self.sensor_catalog = sensor_rules.discover(registry,states)
         self._publish_details()
 
