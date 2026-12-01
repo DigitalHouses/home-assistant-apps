@@ -11,6 +11,7 @@ from .binding_store import decode_json
 from . import profiles
 
 DEFAULT_INTERVAL_MINUTES = 30
+DEFAULT_CCT_STEP_K = 50
 MAX_BYTES = 1048576
 FIELDS = ("next_rising", "next_noon", "next_setting")
 
@@ -19,6 +20,39 @@ def interval_minutes(value):
     if type(value) is not int or not 1 <= value <= 1440:
         raise CatalogError("Adaptive CCT interval must be an integer from 1 to 1440 minutes")
     return value
+
+
+def cct_step(value):
+    if type(value) is not int or not 10 <= value <= 500:
+        raise CatalogError("Minimum adaptive CCT step must be an integer from 10 to 500 K")
+    return value
+
+
+def cct_within_step(report, desired, step, *, zigbee=False):
+    """Compare measured temperature, not the preceding calculated target."""
+    if str(report.get("state", "")).lower() != "on":
+        return False
+    attrs = report if zigbee else report.get("attributes", {})
+    if not isinstance(attrs, dict):
+        return False
+    mode = attrs.get("color_mode")
+    if zigbee:
+        if mode not in (None, "color_temp") or (mode is None and "color" in attrs):
+            return False
+        value = attrs.get("color_temp")
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            return False
+        # An identical wire value cannot be improved by another command.
+        if value == round(1_000_000 / desired):
+            return True
+        value = round(1_000_000 / value)
+    else:
+        if mode != "color_temp":
+            return False
+        value = attrs.get("color_temp_kelvin")
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            return False
+    return abs(value - desired) < step
 
 
 LEGACY_FIELDS = {"day_night", "adaptive", "color_source"}

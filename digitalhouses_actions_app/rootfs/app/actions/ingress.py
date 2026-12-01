@@ -145,6 +145,7 @@ def snapshot(app):
         lighting_engine, solar_factor, sun_elevation, lighting_fallback = lighting_source(app,engine)
         auto_day_night = getattr(app,"globals",{}).get("auto_day_night",False)
         adaptive_interval_minutes = getattr(app,"globals",{}).get("adaptive_interval_minutes",lights.DEFAULT_INTERVAL_MINUTES)
+        adaptive_cct_step_k = getattr(app,"globals",{}).get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K)
         saved_lights=deepcopy(getattr(app,"light_settings",{}))
         light_revision=revision(saved_lights)
         registries=getattr(app,"_target_registries",None)
@@ -191,7 +192,7 @@ def snapshot(app):
                         "bindings":{k:normalize(v) for k,v in row["actions"].items()}})
     zone, fallback = app.ha_timezone.snapshot() if getattr(app,"ha_timezone",None) else (None,True)
     return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"light_readings":light_readings,"lighting_fallback":lighting_fallback,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
-            "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"home_profiles":{k:global_mode[k] for k in ("day","night") if global_mode and k in global_mode},"solar_factor":solar_factor,"solar_elevation":sun_elevation,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
+            "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"adaptive_cct_step_k":adaptive_cct_step_k,"home_profiles":{k:global_mode[k] for k in ("day","night") if global_mode and k in global_mode},"solar_factor":solar_factor,"solar_elevation":sun_elevation,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
 
 def validate_assignment(assignment, targets):
     rule = parse_rule({"assignments":[assignment]})
@@ -595,6 +596,9 @@ def start_ingress(app, port=8099):
                     if payload != {} or not app.request_operation("refresh"):
                         raise CatalogError("Refresh not accepted")
                 elif path == "/api/parameters":
+                    if isinstance(payload,dict) and set(payload)=={"adaptive_cct_step_k"}:
+                        self.reply(200,app.set_adaptive_cct_step(payload["adaptive_cct_step_k"]))
+                        return
                     if isinstance(payload,dict) and set(payload)=={"adaptive_interval_minutes"}:
                         self.reply(200,app.set_adaptive_interval(payload["adaptive_interval_minutes"]))
                         return

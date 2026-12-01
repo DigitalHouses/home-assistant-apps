@@ -336,6 +336,15 @@ class Application:
             LOG.info("Adaptive CCT interval: %d minutes",minutes)
         return {"adaptive_interval_minutes":minutes}
 
+    def set_adaptive_cct_step(self, kelvin):
+        kelvin=lights.cct_step(kelvin)
+        with self._settings_lock:
+            self.options.set_adaptive_cct_step(kelvin)
+            with self._mutex:
+                self._apply_global_policy({**self.globals,"adaptive_cct_step_k":kelvin})
+            LOG.info("Adaptive CCT minimum step: %d K",kelvin)
+        return {"adaptive_cct_step_k":kelvin}
+
     def _publish_action(self, *, state, switch, action, target, error=None):
         self._last_action = {"state": state, "at": _iso_now(),
                              "switch": switch, "action": action,
@@ -1033,6 +1042,21 @@ class Application:
         except queue.Full:
             pass
 
+    def _adaptive_step_matches(self,eid,desired,ha_state=None):
+        step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K)
+        route=self.config.get("light_routes",{}).get(eid)
+        if route:
+            base=route["base_topic"]
+            net=self._networks.get(base,{})
+            members=[m["friendly_name"] for m in route["members"]] if route.get("kind")=="group" else [route["friendly_name"]]
+            return bool(members) and all(
+                self._light_availability.get((base,name))=="online"
+                and (base,name,"color_temp") in self._fresh_fields
+                and lights.cct_within_step(net.get("states",{}).get(name,{}),desired,step,zigbee=True)
+                for name in members)
+        state=ha_state if ha_state is not None else self.sensor_engine.states.get(eid,{})
+        return self._ha_metadata_current() and lights.cct_within_step(state,desired,step)
+
     def _adapt_home_profile(self,snapshot,transition_rid=None,*,adaptive_only=False):
         """Shared verified dispatcher; light profiles come from Lights, not keys."""
         with self._mutex:
@@ -1109,6 +1133,10 @@ class Application:
                     state=(self.observed_target_state(eid,verify_route=True)
                            if eid in self.config.get("light_routes",{}) else self.sensor_engine.state(eid))
                     if state!="on":continue
+                    # Routine sub-threshold corrections are not action events.
+                    desired=policies.get(eid,{}).get("color_temp_kelvin")
+                    if desired is not None and self._adaptive_step_matches(eid,desired):
+                        continue
             rid=self.event_log.press("global","Lights" if adaptive_only else "Режим дома",
                 "Adaptive CCT" if adaptive_only else "Профиль: "+({"day":"День","night":"Ночь"}[snapshot["mode"]]),[eid])
             try:
@@ -1141,7 +1169,8 @@ class Application:
                         expected=profile_feedback.z2m_expected(payload)
                         if eid in self.light_settings and not zero and expected:
                             reports=[net.get("states",{}).get(member,{}) for _,member in members]
-                            if reports and all(profile_feedback.match_z2m(expected,report) is not None for report in reports):
+                            if (self._adaptive_step_matches(eid,data["color_temp_kelvin"]) if adaptive_only else
+                                    reports and all(profile_feedback.match_z2m(expected,report) is not None for report in reports)):
                                 self.event_log.skip(rid,eid,"Parameters already match")
                                 continue
                         self.sensor_engine.expect_profile(eid,data)
@@ -1181,7 +1210,9 @@ class Application:
                                 or (shadow and time.monotonic()-shadow["at"]<=HA_SHADOW_SECONDS)):
                             raise ActionError("Light route or profile changed")
                         expected=profile_feedback.ha_expected(data)
-                        if eid in self.light_settings and data.get("brightness_pct")!=0 and expected and profile_feedback.match_ha(expected,state) is not None:
+                        if eid in self.light_settings and data.get("brightness_pct")!=0 and expected and (
+                                self._adaptive_step_matches(eid,data["color_temp_kelvin"],state) if adaptive_only else
+                                profile_feedback.match_ha(expected,state) is not None):
                             self.event_log.skip(rid,eid,"Parameters already match")
                             continue
                         self.sensor_engine.expect_profile(eid,data)

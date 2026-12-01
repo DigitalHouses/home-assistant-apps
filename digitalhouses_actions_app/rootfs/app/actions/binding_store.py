@@ -110,6 +110,15 @@ class BindingStore:
                 settings["adaptive_interval_minutes"]=minutes
                 self.supervisor.write(settings)
 
+    def set_adaptive_cct_step(self, kelvin):
+        from .lights import cct_step, DEFAULT_CCT_STEP_K
+        kelvin=cct_step(kelvin)
+        with self.lock:
+            settings=dict(self.supervisor.read())
+            if settings.get("adaptive_cct_step_k",DEFAULT_CCT_STEP_K)!=kelvin:
+                settings["adaptive_cct_step_k"]=kelvin
+                self.supervisor.write(settings)
+
     def write(self, options):
         with self.lock:
             self._save(parse_rows(options))

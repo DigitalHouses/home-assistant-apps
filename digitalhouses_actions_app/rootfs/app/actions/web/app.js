@@ -1,7 +1,7 @@
 "use strict";
 let model, editing=null, draft=null, dirty=false, busy=false, section="keys";
 let keyEditorView=null;
-let parametersBusy=false, parametersError="",intervalDraft=null;
+let parametersBusy=false, parametersError="",intervalDraft=null,cctStepDraft=null;
 let lightsDraft=null,lightsRevision=null,lightsBusy=false,lightsError="",lightingView=null;
 const main=document.querySelector("#main"), notice=document.querySelector("#notice"), scan=document.querySelector("#scan");
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
@@ -13,10 +13,10 @@ const sectionLabels={keys:["Клавиши","Keys"],sensors:["Датчики","S
 const sectionLabel=id=>pickerText(...sectionLabels[id]);
 function draftProtected(){return saving||lightsBusy||parametersBusy||busy}
 function allowDiscard(){
-  return !draftProtected()&&(!(dirty||intervalDraft!==null)||confirm(pickerText("Отменить несохранённые изменения?","Discard unsaved changes?")));
+  return !draftProtected()&&(!(dirty||(intervalDraft!==null||cctStepDraft!==null))||confirm(pickerText("Отменить несохранённые изменения?","Discard unsaved changes?")));
 }
 function clearDraft(){
-  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;dirty=false;lightsDraft=null;lightsError="";lightingView=null;intervalDraft=null;
+  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;dirty=false;lightsDraft=null;lightsError="";lightingView=null;intervalDraft=null;cctStepDraft=null;
 }
 function clearEditorChrome(){
   editorActions?.destroy();editorActions=null;
@@ -187,7 +187,7 @@ function modeControls(onlyKey=null){
   return panel;
 }
 function deviceTitle(d){return d.ha_name&&d.ha_name!==d.name?d.name+" - "+d.ha_name:d.name}
-const lightingFields={brightness:["Яркость","Brightness"],cct:["Цветовая температура","Color temperature"],rgb:["Цвет","Color"]};
+const lightingFields={brightness:["Яркость","Brightness"],cct:["Температура","Temperature"],rgb:["Цвет","Color"]};
 const lightingModes={day_night:["День / Ночь","Day / Night"],adaptive:["По положению солнца","Adaptive"],fixed:["Фиксированное","Fixed"]};
 const fieldLabel=f=>pickerText(...lightingFields[f]), modeLabel=m=>pickerText(...lightingModes[m]);
 const fieldModes=f=>f==="cct"?["day_night","adaptive","fixed"]:["day_night","fixed"];
@@ -434,6 +434,24 @@ function renderParameters(){
   interval.oninput=()=>{intervalDraft=interval.value;refreshApply()};
   refreshApply();
   controls.append(interval,el("span","мин","muted"),apply);intervalRow.append(intervalDescription,controls);panel.append(intervalRow);
+  const stepRow=el("div",undefined,"live-parameter adaptive-interval-row"),stepDescription=el("div"),stepControls=el("div",undefined,"adaptive-interval-controls");
+  stepDescription.append(el("strong",pickerText("Минимальный шаг температуры","Minimum temperature step")),el("div",pickerText("Коррекция по солнцу при отклонении от цели на 10–500 K. Не ограничивает температуру при включении.","Solar correction when the actual temperature differs from the target by 10–500 K. Does not limit temperature on turn-on."),"muted"));
+  const step=el("input");step.type="number";step.min="10";step.max="500";step.step="1";
+  step.setAttribute("aria-label",pickerText("Минимальный шаг температуры, K","Minimum temperature step, K"));
+  step.value=cctStepDraft??model.adaptive_cct_step_k??50;step.disabled=parametersBusy;
+  const applyStep=button(pickerText("Применить","Apply"),async()=>{
+    const kelvin=Number(step.value);
+    if(!step.checkValidity()||!Number.isInteger(kelvin)||kelvin<10||kelvin>500)return;
+    parametersBusy=true;parametersError="";renderParameters();
+    try{
+      const result=await api("parameters",{adaptive_cct_step_k:kelvin});
+      model.adaptive_cct_step_k=result.adaptive_cct_step_k;cctStepDraft=null;
+    }catch(e){parametersError=e.message}
+    finally{parametersBusy=false;await load();if(section==="parameters")renderParameters()}
+  },"save");
+  const refreshStep=()=>{applyStep.disabled=parametersBusy||!step.checkValidity()||step.value===""||Number(step.value)===(model.adaptive_cct_step_k??50)};
+  step.oninput=()=>{cctStepDraft=step.value;refreshStep()};refreshStep();
+  stepControls.append(step,el("span","K","muted"),applyStep);stepRow.append(stepDescription,stepControls);panel.append(stepRow);
   if(parametersBusy)panel.append(el("div","Сохранение…","muted"));
   if(parametersError)panel.append(el("div",parametersError,"problem"));
   main.replaceChildren(panel);
@@ -632,7 +650,7 @@ function renderList(){
     if(!main.querySelector(".editor-placeholder"))main.replaceChildren(el("p",pickerText("Выберите политику освещения в проводнике.","Select a lighting policy in Explorer."),"muted editor-placeholder"));
     return
   }
-  if(section==="parameters"){closeTree();if(!parametersBusy&&intervalDraft===null&&!main.contains(document.activeElement))renderParameters();else if(!main.querySelector(".adaptive-interval-row"))renderParameters();return}
+  if(section==="parameters"){closeTree();if(!parametersBusy&&intervalDraft===null&&cctStepDraft===null&&!main.contains(document.activeElement))renderParameters();else if(!main.querySelector(".adaptive-interval-row"))renderParameters();return}
   updateTree();
   if(!editing){clearEditorChrome();if(!main.querySelector(".editor-placeholder"))main.replaceChildren(el("p",pickerText("Выберите объект в проводнике","Select an object in Explorer"),"muted editor-placeholder"));}
 }
@@ -1083,7 +1101,7 @@ function mountSection(id,{explorer,editor,state,onDispose}){
     management=DHLibUI.mountAppManagement({target,product:"digitalhouses_actions_app",locale:pickerLocale,
       state:model?.app_management??{installed_version:model?.version,operation:"idle"},timeZone:model?.ha_timezone,
       onRestart:async()=>{
-        if(dirty||intervalDraft!==null||draftProtected())return false;
+        if(dirty||(intervalDraft!==null||cctStepDraft!==null)||draftProtected())return false;
         return api("restart",{confirmed:true});
       }});
   }
@@ -1110,7 +1128,7 @@ function initWorkbench(){
   document.querySelectorAll(".dh-lib-ui-activity-item").forEach((node,i)=>node.id=navIds[i]);
   const tools=document.querySelector("#workbench-tools");tools.hidden=false;workbench.summary.append(tools);
 }
-window.addEventListener("beforeunload",event=>{if(dirty||intervalDraft!==null||saving||lightsBusy){event.preventDefault();event.returnValue=""}});
+window.addEventListener("beforeunload",event=>{if(dirty||(intervalDraft!==null||cctStepDraft!==null)||saving||lightsBusy){event.preventDefault();event.returnValue=""}});
 function triggerLabel(trigger){
   if(trigger.kind==="time")return trigger.time;
   const n=trigger.offset_minutes;

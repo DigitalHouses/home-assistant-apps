@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.10
+
+- Configurable minimum Adaptive CCT correction step, 10–500 K (default 50 K), live settings. Compare actual reported temperature per light or group member; skip routine sub-threshold corrections without journal noise. Exact calculated turn-on values and other policies are unchanged. Lighting root renamed Temperature.
+
 ## 0.4.9
 
 - Integrate DH Lib HA 2.0.0 (99e352d34db05da449120b7ec344a43698c88cc7): one persistent Core WebSocket, event-driven state/config/registry cache, shared service calls, reconnect and heartbeat. Remove local transport and periodic state/registry network polling.
