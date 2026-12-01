@@ -2,6 +2,12 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.9
+
+- Integrate DH Lib HA 2.0.0 (99e352d34db05da449120b7ec344a43698c88cc7): one persistent Core WebSocket, event-driven state/config/registry cache, shared service calls, reconnect and heartbeat. Remove local transport and periodic state/registry network polling.
+- Preserve verified direct Zigbee2MQTT actions during Core outages; block HA-dependent operations and stale control data; never replay unknown outcomes. Independent time schedules keep the validated timezone.
+- Preserve the short, explicitly marked display-only SolarClock snapshot across disconnects. Journal connection, resource, and projection diagnostics. Existing configuration, MQTT contracts and UI are retained.
+
 ## 0.4.8
 
 - Keep Lighting readings stable during short HA event subscription reconnects using the existing HA state snapshot (max age 30 seconds). Explicit cached-source indication; no additional polling or changes to control safety.

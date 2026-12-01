@@ -17,6 +17,7 @@ class ScheduleEngine:
         self.generation=0
         self.previous=None
         self.solar={}
+        self.solar_resume=None
         self.seen={}
         self.known_rows={}
         from .schedule_recovery import ScheduleRecovery
@@ -32,6 +33,22 @@ class ScheduleEngine:
         self.solar.clear()
         if self.recovery:self.recovery.disconnect()
 
+    def ha_disconnected(self):
+        """Clock-only MQTT schedules retain validated local timezone.
+        Solar events and all HA-dependent recovery are invalidated."""
+        self.generation+=1
+        self.solar.clear()
+        self.solar_resume=None
+        if self.recovery:self.recovery.disconnect()
+
+    def ha_current(self):
+        check=getattr(self.app,"_ha_metadata_current",None)
+        return self.app.sensor_engine.ready and (check is None or check())
+
+    def independent(self,row,eid):
+        return (row["trigger"]["kind"]=="time" and not row.get("catch_up")
+                and eid in self.app.config.get("light_routes",{}))
+
     def baseline(self,zone,state,now=None):
         self.disconnect()
         now=now or datetime.now(timezone.utc)
@@ -39,6 +56,7 @@ class ScheduleEngine:
         except (ValueError,TypeError,KeyError):self.zone=None
         self.ready=self.zone is not None
         self.previous=now
+        self.solar_resume=now
         self.known_rows=deepcopy(self.rows())
         self.observe_sun(state,now)
 
@@ -61,7 +79,7 @@ class ScheduleEngine:
         return [(dt.isoformat(),dt+timedelta(minutes=t["offset_minutes"])) for dt in self.solar.get(t["kind"],set())]
 
     def allowed(self,token,eid=None):
-        if not self.ready or not self.app.sensor_engine.ready or self.app.globals["maintenance_mode"] or token["generation"]!=self.generation:
+        if not self.ready or self.app.globals["maintenance_mode"] or token["generation"]!=self.generation:
             return False
         now=datetime.now(timezone.utc)
         row=self.rows().get(token["row"]["entity_id"])
@@ -70,10 +88,13 @@ class ScheduleEngine:
         if row.get("catch_up") and (not self.recovery or (eid is not None and not self.app.readiness.ready(self.recovery.kind(eid)=="zigbee"))):return False
         if not token.get("recovery") and row["trigger"]["kind"]!="time" and not any(key==token["occurrence"] and due==token["due"] for key,due in self.occurrences(row,now,now)):
             return False
+        if not self.ha_current():
+            if eid is None:return any(self.independent(row,a["entity_id"]) for a in row["assignments"])
+            if not self.independent(row,eid):return False
         if eid is None:return True
         target=self.app.target_catalog.get(eid)
         route=self.app.config.get("light_routes",{}).get(eid)
-        if not target or token["routes"].get(eid)!=route:return False
+        if (not target and (self.ha_current() or not self.independent(row,eid))) or token["routes"].get(eid)!=route:return False
         if token.get("recovery"):
             if token["identity"]!=self.recovery.identity(self.rows()) or self.recovery.overlap(eid,self.rows()):return False
             if target.get("integration")=="group" or (target.get("group") and (not route or route.get("kind")!="group")):return False
@@ -118,24 +139,28 @@ class ScheduleEngine:
         start=self.previous
         self.previous=now
         rows=self.rows()
-        if not self.ready or not self.app.sensor_engine.ready:
+        if not self.ready:
             if self.recovery:self.recovery.disconnect()
             return
         normal=[]
         if start is not None and 0<(now-start).total_seconds()<=GRACE:
             for eid,row in rows.items():
                 if not row["enabled"] or self.known_rows.get(eid)!=row:continue
+                if not self.ha_current() and (row["trigger"]["kind"]!="time" or row.get("catch_up")):continue
                 for occurrence,due in self.occurrences(row,start,now):
                     key=(eid,occurrence)
                     if not start<due<=now or key in self.seen:continue
+                    if row["trigger"]["kind"]!="time" and self.solar_resume is not None and due<=self.solar_resume:continue
                     self.seen[key]=due
                     normal.append((row,due,occurrence))
         # Commit crossed boundaries before normal dispatch, even between
         # periodic checkpoints; recovery and normal path never duplicate.
-        handled=self.recovery.step(now,rows,force=bool(normal)) if self.recovery else set()
+        handled=self.recovery.step(now,rows,force=bool(normal)) if self.recovery and self.ha_current() else set()
+        if self.recovery and not self.ha_current():self.recovery.disconnect()
         for row,due,occurrence in normal:
             if self.app.globals["maintenance_mode"]:continue
             assignments=row["assignments"]
+            if not self.ha_current():assignments=[a for a in assignments if self.independent(row,a["entity_id"])]
             if row.get("catch_up"):
                 assignments=[a for a in assignments if self.recovery
                              and self.recovery.kind(a["entity_id"]) not in handled

@@ -39,25 +39,15 @@ class SafePlatformTests(unittest.TestCase):
         self.assertEqual(len(z2m),1)
         self.assertEqual(ha,[])
 
-    def test_ha_rest_reads_valid_native_target_and_rejects_invalid_id(self):
-        calls=[]
-        class Response:
-            status=200
-            def __enter__(self): return self
-            def __exit__(self,*a): pass
-            def read(self, size): return json.dumps({"entity_id": TV, "state":"off"}).encode()
-        def urlopen(request,timeout):
-            calls.append((request.full_url,request.get_method()))
-            return Response()
-        with patch("dh_lib_ha.api.request.build_opener") as builder:
-            builder.return_value.open = urlopen
-            state=HAClient("t").read_light_state(TV)
-        self.assertEqual(state,"off")
-        self.assertEqual(calls,[("http://supervisor/core/api/states/"+TV,"GET")])
+    def test_ha_cache_reads_valid_native_target_and_rejects_invalid_id(self):
+        core=Mock()
+        core.state.return_value={"entity_id":TV,"state":"off"}
+        client=HAClient(core)
+        self.assertEqual(client.read_light_state(TV),"off")
+        core.state.assert_called_once_with(TV)
         for invalid in ("switch.tv_switch","light./x","light.foo/bar"):
-            with self.assertRaises(ValueError):
-                HAClient("t").read_light_state(invalid)
-
+            with self.assertRaises(ValueError):client.read_light_state(invalid)
+        core.state.assert_called_once_with(TV)
 
 class NativeLightIntegration(unittest.TestCase):
     def build(self, targets, *, tv="off", physical="ON", avail="online",
@@ -195,7 +185,7 @@ class NativeLightIntegration(unittest.TestCase):
         self.assertEqual(actions[0]["state"],"skipped")
         ha.execute.assert_not_called()
 
-    def test_rapid_double_press_uses_ha_shadow_and_cached_registry(self):
+    def test_rapid_double_press_uses_ha_shadow_and_shared_registry(self):
         app,ha,source=self.build([TV],tv="off")
         results,mqtt=self.run_button(app,count=2)
         self.assertEqual(mqtt,[])
@@ -203,33 +193,18 @@ class NativeLightIntegration(unittest.TestCase):
                           ha.execute.call_args_list],
                          ["light.turn_on","light.turn_off"])
         self.assertEqual([a["state"] for a in results],["sent","sent"])
-        source.fetch_entities.assert_called_once()
+        self.assertEqual(source.fetch_entities.call_count,2)  # memory-only reads; library owns freshness
 
 
 if __name__=="__main__":
     unittest.main()
 
 class NativeRegistryWebsocketTests(unittest.TestCase):
-    def test_fetch_entities_only_uses_read_only_registry_method(self):
-        import sys
+    def test_fetch_entities_only_uses_read_only_registry_cache(self):
         from actions.ha_registry import HARegistryClient
-        class Socket:
-            def __init__(self):
-                self.frames=iter([
-                    {"type":"auth_required"}, {"type":"auth_ok"},
-                    {"id":1,"type":"result","success":True,
-                     "result":[{"entity_id":TV,"platform":"template"}]}])
-                self.sent=[]
-                self.closed=False
-            def recv(self):return json.dumps(next(self.frames))
-            def send(self,frame):self.sent.append(json.loads(frame))
-            def close(self):self.closed=True
-        sock=Socket()
-        fake=types.SimpleNamespace(create_connection=lambda *a,**kw:sock)
-        with patch.dict(sys.modules,{"websocket":fake}):
-            rows=HARegistryClient("token").fetch_entities()
-        self.assertEqual(rows,[{"entity_id":TV,"platform":"template"}])
-        self.assertEqual(sock.sent,[
-            {"type":"auth","access_token":"token"},
-            {"id":1,"type":"config/entity_registry/list"}])
-        self.assertTrue(sock.closed)
+        core=Mock()
+        rows=[{"entity_id":TV,"platform":"template"}]
+        core.catalog.return_value={"entities":rows}
+        self.assertEqual(HARegistryClient(core).fetch_entities(),rows)
+        core.catalog.assert_called_once_with()
+        core.request.assert_not_called()

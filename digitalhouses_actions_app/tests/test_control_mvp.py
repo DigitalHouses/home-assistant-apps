@@ -146,23 +146,9 @@ class ControlTests(TestCase):
                          {"operation_mode_left":"decoupled"})
 
     def test_one_ha_service_call_contains_all_lights(self):
-        requests=[]
-        class Response:
-            status=200
-            def __enter__(self): return self
-            def __exit__(self,*a): pass
-            def read(self, size): return b"[]"
-        def openurl(req,timeout):
-            requests.append((req.full_url,json.loads(req.data)))
-            return Response()
-        with patch("dh_lib_ha.api.request.build_opener") as builder:
-            builder.return_value.open = openurl
-            HAClient("fake").toggle_targets(TARGETS)
-        self.assertEqual(requests,[(
-            "http://supervisor/core/api/services/light/toggle",
-            {"entity_id":TARGETS}
-        )])
-
+        core=Mock(ready=True)
+        HAClient(core).toggle_targets(TARGETS)
+        core.call_service.assert_called_once_with("light","toggle",{},target={"entity_id":TARGETS})
 
 if __name__=="__main__":
     import unittest

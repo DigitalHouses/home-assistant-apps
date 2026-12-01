@@ -1,8 +1,7 @@
 """Aqara IEEE -> optional existing HA device/switch entity lookup."""
 from __future__ import annotations
-import json
 from collections.abc import Mapping
-from dh_lib_ha import CoreAPI, HAError, authenticate, command
+from dh_lib_ha import HAUnavailable
 from .catalog import CatalogError
 
 
@@ -105,105 +104,34 @@ def switch_entities(devices: object, entities: object, ieees: set[str]) -> tuple
 
 
 class HARegistryClient:
-    def __init__(self, token: str, url: str = "ws://supervisor/core/websocket",
-                 timeout: float = 8):
-        if not token:
-            raise CatalogError("SUPERVISOR_TOKEN is missing")
-        self.token, self.url, self.timeout = token, url, timeout
-        self.core = CoreAPI(token, timeout=timeout)
+    """Actions registry/media adapter; all transport belongs to DH Lib HA."""
+    def __init__(self, client):
+        self.client = client
 
-    def _fetch(self, commands: tuple) -> list:
-        """Authenticate each read-only HA registry session; never perform writes."""
-        import websocket
-        ws = websocket.create_connection(self.url, timeout=self.timeout,
-                                         http_proxy_host=None)
-        try:
-            authenticate(ws, self.token)
-            result = []
-            for ident, item in enumerate(commands, 1):
-                request = {"type": item} if isinstance(item, str) else dict(item)
-                kind = request.pop("type")
-                value = command(ws, ident, kind, timeout=self.timeout, **request)
-                if not isinstance(value, list if isinstance(item, str) else dict):
-                    raise CatalogError("HA Registry call failed: " + kind)
-                result.append(value)
-            return result
-        except HAError as exc:
-            raise CatalogError(str(exc)) from exc
-        finally:
-            ws.close()
+    def fetch(self):
+        catalog = self.client.catalog()
+        return catalog["devices"], catalog["areas"], catalog["entities"]
 
-    def fetch(self) -> tuple[list, list, list]:
-        devices, areas, entities = self._fetch((
-            "config/device_registry/list", "config/area_registry/list",
-            "config/entity_registry/list"))
-        return devices, areas, entities
+    def fetch_entities(self):
+        return self.client.catalog()["entities"]
 
-    def fetch_entities(self) -> list:
-        """Read HA entity registry for native-light transport classification."""
-        return self._fetch(("config/entity_registry/list",))[0]
+    def fetch_states(self):
+        return list(self.client.states().values())
 
-    def fetch_states(self) -> list:
-        return self._fetch(("get_states",))[0]
+    def fetch_timezone(self):
+        return self.client.timezone()
 
-    def fetch_timezone(self) -> str:
-        """Read authoritative HA timezone from the Core config endpoint."""
-        return self.core.config()["time_zone"]
-
-    def fetch_temperature_unit(self) -> str:
-        return self.core.config()["unit_system"]["temperature"]
+    def fetch_temperature_unit(self):
+        return self.client.config().get("unit_system",{}).get("temperature")
 
     def browse_media(self, entity_id, ref=None):
         from .media_rules import media_ref, browse_result
         import re
         if not isinstance(entity_id,str) or not re.fullmatch(r"media_player\.[a-z0-9_]+",entity_id):
             raise CatalogError("Invalid media player")
-        request={"type":"media_player/browse_media","entity_id":entity_id}
+        fields={"entity_id":entity_id}
         if ref is not None:
-            request.update(media_ref(ref))
-        return browse_result(self._fetch((request,))[0])
-
-    def watch_states(self, stop, baseline, changed):
-        """Read-only HA subscription; reconnect establishes a silent baseline."""
-        import time
-        import websocket
-        ws = websocket.create_connection(self.url, timeout=self.timeout,
-                                         http_proxy_host=None)
-        try:
-            authenticate(ws, self.token)
-            ws.send(json.dumps({"id":1,"type":"subscribe_events","event_type":"state_changed"}))
-            ack = json.loads(ws.recv())
-            if ack.get("id") != 1 or ack.get("success") is not True:
-                raise CatalogError("HA state subscription failed")
-            ws.send(json.dumps({"id":2,"type":"get_states"}))
-            # Events before this result are represented by the baseline.
-            while not stop.is_set():
-                reply = json.loads(ws.recv())
-                if reply.get("id") == 2 and reply.get("type") == "result":
-                    if reply.get("success") is not True or not isinstance(reply.get("result"),list):
-                        raise CatalogError("HA baseline unavailable")
-                    baseline(reply["result"])
-                    break
-            ws.settimeout(1)
-            next_ping = time.monotonic()+15
-            ping_deadline = None
-            while not stop.is_set():
-                now = time.monotonic()
-                if ping_deadline is not None and now >= ping_deadline:
-                    raise CatalogError("HA state subscription heartbeat lost")
-                if now >= next_ping and ping_deadline is None:
-                    ws.send(json.dumps({"id":3,"type":"ping"}))
-                    ping_deadline = now+8
-                    next_ping = now+15
-                try:
-                    reply = json.loads(ws.recv())
-                except websocket.WebSocketTimeoutException:
-                    continue
-                if reply.get("id")==3 and reply.get("type")=="pong":
-                    ping_deadline = None
-                elif reply.get("id")==1 and reply.get("type")=="event":
-                    event = reply.get("event",{}).get("data",{})
-                    if isinstance(event.get("entity_id"),str):
-                        changed(event["entity_id"],event.get("new_state"))
-        finally:
-            ws.close()
+            fields.update(media_ref(ref))
+        if not self.client.ready:
+            raise HAUnavailable("HA state cache unavailable")
+        return browse_result(self.client.request("media_player/browse_media",**fields))

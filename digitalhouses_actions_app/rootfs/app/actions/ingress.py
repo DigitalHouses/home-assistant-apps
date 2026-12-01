@@ -77,7 +77,7 @@ LIGHTING_SNAPSHOT_TTL = 30
 
 
 def lighting_source(app, engine, *, now=None):
-    """Prefer the live subscription. During reconnect use existing HA poll data.
+    """Prefer the live subscription. During reconnect use last verified event snapshot.
 
     The fallback is presentation-only, age-bounded, and explicitly identified.
     Never restore the runtime SolarClock or SensorEngine from display data.
@@ -95,7 +95,7 @@ def lighting_source(app, engine, *, now=None):
     elevation = solar_elevation(source)
     if factor is None and clock and fresh:
         # Do not override an explicit unavailable live sun report. Only use
-        # the poll snapshot while the subscription is reconnecting, or when
+        # the snapshot while the subscription is reconnecting, or when
         # its solar clock was invalidated but the cached live sun is valid.
         sun = (source.states.get("sun.sun", {}) if source else {})
         if sun.get("state") in ("above_horizon", "below_horizon"):
