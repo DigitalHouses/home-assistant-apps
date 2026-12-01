@@ -135,7 +135,7 @@ The App publishes structured transition events through `event.dh_recorder_app_di
 
 Events are emitted on transitions, not on every polling cycle. The App does not automatically send user-facing notifications.
 
-See [the event contract and native Home Assistant notification example](DOCS.md#machine-event-contract). The optional [English](packages/locales/en/dh_recorder_app_notification_package.yaml) and [Russian](packages/locales/ru/dh_recorder_app_notification_package.yaml) notification packages provide storage alerts for installations that already have `script.write2log`; that helper is not required by Recorder App.
+See [the event contract and native Home Assistant notification example](DOCS.md#machine-event-contract). The optional [English](packages/locales/en/dh_recorder_app_notification_package.yaml) and [Russian](packages/locales/ru/dh_recorder_app_notification_package.yaml) notification packages provide storage alerts for installations that already have a site-specific notification helper; that helper is not required by Recorder App.
 
 ## Privacy and database access
 
