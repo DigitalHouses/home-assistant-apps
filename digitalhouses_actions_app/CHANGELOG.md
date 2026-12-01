@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.16
+
+- Sensor-first TreeTable: read-only System Globals schedule boundaries on sensor rows, checkmarks for per-mode assignments and active countdown only. Select a target to edit its assignment and inspect direct bindings across Actions. Preserve Editor Area and selection after successful Save in all working sections.
+
 ## 0.4.15
 
 - Group Keys and Sensors by their source HA area, Schedules by target areas (General for mixed areas, No area for unassigned). Preserve stable node IDs, editor behavior and existing Lighting hierarchy. No configuration or control changes.

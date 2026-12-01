@@ -1,6 +1,6 @@
 "use strict";
 let model, editing=null, draft=null, dirty=false, busy=false, section="keys";
-let keyEditorView=null;
+let keyEditorView=null,sensorEditorTarget=null;
 let parametersBusy=false, parametersError="",intervalDraft=null,cctStepDraft=null;
 let lightsDraft=null,lightsRevision=null,lightsBusy=false,lightsError="",lightingView=null;
 const main=document.querySelector("#main"), notice=document.querySelector("#notice"), scan=document.querySelector("#scan");
@@ -16,7 +16,7 @@ function allowDiscard(){
   return !draftProtected()&&(!(dirty||(intervalDraft!==null||cctStepDraft!==null))||confirm(pickerText("Отменить несохранённые изменения?","Discard unsaved changes?")));
 }
 function clearDraft(){
-  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;dirty=false;lightsDraft=null;lightsError="";lightingView=null;intervalDraft=null;cctStepDraft=null;
+  closeAssignmentPicker();editing=null;draft=null;keyEditorView=null;sensorEditorTarget=null;dirty=false;lightsDraft=null;lightsError="";lightingView=null;intervalDraft=null;cctStepDraft=null;
 }
 function clearEditorChrome(){
   editorActions?.destroy();editorActions=null;
@@ -605,7 +605,7 @@ const keysColumns=[
 ];
 const sensorColumns=[
   gridColumn("state","Статус","Status",83),gridColumn("actual","Факт","Actual",62),
-  gridColumn("day","День","Day",95),gridColumn("night","Ночь","Night",95),
+  gridColumn("day","День","Day",116),gridColumn("night","Ночь","Night",116),
   gridColumn("timer","Таймер","Timer",72,"end")
 ];
 const scheduleColumns=[
@@ -738,13 +738,20 @@ function scheduleTree(){
       })};
   });
 }
+function sensorScheduleCells(){
+  const c=model.home_schedule;
+  if(!c)return {};
+  if(c.auto_switch===false)return {day:treeText("Вручную","Manual"),night:treeText("Вручную","Manual")};
+  if(c.auto_switch!==true)return {};
+  return {day:c.night_end+"–"+c.night_start,night:c.night_start+"–"+c.night_end};
+}
 function sensorTree(){
   return groupByRoom("sensors",(model.sensors||[]).filter(configuredSensor),sensor=>haRoom(sensor.area_id,sensor.area),sensor=>{
     const path=["sensors",sensor.entity_id],id=treeId(...path);
     treeObjects.set(id,()=>openSensor(sensor));treeActions.set(id,[editMenu(id)]);
     const state=model.sensor_runtime_ready?sensor.state:"unavailable";
     return {id,label:sensor.name||sensor.entity_id,icon:"◉",tooltip:[sensor.entity_id,sensor.area,sensor.device_class].filter(Boolean).join(" · "),
-      cells:{state:!sensor.config.enabled?treeText("Откл.","Disabled"):knownState(state)?treeText("Активно","Enabled"):treeText("Недоступно","Unavailable"),actual:knownState(state)?state:null},
+      cells:{state:!sensor.config.enabled?treeText("Откл.","Disabled"):knownState(state)?treeText("Активно","Enabled"):treeText("Недоступно","Unavailable"),actual:knownState(state)?state:null,...sensorScheduleCells()},
       status:state==="on"?treeStatus("ok","Присутствие","Presence"):state==="off"?treeStatus("unknown","Нет присутствия","No presence"):treeStatus("warning","Недоступно","Unavailable"),
       children:(sensor.config.assignments||[]).map(a=>{
         const desc=Object.entries(sensorModeBlocks(a)).map(([mode,b])=>(mode==="day"?treeText("День","Day"):treeText("Ночь","Night"))+": "+(b.enabled?"ON":"OFF")+(b.enabled&&b.off_delay_seconds!=null?" · Auto-OFF "+formatDuration(b.off_delay_seconds):""));
@@ -753,8 +760,9 @@ function sensorTree(){
         const t=model.targets.find(x=>x.entity_id===a.entity_id);
         const node=assignmentNode(path,a,desc.join(" · "));
         const blocks=sensorModeBlocks(a);
-        const modeCell=b=>b?.enabled?"ON"+(b.off_delay_seconds!=null?" · "+formatDuration(b.off_delay_seconds):""):"OFF";
-        node.description="";node.value="";node.cells={state:sensor.config.enabled&&(blocks.day?.enabled||blocks.night?.enabled)?treeText("Активно","Enabled"):treeText("Откл.","Disabled"),actual:targetFact(a.entity_id),day:modeCell(blocks.day),night:modeCell(blocks.night),timer:timerValue(due)};
+        const modeCell=b=>b?.enabled?"✓":"—";
+        node.description="";node.value="";node.cells={actual:targetFact(a.entity_id),day:modeCell(blocks.day),night:modeCell(blocks.night),timer:Number.isFinite(due)&&due>Date.now()/1000?timerValue(due):null};
+        node.selectable=true;treeObjects.set(node.id,()=>openSensor(sensor,a.entity_id));treeActions.set(node.id,[editMenu(node.id)]);
         if((t?.group||t?.integration==="group")&&!t.sensor_group_supported)node.status=treeStatus("warning","Состав группы не подтверждён","Group membership unverified");
         return node;
       })};
@@ -1244,7 +1252,17 @@ function renderEdit(){
   if(!allowed)panel.append(el("p",pickerText("Действие недоступно","Action unavailable"),"problem"));
   main.append(panel);
 }
-async function save(){if(saving)return;saving=true;editorActions?.setDisabled("save",true);try{
+function restoreSavedEditor(ids,scroll){
+  const id=ids.find(id=>id&&treeObjects.has(id));
+  if(!id)return;
+  activeTree?.reveal(id);
+  activeTree?.update({selectedId:id});
+  treeObjects.get(id)();
+  if(editorArea?.content)editorArea.content.scrollTop=scroll.outer;
+  main.scrollTop=scroll.inner;
+  workbench?.saveState();
+}
+async function save(){if(saving)return;const previous=activeTree?.getState().selectedId,scroll={outer:editorArea?.content.scrollTop||0,inner:main.scrollTop};saving=true;editorActions?.setDisabled("save",true);try{
   const invalid=main.querySelector(".duration-control input:invalid")||main.querySelector(".params select:invalid");
   if(invalid){invalid.reportValidity();return}
   if(section==="lights"){
@@ -1254,29 +1272,31 @@ async function save(){if(saving)return;saving=true;editorActions?.setDisabled("s
     const selected=id&&lightingPolicy(lightsDraft[id],lightTarget(id))[view.f];
     await api("save-lights",{revision:lightsRevision,lights:lightsDraft});
     lightsDraft=null;lightingView=null;dirty=false;notice.textContent=pickerText("Сохранено","Saved");await load();
-    if(selected&&id&&activeTree){
-      const leaf=treeId("lights",view.f,selected.mode,lightArea(lightTarget(id)),"target",id);
-      activeTree.reveal(leaf);workbench?.saveState();
-    }
+    const leaf=selected&&id?treeId("lights",view.f,selected.mode,lightArea(lightTarget(id)),"target",id):null;
+    restoreSavedEditor([leaf,previous,treeId("lights",view.f,view.m),treeId("lights",view.f)],scroll);
     return;
   }
   if(editing?.schedule){
     const config={entity_id:draft.id,name:draft.name.trim(),enabled:draft.enabled,trigger:draft.trigger,catch_up:!!draft.catch_up,assignments:draft.bindings.schedule||[]};
     await api("save-schedule",{revision:draft.revision,config});
     const revealId=treeId("schedules",config.entity_id);
-    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();activeTree?.reveal(revealId);return;
+    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();restoreSavedEditor([previous,revealId],scroll);return;
   }
   if(editing?.sensor){
     const config={entity_id:draft.id,enabled:draft.enabled,assignments:draft.bindings.presence||[]};
     if(draft.lux_entity_id){config.lux_entity_id=draft.lux_entity_id;config.lux_threshold=draft.lux_threshold??null}
     await api("save-sensor",{revision:draft.revision,config});
     const revealId=treeId("sensors",config.entity_id);
-    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();activeTree?.reveal(revealId);return;
+    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();restoreSavedEditor([previous,revealId],scroll);return;
   }
   for(const [key,policy] of Object.entries(draft.keep_mode||{}))
     if(policy==="decoupled"&&editing.keep_mode?.[key]!=="decoupled")
       throw Error("Выберите, удерживать ON или OFF: "+(keyNames[key]||key));
-  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});const revealId=treeId("keys",draft.id);dirty=false;editing=null;keyEditorView=null;notice.textContent="Сохранено";await load();activeTree?.reveal(revealId)}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",false)}}
+  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});
+  const root=["keys",draft.id],v=keyEditorView||{},group=v.action?actionGroup(v.action,draft):v.key;
+  const keyPath=[...root,"key",group],actionPath=[...keyPath,"action",v.action];
+  const ids=[v.entity?treeId(...actionPath,"target",v.entity):null,v.action?treeId(...actionPath):null,group?treeId(...keyPath):null,treeId(...root)];
+  dirty=false;editing=null;keyEditorView=null;notice.textContent="Сохранено";await load();restoreSavedEditor(ids,scroll)}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",section==="lights"&&(!dirty||!!model.lights_error))}}
 scan.onclick=async()=>{busy=true;scan.disabled=true;try{await api("scan",{});notice.textContent="Сканирование запущено"}catch(e){notice.textContent=e.message}finally{busy=false;await load()}};
 function selectSection(next){return workbench.navigate(next)}
 function mountSection(id,{explorer,editor,state,onDispose}){
@@ -1380,7 +1400,8 @@ function renderScheduleEdit(){
   }));
 }
 
-function openSensor(sensor){
+function openSensor(sensor,target=null){
+  sensorEditorTarget=target;
   editing={...sensor,sensor:true};
   const c=structuredClone(sensor.config);
   draft={id:sensor.entity_id,room:sensor.area,area_id:sensor.area_id,enabled:c.enabled,
@@ -1388,9 +1409,34 @@ function openSensor(sensor){
          disabled_actions:[],lux_entity_id:c.lux_entity_id||(sensor.lux_sources?.length===1?sensor.lux_sources[0].entity_id:undefined),lux_threshold:c.lux_threshold};
   dirty=false;renderSensorEdit();
 }
+function appendTargetLinks(container,eid){
+  const box=el("article",undefined,"target-links");
+  box.append(el("h2",treeText("Связи объекта","Object bindings")));
+  const sections=[
+    [treeText("Клавиши","Keys"),model.devices.flatMap(d=>Object.entries(d.bindings||{}).filter(([,as])=>as.some(a=>a.entity_id===eid)).map(([press])=>(d.ha_name||d.name)+" · "+press))],
+    [treeText("Датчики","Sensors"),(model.sensors||[]).filter(s=>s.config.assignments.some(a=>a.entity_id===eid)).map(s=>s.name||s.entity_id)],
+    [treeText("Расписания","Schedules"),(model.schedules||[]).filter(s=>s.assignments.some(a=>a.entity_id===eid)).map(s=>s.name)],
+    [treeText("Освещение","Lighting"),Object.entries(lightingPolicy(model.lights?.[eid],lightTarget(eid))).filter(([,v])=>v?.mode).map(([f,v])=>fieldLabel(f)+" · "+modeLabel(v.mode))]
+  ];
+  for(const [label,entries] of sections){
+    const line=el("div",undefined,"target-link-row");line.append(el("strong",label),el("span",entries.length?entries.join(" · "):"—"));box.append(line);
+  }
+  container.append(box);
+}
 function renderSensorEdit(){
   main.replaceChildren();
-  editorChrome(targetLabel(editing.entity_id,editing));
+  const sourceId=treeId("sensors",editing.entity_id);
+  if(sensorEditorTarget){
+    const eid=sensorEditorTarget,t=model.targets.find(t=>t.entity_id===eid);
+    editorChrome(editing.name||editing.entity_id,[],[{id:treeId("sensors",editing.entity_id,"target",eid),label:t?.name||eid}],sourceId);
+    const a=(draft.bindings.presence||[]).find(a=>a.entity_id===eid);
+    main.append(el("h2",t?.name||eid),el("p",eid,"muted"));
+    if(a)assignedRow("presence",a,main);
+    else main.append(el("p",treeText("Назначение будет удалено после сохранения.","Assignment will be removed after Save."),"muted"));
+    appendTargetLinks(main,eid);
+    return;
+  }
+  editorChrome(targetLabel(editing.entity_id,editing),[],[],sourceId);
   main.append(el("p","Автоматическое включение при обнаружении. Таймер запускается после отсутствия.","muted"));
   const enable=el("input");enable.type="checkbox";enable.checked=draft.enabled;enable.onchange=()=>{draft.enabled=enable.checked;update()};
   const l=el("label");l.append(enable,document.createTextNode("Включено"));main.append(l);

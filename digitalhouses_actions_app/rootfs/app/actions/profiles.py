@@ -1,10 +1,33 @@
 """Read-only consumer contract for System Globals profiles."""
 import math
+import re
+from zoneinfo import ZoneInfo
 from .catalog import CatalogError
 
 STATE_TOPIC = "DigitalHouses/Global/night_mode/state"
 PROFILES_TOPIC = "DigitalHouses/Global/night_mode/profiles"
-TOPICS = (STATE_TOPIC, PROFILES_TOPIC)
+CONFIG_TOPIC = "DigitalHouses/digitalhouses_system_globals_app/config/state"
+TOPICS = (STATE_TOPIC, PROFILES_TOPIC, CONFIG_TOPIC)
+
+def validate_schedule(value):
+    """Read-only copy of the published System Globals schedule contract."""
+    if not isinstance(value,dict) or set(value)!={"auto_switch","night_start","night_end","timezone"}:
+        raise CatalogError("Invalid global schedule")
+    if value["auto_switch"] is not None and type(value["auto_switch"]) is not bool:
+        raise CatalogError("Invalid global auto switch")
+    for key in ("night_start","night_end"):
+        v=value[key]
+        if v is not None and (not isinstance(v,str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]",v)):
+            raise CatalogError("Invalid global schedule time")
+    zone=value["timezone"]
+    if zone is not None:
+        if not isinstance(zone,str) or not zone:raise CatalogError("Invalid global timezone")
+        try:ZoneInfo(zone)
+        except (KeyError,ValueError):raise CatalogError("Invalid global timezone")
+    if value["auto_switch"] is True and (None in value.values() or value["night_start"]==value["night_end"]):
+        raise CatalogError("Incomplete global schedule")
+    return value
+
 SOURCES = {"day","night","current"}
 PERCENT_FIELDS = {"brightness","volume"}
 BOOLEAN_FIELDS = {"voice_notifications_enabled","noncritical_sound_notifications_enabled"}
