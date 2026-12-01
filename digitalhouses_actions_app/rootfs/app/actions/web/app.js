@@ -1040,7 +1040,7 @@ function profileSelect(a,t,p,action,volume=false){
       color.onchange=()=>{if(color.value)a.data.color_source=color.value;else delete a.data.color_source;update();renderEdit(action)};
       label.append(color);p.append(label);
     }
-    p.append(el("span",model.home_profiles_ready?"Глобальные параметры дома":"Глобальные параметры недоступны","muted"));
+    if(!model.home_profiles_ready)p.append(el("span","Глобальные параметры недоступны","problem"));
     return false;
   }
   const kind=saved==="current"?"current":saved||Object.keys(a.data).length||customDrafts.has(a)?"fixed":"simple";
@@ -1117,37 +1117,69 @@ function sensorAssignment(a){
   return {entity_id:a.entity_id,operation:"on",modes:sensorModeBlocks(a)};
 }
 const modeEditors=new WeakMap();
+function sensorModeIcon(mode){
+  if(mode==="day"){
+    const icon=treeIcon({icon:"lighting-brightness"});icon.classList.add("sensor-day-icon");return icon;
+  }
+  const icon=el("span",undefined,"target-icon sensor-night-icon");
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  path.setAttribute("d","M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z");
+  svg.append(path);icon.append(svg);return icon;
+}
 function sensorModeControls(action,a,t,row){
   if(!a.modes)Object.assign(a,sensorAssignment(a));
+  const layout=el("div",undefined,"sensor-profile-layout"),grid=el("div",undefined,"sensor-profiles");
   for(const mode of ["day","night"]){
-    const block=a.modes[mode],name=mode==="day"?"День":"Ночь";
+    const block=a.modes[mode],name=mode==="day"?pickerText("День","Day"):pickerText("Ночь","Night");
     const panel=el("div",undefined,"sensor-profile"),heading=el("div",undefined,"sensor-profile-heading");
-    const enabled=el("input");enabled.type="checkbox";enabled.checked=block.enabled;
-    const label=el("label");label.append(enabled,document.createTextNode("Активно"));
+    panel.dataset.mode=mode;
+    const enabled=el("input");enabled.type="checkbox";enabled.checked=block.enabled;enabled.setAttribute("aria-label",name+" · "+pickerText("Активно","Active"));
+    const label=el("label");label.append(enabled,document.createTextNode(pickerText("Активно","Active")));
     enabled.onchange=()=>{block.enabled=enabled.checked;update();renderEdit(action)};
-    heading.append(el("strong",name),label);panel.append(heading);
-    if(block.enabled){
-      if(a.entity_id.startsWith("light.")){
-        let editor=modeEditors.get(block);
-        if(!editor){
-          editor={entity_id:a.entity_id,operation:"on",sensorMode:mode,get data(){return block.data},set data(value){block.data=value}};
-          modeEditors.set(block,editor);
-        }
-        lightProfileControls(editor,t,panel,action);
+    heading.append(sensorModeIcon(mode),el("strong",name),label);panel.append(heading);
+    const settings=el("div",undefined,"sensor-profile-settings");
+    settings.append(el("div",pickerText("Режим управления","Control mode"),"sensor-field-caption"));
+    if(a.entity_id.startsWith("light.")){
+      let editor=modeEditors.get(block);
+      if(!editor){
+        editor={entity_id:a.entity_id,operation:"on",sensorMode:mode,get data(){return block.data},set data(value){block.data=value}};
+        modeEditors.set(block,editor);
       }
-      const p=el("div",undefined,"params");
-      p.append(durationControl("Авто-OFF после отсутствия",block.off_delay_seconds,0,total=>{
-        if(total===undefined)delete block.off_delay_seconds;else block.off_delay_seconds=total;
-      }));
-      panel.append(p);
+      lightProfileControls(editor,t,settings,action);
     }
-    row.append(panel);
+    if(!settings.querySelector(".params")){
+      const p=el("div",undefined,"params"),select=selectOptions([["simple","ON/OFF"]],"simple",pickerText("Режим управления","Control mode"));
+      select.disabled=true;p.append(select);settings.append(p);
+    }
+    const timer=durationControl("Авто-OFF после отсутствия",block.off_delay_seconds,0,total=>{
+      if(total===undefined)delete block.off_delay_seconds;else block.off_delay_seconds=total;
+    });
+    const timerBox=el("div",undefined,"sensor-profile-timer");timerBox.append(timer);
+    if(!block.enabled){
+      for(const control of [...settings.querySelectorAll("input,select,button"),...timerBox.querySelectorAll("input,select,button")])control.disabled=true;
+      settings.classList.add("sensor-mode-inactive");timerBox.classList.add("sensor-mode-inactive");
+    }
+    panel.append(settings,timerBox);grid.append(panel);
   }
+  layout.append(grid);row.append(layout);
+}
+function assignmentRemoveButton(action,a){
+  const remove=button("Удалить",()=>{draft.bindings[action]=draft.bindings[action].filter(x=>x.entity_id!==a.entity_id);if(!draft.bindings[action].length){delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action)}update();renderEdit(action)});
+  if(editing?.sensor){
+    remove.classList.add("sensor-remove");remove.type="button";
+    remove.title=pickerText("Удалить назначение","Remove assignment");remove.setAttribute("aria-label",remove.title);
+    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+    svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+    path.setAttribute("d","M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6m4-6v6");
+    svg.append(path);remove.replaceChildren(svg);
+  }
+  return remove;
 }
 function assignedRow(action,a,container){const t=model.targets.find(t=>t.entity_id===a.entity_id),row=el("div",undefined,"assigned");row.append(targetIcon(t,a.entity_id),el("strong",(t?.name||a.entity_id)+" · "+a.entity_id));const op=el("select");for(const [v,n] of (editing?.sensor?[["on","ON"]]:editing?.schedule?scheduleOperations(a,t):assignmentOperations(a,t))){const o=el("option",n);o.value=v;op.append(o)}op.value=a.operation;op.onchange=()=>{a.operation=op.value;
 if(a.entity_id.startsWith("cover.")){if(op.value==="position")a.data.position=50;else delete a.data.position}
 else if(/^(climate|media_player)\./.test(a.entity_id))a.data=DHActionsAssignments.initialData(op.value,t);
-if(op.value==="off"){delete a.off_delay_seconds;for(const k of Object.keys(a.data))if(k!=="transition")delete a.data[k];}update();renderEdit(action)};const test=lightTestControl(t,a.entity_id);if(test)row.append(test);if(!editing?.sensor)row.append(op);row.append(button("Удалить",()=>{draft.bindings[action]=draft.bindings[action].filter(x=>x.entity_id!==a.entity_id);if(!draft.bindings[action].length){delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action)}update();renderEdit(action)}));if(!t){row.append(el("span","⚠ Сущность отсутствует","problem"));container.append(row);return}if(a.entity_id.startsWith("cover."))coverControls(action,a,t,row);if(a.entity_id.startsWith("climate."))climateControls(a,t,row);if(a.entity_id.startsWith("media_player."))mediaControls(a,t,row,action);if(editing?.sensor)sensorModeControls(action,a,t,row);
+if(op.value==="off"){delete a.off_delay_seconds;for(const k of Object.keys(a.data))if(k!=="transition")delete a.data[k];}update();renderEdit(action)};const test=lightTestControl(t,a.entity_id);if(test)row.append(test);if(!editing?.sensor)row.append(op);row.append(assignmentRemoveButton(action,a));if(!t){row.append(el("span","⚠ Сущность отсутствует","problem"));container.append(row);return}if(a.entity_id.startsWith("cover."))coverControls(action,a,t,row);if(a.entity_id.startsWith("climate."))climateControls(a,t,row);if(a.entity_id.startsWith("media_player."))mediaControls(a,t,row,action);if(editing?.sensor)sensorModeControls(action,a,t,row);
 else if(a.entity_id.startsWith("light."))lightProfileControls(a,t,row,action);
 if(!editing?.sensor&&!editing?.schedule&&/^(light|switch)\./.test(a.entity_id)&&["on","toggle"].includes(a.operation)){
   const p=el("div",undefined,"params");

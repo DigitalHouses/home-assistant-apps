@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.18
+
+- Symmetric Day/Night sensor assignment panels with matching control and timer positions, compact icons, aligned custom controls and responsive single-column layout in narrow Editor Areas. No changes to automation or sensitivity behavior.
+
 ## 0.4.17
 
 - Sensor commissioning: verified writable Zigbee2MQTT detection sensitivity, manual Apply and persistent target in existing bindings. Actual/target column and standard MDI motion sensor icon. No automatic restoration, polling or retries.
