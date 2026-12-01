@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from digitalhouses_stats import local_timezone
 from digitalhouses_stats.journal import create_journal
-from digitalhouses_stats.dh_journal.http import get
+from digitalhouses_stats.dh_lib_journal.http import get
 
 
 def test_system_timezone_and_history(tmp_path, monkeypatch):

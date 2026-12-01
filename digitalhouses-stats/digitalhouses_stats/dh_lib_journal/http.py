@@ -5,9 +5,18 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import ROOT
 
-ASSETS = {"/log": ("index.html", "text/html"), "/journal.js": ("journal.js", "text/javascript"),
-          "/journal.css": ("journal.css", "text/css"),
-          "/toast.js": ("toast.js", "text/javascript"), "/toast.css": ("toast.css", "text/css")}
+# Canonical and legacy routes serve identical asset bytes.
+ASSETS = {
+    "/log": ("index.html", "text/html"),
+    "/dh-lib-journal.js": ("dh-lib-journal.js", "text/javascript"),
+    "/dh-lib-journal.css": ("dh-lib-journal.css", "text/css"),
+    "/dh-lib-journal-toast.js": ("dh-lib-journal-toast.js", "text/javascript"),
+    "/dh-lib-journal-toast.css": ("dh-lib-journal-toast.css", "text/css"),
+    "/journal.js": ("dh-lib-journal.js", "text/javascript"),
+    "/journal.css": ("dh-lib-journal.css", "text/css"),
+    "/toast.js": ("dh-lib-journal-toast.js", "text/javascript"),
+    "/toast.css": ("dh-lib-journal-toast.css", "text/css"),
+}
 
 def get(journal, url, tz):
     """Return (body, content_type, optional filename), or None for unrelated paths."""

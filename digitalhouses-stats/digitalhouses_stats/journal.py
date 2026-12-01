@@ -22,13 +22,13 @@ from urllib.request import Request as URLRequest, ProxyHandler, build_opener
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from .dh_journal import Journal, StorageUnavailable
-from .dh_journal.http import get as journal_get
+from .dh_lib_journal import Journal, StorageUnavailable
+from .dh_lib_journal.http import get as journal_get
 from .products import product_name
 from .local_timezone import local_zone
 
 LOG = logging.getLogger(__name__)
-APP_VERSION = "0.4.32"
+APP_VERSION = "0.4.33"
 RETURN_AFTER = timedelta(days=7)
 LOCALES = {
     "ru": {
