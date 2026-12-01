@@ -1,5 +1,7 @@
 # DigitalHouses Repository Governance
 
+**Transition notice:** The approved [Engineering Architecture](ENGINEERING_ARCHITECTURE.md) defines the future DEV-centric CI / GitHub-native CD model. This document remains the active policy until its replacement mechanisms are implemented, verified and explicitly adopted.
+
 This document defines repository-level Git workflow for `DigitalHouses/home-assistant-apps`.
 
 Product implementation decisions remain owned by the corresponding product project and product documentation.
