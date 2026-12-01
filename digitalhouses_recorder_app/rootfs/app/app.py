@@ -83,6 +83,7 @@ from metrics import (
 MEDIUM_INTERVAL_MINUTES = 5
 SLOW_INTERVAL_MINUTES = 60
 STORAGE_INTERVAL_SECONDS = 300
+RANKING_REFRESH_DEBOUNCE_SECONDS = 3.0
 
 
 class DatabaseMonitorApp:
@@ -130,6 +131,8 @@ class DatabaseMonitorApp:
             key: getattr(self.config, key) for key in RUNTIME_SETTINGS
         }))
         self.settings_changed = threading.Event()
+        self.ranking_refresh_lock = threading.Lock()
+        self.ranking_refresh_due: float | None = None
         self.disk_usage_threshold_percent = load_disk_usage_threshold()
         self._db_connected_observed: bool | None = None
         self._db_outage_started_epoch: float | None = None
@@ -496,11 +499,15 @@ class DatabaseMonitorApp:
         except (RuntimeSettingError, OSError) as exc:
             self.log.warning("Rejected runtime setting %s: %s", key, exc)
         else:
-            previous = getattr(self.config, key)
-            self.config = replace(self.config, **{key: value})
-            if previous != value:
-                self.settings_changed.set()
-                self.log.info("Runtime setting %s changed: %s -> %s", key, previous, value)
+            with self.ranking_refresh_lock:
+                previous = getattr(self.config, key)
+                self.config = replace(self.config, **{key: value})
+                if previous != value:
+                    if key == "top_entities_limit":
+                        self.ranking_refresh_due = time.monotonic() + RANKING_REFRESH_DEBOUNCE_SECONDS
+                    else:
+                        self.settings_changed.set()
+                    self.log.info("Runtime setting %s changed: %s -> %s", key, previous, value)
         self.publish_runtime_settings()
 
     def _observed_at(self, epoch: float | None = None) -> str:
@@ -880,6 +887,19 @@ class DatabaseMonitorApp:
             self.log.warning('Top entities %s query failed: %s', period, exc)
             return False
 
+    def _refresh_rankings_if_due(self, now: float) -> tuple[bool, bool] | None:
+        """Coalesce row-limit edits; SQL runs only on the existing worker."""
+        with self.ranking_refresh_lock:
+            if self.ranking_refresh_due is None or now < self.ranking_refresh_due:
+                return None
+            self.ranking_refresh_due = None
+        return (self.collect_top_entities('24h'),
+                self.collect_top_entities('all_time'))
+
+    def _ranking_refresh_pending(self) -> bool:
+        with self.ranking_refresh_lock:
+            return self.ranking_refresh_due is not None
+
     def manual_refresh(self) -> None:
         if self.refresh_in_progress.is_set():
             return
@@ -961,6 +981,11 @@ class DatabaseMonitorApp:
                     next_publish = 0.0
                 if self.refresh_requested.is_set():
                     self.manual_refresh()
+                refreshed = self._refresh_rankings_if_due(time.monotonic())
+                if refreshed is not None:
+                    finished = time.monotonic()
+                    next_top_24h = finished + (TOP_ENTITIES_24H_INTERVAL_SECONDS if refreshed[0] else 60)
+                    next_top_all_time = finished + (TOP_ENTITIES_ALL_TIME_INTERVAL_SECONDS if refreshed[1] else 60)
                 if now_mono >= next_publish:
                     db_ok = self.collect_fast()
                     if db_ok:
@@ -980,10 +1005,10 @@ class DatabaseMonitorApp:
                                 self.config.timezone,
                                 SLOW_INTERVAL_MINUTES,
                             )
-                        if now_mono >= next_top_24h:
+                        if now_mono >= next_top_24h and not self._ranking_refresh_pending():
                             self.collect_top_entities('24h')
                             next_top_24h = now_mono + TOP_ENTITIES_24H_INTERVAL_SECONDS
-                        if now_mono >= next_top_all_time:
+                        if now_mono >= next_top_all_time and not self._ranking_refresh_pending():
                             self.collect_top_entities('all_time')
                             next_top_all_time = now_mono + TOP_ENTITIES_ALL_TIME_INTERVAL_SECONDS
                     if self.storage.enabled and now_mono >= next_storage:

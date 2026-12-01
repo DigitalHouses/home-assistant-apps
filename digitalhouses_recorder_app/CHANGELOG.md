@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+- Reorganize the English and Russian dashboards with compact monitoring cards and a row-count control above the Top entities tables.
+- Refresh both Top entities rankings automatically after the row-count setting changes, with a three-second debounce and no full database refresh.
+
 ## 0.2.1
 - Internal library optimization: update telemetry and DH Sync integration.
 
