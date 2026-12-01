@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DigitalHouses Stats</title>
   <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon">
-  <link rel="stylesheet" href="/assets/styles.css?v=cache-first-1">
+  <link rel="stylesheet" href="/assets/styles.css?v=product-detail-1">
   <link rel="stylesheet" href="./toast.css?v=2.1.0">
 </head>
 <body>
@@ -63,7 +63,7 @@
         <article class="panel product-table-panel">
           <div class="panel-head"><div><h2>Products — overview</h2><p>All observed apps and agents · installations and activity</p></div>
             <div class="distribution-toggle" role="group" aria-label="Product type"><button id="product-all" type="button" aria-pressed="true">All products</button><button id="product-apps" type="button" aria-pressed="false">Apps</button><button id="product-agents" type="button" aria-pressed="false">Agents</button></div></div>
-          <div class="table-wrap"><table><thead><tr><th>Product</th><th>Installations</th><th>Share</th><th>Active 24h</th><th>Active 7d</th><th>Active 30d</th><th>New 7d</th></tr></thead><tbody id="product-rows"></tbody><tfoot><tr class="country-total-row"><th>Total</th><td id="product-total">—</td><td id="product-total-share">—</td><td id="product-total-24">—</td><td id="product-total-7">—</td><td id="product-total-30">—</td><td id="product-total-new">—</td></tr></tfoot></table></div>
+          <div class="table-wrap" id="product-overview-scroll"><table><thead><tr><th>Product</th><th>Installations</th><th>Share</th><th>Active 24h</th><th>Active 7d</th><th>Active 30d</th><th>New 7d</th></tr></thead><tbody id="product-rows"></tbody><tfoot><tr class="country-total-row"><th>Total</th><td id="product-total">—</td><td id="product-total-share">—</td><td id="product-total-24">—</td><td id="product-total-7">—</td><td id="product-total-30">—</td><td id="product-total-new">—</td></tr></tfoot></table></div>
         </article>
         <div class="product-right">
     <article class="panel product-chart-panel">
@@ -92,6 +92,42 @@
       </div>
       <div id="chart" class="chart chart-stacked" aria-label="Thirty-day history of active and inactive registered installations"></div>
     </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-product-detail" class="dashboard-view" hidden>
+      <div class="product-detail-header">
+        <button type="button" id="product-detail-back" class="log-button" title="Return to products">← Products</button>
+        <span class="detail-chevron">›</span><h2 id="product-detail-name"></h2>
+        <span id="product-detail-latest" class="detail-latest">—</span>
+      </div>
+      <section class="tab-kpis product-detail-kpis" aria-label="Product details summary">
+        <article class="card"><span>Known</span><strong id="product-detail-known">—</strong><small id="product-detail-active">—</small></article>
+        <article class="card"><span>Countries</span><strong id="product-detail-country-count">—</strong><small>Reported countries</small></article>
+        <article class="card"><span>New installations (7d)</span><strong id="product-detail-new">—</strong><small>New registrations</small></article>
+        <article class="card"><span>Up to date</span><strong id="product-detail-current">—</strong><small id="product-detail-current-count">—</small></article>
+      </section>
+      <div class="analytics-grid product-detail-grid">
+        <article class="panel version-table-panel">
+          <div class="panel-head"><div><h2>Countries &amp; Versions</h2><p>Latest report per installation</p></div>
+            <div class="distribution-toggle"><button id="product-detail-expand" type="button">Expand all</button><button id="product-detail-collapse" type="button">Collapse all</button></div>
+          </div>
+          <div class="table-wrap" id="product-detail-scroll"><table>
+            <thead><tr><th>Country / Version</th><th>Known</th><th>Active 7d</th></tr></thead>
+            <tbody id="product-detail-countries"></tbody>
+            <tfoot><tr class="country-total-row"><th>Total</th><td id="product-detail-total">—</td><td id="product-detail-total-active">—</td></tr></tfoot>
+          </table></div>
+        </article>
+        <div class="product-detail-right">
+          <article class="panel update-panel">
+            <div class="panel-head"><div><h2>Installation history</h2><p>Last 30 days · cumulative registrations · UTC</p></div></div>
+            <div id="product-detail-history" class="updates-chart"></div>
+          </article>
+          <article class="panel update-panel">
+            <div class="panel-head"><div><h2>Recent installations</h2><p>Latest 50 registrations · local time · first reported version</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Registered</th><th>Country</th><th>Version</th></tr></thead><tbody id="product-detail-recent"></tbody></table></div>
+          </article>
         </div>
       </div>
     </section>
@@ -272,7 +308,7 @@
     <div class="release-foot"><span id="release-note" role="status"></span><span id="release-zone"></span></div>
   </dialog>
   <script src="/assets/world-map.js?v=5.1.2"></script>
-  <script src="/assets/app.js?v=cache-first-1"></script>
+  <script src="/assets/app.js?v=product-detail-1"></script>
   <script src="./toast.js?v=2.1.0"></script>
   <script src="./assets/toast-init.js?v=2.1.0"></script>
 </body>

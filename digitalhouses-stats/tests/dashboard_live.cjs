@@ -37,6 +37,13 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
       if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("scope")==="all"?20:10),protocol_v2:parsed.searchParams.get("scope")==="all"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("scope")==="all"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,active_7d:0,new_7d:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,active_7d:count-3,new_7d:2,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/products")data=[{product:"digitalhouses_pve_agent",name:"PVE",observed_installations:count,active_24h:count-2,active_7d:count,active_30d:count,new_7d:3}];
+      else if(p==="/api/product-detail"){
+        const product=parsed.searchParams.get("product"),own=parsed.searchParams.get("scope")==="my";
+        data={product,name:product==="digitalhouses_pve_agent"?"PVE":"Network",observed_installations:own?0:3,active_7d:own?0:2,new_7d:own?0:1,country_count:own?0:2,current:own?0:2,latest:"1.0.0",catalog:{status:"fresh"},countries:own?[]:[
+          {country:"KZ",observed_installations:2,active_7d:1,versions:[{version:"1.0.0",status:"current",observed_installations:1,active_7d:1},{version:"0.9.0",status:"outdated",observed_installations:1,active_7d:0},{version:"0.8.0",status:"outdated",observed_installations:0,active_7d:0}]},
+          {country:"DE",observed_installations:1,active_7d:1,versions:[{version:"1.0.0",status:"current",observed_installations:1,active_7d:1}]},
+          {country:"FR",observed_installations:0,active_7d:0,versions:[]}],history:[{day:"2026-11-27",total_installations:own?0:2,new_installations:0},{day:"2026-11-28",total_installations:own?0:3,new_installations:own?0:1}],recent:own?[]:[{registered_at:"2026-11-28T12:00:00Z",country:"DE",version:"0.9.0"}]};
+      }
       else if(p==="/api/updates")data={updates_24h:1,updates_7d:3,updates_30d:4,latest_active:3,covered_active:4,active_7d:5,catalog:{status:"fresh",checked_at:"2026-11-28T00:00:00Z"},products:[{name:"PVE",release:"1.0.0",published_at:"2026-11-27T00:00:00Z",eligible:4,adopted:3,median_hours:12,updates_7d:3,curve:[{hours:0,percent:0},{hours:24,percent:75}]}],history:[{day:"2026-11-28",updates:1}],recent:[{name:"PVE",country:"KZ",from:"0.9.0",to:"1.0.0",received_at:"2026-11-28T12:00:00Z"}]};
       else if(p==="/api/history")data=[{day:"2026-11-28",active_installations:count,heartbeats:17}];
       else if(p==="/api/release-detail")data={name:"PVE",scope:parsed.searchParams.get("scope"),release:"1.0.0",published_at:"2026-11-20T00:00:00Z",now:"2026-11-30T12:00:00Z",eligible:2,adopted:2,completed_at:"2026-11-22T03:00:00Z",points:[{at:"2026-11-20T01:00:00Z",updated:1},{at:"2026-11-22T03:00:00Z",updated:2}],catalog:{status:"fresh"}};
@@ -388,5 +395,55 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   const afterClose=calls.filter(p=>p==="/api/release-detail").length;
   await get("refresh").events.click();await flush();
   assert.equal(calls.filter(p=>p==="/api/release-detail").length,afterClose);
+  await get("tab-products").events.click();
+  get("product-overview-scroll").scrollTop=35;
+  assert.match(get("product-rows").rows.join(""),/product-detail-link/);
+  navStart=calls.length;
+  const event={target:{closest:()=>({dataset:{product:"digitalhouses_pve_agent"}})}};
+  await get("product-rows").events.click(event);
+  assert.deepEqual(calls.slice(navStart),["/api/summary","/api/product-detail"]);
+  assert.equal(get("tab-products").attrs["aria-pressed"],"true");
+  assert.equal(get("view-products").hidden,true);
+  assert.equal(get("view-product-detail").hidden,false);
+  assert.equal(get("product-detail-known").textContent,3);
+  assert.equal(get("product-detail-current").textContent,"66.7%");
+  const detail=get("product-detail-countries");
+  assert.equal(detail.children.length,5);
+  assert.equal(detail.children[1].hidden,true);
+  get("product-detail-expand").events.click();
+  assert.equal(detail.children.filter(r=>r.className==="country-product-row"&&!r.hidden).length,3);
+  assert.match(get("product-detail-history").rows[0],/3 installations · \+1/);
+  assert.match(get("product-detail-recent").rows[0],/flags\/de.svg/);
+  assert.match(get("product-detail-recent").rows[0],/0.9.0/);
+  get("product-detail-scroll").scrollTop=41;
+  await get("refresh").events.click();
+  assert.equal(detail.children[1].hidden,false);
+  assert.equal(get("product-detail-scroll").scrollTop,41);
+  await get("scope-my").events.click();
+  assert.equal(get("product-detail-known").textContent,0);
+  assert.equal(detail.children.length,0);
+  assert.match(detail.rows[0],/No installations/);
+  await get("scope-clients").events.click();
+  assert.equal(get("product-detail-known").textContent,3);
+  await get("product-detail-back").events.click();
+  assert.equal(get("view-products").hidden,false);
+  assert.equal(get("product-overview-scroll").scrollTop,35);
+  let finishDetail;
+  const normalDetail=context.fetch;
+  context.fetch=async url=>{
+    if(String(url).includes("product-detail?product=digitalhouses_pve_agent"))await new Promise(resolve=>{finishDetail=resolve;});
+    return normalDetail(url);
+  };
+  const first=get("product-rows").events.click(event);
+  assert.equal(get("product-detail-known").textContent,3); // cached immediately
+  const second=vm.runInContext('openProductDetail("digitalhouses_network_app","Network")',context);
+  assert.equal(get("view-product-detail").attrs["data-load-state"],"loading");
+  await second;
+  assert.equal(get("product-detail-name").textContent,"Network");
+  finishDetail();await first;
+  assert.equal(get("product-detail-name").textContent,"Network"); // reject late response
+  context.fetch=normalDetail;
+  await get("product-detail-back").events.click();
+
 
 });

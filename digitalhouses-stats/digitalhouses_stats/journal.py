@@ -28,7 +28,7 @@ from .products import product_name
 from .local_timezone import local_zone
 
 LOG = logging.getLogger(__name__)
-APP_VERSION = "0.4.33"
+APP_VERSION = "0.4.34"
 RETURN_AFTER = timedelta(days=7)
 LOCALES = {
     "ru": {
