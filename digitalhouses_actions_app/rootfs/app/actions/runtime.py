@@ -1,6 +1,6 @@
 """MQTT runtime: Aqara button input, selective Mode Keeper and Z2M light output.
 
-No unverified relay writes or individual blind toggles; six LAB lights use HA REST.
+No unverified relay writes or individual blind toggles; six LAB lights use HA WebSocket.
 """
 from __future__ import annotations
 from collections.abc import Mapping
@@ -44,7 +44,7 @@ from .mqtt_ui import (
 )
 from .scan import scan_once
 from dh_lib_runtime import Operations, AppLifecycle
-from dh_lib_ha import SupervisorAPI, HATimezone
+from dh_lib_ha import SupervisorAPI, HATimezone, HAClient as CoreConnection, HAUnavailable, HAOutcomeUnknown
 from .supervisor import SupervisorOptions
 from .telemetry import TelemetryClient, TelemetryRunner
 
@@ -137,7 +137,16 @@ class Application:
                  event_log_path: Path | None = None, journal=None, telemetry_authorized=None):
         self.version = version if version is not None else os.environ["APP_VERSION"]
         self.options = options or SupervisorOptions()
-        self.registry = registry or HARegistryClient(os.environ.get("SUPERVISOR_TOKEN", ""))
+        self._ha_transport = CoreConnection(registries=True) if registry is None else None
+        self.registry = registry if registry is not None else HARegistryClient(self._ha_transport)
+        self._ha_events = queue.Queue(maxsize=8192)
+        self._ha_overflow = threading.Event()
+        self._ha_generation = None
+        self._ha_status = None
+        self._ha_metadata_ready = False
+        self._ha_status_serial = 0
+        self._ha_applied_status_serial = 0
+        self._ha_unsubscribe = []
         options_snapshot = self.options.read()
         self.config = parse_configuration(options_snapshot)
         self.globals = global_policy(options_snapshot)
@@ -162,7 +171,7 @@ class Application:
         self._previous = _load_previous(last_scan_path)
         self._previous_path = last_scan_path
         self._stop = threading.Event()
-        self._ha_client = ha_client
+        self._ha_client = ha_client if ha_client is not None else HAClient(self._ha_transport, metadata_epoch=lambda:self._ha_status_serial if self._ha_metadata_current() else None)
         self._jobs = queue.Queue(maxsize=64)
         self.event_log = EventLog(event_log_path, on_change=(
             lambda row, previous: record_action_change(journal, row, previous))
@@ -204,8 +213,6 @@ class Application:
         self._last_refresh = None
         self._light_shadows = {}
         self._ha_shadows = {}
-        self._ha_registry_snapshot = None
-        self._ha_registry_checked_at = -1e9
         self._light_observed_at = {}
         self._light_probe_at = {}
         self._mutex = threading.RLock()
@@ -219,6 +226,9 @@ class Application:
         self.relay_timers = RelayTimers(self)
         self.readiness = readiness.Readiness()
         self.schedule_engine = ScheduleEngine(self,last_scan_path.with_name("schedule_history.json"))
+        if self._ha_transport is not None and self.ha_timezone is not None:
+            zone,fallback=self.ha_timezone.snapshot()
+            if not fallback:self.schedule_engine.baseline(zone,None)
         self.device_details = []
         self._networks: dict[str, dict] = {}
         self._subscribed: set[str] = set()
@@ -605,8 +615,9 @@ class Application:
             if bytes(message.payload)==b"offline":
                 with self._mutex:
                     self.readiness.values={}
-                    self.schedule_engine.disconnect()
-                    self.solar_clock.invalidate()
+                    # MQTT HA birth status is a readiness hint, not an
+                    # authority on the authenticated Core socket.
+                    if self.schedule_engine.recovery:self.schedule_engine.recovery.disconnect()
             if bytes(message.payload) == b"online":
                 self._publish_all()
             return
@@ -883,26 +894,50 @@ class Application:
         An inaccessible registry never grants the HA fallback path.
         Zigbee2MQTT devices remain MQTT-only, even when offline/unmapped.
         """
-        if not requested:
+        if not requested or not self._ha_metadata_current():
             return set()
-        now = time.monotonic()
-        if now - self._ha_registry_checked_at >= 60:
-            try:
-                entities = self.registry.fetch_entities()
-                if not isinstance(entities, list):
-                    raise ValueError("HA entity registry is not a list")
-                self._ha_registry_snapshot = entities
-            except Exception as exc:
-                self._ha_registry_snapshot = None
-                LOG.warning("HA-native light registry unavailable: %s", exc)
-            self._ha_registry_checked_at = now
-        return authorized_ha_light_ids(self._ha_registry_snapshot, requested)
+        try:
+            return authorized_ha_light_ids(self.registry.fetch_entities(), requested)
+        except Exception:
+            return set()
+
+    def _ha_current(self):
+        if self._ha_transport is None:  # injected test dependencies
+            return True
+        status=self._ha_transport.status()
+        return (status["ready"] and status["generation"]==self._ha_generation
+                and not self._ha_overflow.is_set())
+
+    def _ha_metadata_current(self):
+        if not self._ha_current():return False
+        if self._ha_transport is None:return True
+        return self._ha_metadata_ready and self._ha_status_serial==self._ha_applied_status_serial and all(self._ha_transport.status()["resources"].get(k,{}).get("fresh")
+                   for k in ("devices","areas","entities","config"))
+
+    def _lighting_catalog(self):
+        if self._ha_metadata_current():
+            return self.target_catalog
+        catalog={}
+        for eid,route in self.config.get("light_routes",{}).items():
+            net=self._networks.get(route["base_topic"],{})
+            if net.get("bridge_state")!="online" or not current_route(route,net):
+                continue
+            features=route.get("features",{})
+            bounds=features.get("color_temp",{})
+            lo,hi=bounds.get("value_min"),bounds.get("value_max")
+            cct=(type(lo) in (int,float) and type(hi) in (int,float) and 0<lo<=hi)
+            catalog[eid]={"brightness":"brightness" in features,
+                          "rgb":bool({"color_xy","color_hs"} & features.keys()),
+                          "cct":cct,"min_kelvin":math.ceil(1_000_000/hi) if cct else None,
+                          "max_kelvin":math.floor(1_000_000/lo) if cct else None,
+                          "transition":"transition" in features}
+        return catalog
 
     def observed_target_state(self, eid, *, verify_route=False):
         """Read cached observed state under _mutex; no new HA/Z2M I/O."""
         route = self.config.get("light_routes", {}).get(eid)
         if not route:
-            return self.target_catalog.get(eid, {}).get("state", "unknown")
+            return self.target_catalog.get(eid, {}).get("state", "unknown") if self._ha_current() else "unknown"
         base, name = route["base_topic"], route["friendly_name"]
         net = self._networks.get(base, {})
         if (net.get("bridge_state") != "online" or
@@ -985,7 +1020,7 @@ class Application:
         now=time.monotonic()
         if now < self._next_adaptive or self.globals["maintenance_mode"]:
             return
-        if (not self.sensor_engine.ready or not self._home_profile
+        if (not self._ha_metadata_current() or not self.sensor_engine.ready or not self._home_profile
                 or not any(lights.has_mode(r,"adaptive") for r in self.light_settings.values())):
             return
         if not {"day","night"} <= self._home_profile.keys():
@@ -1001,13 +1036,14 @@ class Application:
     def _adapt_home_profile(self,snapshot,transition_rid=None,*,adaptive_only=False):
         """Shared verified dispatcher; light profiles come from Lights, not keys."""
         with self._mutex:
-            factor=self.solar_clock.factor()
+            if adaptive_only and not self._ha_metadata_current():return
+            factor=self.solar_clock.factor() if self._ha_metadata_current() else None
             selected=deepcopy(self.light_settings)
         def adaptation():
             settings=self.light_settings
             conflicts=lights.overlaps(settings,self.config.get("light_routes",{}))
             policies={}
-            if not adaptive_only:
+            if not adaptive_only and self._ha_metadata_current():
                 # Existing media adaptation is outside the Lights domain.
                 policies,media_conflicts=profiles.adaptation_plan(self.config,
                     self.sensor_engine.dynamic_owner,mode=snapshot["mode"],domains={"media_player"})
@@ -1021,7 +1057,7 @@ class Application:
                 phase="adaptive" if adaptive_only else "day_night"
                 if not lights.has_mode(row,phase) or eid in conflicts:
                     continue
-                target=self.target_catalog.get(eid,{})
+                target=self._lighting_catalog().get(eid,{})
                 try:lights.validate_target(eid,row,target)
                 except CatalogError:
                     continue
@@ -1029,9 +1065,9 @@ class Application:
                 if data:policies[eid]=data
             return policies,sorted(conflicts if not adaptive_only else conflicts & settings.keys())
         def eligible(eid):
-            return (self._home_profile is snapshot and (adaptive_only or self.globals.get("auto_day_night"))
+            return ((self._ha_metadata_current() or (not adaptive_only and eid in self._lighting_catalog())) and self._home_profile is snapshot and (adaptive_only or self.globals.get("auto_day_night"))
                     and not self.globals["maintenance_mode"]
-                    and (not adaptive_only or self.sensor_engine.ready)
+                    and (not adaptive_only or (self._ha_current() and self.sensor_engine.ready))
                     and (not adaptive_only or self.solar_clock.factor() is not None)
                     and self.light_settings.get(eid)==selected.get(eid)
                     and adaptation()[0].get(eid)==policies.get(eid)
@@ -1055,7 +1091,7 @@ class Application:
                 if transition_rid is not None:
                     self.event_log.finish(transition_rid,"Режим, профиль или настройки изменились до выполнения")
                 return
-            mode_off_count=0 if adaptive_only else self.sensor_engine.mode_transition(snapshot)
+            mode_off_count=0 if adaptive_only or not self._ha_metadata_current() else self.sensor_engine.mode_transition(snapshot)
             policies,conflicts=adaptation()
             candidates=list(policies)
             LOG.info("%s: %d eligible assignments, %d conflicts",
@@ -1080,7 +1116,7 @@ class Application:
                 with self._mutex:
                     if not eligible(eid):raise ActionError("Profile, assignment or pending command changed")
                     route=deepcopy(self.config.get("light_routes",{}).get(eid))
-                    target=self.target_catalog.get(eid,{})
+                    target=self._lighting_catalog().get(eid,{})
                     data=resolve(eid,target)
                     if eid.startswith("light.") and route:
                         base,name=route["base_topic"],route["friendly_name"]
@@ -1116,7 +1152,7 @@ class Application:
                         self.event_log.sent(rid,eid,("z2m",*ident),"on","off" if zero else "on",accepted_only=not zero,parameters=data,
                                             expected_parameters=profile_feedback.z2m_expected(payload) if not zero else None)
                         continue
-                if self._ha_client is None:self._ha_client=HAClient(os.environ.get("SUPERVISOR_TOKEN",""))
+
                 if eid.startswith("light."):
                     # Positive registry verification; unknown HA groups are
                     # not adapted because their ON may mean only one member ON.
@@ -1154,6 +1190,7 @@ class Application:
                     self._ha_client.execute({"service":"light.turn_off" if zero else "light.turn_on","target":{"entity_id":[eid]},"data":{k:v for k,v in data.items() if k=="transition"} if zero else data})
                     self.event_log.sent(rid,eid,("ha",eid),"on","off" if zero else "on",sent_at=at,accepted_only=not zero,parameters=data,
                                         expected_parameters=profile_feedback.ha_expected(data) if not zero else None)
+                    self._confirm_ha_from_cache(eid)
                 else:
                     entities=self.registry.fetch_entities()
                     matches=[e for e in entities if e.get("entity_id")==eid]
@@ -1166,10 +1203,21 @@ class Application:
                     at=_iso_now()
                     self._ha_client.execute_media(eid,op,data)
                     self.event_log.sent_ha_domain(rid,eid,state,desired,at,operation=op)
+                    self._confirm_ha_from_cache(eid)
             except Exception as exc:
                 with self._mutex:self.sensor_engine.profile_changes.pop(eid,None)
                 self.event_log.skip(rid,eid,str(exc))
             finally:self.event_log.finish(rid)
+
+    def _confirm_ha_from_cache(self,eid):
+        if self._ha_transport is None:return
+        try:
+            self._ha_client._fresh()
+            state=self._ha_transport.state(eid)
+        except HAUnavailable:return
+        if state:
+            self.event_log.ha_observations([state])
+            if not self.event_log.active_target(eid):self._ha_shadows.pop(eid,None)
 
     def _ha_domain_commands(self, commands, base, coordinator, name, action, all_commands, rid):
         """Shared serialized HA dispatch for cover, climate and media players."""
@@ -1182,8 +1230,6 @@ class Application:
                         and counts[e.get("entity_id")]==1}
         except Exception:
             approved = set()
-        if self._ha_client is None:
-            self._ha_client = HAClient(os.environ.get("SUPERVISOR_TOKEN", ""))
         for call in commands:
             for eid in call["target"]["entity_id"]:
                 try:
@@ -1239,6 +1285,7 @@ class Application:
                     else:
                         self._ha_client.execute_climate(eid,op,data)
                     self.event_log.sent_ha_domain(rid,eid,state,desired,dispatched_at,operation=op)
+                    self._confirm_ha_from_cache(eid)
                     sent.append(eid)
                 except Exception as exc:
                     skipped.append({"light":eid,"reason":str(exc)[:160]})
@@ -1256,7 +1303,7 @@ class Application:
             except queue.Empty:
                 try:
                     with self._mutex:
-                        self.sensor_engine.tick()
+                        if self._ha_metadata_current():self.sensor_engine.tick()
                         self.relay_timers.tick()
                         self.schedule_engine.tick()
                         self._tick_adaptive()
@@ -1269,6 +1316,7 @@ class Application:
             schedule_job = base is None and action=="SCHEDULE"
             key_token=job[6] if base is not None and len(job)>6 else None
             try:
+                if self._ha_transport is not None:self._ha_client.begin()
                 if base is None and action=="RELAY_OFF":
                     with self._mutex:sent_relay=self.relay_timers.dispatch(job[6],rid)
                     self._publish_action(state="sent" if sent_relay else "skipped",switch=name,action=action,target=job[6][0][0])
@@ -1285,13 +1333,14 @@ class Application:
                     continue
                 all_commands = commands
                 with self._mutex:
-                    commands,profile_skipped,unresolved_toggles=profiles.resolve_commands(commands,self.target_catalog,self._home_profile)
+                    catalog=self._lighting_catalog()
+                    commands,profile_skipped,unresolved_toggles=profiles.resolve_commands(commands,catalog,self._home_profile)
                 policy_lights=set()
                 if self.light_settings and not (base is None and action=="TEST"):
                     with self._mutex:
                         merged=[]
                         conflicts=lights.overlaps(self.light_settings,self.config.get("light_routes",{}))
-                        factor=self.solar_clock.factor()
+                        factor=self.solar_clock.factor() if self._ha_metadata_current() else None
                         current_refs={eid for c in all_commands if c.get("data",{}).get("profile")=="current"
                                       for eid in c["target"]["entity_id"]}
                         for call in commands:
@@ -1300,9 +1349,9 @@ class Application:
                             for eid in call["target"]["entity_id"]:
                                 data=call.get("data",{})
                                 row=self.light_settings.get(eid)
-                                target=self.target_catalog.get(eid,{})
+                                target=catalog.get(eid,{})
                                 # Never introduce an ambiguous group/member policy.
-                                if row and eid not in conflicts:
+                                if row and eid not in conflicts and target:
                                     try:
                                         lights.validate_target(eid,row,target)
                                         params=lights.parameters(row,target,self._home_profile,factor)
@@ -1334,8 +1383,6 @@ class Application:
                 with self._mutex:
                     routes = dict(self.config.get("light_routes", {}))
                 candidates = {eid for eid in targets if eid.startswith("light.")} - set(routes) - LAB_LIGHTS
-                if is_test:
-                    self._ha_registry_checked_at = -1e9
                 ha_approved = self._ha_native_targets(candidates)
                 # Read HA states outside the MQTT lock, before ANY Z2M publish.
                 z2m_commands, lab_commands = partition_commands(
@@ -1361,8 +1408,6 @@ class Application:
                     return result
                 lab_preview = []
                 if mixed_toggle:
-                    if self._ha_client is None:
-                        self._ha_client = HAClient(os.environ.get("SUPERVISOR_TOKEN", ""))
                     lab_preview, _ = plan_lab(
                         [c for c in lab_commands if c["service"] == "light.toggle"],
                         read_lab_once, self._ha_shadows,
@@ -1374,7 +1419,7 @@ class Application:
                     except Exception:pass
                 with self._mutex:
                     if sensor_job:
-                        if not any(self.sensor_engine.allowed(name,action,coordinator,eid,rid) for eid in targets):
+                        if not self._ha_metadata_current() or not any(self.sensor_engine.allowed(name,action,coordinator,eid,rid) for eid in targets):
                             self.event_log.finish(rid,"Sensor state, ownership or binding changed",targets)
                             self._publish_action(state="skipped",switch=name,action=action,target="",error="Sensor state, ownership or binding changed")
                             continue
@@ -1469,7 +1514,7 @@ class Application:
                             skipped.append({"light":plan["light"],"reason":"Уже в требуемом состоянии"})
                             continue
                         if schedule_job:self.sensor_engine.manual_control([plan["light"]])
-                        key_arm=self.sensor_engine.key_can_start(key_token,plan["light"])
+                        key_arm=self._ha_metadata_current() and self.sensor_engine.key_can_start(key_token,plan["light"])
                         if self._publish(plan["topic"], plan["payload"],
                                          retain=False):
                             ident = plan["ident"]
@@ -1490,11 +1535,9 @@ class Application:
                         else:
                             skipped.append({"light":plan["light"],
                                             "reason":"MQTT publish rejected"})
-                # HA-native entities and six LAB lamps use HA REST only.
+                # HA-native entities and six LAB lamps use shared HA WebSocket only.
                 # Do not hold the MQTT lock during network requests.
                 if lab_commands:
-                    if self._ha_client is None:
-                        self._ha_client = HAClient(os.environ.get("SUPERVISOR_TOKEN", ""))
                     lab_plans, lab_skipped = plan_lab(
                         lab_commands,
                         read_lab_once, {} if is_test else self._ha_shadows, time.monotonic(),
@@ -1575,14 +1618,14 @@ class Application:
                                            for eid in ids)
                             continue
                         with self._mutex:
-                            key_arms={eid for eid in ids if self.sensor_engine.key_can_start(key_token,eid)}
+                            key_arms={eid for eid in ids if self._ha_metadata_current() and self.sensor_engine.key_can_start(key_token,eid)}
                         dispatched_at = _iso_now()
                         try:
                             self._ha_client.execute(call)
                         except Exception as exc:
                             LOG.warning("Actions HA-native light call failed: %s", exc)
                             skipped.extend({"light":eid,
-                                            "reason":"HA light service call failed"}
+                                            "reason":"HA command outcome unknown; not retried" if isinstance(exc,HAOutcomeUnknown) else "HA light service call failed"}
                                            for eid in ids)
                             continue
                         value = "on" if call["service"] == "light.turn_on" else "off"
@@ -1596,6 +1639,7 @@ class Application:
                                     "state":value, "at": time.monotonic()}
                                 if sensor_job:self.sensor_engine.dispatched(name,action,coordinator,eid,value)
                                 elif eid in key_arms:self.sensor_engine.key_dispatched(key_token,eid,value,lab_state_cache.get(eid,(False,None))[1])
+                        for eid in ids:self._confirm_ha_from_cache(eid)
                         sent.extend(ids)
                 if switch_commands:
                     from .ingress_catalog import safe_switch_targets
@@ -1603,8 +1647,6 @@ class Application:
                         approved = safe_switch_targets(self.registry.fetch(), self.config)
                     except Exception:
                         approved = set()
-                    if self._ha_client is None:
-                        self._ha_client = HAClient(os.environ.get("SUPERVISOR_TOKEN", ""))
                     pending_switches = []
                     for call in switch_commands:
                         for eid in call["target"]["entity_id"]:
@@ -1644,7 +1686,7 @@ class Application:
                                         or not verified_adopted_switch(sw, device, coordinator, base)
                                         or not self._input_mode_allowed(sw, action, net, device, False)):
                                         raise ActionError("Input or binding changed")
-                            with self._mutex:key_arm=self.sensor_engine.key_can_start(key_token,eid)
+                            with self._mutex:key_arm=self._ha_metadata_current() and self.sensor_engine.key_can_start(key_token,eid)
                             desired = switch_toggle if service == "switch.toggle" else service.rsplit("_", 1)[-1]
                             if schedule_job and coordinator.get("recovery") and state==desired:
                                 skipped.append({"light":eid,"reason":"Уже в требуемом состоянии"})
@@ -1658,6 +1700,7 @@ class Application:
                                 with self._mutex:self.sensor_engine.dispatched(name,action,coordinator,eid,desired)
                             elif key_arm:
                                 with self._mutex:self.sensor_engine.key_dispatched(key_token,eid,desired,state)
+                            self._confirm_ha_from_cache(eid)
                             sent.append(eid)
                         except Exception as exc:
                             skipped.append({"light":eid,"reason":str(exc)[:120]})
@@ -1689,7 +1732,7 @@ class Application:
                 try:
                     with self._mutex:
                         if sensor_job:self.sensor_engine.finished(action,targets)
-                        self.sensor_engine.tick()
+                        if self._ha_metadata_current():self.sensor_engine.tick()
                         self.relay_timers.tick()
                         self.schedule_engine.tick()
                         self._tick_adaptive()
@@ -1730,8 +1773,6 @@ class Application:
                     self._ha_shadows.clear()
                     self._light_observed_at.clear()
                     self._light_probe_at.clear()
-                self._ha_registry_snapshot = None
-                self._ha_registry_checked_at = -1e9
                 self._sync_light_topics()
                 self._previous = report
             try:
@@ -1812,43 +1853,31 @@ class Application:
 
     def refresh_targets(self, refresh_registry=True):
         from .ingress_catalog import target_catalog
-        with self._mutex:
-            registry = self._target_registries
-        if refresh_registry or registry is None:
-            registry = self.registry.fetch()
-            try:
-                self._temperature_unit = self.registry.fetch_temperature_unit()
-            except Exception:
-                self._temperature_unit = None
-        states = self.registry.fetch_states()
-        self.event_log.ha_observations(states)
-        zone = None
-        if refresh_registry or self.event_log.timezone is None or self.config.get("schedules"):
-            try:
-                zone = self.registry.fetch_timezone()
-            except Exception:
-                pass
-            if self.ha_timezone is not None:
-                effective, fallback = self.ha_timezone.update(zone)
-                if not fallback:
-                    self.event_log.set_timezone(effective)
-            elif isinstance(zone, str):
-                self.event_log.set_timezone(zone)
-        if self.config.get("schedules"):
-            with self._mutex:
-                engine=self.schedule_engine
-                if zone!=getattr(engine.zone,"key",None) or (zone is not None and not engine.ready):
-                    engine.baseline(zone,next((s for s in states if s.get("entity_id")=="sun.sun"),None))
+        if self._ha_transport is not None:
+            catalog=self._ha_transport.catalog()
+            registry=(catalog["devices"],catalog["areas"],catalog["entities"])
+            states=catalog["states"]
+        else:
+            registry=self.registry.fetch()
+            states=self.registry.fetch_states()
+        try:
+            unit = self.registry.fetch_temperature_unit()
+        except Exception:
+            unit = None
+        try:
+            zone = self.registry.fetch_timezone()
+        except Exception:
+            zone = None
         with self._mutex:
             self._target_registries = registry
-            self.target_catalog = target_catalog(registry, states, self.config, self._temperature_unit)
-            # Reuse the already fetched HA snapshot for Ingress only. This
-            # cache is never consulted by any command or automation.
-            self._lighting_snapshot = {s["entity_id"]: s for s in states
-                                       if isinstance(s, dict) and isinstance(s.get("entity_id"), str)
-                                       and (s["entity_id"].startswith("light.") or s["entity_id"] == "sun.sun")}
-            self._lighting_snapshot_at = time.monotonic()
+            self._temperature_unit = unit
+            self.target_catalog = target_catalog(registry,states,self.config,unit)
             self.sensor_catalog = sensor_rules.discover(registry,states)
+            if self.ha_timezone is not None and zone:
+                effective, fallback = self.ha_timezone.update(zone)
+                if not fallback:self.event_log.set_timezone(effective)
+            elif isinstance(zone,str):
+                self.event_log.set_timezone(zone)
         self._publish_details()
 
     def _ha_state_changed(self,eid,state):
@@ -1857,49 +1886,170 @@ class Application:
                 if eid.startswith(("light.","switch.")):
                     confirmed=(eid.startswith("light.") and self.event_log.observe_light(("ha",eid),state))
                     confirmed=confirmed or self.event_log.observe(("ha",eid),state.get("state"),state.get("last_changed"))
-                    if confirmed:
-                        self._ha_shadows.pop(eid,None)
+                    if confirmed:self._ha_shadows.pop(eid,None)
+                elif eid.startswith(("cover.","climate.","media_player.")):
+                    self.event_log.observe_ha_domain(state)
             self.sensor_engine.changed(eid,state)
             if eid=="sun.sun":
                 self.schedule_engine.observe_sun(state)
                 self.solar_clock.observe(state)
+            if eid in self.target_catalog:
+                self.target_catalog[eid]["state"]=(state or {}).get("state","unavailable")
+                attrs=(state or {}).get("attributes",{})
+                if eid.startswith("cover."):
+                    self.target_catalog[eid]["position"]=attrs.get("current_position")
+                elif eid.startswith("climate."):
+                    self.target_catalog[eid].update(climate_rules.capabilities(attrs,self._temperature_unit))
+                elif eid.startswith("media_player."):
+                    self.target_catalog[eid].update(media_rules.capabilities(attrs))
+            if eid in self.sensor_catalog:
+                self.sensor_catalog[eid]["state"]=(state or {}).get("state","unavailable")
+            if eid.startswith("sensor."):
+                for sensor in self.sensor_catalog.values():
+                    for source in sensor.get("lux_sources",[]):
+                        if source["entity_id"]==eid:source["state"]=(state or {}).get("state","unavailable")
 
-    def _watch_sensor_states(self):
-        def baseline(states):
-            self.refresh_targets()
-            try:zone=self.registry.fetch_timezone()
-            except Exception:zone=None
-            with self._mutex:
+    def _queue_ha(self, kind, payload):
+        # Runs on library reader: no locks held by the Actions worker, no I/O.
+        if kind=="status":
+            self._ha_status_serial+=1
+            payload=(self._ha_status_serial,payload)
+        try:self._ha_events.put_nowait((kind,payload))
+        except queue.Full:self._ha_overflow.set()
+
+    def _invalidate_ha(self):
+        with self._mutex:
+            if self.sensor_engine.ready:
+                self._lighting_snapshot={eid:state for eid,state in self.sensor_engine.states.items()
+                                         if eid.startswith("light.") or eid=="sun.sun"}
+                self._lighting_snapshot_at=time.monotonic()
+            self._ha_generation=None
+            self._ha_metadata_ready=False
+            self.sensor_engine.disconnect()
+            self.schedule_engine.ha_disconnected()
+            self.solar_clock.invalidate()
+            self._ha_shadows.clear()
+            for entry in (*self.target_catalog.values(),*self.sensor_catalog.values()):
+                entry["state"]="unknown"
+
+    def _sync_ha_status(self,status):
+        previous=self._ha_status
+        self._ha_status=status
+        if not status["ready"]:
+            if self._ha_generation is not None:self._invalidate_ha()
+            if status["phase"]=="RECONNECTING" and (not previous or previous["phase"]!="RECONNECTING" or previous.get("reason")!=status.get("reason")):
+                self.diagnostic("warning","ha_disconnected",reason=status.get("reason") or "—")
+            return
+        resources=status["resources"]
+        for key,info in resources.items():
+            if info.get("error") and (not previous or previous["resources"].get(key,{}).get("error")!=info["error"]):
+                self.diagnostic("warning","ha_resource_error",resource=key,reason=info["error"])
+        if not all(resources.get(key,{}).get("fresh") for key in ("devices","entities","areas","config")):
+            self._ha_metadata_ready=False
+            return
+        # One coherent fresh snapshot. A delayed status callback from an
+        # earlier connection must not install an obsolete generation.
+        current=self._ha_transport.status()
+        if not current["ready"] or current["generation"]!=status["generation"]:return
+        new_generation=self._ha_generation!=status["generation"]
+        if not (new_generation or not self._ha_metadata_ready or not previous or previous["resources"]!=resources):return
+        catalog=self._ha_transport.catalog()
+        zone=self.registry.fetch_timezone()
+        unit=self.registry.fetch_temperature_unit()
+        current=self._ha_transport.status()
+        if not current["ready"] or current["generation"]!=status["generation"] or not all(v["fresh"] for v in current["resources"].values()):return
+        from .ingress_catalog import target_catalog
+        registry=(catalog["devices"],catalog["areas"],catalog["entities"])
+        states=catalog["states"]
+        with self._mutex:
+            self._target_registries=registry
+            self._temperature_unit=unit
+            self.target_catalog=target_catalog(registry,states,self.config,unit)
+            self.sensor_catalog=sensor_rules.discover(registry,states)
+            if self.ha_timezone is not None and zone:
+                effective,fallback=self.ha_timezone.update(zone)
+                if not fallback:self.event_log.set_timezone(effective)
+            elif isinstance(zone,str):self.event_log.set_timezone(zone)
+            if new_generation:
                 self.sensor_engine.baseline(states)
+                self._ha_generation=status["generation"]
+            if new_generation or zone!=getattr(self.schedule_engine.zone,"key",None) or not self.schedule_engine.ready:
+                # Retain the already running clock schedule cursor on an
+                # unchanged timezone; never replay missed solar triggers.
+                previous_clock=self.schedule_engine.previous if zone==getattr(self.schedule_engine.zone,"key",None) else None
                 self.schedule_engine.baseline(zone,self.sensor_engine.states.get("sun.sun"))
+                if previous_clock is not None:
+                    self.schedule_engine.previous=previous_clock
+                    # Only clock occurrences use this cursor; solar events
+                    # after reconnect must not replay before baseline.
+                    self.schedule_engine.solar_resume=datetime.now(timezone.utc)
                 self.solar_clock.reset(zone)
                 self.solar_clock.observe(self.sensor_engine.states.get("sun.sun"))
-        def changed(eid,state):
-            self._ha_state_changed(eid,state)
-        while not self._stop.is_set():
-            try:
-                self.registry.watch_states(self._stop,baseline,changed)
-            except Exception as exc:
-                LOG.warning("HA sensor subscription unavailable: %s",exc)
-            finally:
-                with self._mutex:
-                    self.sensor_engine.disconnect()
-                    self.schedule_engine.disconnect()
-                    self.solar_clock.invalidate()
-            self._stop.wait(5)
+            self._ha_metadata_ready=True
+        if new_generation:self.diagnostic("success","ha_connected",generation=status["generation"])
 
-    def _observe_targets(self):
+    def _start_ha(self):
+        if self._ha_transport is None:return
+        self._ha_unsubscribe=[
+            self._ha_transport.on_status(lambda status:self._queue_ha("status",status)),
+            self._ha_transport.subscribe(lambda *event:self._queue_ha("event",event))]
+        self._ha_worker=threading.Thread(target=self._process_ha_events,daemon=True,
+                                         name="dh-actions-ha-events")
+        self._ha_worker.start()
+        self._ha_transport.start()
+
+    def _stop_ha(self):
+        for unsubscribe in self._ha_unsubscribe:unsubscribe()
+        if self._ha_transport is not None:self._ha_transport.stop()
+        worker=getattr(self,"_ha_worker",None)
+        if worker is not None:worker.join(timeout=2)
+
+    def _process_ha_events(self):
+        """Existing observer worker, now event-driven. Never opens sockets."""
         while not self._stop.is_set():
             try:
-                self.refresh_targets(refresh_registry=False)
+                if self._ha_overflow.is_set():
+                    self._invalidate_ha()
+                    while True:
+                        try:self._ha_events.get_nowait()
+                        except queue.Empty:break
+                    self._ha_overflow.clear()
+                    self._ha_status=None
+                    self.diagnostic("warning","ha_event_overflow")
+                    serial=self._ha_status_serial
+                    self._sync_ha_status(self._ha_transport.status())
+                    self._ha_applied_status_serial=serial
+                kind,payload=self._ha_events.get(timeout=1)
+                if kind=="status":
+                    serial,status=payload
+                    self._sync_ha_status(status)
+                    self._ha_applied_status_serial=serial
+                    self._publish_details()
+                elif self._ha_current():
+                    eid,old,new=payload
+                    with self._mutex:
+                        # A reconnect baseline may already include queued deltas.
+                        # Do not synthesize edges from older snapshots.
+                        observed=self.sensor_engine.states.get(eid)
+                        if self._ha_current() and (observed==old or (not observed and old is None)):
+                            self._ha_state_changed(eid,new)
+                    if eid.startswith(("light.","switch.","cover.","climate.","media_player.","binary_sensor.","sensor.")):
+                        # Rebuild metadata only on membership or capability changes.
+                        metadata={"friendly_name","supported_color_modes","supported_features","device_class","unit_of_measurement","min_color_temp_kelvin","max_color_temp_kelvin","entity_id","hvac_modes","min_temp","max_temp","target_temp_step","temperature_unit","source_list","sound_mode_list"}
+                        attrs=lambda v:{k:x for k,x in (v or {}).get("attributes",{}).items() if k in metadata}
+                        if old is None or new is None or attrs(old)!=attrs(new):
+                            try:self.refresh_targets()
+                            except HAUnavailable:pass
+                        elif (old or {}).get("state")!=(new or {}).get("state") or eid.startswith(("cover.","climate.","media_player.")):
+                            self._publish_details()
+            except queue.Empty:
+                continue
+            except HAUnavailable:
+                continue
             except Exception:
-                with self._mutex:
-                    for entry in (*self.target_catalog.values(),*self.sensor_catalog.values()):
-                        entry["state"] = "unknown"
-                    self.schedule_engine.disconnect()
-                    self.solar_clock.invalidate()
-                self._publish_details()
-            self._stop.wait(15)
+                LOG.exception("HA event processing failed")
+                self._invalidate_ha()
+                self.diagnostic("warning","ha_projection_failed")
 
     def _auto_scan(self):
         """Startup scan after a complete inventory; later scans use a minute interval."""
@@ -1941,10 +2091,7 @@ class Application:
         web = start_ingress(self)
         threading.Thread(target=web.serve_forever, daemon=True,
                          name="dh-actions-ingress").start()
-        threading.Thread(target=self._watch_sensor_states, daemon=True,
-                         name="dh-actions-sensor-events").start()
-        threading.Thread(target=self._observe_targets, daemon=True,
-                         name="dh-actions-target-observer").start()
+        self._start_ha()
         threading.Thread(target=self._auto_scan, daemon=True,
                          name="dh-actions-auto-scan").start()
         if self.telemetry_runner is None:
@@ -1956,6 +2103,7 @@ class Application:
             self.client.loop_forever(retry_first_connection=True)
         finally:
             self._stop.set()
+            self._stop_ha()
             web.shutdown()
             web.server_close()
             self.event_log.close()

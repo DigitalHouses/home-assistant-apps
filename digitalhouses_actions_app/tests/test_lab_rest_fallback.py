@@ -121,21 +121,10 @@ class LabTests(unittest.TestCase):
         self.assertEqual(plans[0]["data"],{"transition":1})
 
     def test_ha_state_get_is_restricted_to_virtual_lab(self):
-        calls=[]
-        class Response:
-            status=200
-            def __enter__(self):return self
-            def __exit__(self,*a):pass
-            def read(self, size):return b'{"entity_id":"light.dh_aqara_lab_night_light","state":"off"}'
-        def urlopen(req,timeout):
-            calls.append((req.full_url,req.get_header("Authorization"),req.get_method()))
-            return Response()
-        with patch("dh_lib_ha.api.request.build_opener") as builder:
-            builder.return_value.open = urlopen
-            state=HAClient("token").read_lab_state(LAB)
-        self.assertEqual(state,"off")
-        self.assertEqual(calls,[(
-            "http://supervisor/core/api/states/"+LAB,"Bearer token","GET")])
+        core=Mock()
+        core.state.return_value={"entity_id":LAB,"state":"off"}
+        self.assertEqual(HAClient(core).read_lab_state(LAB),"off")
+        core.state.assert_called_once_with(LAB)
 
     def test_end_to_end_battery_press_turns_on_virtual_night_light(self):
         ha=Mock()

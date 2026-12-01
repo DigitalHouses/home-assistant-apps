@@ -70,16 +70,17 @@ class MediaTests(unittest.TestCase):
                 ha.execute_media.assert_not_called()
 
     def test_media_browse_uses_read_only_ws_and_filters_items(self):
-        client=HARegistryClient("test")
+        core=Mock(ready=True)
+        client=HARegistryClient(core)
         item={**REF,"can_play":True,"can_expand":False,"thumbnail":"secret"}
-        client._fetch=Mock(return_value=[{"children":[item,{}]}])
+        core.request.return_value={"children":[item,{}]}
         app=SimpleNamespace(_mutex=RLock(),target_catalog={E:{"operations":["play_media"]}},registry=client)
         result=browse_media(app,{"entity_id":E})
         self.assertEqual(result["children"],[{**REF,"can_play":True,"can_expand":False}])
-        client._fetch.assert_called_once_with(({"type":"media_player/browse_media","entity_id":E},))
+        core.request.assert_called_once_with("media_player/browse_media",entity_id=E)
         with self.assertRaises(CatalogError):browse_media(app,{"entity_id":"media_player.missing"})
         browse_media(app,{"entity_id":E,"ref":REF})
-        self.assertEqual(client._fetch.call_args.args[0][0]["media_content_id"],REF["media_content_id"])
+        self.assertEqual(core.request.call_args.kwargs["media_content_id"],REF["media_content_id"])
 
     def test_log_volume_confirmation_and_accepted_track_command(self):
         log=EventLog()

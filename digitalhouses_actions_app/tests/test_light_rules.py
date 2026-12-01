@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import patch, Mock, call
 import json
 
 from actions.catalog import CatalogError
@@ -174,64 +174,33 @@ class SmartLightTests(TestCase):
 
     def test_grouped_commands_send_distinct_payloads(self):
         rule={"service":"light.turn_on","targets":[
-            {LIGHT: {"brightness_pct":70,"color_temp_kelvin":3000}},
-            {L2: {"brightness_pct":40,"rgb_color":[255,80,30]}}]}
-        requests=[]
-        class Response:
-            status=200
-            def __enter__(self): return self
-            def __exit__(self,*a): pass
-            def read(self, size): return b"[]"
-        def opener(request,timeout):
-            requests.append((request.full_url,json.loads(request.data)))
-            return Response()
+            {LIGHT:{"brightness_pct":70,"color_temp_kelvin":3000}},
+            {L2:{"brightness_pct":40,"rgb_color":[255,80,30]}}]}
+        core=Mock(ready=True)
         with TemporaryDirectory() as td:
             path=Path(td)/"store.json"
             _save_profiles(path,profiles())
             sw=current({"switches":yaml_for(rule)},path)["rooms"][0]["switches"][0]
-            commands=light_commands(sw,"single")
-            with patch("dh_lib_ha.api.request.build_opener") as builder:
-                builder.return_value.open = opener
-                client=HAClient("dummy-token")
-                for cmd in commands: client.execute(cmd)
-        self.assertEqual(requests,[
-            ("http://supervisor/core/api/services/light/turn_on",
-             {"entity_id":[LIGHT],"brightness_pct":70,"color_temp_kelvin":3000}),
-            ("http://supervisor/core/api/services/light/turn_on",
-             {"entity_id":[L2],"brightness_pct":40,"rgb_color":[255,80,30]})
-        ])
+            for cmd in light_commands(sw,"single"):HAClient(core).execute(cmd)
+        self.assertEqual(core.call_service.call_args_list,[
+            call("light","turn_on",{"brightness_pct":70,"color_temp_kelvin":3000},target={"entity_id":[LIGHT]}),
+            call("light","turn_on",{"brightness_pct":40,"rgb_color":[255,80,30]},target={"entity_id":[L2]})])
 
     def test_one_allowlisted_ha_service_call_with_data_and_no_relay(self):
-        requests=[]
-        class Response:
-            status=200
-            def __enter__(self):return self
-            def __exit__(self,*a):pass
-            def read(self, size): return b"[]"
-        def opener(request,timeout):
-            requests.append((request.full_url,json.loads(request.data)))
-            return Response()
-        with patch("dh_lib_ha.api.request.build_opener") as builder:
-            builder.return_value.open = opener
-            client=HAClient("dummy-token")
-            client.execute({"service":"light.turn_on",
-                            "target":{"entity_id":[LIGHT,L2]},
-                            "data":{"brightness_pct":70,"color_temp_kelvin":3300}})
-            client.execute({"service":"light.turn_off",
-                            "target":{"entity_id":[LIGHT]},"data":{"transition":1}})
-        self.assertEqual(requests,[
-            ("http://supervisor/core/api/services/light/turn_on",
-             {"entity_id":[LIGHT,L2],"brightness_pct":70,"color_temp_kelvin":3300}),
-            ("http://supervisor/core/api/services/light/turn_off",
-             {"entity_id":[LIGHT],"transition":1}),
-        ])
+        core=Mock(ready=True)
+        client=HAClient(core)
+        client.execute({"service":"light.turn_on","target":{"entity_id":[LIGHT,L2]},
+                        "data":{"brightness_pct":70,"color_temp_kelvin":3300}})
+        client.execute({"service":"light.turn_off","target":{"entity_id":[LIGHT]},"data":{"transition":1}})
+        self.assertEqual(core.call_service.call_args_list,[
+            call("light","turn_on",{"brightness_pct":70,"color_temp_kelvin":3300},target={"entity_id":[LIGHT,L2]}),
+            call("light","turn_off",{"transition":1},target={"entity_id":[LIGHT]})])
         with self.assertRaises(ValueError):
             client.execute({"service":"switch.toggle","target":{"entity_id":["switch.foo"]}})
         with self.assertRaises(ValueError):
             client.execute({"service":"light.turn_on","target":{"entity_id":[LIGHT]},
                             "data":{"color_temp_kelvin":2500,"rgb_color":[2,3,4]}})
-        self.assertEqual(len(requests),2)
-
+        self.assertEqual(core.call_service.call_count,2)
 
 if __name__=="__main__":
     import unittest

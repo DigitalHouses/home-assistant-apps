@@ -4,6 +4,11 @@ from .event_log import elapsed_ms
 
 LOCALES = {
     "ru": {
+        "ha_connected": "HA: подписка готова (поколение {generation})",
+        "ha_disconnected": "HA: соединение потеряно · {reason}",
+        "ha_projection_failed": "HA: ошибка обработки состояния",
+        "ha_resource_error": "HA: ресурс {resource} недоступен · {reason}",
+        "ha_event_overflow": "HA: переполнение очереди, восстановление снимка",
         "action_input": "{device} · {action}",
         "action_sent": "{device} · {action} → {entity}: {before} ⇢ {desired} · отправлено",
         "action_accepted": "{device} · {action} → {entity}: {desired} · принято, состояние не подтверждено",
@@ -21,6 +26,11 @@ LOCALES = {
         "refresh_failed": "Обновление данных не выполнено",
     },
     "en": {
+        "ha_connected": "HA: subscription ready (generation {generation})",
+        "ha_disconnected": "HA: connection lost · {reason}",
+        "ha_projection_failed": "HA: state projection failed",
+        "ha_resource_error": "HA: resource {resource} unavailable · {reason}",
+        "ha_event_overflow": "HA: event queue overflow, resynchronizing snapshot",
         "action_input": "{device} · {action}",
         "action_sent": "{device} · {action} → {entity}: {before} ⇢ {desired} · sent",
         "action_accepted": "{device} · {action} → {entity}: {desired} · accepted, state not confirmed",

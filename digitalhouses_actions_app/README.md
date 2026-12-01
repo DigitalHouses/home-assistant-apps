@@ -37,7 +37,7 @@ It is independent of any Home Assistant dashboard.
   or manual in the Ingress header. Scan does not issue physical writes.
   Newly discovered devices stay disabled until explicitly configured/enabled.
 - **Engine:** retain verified direct Z2M MQTT routes for physical lights;
-  HA REST for verified native lights and explicitly selected switch targets.
+  one DH Lib HA 2.0.0 WebSocket for verified native lights, explicitly selected switch targets and other HA services. State, Registry and configuration are event-driven; Supervisor API remains REST. Verified direct MQTT actions do not depend on HA Core availability. HA-dependent decisions fail closed on stale data; unknown service outcomes are not retried. During short reconnects Lighting may display a marked cached snapshot (30 seconds maximum), never used for control.
   Protected Aqara input relays are excluded from switch assignments.
   Grouped light toggles retain the shared ON/OFF decision; switch toggles
   are grouped separately. Offline/unverified targets are skipped.
