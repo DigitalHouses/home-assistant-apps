@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.14
+
+- Simplify Lighting TreeTable hierarchy: distinct outline icons for Brightness, Temperature and Color roots, room icons and standard lightbulbs. Day/Night, Sun and Fixed policy rows are text-only. No control or library changes.
+
 ## 0.4.13
 
 - Use a common standard outline lightbulb icon for lights in Explorer, Editor Area, Entity Picker and LOG. State colors reflect ON/OFF/unknown; capability information remains in tooltips. No changes to adaptive CCT or device control.
