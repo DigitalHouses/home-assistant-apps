@@ -47,6 +47,9 @@ def summary(db: Session, *, scope: str = "all") -> dict[str, object]:
             )
             SELECT
                 (SELECT count(*) FROM scoped_installations) AS observed_installations,
+                (SELECT count(*) FROM scoped_installations WHERE created_at >= now() - interval '24 hours') AS new_24h,
+                (SELECT count(*) FROM scoped_installations WHERE created_at >= now() - interval '7 days') AS new_7d,
+                (SELECT count(*) FROM scoped_installations WHERE created_at >= now() - interval '30 days') AS new_30d,
                 (SELECT count(*) FROM latest_protocol
                     WHERE telemetry_policy_version IN (1, 2)) AS protocol_v1,
                 (SELECT count(*) FROM latest_protocol
@@ -83,6 +86,7 @@ def summary(db: Session, *, scope: str = "all") -> dict[str, object]:
     last_heartbeat = row["last_heartbeat"]
     return {
         "observed_installations": int(row["observed_installations"]),
+        **{key: int(row[key]) for key in ("new_24h", "new_7d", "new_30d")},
         "protocol_v1": int(row["protocol_v1"]),
         "protocol_v2": int(row["protocol_v2"]),
         "active_24h": int(row["active_24h"]),
@@ -111,7 +115,9 @@ def products(db: Session, *, scope: str = "all") -> list[dict[str, object]]:
             SELECT
                 i.product,
                 count(*) AS observed_installations,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '24 hours') AS new_24h,
                 count(*) FILTER (WHERE i.created_at >= now() - interval '7 days') AS new_7d,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '30 days') AS new_30d,
                 count(*) FILTER (
                     WHERE l.last_seen >= now() - interval '24 hours'
                 ) AS active_24h,
@@ -142,7 +148,7 @@ def products(db: Session, *, scope: str = "all") -> list[dict[str, object]]:
                 "observed_installations": (
                     int(row["observed_installations"]) if row is not None else 0
                 ),
-                "new_7d": int(row["new_7d"]) if row is not None else 0,
+                **{key: int(row[key]) if row is not None else 0 for key in ("new_24h","new_7d","new_30d")},
                 "active_24h": int(row["active_24h"]) if row is not None else 0,
                 "active_7d": int(row["active_7d"]) if row is not None else 0,
                 "active_30d": int(row["active_30d"]) if row is not None else 0,
@@ -234,7 +240,10 @@ def countries(
                 l.product,
                 f.first_seen,
                 count(*) AS observed_installations,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '24 hours') AS new_24h,
                 count(*) FILTER (WHERE i.created_at >= now() - interval '7 days') AS new_7d,
+                count(*) FILTER (WHERE i.created_at >= now() - interval '30 days') AS new_30d,
+                count(*) FILTER (WHERE l.received_at >= now() - interval '24 hours') AS active_24h,
                 count(*) FILTER (
                     WHERE l.received_at >= now() - interval '7 days'
                 ) AS active_7d,
@@ -251,7 +260,7 @@ def countries(
         {"product": product, "scope": scope},
     )
     by_country: dict[str, dict[str, object]] = {}
-    counters = ("observed_installations", "active_7d", "active_30d")
+    counters = ("observed_installations", "active_24h", "active_7d", "active_30d", "new_24h", "new_7d", "new_30d")
     for row in _rows(result):
         country = str(row["country"])
         group = by_country.setdefault(
@@ -260,9 +269,7 @@ def countries(
                 "country": country,
                 "first_seen": row["first_seen"].isoformat(),
                 "observed_installations": 0,
-                "active_7d": 0,
-                "active_30d": 0,
-                "new_7d": 0,
+                **{key: 0 for key in counters},
                 "products": [],
             },
         )
@@ -274,7 +281,6 @@ def countries(
             count = int(row[counter])
             entry[counter] = count
             group[counter] += count
-        group["new_7d"] += int(row["new_7d"])
         group["products"].append(entry)
 
     return sorted(

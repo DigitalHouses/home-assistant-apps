@@ -15,6 +15,7 @@ from .journal import APP_VERSION, dashboard_proxy, require_confirmation
 from .updates import updates, semver, release_detail
 from .release_catalog import get_releases
 from .product_detail import product_detail
+from .kpi_history import METRICS, kpi_history
 from .stats import countries, history, installation_history, products, summary, versions
 
 
@@ -59,6 +60,17 @@ def stats_summary(scope: str = Depends(_stats_scope), db: Session = Depends(get_
 @app.get("/v1/stats/products")
 def stats_products(scope: str = Depends(_stats_scope), db: Session = Depends(get_db)) -> list[dict[str, object]]:
     return products(db, scope=scope)
+
+
+@app.get("/v1/stats/kpi-history")
+def stats_kpi_history(metric: str = Query(...), days: int = Query(default=30, ge=7, le=30),
+                      product: str | None = Query(default=None), scope: str = Depends(_stats_scope),
+                      db: Session = Depends(get_db)) -> dict[str, object]:
+    if days not in (7,14,30):
+        raise HTTPException(status_code=400, detail="unsupported history period")
+    if metric not in METRICS:
+        raise HTTPException(status_code=400, detail="unsupported KPI")
+    return kpi_history(db, metric=metric, days=days, scope=scope, product=_validate_product(product))
 
 
 @app.get("/v1/stats/product-detail")

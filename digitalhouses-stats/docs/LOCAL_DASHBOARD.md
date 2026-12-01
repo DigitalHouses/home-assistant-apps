@@ -239,3 +239,36 @@ deleted registration cannot be reconstructed. Product, scope and view
 key the existing in-memory snapshot and refresh queue; there is no new
 poll, DB schema, or external request from the browser. The new read-only
 product-detail endpoint returns no installation identifiers.
+
+### KPI dynamics and audience growth (0.4.36)
+
+Use **Total**, not Known, for registered installations. Products, Countries
+and Product Details prioritize Total and New 24h/7d/30d, then coverage and
+activity. The corresponding product/country tables expose all three new
+registration counters. New is based on the retained registration timestamp,
+not download, heartbeat, upgrade or returning-installation counts. Zero
+growth is shown as a dash in detail rows; zero-total groups remain omitted.
+The country/version breakdown uses the latest reported country/version.
+
+Every dashboard KPI opens a shared native dynamics dialog with 7/14/30-day
+history, ending at the current sample, using 24-hour-spaced cutoffs and the
+same rolling window as the selected KPI. The New metrics include the most
+recent 50 registrations in that window with first reported country/version.
+The current view and All/Clients/Ours scope are retained; Product Details
+also supplies the selected product. Updates use the same SemVer upgrade
+event reconstruction as the Updates tab. Technical KPIs expose accepted
+heartbeats, Almaty-day heartbeat counts, sampled last-heartbeat age and v2
+protocol share. No separate timer or service.
+
+Version status history uses today's verified stable release catalog as a
+fixed comparison reference; the historic release catalog is not retained.
+It is explicitly labelled as such rather than claiming historic as-of-date
+release status. All history is reconstructed from retained rows and the
+current exclusion policy; deleted registrations cannot be reconstructed.
+
+The new local read-only kpi-history API is requested only when a KPI dialog
+is open. It validates the metric, scope, product and period, returns only
+aggregate samples and bounded safe registration details, and never returns
+installation IDs or tokens. Dialog requests have their own in-memory cache,
+single-flight and stale-response protection. Existing charts and event-driven
+dashboard refresh remain intact. No database schema change.
