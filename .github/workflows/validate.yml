@@ -35,6 +35,7 @@ jobs:
       merge_sha: ${{ steps.pin.outputs.merge_sha }}
       base_sha: ${{ steps.pin.outputs.base_sha }}
       release_products: ${{ steps.scope.outputs.release_products }}
+      image_jobs: ${{ steps.scope.outputs.image_jobs }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -203,7 +204,7 @@ jobs:
         run: bash -n digitalhouses_actions_app/rootfs/run.sh
 
       - name: Build installable Actions App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_actions_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'aqara-switch-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_actions_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_actions_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -243,14 +244,14 @@ jobs:
         run: bash -n digitalhouses_zigbee_monitor_app/rootfs/run.sh
 
       - name: Build Zigbee Monitor App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_zigbee_monitor_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'zigbee-monitor-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_zigbee_monitor_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_zigbee_monitor_app/config.yaml)"
           test -n "$APP_VERSION"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag digitalhouses-zigbee-monitor-ci:"$APP_VERSION" digitalhouses_zigbee_monitor_app
 
       - name: Smoke test installed Alpine MQTT client
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_zigbee_monitor_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'zigbee-monitor-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_zigbee_monitor_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_zigbee_monitor_app/config.yaml)"
           bash scripts/smoke_image.sh digitalhouses_zigbee_monitor_app "digitalhouses-zigbee-monitor-ci:$APP_VERSION"
@@ -317,7 +318,7 @@ jobs:
       - name: Check launcher
         run: bash -n digitalhouses_network_app/rootfs/run.sh
       - name: Build HAOS App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_network_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'network-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_network_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_network_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -354,7 +355,7 @@ jobs:
         run: bash -n digitalhouses_internet_app/rootfs/run.sh
 
       - name: Build Internet App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_internet_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'internet-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_internet_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_internet_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -397,7 +398,7 @@ jobs:
         run: bash -n digitalhouses_presence_app/rootfs/run.sh
 
       - name: Build Presence App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_presence_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'presence-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_presence_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_presence_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -436,7 +437,7 @@ jobs:
           bash -n digitalhouses_recorder_app/scripts/create_storage_ssh_user.sh
 
       - name: Build Recorder App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_recorder_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'recorder-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_recorder_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_recorder_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -477,7 +478,7 @@ jobs:
         run: bash -n digitalhouses_backblaze_app/rootfs/run.sh
 
       - name: Build Backblaze App image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_backblaze_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'backblaze-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_backblaze_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2; exit}' digitalhouses_backblaze_app/config.yaml)"
           test -n "$APP_VERSION"
@@ -665,12 +666,12 @@ jobs:
       - name: Check launcher
         run: bash -n digitalhouses_sync_app/rootfs/run.sh
       - name: Build HAOS App preview
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_sync_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'sync-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_sync_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {gsub(/"/,"",$2);print $2;exit}' digitalhouses_sync_app/config.yaml)"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag dh-sync-preview:"$APP_VERSION" digitalhouses_sync_app
       - name: Smoke-test Alpine Paho compatibility in built HAOS image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_sync_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'sync-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_sync_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {gsub(/"/,"",$2);print $2;exit}' digitalhouses_sync_app/config.yaml)"
           bash scripts/smoke_image.sh digitalhouses_sync_app "dh-sync-preview:$APP_VERSION"
@@ -706,7 +707,7 @@ jobs:
           DH_TEST_MOSQUITTO: /usr/sbin/mosquitto
         run: python -m unittest discover -s digitalhouses_system_globals_app/tests -v
       - name: Build and smoke-test HAOS image
-        if: ${{ !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_system_globals_app') }}
+        if: ${{ success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), 'system-globals-app') && !contains(fromJSON(needs.validation-scope.outputs.release_products), 'digitalhouses_system_globals_app') }}
         run: |
           APP_VERSION="$(awk '$1 == "version:" {print $2;exit}' digitalhouses_system_globals_app/config.yaml)"
           docker build --build-arg BUILD_VERSION="$APP_VERSION" --build-arg BUILD_ARCH=amd64 --tag "dh-system-globals-ci:$APP_VERSION" digitalhouses_system_globals_app

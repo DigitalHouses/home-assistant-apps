@@ -22,6 +22,7 @@ PRODUCT_JOBS = {
     "digitalhouses-stats": "stats-server",
 }
 ALL_JOBS = frozenset(PRODUCT_JOBS.values())
+IMAGE_JOBS = frozenset(job for job in ALL_JOBS if job.endswith("-app")) - {"speedtest-app"}
 SHARED_PATHS = {
     "digitalhouses-stats/digitalhouses_stats/product_registry.json",
 }
@@ -109,6 +110,28 @@ def select_jobs(paths, version_metadata=()):
     return frozenset(selected)
 
 
+def select_image_jobs(paths):
+    """Preview images are needed for changed product trees, not consumers.
+
+    Shared/unknown changes and missing diffs retain full preview coverage.
+    Keep product-local paths conservative, without duplicating Docker COPY rules.
+    """
+    paths = list(paths)
+    if not paths:
+        return IMAGE_JOBS
+    selected = set()
+    for path in paths:
+        if is_documentation(path) or validator_job(path):
+            continue
+        root, sep, _ = path.partition("/")
+        if not sep or root not in PRODUCT_JOBS or path in SHARED_PATHS:
+            return IMAGE_JOBS
+        job = PRODUCT_JOBS[root]
+        if job in IMAGE_JOBS:
+            selected.add(job)
+    return frozenset(selected)
+
+
 def changed_paths(base, head):
     subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
     data = subprocess.check_output(
@@ -122,13 +145,18 @@ def main():
         base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
         paths = changed_paths(base, head)
         jobs = select_jobs(paths, version_only_paths(base, head, paths))
+        image_jobs = select_image_jobs(paths)
     except (KeyError, OSError, subprocess.CalledProcessError) as exc:
         print(f"Cannot establish exact diff; full validation: {exc}")
         jobs = ALL_JOBS
+        image_jobs = IMAGE_JOBS
     encoded = json.dumps(sorted(jobs), separators=(",", ":"))
+    images_encoded = json.dumps(sorted(image_jobs), separators=(",", ":"))
     print(f"Selected CI jobs: {encoded}")
+    print(f"Selected preview image jobs: {images_encoded}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"jobs={encoded}\n")
+        out.write(f"image_jobs={images_encoded}\n")
 
 
 if __name__ == "__main__":
