@@ -1,7 +1,6 @@
 """Parse the maintained Presence Lovelace YAML and validate its button-card structure.
 
-Lives in repository-contract tests because PyYAML is installed in that CI job.
-The Presence runtime unit test job intentionally does not depend on PyYAML.
+Runs in the Presence product test suite with its test-only YAML/Jinja dependencies.
 """
 import unittest
 from pathlib import Path
