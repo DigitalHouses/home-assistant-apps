@@ -272,6 +272,32 @@ function lightingCells(f,id,t){
   return {state,actual:state==="on"?lightingCell(f,reading?.actual?.[f]):null,
     desired:lightingCell(f,reading?.desired?.[f])};
 }
+function lightingModeCells(f,m){
+  const profiles=model.home_profiles||{},mode=model.home_mode;
+  const field={brightness:"brightness",cct:"color_temp_kelvin",rgb:"rgb_color"}[f];
+  if(m==="day_night"){
+    return {state:mode==="day"?pickerText("День","Day"):mode==="night"?pickerText("Ночь","Night"):"—",
+      desired:lightingCell(f,profiles[mode]?.[field])};
+  }
+  if(m==="adaptive"){
+    const k=model.solar_factor,day=profiles.day?.color_temp_kelvin,night=profiles.night?.color_temp_kelvin;
+    const e=model.solar_elevation;
+    const angle=Number.isFinite(e)?(e<0?"−":e>0?"+":"")+Math.abs(e).toFixed(1).replace(".",pickerLocale.language==="ru"?",":".")+"°":"—";
+    return {state:angle,desired:Number.isFinite(k)&&Number.isFinite(day)&&Number.isFinite(night)?
+      lightingCell(f,Math.round(night+Math.max(0,Math.min(1,k))*(day-night))):null};
+  }
+  return {};
+}
+function lightingRoomCells(items){
+  const states=items.map(({id,t})=>t?(liveStates[id]??t.state):null);
+  return {state:states.filter(s=>s==="on").length+"/"+states.length+" ON"};
+}
+function lightingDeviation(f,id,t){
+  const reading=model.light_readings?.[id];
+  const actual=reading?.actual?.[f],target=reading?.desired?.[f];
+  if(!t||(liveStates[id]??t.state)!=="on"||!Number.isFinite(actual)||!Number.isFinite(target))return false;
+  return (f==="brightness"&&Math.abs(actual-target)>5)||(f==="cct"&&Math.abs(actual-target)>100);
+}
 function lightingTree(){
   const configured=Object.entries(model.lights||{}).map(([id,row])=>({id,t:lightTarget(id),row:lightingPolicy(row,lightTarget(id))}));
   return Object.keys(lightingFields).map(f=>{
@@ -289,9 +315,13 @@ function lightingTree(){
       const children=[...areas].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([area,group])=>{
         const aid=treeId("lights",f,m,area);
         treeObjects.set(aid,()=>openLightingView(f,m,area));treeActions.set(aid,lightingCommands(f,m,area));
-        return {id:aid,label:group.name,icon:"⌂",children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
+        return {id:aid,label:group.name,icon:"⌂",cells:lightingRoomCells(group.items),tooltip:pickerText("Включено / назначено; недоступные входят в общее количество","On / assigned; unavailable lights count toward total"),children:group.items.sort((a,b)=>(a.t?.name||a.id).localeCompare(b.t?.name||b.id)).map(({id,t,row})=>{
           const node=assignmentNode(["lights",f,m,area],{entity_id:id});
           node.selectable=true;node.cells=lightingCells(f,id,t);node.value="";
+          if(lightingDeviation(f,id,t)){
+            node.status=treeStatus("changed","Отклонение от цели политики","Deviation from policy target");
+            node.tooltip+=" · "+pickerText("Факт: ","Actual: ")+node.cells.actual+" · "+pickerText("Цель: ","Target: ")+node.cells.desired;
+          }
           treeObjects.set(node.id,()=>openLightingView(f,m,area,id));
           treeActions.set(node.id,[editMenu(node.id),{id:"remove",label:pickerText("Удалить назначение","Remove assignment"),destructive:true,run:()=>{
             beginTreeDraft(node.id,()=>{lightingView={f,m,area,ids:[id],adding:false};changeLightingPolicy(id,f,null);renderLightingEditor()});
@@ -299,7 +329,10 @@ function lightingTree(){
           return node;
         })};
       });
-      return {id:mid,label:modeLabel(m),icon:m==="day_night"?"◐":m==="adaptive"?"☀":"=",children,value:String(children.reduce((sum,room)=>sum+room.children.length,0))};
+      const cells=lightingModeCells(f,m);
+      const tooltip=m==="adaptive"?pickerText("Высота солнца над горизонтом; цель до ограничения диапазоном светильника","Solar elevation; target before device range clamping"):
+        m==="day_night"?pickerText("Текущий профиль System Globals; цель до ограничения диапазоном светильника","Current System Globals profile; target before device range clamping"):"";
+      return {id:mid,label:modeLabel(m),icon:m==="day_night"?(model.home_mode==="night"?"☾":"☀"):m==="adaptive"?"☀":"=",cells,tooltip,children,value:String(children.reduce((sum,room)=>sum+room.children.length,0))};
     });
     return {id:fid,label:fieldLabel(f),icon:f==="brightness"?"☀":f==="cct"?"◉":"●",children:modes};
   });

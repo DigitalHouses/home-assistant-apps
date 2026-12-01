@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.7
+
+- Lighting TreeTable shows active Day/Night profile and nominal target, solar elevation and adaptive target, and ON/assigned room counts. Highlight actual brightness deviation above 5 percentage points and color temperature deviation above 100 K; display-only, no automatic correction or additional polling.
+
 ## 0.4.6
 
 - Pilot shared DH Lib UI 0.8.5 TreeTable in Lighting: state, observed HA value and policy target columns, sibling sorting and persistent widths. Existing editor, selection, context menus and control logic retained. No additional device requests.
