@@ -58,7 +58,7 @@ class RecorderDHSynchronizationStandardTests(unittest.TestCase):
         )
         view = CANONICAL.read_text(encoding="utf-8")
         self.assertTrue(view.startswith("# DH-View: dh_recorder_app\n"))
-        self.assertIn("# DH-View-Version: 1.1.0\n", view)
+        self.assertIn("# DH-View-Version: 1.1.1\n", view)
         self.assertNotIn("# DH-Compatible-App:", view)
         self.assertNotIn("# DH-Compatible-Agent:", view)
         body = _view_body(view)
