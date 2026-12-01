@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from actions import lights
 from actions.catalog import CatalogError
-from actions.ingress import save_lights, revision, lighting_readings
+from actions.ingress import save_lights, revision, lighting_readings, solar_elevation
 from test_profiles import CAP, SNAP, binding
 import test_auto_profiles as auto_tests
 from test_ha_native_output import TV
@@ -300,3 +300,17 @@ class LightsTests(TestCase):
         engine.states[TV]["attributes"]["rgb_color"]=[True,52,86]
         self.assertEqual(lighting_readings(settings,{TV:CAP},engine,None,None)[TV]["actual"],{})
         self.assertEqual(lighting_readings(settings,{},engine,None,None)[TV],{"actual":{},"desired":{}})
+
+    def test_solar_elevation_uses_ready_ha_cache_only(self):
+        sun={"state":"below_horizon","attributes":{"elevation":-24.5}}
+        engine=SimpleNamespace(ready=True,states={"sun.sun":sun})
+        self.assertEqual(solar_elevation(engine),-24.5)
+        sun["state"]="above_horizon";sun["attributes"]["elevation"]=12.3
+        self.assertEqual(solar_elevation(engine),12.3)
+        for value in (None,True,float("nan"),91,-91,"12"):
+            sun["attributes"]["elevation"]=value
+            self.assertIsNone(solar_elevation(engine))
+        sun["attributes"]["elevation"]=0
+        self.assertEqual(solar_elevation(engine),0)
+        engine.ready=False
+        self.assertIsNone(solar_elevation(engine))

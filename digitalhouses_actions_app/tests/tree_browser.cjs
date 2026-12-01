@@ -25,7 +25,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.6",targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},solar_factor:.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.7",targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -188,6 +188,12 @@ const server=http.createServer((req,res)=>{
     assert.ok(await page.$(".dh-lib-ui-tree-grid-header"));
     const cells=()=>page.$$eval(".dh-lib-ui-tree-grid-row",xs=>xs.filter(x=>x.querySelector(".dh-lib-ui-tree-label")?.textContent==="Temperature lamp").map(x=>[...x.querySelectorAll(".dh-lib-ui-tree-grid-cell")].map(c=>c.textContent)));
     assert.deepEqual(await cells(),[["on","50%","30%"],["on","3600 K","3500 K"]]);
+    const policyCells=label=>page.$$eval(".dh-lib-ui-tree-grid-row",(xs,label)=>xs.filter(x=>x.querySelector(".dh-lib-ui-tree-label")?.textContent===label).map(x=>[...x.querySelectorAll(".dh-lib-ui-tree-grid-cell")].map(c=>c.textContent)),label);
+    assert.deepEqual(await policyCells("Day / Night"),[["Night","","30%"],["Night","","2700 K"],["Night","",""]]);
+    assert.deepEqual(await policyCells("Adaptive"),[["−24.5°","","3500 K"]]);
+    assert.deepEqual(await policyCells("Room"),[["1/1 ON","",""],["1/1 ON","",""]]);
+    const changed=()=>page.$$eval(".lighting-table .dh-lib-ui-tree-status[data-tone=changed]",xs=>xs.map(x=>x.closest(".dh-lib-ui-tree-grid-row").querySelectorAll(".dh-lib-ui-tree-grid-cell")[1].textContent));
+    assert.deepEqual(await changed(),["50%"]);
     await page.evaluate(()=>activeTree.setColumnWidth("actual",111));
     await page.evaluate(()=>activeTree.setSort({id:"actual",direction:"asc"}));
     const gridState=await page.evaluate(()=>activeTree.getState());
@@ -197,7 +203,10 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await page.evaluate(()=>activeTree.getState().columnWidths),gridState.columnWidths);
     live["light.cct"]="off";await page.evaluate(()=>pollLog());
     assert.deepEqual(await cells(),[["off","","30%"],["off","","3500 K"]]);
+    assert.deepEqual(await changed(),[]);
+    assert.deepEqual(await policyCells("Room"),[["0/1 ON","",""],["0/1 ON","",""]]);
     live["light.cct"]="on";await page.evaluate(()=>pollLog());
+    assert.deepEqual(await changed(),["50%"]);
     await page.click("#devices-nav");await page.click("#lights-nav");
     assert.equal(await page.evaluate(()=>activeTree.getState().columnWidths.actual),111);
     assert.deepEqual(await page.evaluate(()=>activeTree.getState().sort),{id:"actual",direction:"asc"});
