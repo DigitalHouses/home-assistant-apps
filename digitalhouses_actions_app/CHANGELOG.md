@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.13
+
+- Use a common standard outline lightbulb icon for lights in Explorer, Editor Area, Entity Picker and LOG. State colors reflect ON/OFF/unknown; capability information remains in tooltips. No changes to adaptive CCT or device control.
+
 ## 0.4.12
 
 - Convert Keys, Sensors and Schedules to shared DH Lib UI TreeTable; independent persisted widths, sorting and scroll positions. Existing hierarchy and editing workflows preserved. Show verified relay/mode and device power, active timers, latest retained action events and known next schedule triggers. No new HA/MQTT polling. Lighting unchanged.

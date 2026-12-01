@@ -82,17 +82,18 @@ function targetIcon(t,id){
   svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
   const path=d=>{const p=document.createElementNS(ns,"path");p.setAttribute("d",d);svg.append(p)};
   const circle=(cx,cy,r,fill)=>{const c=document.createElementNS(ns,"circle");c.setAttribute("cx",cx);c.setAttribute("cy",cy);c.setAttribute("r",r);if(fill){c.setAttribute("fill",fill);c.setAttribute("stroke","none")}svg.append(c)};
-  if(kind==="media"){path("M6 3h12v18H6Z");circle(12,8,1.5);circle(12,15,3)}
+  if(id.startsWith("light.")){
+    // A single familiar bulb silhouette for all light capabilities.
+    // RGB/CCT/dimmer/group metadata remains available in the tooltip.
+    n.classList.add("standard-bulb");
+    path("M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2zm0 2a5 5 0 0 1 5 5c0 2-1.17 3.72-2.86 4.5L14 13.56V16h-4v-2.44l-.14-.06A5 5 0 0 1 12 4zM9 20v1a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1z");
+  }
+  else if(kind==="media"){path("M6 3h12v18H6Z");circle(12,8,1.5);circle(12,15,3)}
   else if(kind==="climate"){path("M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8");circle(12,18,1.5)}
   else if(kind==="cover"){path("M3 3h18M5 4v16h14V4M9 4v16M15 4v16")}
   else if(kind==="window"){path("M4 3h16v18H4ZM12 3v18M4 12h16")}
   else if(kind==="switch"){path("M7 7h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 7Z");circle(7,12,2.5)}
-  else if(kind==="group"){path("M4 11a4 4 0 1 1 8 0c0 2-2 3-2 5H6c0-2-2-3-2-5ZM6 19h4M12 5a4 4 0 0 1 8 0c0 2-2 3-2 5h-4m0 3h4")}
-  else if(kind==="dimmer"){circle(12,12,4);path("M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5")}
-  else{path("M9 18h6m-5 3h4M9 15c0-2-4-4-4-8a7 7 0 0 1 14 0c0 4-4 6-4 8Z");
-    if(kind==="rgb"){circle(9,7,2,"#ef7474");circle(15,7,2,"#82efc7");circle(12,11,2,"#8baaff")}
-    if(kind==="cct"){path("M12 4v8");circle(9,8,1.5,"#ffd094");circle(15,8,1.5,"#e9f0f7")}
-  }
+  else{path("M9 18h6m-5 3h4M9 15c0-2-4-4-4-8a7 7 0 0 1 14 0c0 4-4 6-4 8Z")}
   n.append(svg);return n;
 }
 

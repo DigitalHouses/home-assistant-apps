@@ -27,7 +27,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.12",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.13",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -44,6 +44,11 @@ const server=http.createServer((req,res)=>{
     await page.goto("http://127.0.0.1:"+server.address().port);
     await page.waitForSelector(".dh-lib-ui-tree-row");
     const row=".dh-lib-ui-tree-row";
+    assert.equal(await page.evaluate(()=>{
+      const bulbs=[{}, {rgb:true}, {cct:true}, {brightness:true}, {group:true}].map(t=>targetIcon(t,"light.test"));
+      return bulbs.every(b=>b.classList.contains("standard-bulb")&&b.querySelector("svg").innerHTML===bulbs[0].querySelector("svg").innerHTML)&&!targetIcon({},"switch.test").classList.contains("standard-bulb");
+    }),true);
+
     assert.deepEqual(await page.evaluate(()=>["hold","click_5","2_click","single","triple","quadruple","10_click"].sort((a,b)=>compareActions(a,b,{}))),["single","2_click","triple","quadruple","click_5","10_click","hold"]);
     const labels=()=>page.$$eval(row,xs=>xs.map(x=>x.querySelector(".dh-lib-ui-tree-label").textContent));
     const tableCells=label=>page.$$eval(".dh-lib-ui-tree-grid-row",(xs,label)=>xs.filter(x=>x.querySelector(".dh-lib-ui-tree-label")?.textContent===label).map(x=>[...x.querySelectorAll(".dh-lib-ui-tree-grid-cell")].map(c=>c.textContent)),label);
