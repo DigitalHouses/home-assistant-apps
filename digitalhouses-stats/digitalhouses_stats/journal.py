@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from uuid import UUID
 from urllib.error import HTTPError, URLError
 from urllib.request import Request as URLRequest, ProxyHandler, build_opener
 
@@ -27,7 +28,7 @@ from .products import product_name
 from .local_timezone import local_zone
 
 LOG = logging.getLogger(__name__)
-APP_VERSION = "0.4.31"
+APP_VERSION = "0.4.32"
 RETURN_AFTER = timedelta(days=7)
 LOCALES = {
     "ru": {
@@ -122,13 +123,15 @@ def version_key(version):
     return tuple(int(part) for part in main.split(".")), not bool(prerelease), identifiers
 
 
-def observe(journal, *, product, version, country, previous, new, new_country=False, now=None):
-    """Called only after the PostgreSQL transaction commits; never log IDs."""
+def observe(journal, *, product, version, country, previous, new, new_country=False, now=None, installation_id=None):
+    """After commit, retain only the authenticated UUIDv8 in local LOG details."""
     if journal is None:
         return
     try:
         facts = dict(product=product, product_name=product_name(product),
                      version=version, country=country, country_name=country_name(country))
+        if isinstance(installation_id, UUID) and installation_id.version == 8:
+            facts["installation_id"] = str(installation_id)
         if new or previous is None:
             journal.success("installation_new", notify=not new_country, **facts)
             if new_country:
@@ -136,7 +139,8 @@ def observe(journal, *, product, version, country, previous, new, new_country=Fa
             return
         if new_country:
             journal.info("country_new", notify=True, flag=country_flag(country),
-                         country=country, country_name=country_name(country))
+                         country=country, country_name=country_name(country),
+                         **({"installation_id": facts["installation_id"]} if "installation_id" in facts else {}))
         if previous.version != version:
             before, after = version_key(previous.version), version_key(version)
             code = "version_upgraded" if after > before else "version_downgraded" if after < before else "version_changed"

@@ -165,7 +165,8 @@ def _record_heartbeat(db, request, payload, installation_id, country, new):
     )
     db.commit()
     observe(journal, product=payload.product, version=payload.version, country=country,
-            previous=previous, new=new, new_country=new_country)
+            previous=previous, new=new, new_country=new_country,
+            installation_id=installation_id if isinstance(payload, HeartbeatV2Payload) else None)
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

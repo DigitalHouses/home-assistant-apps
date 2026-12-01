@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -30,6 +30,12 @@ def test_journal_observations_and_retention(tmp_path):
         assert rows[1]["params"]["previous_version"] == "0.1.9"
         assert rows[1]["params"]["country"] == "KZ"
         assert "installation_id" not in rows[1]["params"]
+        v2_id = UUID("00000000-0000-8000-8000-000000000001")
+        observe(j, **facts, previous=prev, new=False, new_country=True, installation_id=v2_id)
+        extra = j.snapshot()["rows"][-4:]
+        assert [r["code"] for r in extra] == ["country_new", "version_upgraded", "country_changed", "installation_returned"]
+        assert all(r["params"]["installation_id"] == str(v2_id) for r in extra)
+
         assert version_key("0.5.107") > version_key("0.5.96")
         assert version_key("1.0.0") > version_key("1.0.0-rc.1")
         assert version_key("1.0.0-rc.10") > version_key("1.0.0-rc.2")
@@ -74,7 +80,7 @@ def test_accepted_heartbeat_journal_and_private_routes(tmp_path, monkeypatch):
         response = client.get("/internal/journal/log?lang=en", headers=internal)
         assert response.status_code == 200
         data = response.json()
-        assert data["app_version"] == "0.4.31"
+        assert data["app_version"] == "0.4.32"
         assert [r["code"] for r in data["rows"]] == [
             "app_started", "installation_new", "country_new_installation", "version_upgraded", "telemetry_rejected"]
         toasts = client.get("/internal/journal/log/toasts?lang=en&after=1", headers=internal).json()
@@ -113,6 +119,47 @@ def test_accepted_heartbeat_journal_and_private_routes(tmp_path, monkeypatch):
             count = connection.execute(text("SELECT count(*) FROM heartbeats WHERE installation_id=:id"), {"id": installation_id}).scalar_one()
             assert count == 3
         assert client.request("DELETE", "/v1/installation", json={"schema":1,"product":product,"installation_id":installation_id}, headers=headers).status_code == 204
+
+
+
+def test_v2_journal_identity_is_only_in_local_details(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "journal_path", str(tmp_path / "journal.sqlite3"))
+    product = "digitalhouses_internet_app"
+    target = str(UUID(bytes=uuid4().bytes, version=4))
+    target = target[:14] + "8" + target[15:]
+    legacy = str(uuid4())
+    token, old_token = "c1"*32, "d2"*32
+    headers = {"Authorization": f"Bearer {token}", "CF-IPCountry": "KZ"}
+    payload = {"schema": 2, "telemetry_policy_version": 3, "product": product,
+               "version": "1.0.0", "generated_id": target, "file_id": legacy}
+    try:
+        with TestClient(app) as client:
+            internal = {"X-DH-Journal-Key": key_path(settings).read_text()}
+            assert client.post("/v2/heartbeat", json=payload,
+                               headers={**headers, "X-DH-File-Token": old_token}).status_code == 204
+            assert client.post("/v2/heartbeat", json={**payload, "version":"1.1.0"},
+                               headers=headers).status_code == 204
+            assert client.post("/v2/heartbeat", json={**payload, "version":"1.2.0"},
+                               headers={**headers, "Authorization":"Bearer "+"ee"*32}).status_code == 401
+            response = client.get("/internal/journal/log?lang=en", headers=internal)
+            assert response.status_code == 200
+            rows = response.json()["rows"]
+            events = [row for row in rows if row["code"] in ("installation_new", "country_new_installation", "version_upgraded")]
+            assert {row["code"] for row in events} >= {"installation_new", "version_upgraded"}
+            assert all(row["params"]["installation_id"] == target for row in events)
+            assert all(target not in row["message"] for row in rows)
+            assert legacy not in response.text and token not in response.text and old_token not in response.text
+            toasts = client.get("/internal/journal/log/toasts?lang=en&after=1", headers=internal)
+            assert toasts.status_code == 200 and target not in toasts.text
+            assert toasts.json()["rows"]
+            exported = client.get("/internal/journal/log/export?lang=en", headers=internal)
+            assert exported.status_code == 200 and target in exported.text
+            assert legacy not in exported.text and token not in exported.text
+            assert client.get("/internal/journal/log").status_code == 404
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM heartbeats WHERE product=:p AND installation_id=:i"), {"p": product, "i": target})
+            connection.execute(text("DELETE FROM installations WHERE product=:p AND installation_id=:i"), {"p": product, "i": target})
 
 
 def test_dashboard_bridge_uses_only_fixed_private_routes(monkeypatch):
