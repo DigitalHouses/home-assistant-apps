@@ -234,3 +234,23 @@ body{height:100dvh;display:flex;flex-direction:column;background:var(--dh-lib-ui
 /* Lighting policy discrepancy: use the shared semantic changed indicator.
    Only the Actual column is emphasized; never imply a hardware fault. */
 .lighting-table .dh-lib-ui-tree-grid-row:has(.dh-lib-ui-tree-status[data-tone=changed])>.dh-lib-ui-tree-grid-cell:nth-child(3){color:var(--dh-lib-ui-warning)}
+
+/* Read-only Sun policy inspector, app-owned. */
+#main .solar-editor{max-width:780px;padding:12px 14px;border:1px solid var(--dh-lib-ui-border);border-radius:8px}
+.solar-heading{display:flex;align-items:center;gap:8px}.solar-icon{color:var(--dh-lib-ui-warning);font-size:20px}
+.solar-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.solar-metrics strong{display:block;font-size:26px;line-height:1.3;font-variant-numeric:tabular-nums}
+.solar-chart{width:100%;height:auto;display:block;overflow:visible}
+.solar-grid,.solar-anchor{stroke:var(--dh-lib-ui-border);stroke-dasharray:3 4}
+.solar-axis{fill:var(--dh-lib-ui-muted);font:11px system-ui,sans-serif}
+.solar-area{fill:var(--dh-lib-ui-warning);opacity:.10}
+.solar-line{fill:none;stroke:var(--dh-lib-ui-warning);stroke-width:2.2;stroke-linejoin:round}
+.solar-now{stroke:var(--dh-lib-ui-muted);stroke-dasharray:4 4}
+.solar-marker,.solar-callout{fill:var(--dh-lib-ui-warning)}
+.solar-callout-text{fill:var(--dh-lib-ui-bg);font:600 12px system-ui,sans-serif}
+.solar-events{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.solar-events>div{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}
+.solar-events strong,.solar-detail strong{font-variant-numeric:tabular-nums}
+.solar-detail-group{border-top:1px solid var(--dh-lib-ui-border);padding:8px 0}
+.solar-detail{display:flex;align-items:center;gap:8px;min-height:28px}.solar-detail strong{margin-left:auto}
+@media(max-width:480px){#main .solar-editor{padding:8px}.solar-metrics strong{font-size:21px}.solar-events{font-size:12px}}

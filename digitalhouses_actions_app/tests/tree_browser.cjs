@@ -27,7 +27,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.10",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.11",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -192,7 +192,7 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await cells(),[["on","50%","30%"],["on","3600 K","3500 K"]]);
     const policyCells=label=>page.$$eval(".dh-lib-ui-tree-grid-row",(xs,label)=>xs.filter(x=>x.querySelector(".dh-lib-ui-tree-label")?.textContent===label).map(x=>[...x.querySelectorAll(".dh-lib-ui-tree-grid-cell")].map(c=>c.textContent)),label);
     assert.deepEqual(await policyCells("Day / Night"),[["Night","","30%"],["Night","","2700 K"],["Night","",""]]);
-    assert.deepEqual(await policyCells("Adaptive"),[["−24.5°","","3500 K"]]);
+    assert.deepEqual(await policyCells("Sun"),[["50%","","3500 K"]]);
     assert.deepEqual(await policyCells("Room"),[["1/1 ON","",""],["1/1 ON","",""]]);
     const changed=()=>page.$$eval(".lighting-table .dh-lib-ui-tree-status[data-tone=changed]",xs=>xs.map(x=>x.closest(".dh-lib-ui-tree-grid-row").querySelectorAll(".dh-lib-ui-tree-grid-cell")[1].textContent));
     assert.deepEqual(await changed(),["50%"]);
@@ -200,7 +200,7 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>load());
     assert.match(await page.$eval("#summary",x=>x.textContent),/cached snapshot/);
     assert.deepEqual(await cells(),[["on","50%","30%"],["on","3600 K","3500 K"]]);
-    assert.deepEqual(await policyCells("Adaptive"),[["−24.5°","","3500 K"]]);
+    assert.deepEqual(await policyCells("Sun"),[["50%","","3500 K"]]);
     lightingFallback=false;await page.evaluate(()=>load());
     assert.doesNotMatch(await page.$eval("#summary",x=>x.textContent),/cached snapshot/);
     await page.evaluate(()=>activeTree.setColumnWidth("actual",111));
@@ -221,8 +221,14 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await page.evaluate(()=>activeTree.getState().sort),{id:"actual",direction:"asc"});
     await page.reload();await page.waitForSelector(".dh-lib-ui-tree-grid-header");
     assert.equal(await page.evaluate(()=>activeTree.getState().columnWidths.actual),111);
-    await clickLabel("Adaptive");
+    await clickLabel("Sun");
     assert.match(await page.$eval("#main",x=>x.textContent),/3500 K/);
+    assert.match(await page.$eval("#main .solar-metrics",x=>x.textContent),/Solar phase50%/);
+    assert.ok(await page.$("#main .solar-chart .solar-line"));
+    assert.ok(await page.$("#main .solar-chart .solar-marker"));
+    assert.match(await page.$eval("#main .solar-events",x=>x.textContent),/06:00.*12:00.*18:00/);
+    assert.equal(await page.evaluate(()=>editorActions),null);
+    assert.doesNotMatch(await page.$eval("#main",x=>x.textContent),/24.5°/);
     assert.equal(await page.$("#main input"),null);
     assert.equal(await page.$("#main .dh-lib-ui-tree"),null);
     await page.click('.dh-lib-ui-explorer-tools button[aria-label="Add lights"]');

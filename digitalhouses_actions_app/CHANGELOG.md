@@ -2,6 +2,11 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.11
+
+- Rename the adaptive CCT node Sun. Read-only Editor Area shows solar phase, shared target, daily target curve, sunrise/solar noon/sunset, profiles and current settings. No additional HA requests.
+- Quantize adaptive targets using the configured Kelvin step for UI, correction and turn-on. Preserve exact profile endpoints; clamp to device limits, compare observed wire values and half-step tolerance.
+
 ## 0.4.10
 
 - Configurable minimum Adaptive CCT correction step, 10–500 K (default 50 K), live settings. Compare actual reported temperature per light or group member; skip routine sub-threshold corrections without journal noise. Exact calculated turn-on values and other policies are unchanged. Lighting root renamed Temperature.
