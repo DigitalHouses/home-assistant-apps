@@ -350,9 +350,9 @@ class LightsTests(TestCase):
             self.assertEqual(lights.cct_step(value),value)
         for value in (9,501,True,10.5,"50"):
             with self.assertRaises(CatalogError):lights.cct_step(value)
-        state={"state":"on","attributes":{"color_mode":"color_temp","color_temp_kelvin":3451}}
+        state={"state":"on","attributes":{"color_mode":"color_temp","color_temp_kelvin":3476}}
         self.assertTrue(lights.cct_within_step(state,3500,50))
-        state["attributes"]["color_temp_kelvin"]=3450
+        state["attributes"]["color_temp_kelvin"]=3475
         self.assertFalse(lights.cct_within_step(state,3500,50))
         state["attributes"]["color_mode"]="rgb"
         self.assertFalse(lights.cct_within_step(state,3500,500))
@@ -379,3 +379,52 @@ class LightsTests(TestCase):
             app.globals["adaptive_cct_step_k"]=10
             app._adapt_home_profile(app._home_profile,adaptive_only=True)
         ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},"data":{"color_temp_kelvin":3500}})
+
+    def test_quantized_target_and_exact_profile_endpoints(self):
+        snap=deepcopy(SNAP)
+        snap["day"]["color_temp_kelvin"]=4313
+        snap["night"]["color_temp_kelvin"]=2707
+        self.assertEqual(lights.nominal_cct(snap,0,50),2707)
+        self.assertEqual(lights.nominal_cct(snap,1,50),4313)
+        self.assertEqual(lights.nominal_cct(snap,.1,50),2850)
+        self.assertEqual(lights.nominal_cct(snap,.1,100),2900)
+        self.assertEqual(lights.adaptive_parameters(CAP,snap,.1,step=100),{"color_temp_kelvin":2900})
+        self.assertEqual(lights.nominal_cct(snap,None,50),None)
+        reverse={"day":snap["night"],"night":snap["day"]}
+        self.assertEqual(lights.nominal_cct(reverse,1,50),2707)
+
+    def test_solar_chart_and_readings_share_dispatch_target(self):
+        clock=lights.SolarClock();clock.reset("UTC")
+        now=dt(9)+timedelta(minutes=5)
+        clock.observe({"entity_id":"sun.sun","state":"above_horizon","attributes":{
+            "next_rising":dt(30).isoformat(),"next_noon":dt(12).isoformat(),"next_setting":dt(18).isoformat()}},now)
+        factor=clock.factor(now)
+        solar=lights.solar_presentation(clock,SNAP,factor,100,now)
+        self.assertEqual(solar["estimated"],["next_rising"])
+        self.assertEqual(solar["events"],{"next_rising":"06:00","next_noon":"12:00","next_setting":"18:00"})
+        self.assertEqual(solar["timezone"],"UTC")
+        self.assertEqual(solar["time"],"09:05")
+        self.assertEqual(solar["target"],lights.nominal_cct(SNAP,factor,100))
+        self.assertIn([solar["now"],solar["target"]],solar["points"])
+        self.assertIn([.5,4300],solar["points"])
+        self.assertEqual(solar["points"][0],[0,2700])
+        self.assertEqual(solar["points"][-1],[1,2700])
+        readings=lighting_readings({TV:row(False,True)},{TV:CAP},None,SNAP,factor,100)
+        self.assertEqual(readings[TV]["desired"]["cct"],solar["target"])
+        self.assertEqual(lights.parameters(row(False,True),CAP,SNAP,factor,step=100)["color_temp_kelvin"],solar["target"])
+        clock.invalidate()
+        self.assertEqual(lights.solar_presentation(clock,SNAP,None,100,now)["points"],[])
+
+    def test_adaptive_final_read_matches_without_journal_entry(self):
+        helper=auto_tests.AutoProfileTests();app,ha,_=helper.app()
+        app.light_settings={TV:row(False,True)}
+        app.sensor_engine.ready=True
+        # Cached projection has not caught up with the fresh service-state read.
+        app.sensor_engine.states[TV]={"entity_id":TV,"state":"on"}
+        ha.read_domain_state.return_value["attributes"].update(color_mode="color_temp",color_temp_kelvin=3500)
+        app._home_profile=deepcopy(SNAP)
+        before=len(app.event_log.snapshot()["rows"])
+        with patch.object(app.solar_clock,"factor",return_value=.5):
+            app._adapt_home_profile(app._home_profile,adaptive_only=True)
+        ha.execute.assert_not_called()
+        self.assertEqual(len(app.event_log.snapshot()["rows"]),before)

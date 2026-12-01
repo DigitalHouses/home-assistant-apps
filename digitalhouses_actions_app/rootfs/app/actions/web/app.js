@@ -188,7 +188,7 @@ function modeControls(onlyKey=null){
 }
 function deviceTitle(d){return d.ha_name&&d.ha_name!==d.name?d.name+" - "+d.ha_name:d.name}
 const lightingFields={brightness:["Яркость","Brightness"],cct:["Температура","Temperature"],rgb:["Цвет","Color"]};
-const lightingModes={day_night:["День / Ночь","Day / Night"],adaptive:["По положению солнца","Adaptive"],fixed:["Фиксированное","Fixed"]};
+const lightingModes={day_night:["День / Ночь","Day / Night"],adaptive:["Солнце","Sun"],fixed:["Фиксированное","Fixed"]};
 const fieldLabel=f=>pickerText(...lightingFields[f]), modeLabel=m=>pickerText(...lightingModes[m]);
 const fieldModes=f=>f==="cct"?["day_night","adaptive","fixed"]:["day_night","fixed"];
 const lightTarget=id=>model.targets.find(t=>t.entity_id===id);
@@ -280,11 +280,8 @@ function lightingModeCells(f,m){
       desired:lightingCell(f,profiles[mode]?.[field])};
   }
   if(m==="adaptive"){
-    const k=model.solar_factor,day=profiles.day?.color_temp_kelvin,night=profiles.night?.color_temp_kelvin;
-    const e=model.solar_elevation;
-    const angle=Number.isFinite(e)?(e<0?"−":e>0?"+":"")+Math.abs(e).toFixed(1).replace(".",pickerLocale.language==="ru"?",":".")+"°":"—";
-    return {state:angle,desired:Number.isFinite(k)&&Number.isFinite(day)&&Number.isFinite(night)?
-      lightingCell(f,Math.round(night+Math.max(0,Math.min(1,k))*(day-night))):null};
+    const solar=model.solar||{};
+    return {state:solarPhase(solar.phase),desired:lightingCell(f,solar.target)};
   }
   return {};
 }
@@ -330,16 +327,79 @@ function lightingTree(){
         })};
       });
       const cells=lightingModeCells(f,m);
-      const tooltip=m==="adaptive"?pickerText("Высота солнца над горизонтом; цель до ограничения диапазоном светильника","Solar elevation; target before device range clamping"):
+      const tooltip=m==="adaptive"?pickerText("Солнечная фаза: 0% — ночь, 100% — солнечный полдень; цель до ограничения диапазоном светильника","Solar phase: 0% at night, 100% at solar noon; target before device range clamping"):
         m==="day_night"?pickerText("Текущий профиль System Globals; цель до ограничения диапазоном светильника","Current System Globals profile; target before device range clamping"):"";
       return {id:mid,label:modeLabel(m),icon:m==="day_night"?(model.home_mode==="night"?"☾":"☀"):m==="adaptive"?"☀":"=",cells,tooltip,children,value:String(children.reduce((sum,room)=>sum+room.children.length,0))};
     });
     return {id:fid,label:fieldLabel(f),icon:f==="brightness"?"☀":f==="cct"?"◉":"●",children:modes};
   });
 }
+function solarPhase(value){
+  return Number.isFinite(value)?Math.round(100*value)+"%":"—";
+}
+function solarChart(solar){
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 640 240");svg.setAttribute("role","img");
+  svg.setAttribute("aria-label",pickerText("Расчётная температура за сутки","Daily target temperature"));
+  svg.classList.add("solar-chart");
+  const node=(tag,attrs,text)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;svg.append(n);return n};
+  const points=(solar.points||[]).filter(p=>Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1]));
+  if(!points.length)return el("p",pickerText("Солнечная кривая недоступна","Solar curve unavailable"),"muted");
+  const values=points.map(p=>p[1]),min=Math.floor(Math.min(...values)/500)*500,max=Math.max(min+500,Math.ceil(Math.max(...values)/500)*500);
+  const left=53,right=621,top=24,bottom=197,x=f=>left+Math.max(0,Math.min(1,f))*(right-left),y=v=>bottom-(v-min)/(max-min)*(bottom-top);
+  for(let i=0;i<=4;i++){
+    const v=min+(max-min)*i/4,yy=y(v);
+    node("line",{x1:left,x2:right,y1:yy,y2:yy,class:"solar-grid"});
+    node("text",{x:left-8,y:yy+4,"text-anchor":"end",class:"solar-axis"},String(Math.round(v)));
+  }
+  node("text",{x:left,y:12,class:"solar-axis"},"K");
+  for(const tick of solar.ticks||[])if(Number.isFinite(tick.x))node("text",{x:x(tick.x),y:219,"text-anchor":"middle",class:"solar-axis"},tick.label);
+  for(const f of Object.values(solar.anchors||{}))if(Number.isFinite(f))node("line",{x1:x(f),x2:x(f),y1:top,y2:bottom,class:"solar-anchor"});
+  let d="M"+x(points[0][0])+" "+y(points[0][1]);
+  for(const [f,v] of points.slice(1))d+=" H"+x(f)+" V"+y(v);
+  node("path",{d:d+" V"+bottom+" H"+x(points[0][0])+" Z",class:"solar-area"});
+  node("path",{d,class:"solar-line"});
+  if(Number.isFinite(solar.now)&&Number.isFinite(solar.target)){
+    const xx=x(solar.now),yy=y(solar.target),bx=Math.min(right-76,Math.max(left,xx-38)),by=Math.max(top,yy-30);
+    node("line",{x1:xx,x2:xx,y1:top,y2:bottom,class:"solar-now"});
+    node("circle",{cx:xx,cy:yy,r:4,class:"solar-marker"});
+    node("rect",{x:bx,y:by,width:76,height:21,rx:4,class:"solar-callout"});
+    node("text",{x:bx+38,y:by+14,"text-anchor":"middle",class:"solar-callout-text"},solar.target+" K");
+    node("text",{x:Math.min(right-18,Math.max(left+18,xx)),y:236,"text-anchor":"middle",class:"solar-axis"},solar.time||"");
+  }
+  return svg;
+}
+function renderSunEditor(){
+  const solar=model.solar||{},profiles=model.home_profiles||{};
+  const panel=el("article",undefined,"solar-editor");
+  const title=el("h2",undefined,"solar-heading");title.append(el("span","☀","solar-icon"),el("span",modeLabel("adaptive")));panel.append(title);
+  const metrics=el("div",undefined,"solar-metrics");
+  for(const [label,value] of [[pickerText("Солнечная фаза","Solar phase"),solarPhase(solar.phase)],[pickerText("Целевая температура","Target temperature"),lightingValue("cct",solar.target)]]){
+    const box=el("div");box.append(el("div",label,"muted"),el("strong",value));metrics.append(box);
+  }
+  panel.append(metrics,solarChart(solar));
+  const events=el("div",undefined,"solar-events");
+  for(const [field,icon,label] of [["next_rising","↗",pickerText("Восход","Sunrise")],["next_noon","☀",pickerText("Полдень","Solar noon")],["next_setting","↘",pickerText("Закат","Sunset")]]){
+    const box=el("div"),estimated=(solar.estimated||[]).includes(field);
+    box.append(el("span",icon,"solar-icon"),el("strong",(estimated?"≈ ":"")+(solar.events?.[field]??"—")),el("span",label,"muted"));events.append(box);
+  }
+  panel.append(events);
+  const detail=(label,value,icon)=>{const row=el("div",undefined,"solar-detail");if(icon)row.append(el("span",icon,"solar-icon"));row.append(el("span",label),el("strong",value));return row};
+  const group=el("div",undefined,"solar-detail-group");
+  group.append(detail(pickerText("День","Day"),lightingValue("cct",profiles.day?.color_temp_kelvin),"☀"),detail(pickerText("Ночь","Night"),lightingValue("cct",profiles.night?.color_temp_kelvin),"☾"));
+  const settings=el("div",undefined,"solar-detail-group");
+  settings.append(detail(pickerText("Шаг температуры","Temperature step"),(model.adaptive_cct_step_k??50)+" K"),detail(pickerText("Интервал коррекции","Correction interval"),(model.adaptive_interval_minutes??30)+" "+pickerText("мин","min")));
+  panel.append(group,settings,el("p",[solar.timezone,"DH System Globals"].filter(Boolean).join(" · "),"muted"));
+  if((solar.estimated||[]).length)panel.append(el("small",pickerText("≈ — оценка до получения точного солнечного события.","≈ — estimated until the exact solar event is observed."),"muted"));
+  if(model.lighting_fallback)panel.append(el("p",pickerText("HA: резервный снимок, только отображение","HA: cached snapshot, display only"),"muted"));
+  main.replaceChildren(panel);
+  clearEditorChrome();
+  breadcrumbs?.update([{id:"section",label:()=>sectionLabel(section)},{id:treeId("lights","cct"),label:()=>fieldLabel("cct")},{id:treeId("lights","cct","adaptive"),label:()=>modeLabel("adaptive")}]);
+}
 function renderLightingEditor(){
   if(!lightingView)return;
   const {f,m,ids,adding,area}=lightingView;
+  if(m==="adaptive"&&!ids.length&&!adding&&area===undefined){renderSunEditor();return}
   const panel=el("article"),title=m?fieldLabel(f)+" · "+modeLabel(m):fieldLabel(f);
   panel.append(el("h2",title));
   if(!m){
@@ -354,8 +414,7 @@ function renderLightingEditor(){
     }
     panel.append(el("p",pickerText("Значения из System Globals · только чтение","Values from System Globals · read only"),"muted"));
     if(m==="adaptive"){
-      const day=profiles.day?.color_temp_kelvin,night=profiles.night?.color_temp_kelvin,k=model.solar_factor;
-      panel.append(el("p",pickerText("Расчётная температура: ","Calculated temperature: ")+(Number.isFinite(day)&&Number.isFinite(night)&&Number.isFinite(k)?Math.round(night+(day-night)*k)+" K":"—")));
+      panel.append(el("p",pickerText("Расчётная температура: ","Calculated temperature: ")+lightingValue("cct",model.solar?.target)));
       panel.append(el("p",pickerText("Коррекция по солнцу независимо от режима дома.","Solar correction independent of home mode."),"muted"));
     }
   }else{
@@ -435,7 +494,7 @@ function renderParameters(){
   refreshApply();
   controls.append(interval,el("span","мин","muted"),apply);intervalRow.append(intervalDescription,controls);panel.append(intervalRow);
   const stepRow=el("div",undefined,"live-parameter adaptive-interval-row"),stepDescription=el("div"),stepControls=el("div",undefined,"adaptive-interval-controls");
-  stepDescription.append(el("strong",pickerText("Минимальный шаг температуры","Minimum temperature step")),el("div",pickerText("Коррекция по солнцу при отклонении от цели на 10–500 K. Не ограничивает температуру при включении.","Solar correction when the actual temperature differs from the target by 10–500 K. Does not limit temperature on turn-on."),"muted"));
+  stepDescription.append(el("strong",pickerText("Минимальный шаг температуры","Minimum temperature step")),el("div",pickerText("Шаг расчётной температуры по солнцу, 10–500 K. Одинаковая цель при коррекции и включении.","Solar target temperature step, 10–500 K. Same target for correction and turn-on."),"muted"));
   const step=el("input");step.type="number";step.min="10";step.max="500";step.step="1";
   step.setAttribute("aria-label",pickerText("Минимальный шаг температуры, K","Minimum temperature step, K"));
   step.value=cctStepDraft??model.adaptive_cct_step_k??50;step.disabled=parametersBusy;

@@ -29,7 +29,7 @@ def cct_step(value):
 
 
 def cct_within_step(report, desired, step, *, zigbee=False):
-    """Compare measured temperature, not the preceding calculated target."""
+    """Compare measured temperature to the quantized target with half-step tolerance."""
     if str(report.get("state", "")).lower() != "on":
         return False
     attrs = report if zigbee else report.get("attributes", {})
@@ -52,7 +52,7 @@ def cct_within_step(report, desired, step, *, zigbee=False):
         value = attrs.get("color_temp_kelvin")
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
             return False
-    return abs(value - desired) < step
+    return abs(value - desired) < step / 2
 
 
 LEGACY_FIELDS = {"day_night", "adaptive", "color_source"}
@@ -180,7 +180,7 @@ def validate_target(eid, row, target):
                 raise CatalogError("Fixed color temperature out of range: " + eid)
 
 
-def parameters(row, target, snapshot, factor, *, phase=None):
+def parameters(row, target, snapshot, factor, *, phase=None, step=DEFAULT_CCT_STEP_K):
     """Resolve each independent parameter; never infer solar factor from home mode."""
     values = policy(row, target)
     result = {}
@@ -190,7 +190,7 @@ def parameters(row, target, snapshot, factor, *, phase=None):
         if (phase is not None and mode != phase) or not target.get(field):
             continue
         if mode == "adaptive":
-            result.update(adaptive_parameters(target, snapshot, factor) or {})
+            result.update(adaptive_parameters(target, snapshot, factor, step=step) or {})
             continue
         value = item["value"] if mode == "fixed" else current.get(GLOBAL_FIELDS[field])
         if value is None:
@@ -319,14 +319,13 @@ class SolarClock:
             self.events[dt.date(), field] = dt
         self.state = state["state"]
 
-    def factor(self, now=None):
+    def anchors(self, now=None):
         now = now or datetime.now(timezone.utc)
         if self.state is None or self.zone is None:
             return None
         today = now.astimezone(self.zone).date()
-        if self.state == "below_horizon":
-            return 0.
         anchors = []
+        estimated = []
         for field in FIELDS:
             dt = self.events.get((today, field))
             if dt is None:
@@ -334,19 +333,72 @@ class SolarClock:
                 if future is None:
                     return None
                 dt = future-timedelta(days=1)
+                estimated.append(field)
             anchors.append(dt.astimezone(timezone.utc))
-        return curve(now, *anchors)
+        if not anchors[0] < anchors[1] < anchors[2]:
+            return None
+        return anchors, estimated
+
+    def factor(self, now=None):
+        now = now or datetime.now(timezone.utc)
+        if self.state is None or self.zone is None:
+            return None
+        if self.state == "below_horizon":
+            return 0.
+        result = self.anchors(now)
+        return curve(now, *result[0]) if result else None
 
 
-def adaptive_parameters(target, snapshot, factor):
-    if factor is None or not target.get("cct") or not snapshot:
+def nominal_cct(snapshot, factor, step=DEFAULT_CCT_STEP_K):
+    if factor is None or not snapshot:
         return None
     day = snapshot.get("day", {}).get("color_temp_kelvin")
     night = snapshot.get("night", {}).get("color_temp_kelvin")
     if type(day) is not int or type(night) is not int:
         return None
-    lo, hi = target.get("min_kelvin"), target.get("max_kelvin")
-    if type(lo) is not int or type(hi) is not int or not 0 < lo <= hi:
+    # Keep exact configured endpoints; intermediate targets lie on the
+    # selected Kelvin grid. Clamp to the profile range (also inverted ranges).
+    factor = min(1., max(0., factor))
+    if factor == 0: return night
+    if factor == 1: return day
+    value = math.floor((night + factor*(day-night))/step + .5)*step
+    return max(min(day,night), min(max(day,night),value))
+
+
+def adaptive_parameters(target, snapshot, factor, *, step=DEFAULT_CCT_STEP_K):
+    if not target.get("cct"):
         return None
-    value = round(night + min(1., max(0., factor))*(day-night))
+    value = nominal_cct(snapshot,factor,step)
+    lo, hi = target.get("min_kelvin"), target.get("max_kelvin")
+    if value is None or type(lo) is not int or type(hi) is not int or not 0 < lo <= hi:
+        return None
     return {"color_temp_kelvin": max(lo, min(hi, value))}
+
+
+def solar_presentation(clock, snapshot, factor, step, now=None):
+    """Read-only, sampled daily target curve; same calculation as dispatch."""
+    now = now or datetime.now(timezone.utc)
+    result={"target":nominal_cct(snapshot,factor,step), "phase":factor,
+            "timezone":None,"events":{},"points":[],"now":None,"estimated":[]}
+    if clock is None or clock.zone is None or factor is None:
+        return result
+    result["timezone"]=clock.zone.key
+    local=now.astimezone(clock.zone)
+    result["time"]=local.strftime("%H:%M")
+    anchors=clock.anchors(now)
+    if anchors is None:return result
+    times,estimated=anchors
+    result["estimated"]=estimated
+    result["events"]={key:value.astimezone(clock.zone).strftime("%H:%M") for key,value in zip(FIELDS,times)}
+    if result["target"] is None:return result
+    start=local.replace(hour=0,minute=0,second=0,microsecond=0).astimezone(timezone.utc)
+    end=(local.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1)).astimezone(timezone.utc)
+    duration=(end-start).total_seconds()
+    def position(t):return (t-start).total_seconds()/duration
+    result["now"]=position(now)
+    result["anchors"]={key:position(value) for key,value in zip(FIELDS,times)}
+    result["ticks"]=[{"x":position((local.replace(hour=h,minute=0,second=0,microsecond=0)).astimezone(timezone.utc)),"label":f"{h:02d}:00"} for h in (0,6,12,18)]+[{"x":1,"label":"24:00"}]
+    samples={start,end,now,*[t for t in times if start<=t<=end]}
+    for n in range(0,int(duration),300):samples.add(start+timedelta(seconds=n))
+    result["points"]=[[position(t),nominal_cct(snapshot,factor if t==now else curve(t,*times),step)] for t in sorted(samples)]
+    return result

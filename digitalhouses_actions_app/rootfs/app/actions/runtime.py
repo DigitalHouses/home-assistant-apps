@@ -1085,7 +1085,7 @@ class Application:
                 try:lights.validate_target(eid,row,target)
                 except CatalogError:
                     continue
-                data=lights.parameters(row,target,snapshot,factor,phase=phase)
+                data=lights.parameters(row,target,snapshot,factor,phase=phase,step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K))
                 if data:policies[eid]=data
             return policies,sorted(conflicts if not adaptive_only else conflicts & settings.keys())
         def eligible(eid):
@@ -1101,7 +1101,7 @@ class Application:
             phase="adaptive" if adaptive_only else "day_night"
             if lights.has_mode(row,phase):
                 lights.validate_target(eid,row,target)
-                data=lights.parameters(row,target,snapshot,factor,phase=phase)
+                data=lights.parameters(row,target,snapshot,factor,phase=phase,step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K))
                 if not data:raise ActionError("Lighting policy parameters unavailable")
                 return data
             data=profiles.resolve(policies[eid],target,snapshot,eid.split(".")[0])
@@ -1137,8 +1137,10 @@ class Application:
                     desired=policies.get(eid,{}).get("color_temp_kelvin")
                     if desired is not None and self._adaptive_step_matches(eid,desired):
                         continue
-            rid=self.event_log.press("global","Lights" if adaptive_only else "Режим дома",
-                "Adaptive CCT" if adaptive_only else "Профиль: "+({"day":"День","night":"Ночь"}[snapshot["mode"]]),[eid])
+            def record():
+                return self.event_log.press("global","Lights" if adaptive_only else "Режим дома",
+                    "Adaptive CCT" if adaptive_only else "Профиль: "+({"day":"День","night":"Ночь"}[snapshot["mode"]]),[eid])
+            rid=None if adaptive_only else record()
             try:
                 if eid in conflicts:raise ActionError("Overlapping Lights targets or conflicting media assignments")
                 with self._mutex:
@@ -1171,8 +1173,9 @@ class Application:
                             reports=[net.get("states",{}).get(member,{}) for _,member in members]
                             if (self._adaptive_step_matches(eid,data["color_temp_kelvin"]) if adaptive_only else
                                     reports and all(profile_feedback.match_z2m(expected,report) is not None for report in reports)):
-                                self.event_log.skip(rid,eid,"Parameters already match")
+                                if rid is not None:self.event_log.skip(rid,eid,"Parameters already match")
                                 continue
+                        if rid is None:rid=record()
                         self.sensor_engine.expect_profile(eid,data)
                         if not payload or not self._publish(plan["topic"],payload,retain=False):
                             self.sensor_engine.profile_changes.pop(eid,None)
@@ -1213,8 +1216,9 @@ class Application:
                         if eid in self.light_settings and data.get("brightness_pct")!=0 and expected and (
                                 self._adaptive_step_matches(eid,data["color_temp_kelvin"],state) if adaptive_only else
                                 profile_feedback.match_ha(expected,state) is not None):
-                            self.event_log.skip(rid,eid,"Parameters already match")
+                            if rid is not None:self.event_log.skip(rid,eid,"Parameters already match")
                             continue
+                        if rid is None:rid=record()
                         self.sensor_engine.expect_profile(eid,data)
                     zero=data.get("brightness_pct")==0
                     at=_iso_now()
@@ -1237,8 +1241,10 @@ class Application:
                     self._confirm_ha_from_cache(eid)
             except Exception as exc:
                 with self._mutex:self.sensor_engine.profile_changes.pop(eid,None)
+                if rid is None:rid=record()
                 self.event_log.skip(rid,eid,str(exc))
-            finally:self.event_log.finish(rid)
+            finally:
+                if rid is not None:self.event_log.finish(rid)
 
     def _confirm_ha_from_cache(self,eid):
         if self._ha_transport is None:return
@@ -1385,7 +1391,7 @@ class Application:
                                 if row and eid not in conflicts and target:
                                     try:
                                         lights.validate_target(eid,row,target)
-                                        params=lights.parameters(row,target,self._home_profile,factor)
+                                        params=lights.parameters(row,target,self._home_profile,factor,step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K))
                                         explicit=lights.without_managed(data,row,target) if eid in current_refs else data
                                         combined=lights.with_defaults(explicit,params)
                                         if combined!=data:
