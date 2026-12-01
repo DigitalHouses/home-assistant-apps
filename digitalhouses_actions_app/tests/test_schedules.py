@@ -186,3 +186,18 @@ class ScheduleTests(unittest.TestCase):
             else:e.disconnect()
             self.assertEqual(h.run_job(app)[0]["state"],"skipped")
             ha.execute.assert_not_called()
+
+    def test_next_occurrence_is_read_only_and_uses_verified_solar_times(self):
+        r=row();h,app,ha,e=self.build(r)
+        now=datetime(2026,11,26,2,0,tzinfo=UTC)
+        e.baseline("Asia/Almaty",None,now)
+        self.assertEqual(e.next_occurrence(r,now),"2026-11-26T03:00:00+00:00")
+        self.assertEqual(e.next_occurrence(r,now+timedelta(hours=1)),"2026-11-27T03:00:00+00:00")
+        self.assertIsNone(e.next_occurrence({**r,"enabled":False},now))
+        solar={**r,"trigger":{"kind":"sunrise","offset_minutes":15}}
+        self.assertIsNone(e.next_occurrence(solar,now))
+        e.observe_sun(sun(now+timedelta(hours=2),now+timedelta(hours=10)),now)
+        self.assertEqual(e.next_occurrence(solar,now),"2026-11-26T04:15:00+00:00")
+        self.assertTrue(app._jobs.empty())
+        app.globals["maintenance_mode"]=True
+        self.assertIsNone(e.next_occurrence(r,now))

@@ -230,6 +230,7 @@ class Application:
             zone,fallback=self.ha_timezone.snapshot()
             if not fallback:self.schedule_engine.baseline(zone,None)
         self.device_details = []
+        self._key_observations = {}
         self._networks: dict[str, dict] = {}
         self._subscribed: set[str] = set()
         self._scan = {"state": "idle", "started_at": None,
@@ -367,6 +368,7 @@ class Application:
             fresh = set(self._fresh_fields)
         problems = list(config.get("binding_problems", []))
         observed_targets = {}
+        key_observations = {}
         for room in config["rooms"]:
             for switch in room["switches"]:
                 peers = []
@@ -440,6 +442,23 @@ class Application:
                         bridge_status == "online" and input_status != "offline" and
                         (*ident, "power") in fresh and type(reading) in (int,float) and
                         math.isfinite(reading) else None)
+                # Ingress-only readout: never confuse the configured keeper
+                # policy with the actual relay or reported operation mode.
+                ident = (switch["base_topic"],switch["logical_name"])
+                if (resolve_hardware(switch,peers)["status"] == "same" and not unverified
+                        and bridge_status == "online" and input_status != "offline"):
+                    from .mode_keeper import MODE_TO_RELAY
+                    current=next((n["states"].get(ident[1],{}) for n in networks
+                                  if n["base_topic"]==ident[0] and n["coordinator_ieee"]==switch["coordinator_ieee"]),{})
+                    for key in switch.get("mode_channels",[]):
+                        if key not in MODE_TO_RELAY:continue
+                        mode_field,relay_field=MODE_TO_RELAY[key]
+                        actual={}
+                        if (*ident,mode_field) in fresh and current.get(mode_field) in ("control_relay","decoupled"):
+                            actual["mode"]=current[mode_field]
+                        if (*ident,relay_field) in fresh and current.get(relay_field) in ("ON","OFF"):
+                            actual["relay"]=current[relay_field]
+                        if actual:key_observations.setdefault(switch["entity_id"],{})[key]=actual
                 result["availability"] = input_status
                 switch["runtime"] = result
                 # The public tree shows the saved choices, including disabled
@@ -494,6 +513,7 @@ class Application:
         diagnostic = {"state":"ready","active":problems[:100],"count":len(problems)}
         with self._mutex:
             self.device_details = deepcopy(config["rooms"])
+            self._key_observations = key_observations
             if force or details != self._last_details_payload:
                 if self._publish(ROOT + "/devices",details):
                     self._last_details_payload = details
@@ -534,6 +554,7 @@ class Application:
             self._mode_pending.clear()
             self._mode_probes.clear()
             self._fresh_fields.clear()
+            self._key_observations.clear()
             self._light_availability.clear()
             self._input_availability.clear()
             self._light_shadows.clear()
@@ -563,6 +584,7 @@ class Application:
             self._subscribed.clear()
             self._networks.clear()
             self._fresh_fields.clear()
+            self._key_observations.clear()
             self._light_availability.clear()
             self._input_availability.clear()
             self._light_shadows.clear()
