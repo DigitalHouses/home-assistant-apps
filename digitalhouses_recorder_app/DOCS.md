@@ -421,7 +421,7 @@ mode: single
 
 A corresponding automation can listen for `storage_usage_normal` and call
 `persistent_notification.dismiss` with the same notification ID. The optional
-localized packages instead call the site's a site-specific notification helper for the two
+localized packages instead call a site-specific notification helper for the two
 storage events; install them only if that helper exists or adapt the actions.
 The other four supported event types are available for your own automations.
 
