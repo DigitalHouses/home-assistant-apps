@@ -78,6 +78,16 @@ class ScheduleEngine:
             return rules.clock_occurrences(t,self.zone,start,end)
         return [(dt.isoformat(),dt+timedelta(minutes=t["offset_minutes"])) for dt in self.solar.get(t["kind"],set())]
 
+    def next_occurrence(self,row,now=None):
+        """Read-only next known trigger; no replay, queueing or HA queries."""
+        if not self.ready or not self.zone or not row.get("enabled") or self.app.globals["maintenance_mode"]:
+            return None
+        now=now or datetime.now(timezone.utc)
+        if not self.ha_current() and not any(self.independent(row,a["entity_id"]) for a in row["assignments"]):
+            return None
+        times=[due for _,due in self.occurrences(row,now,now+timedelta(days=2)) if due>now]
+        return min(times).isoformat() if times else None
+
     def allowed(self,token,eid=None):
         if not self.ready or self.app.globals["maintenance_mode"] or token["generation"]!=self.generation:
             return False

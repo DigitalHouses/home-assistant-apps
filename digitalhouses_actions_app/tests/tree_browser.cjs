@@ -6,7 +6,7 @@ const targets=[{entity_id:"light.rgb",name:"Lamp",state:"off",rgb:true,area:"Roo
 targets.push({entity_id:"light.cct",name:"Temperature lamp",state:"on",brightness:true,cct:true,min_kelvin:2200,max_kelvin:6500,area:"Room",area_id:"room"});
 const actions=["hold_left","5_click_left","double_left","single_left","tripple_left","quadruple_left","6_click_left","single_right"];
 const assignment={entity_id:"light.rgb",operation:"toggle",data:{}};
-const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment,{entity_id:"switch.relay",operation:"toggle",data:{}}]},disabled_actions:[]}];
+const devices=[{id:"switch.panel",name:"Panel",ha_name:"Room Panel",room:"Room",model:"Test",network:"z2m",status:"same",enabled:true,actions,bindings:{double_left:[assignment],single_left:[assignment,{entity_id:"switch.relay",operation:"toggle",data:{}}]},disabled_actions:[],power_meter:true,power_w:12.5,key_observations:{left:{mode:"decoupled",relay:"ON"}},relay_remaining:{left:135}}];
 devices.push({id:"switch.spare",name:"Spare",room:"Room",model:"Test",network:"z2m",status:"same",enabled:false,actions:["single"],bindings:{},disabled_actions:[],key_modes:{}});
 const sensors=[{entity_id:"binary_sensor.motion",name:"Motion",state:"on",device_class:"motion",area:"Room",config:{enabled:true,assignments:[{...assignment,modes:{day:{enabled:true,data:{},off_delay_seconds:20},night:{enabled:false,data:{}}}}]}}];
 sensors.push({entity_id:"binary_sensor.spare",name:"Spare sensor",state:"off",device_class:"motion",area:"Room",config:{enabled:false,assignments:[]}});
@@ -27,7 +27,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.11",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",sensor_runtime_ready:true}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.12",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -46,6 +46,7 @@ const server=http.createServer((req,res)=>{
     const row=".dh-lib-ui-tree-row";
     assert.deepEqual(await page.evaluate(()=>["hold","click_5","2_click","single","triple","quadruple","10_click"].sort((a,b)=>compareActions(a,b,{}))),["single","2_click","triple","quadruple","click_5","10_click","hold"]);
     const labels=()=>page.$$eval(row,xs=>xs.map(x=>x.querySelector(".dh-lib-ui-tree-label").textContent));
+    const tableCells=label=>page.$$eval(".dh-lib-ui-tree-grid-row",(xs,label)=>xs.filter(x=>x.querySelector(".dh-lib-ui-tree-label")?.textContent===label).map(x=>[...x.querySelectorAll(".dh-lib-ui-tree-grid-cell")].map(c=>c.textContent)),label);
     const clickLabel=async(label,disclosure=false)=>page.evaluate((label,disclosure)=>{
       const r=[...document.querySelectorAll(".dh-lib-ui-tree-row")].find(x=>x.querySelector(".dh-lib-ui-tree-label").textContent===label);
       if(!r)throw Error("missing row "+label);
@@ -55,6 +56,10 @@ const server=http.createServer((req,res)=>{
     assert.equal((await labels()).filter(x=>x==="Lamp").length,2);
     assert.equal(await page.$eval(row,x=>Math.round(x.getBoundingClientRect().height)),22);
     assert.equal(await page.$eval(".dh-lib-ui-explorer-title",x=>x.textContent),"Клавиши");
+    assert.deepEqual(await tableCells("Room Panel"),[["Доступно","","","12.5 W","",""]]);
+    assert.deepEqual(await tableCells("Клавиша Левая"),[["","ON","Логическая","","02:15",""]]);
+    await page.evaluate(()=>activeTree.setColumnWidth("power",91));
+    assert.equal(await page.evaluate(()=>activeTree.getState().columnWidths.power),91);
     // Existing objects only: creating a binding opens a draft; no tree node/write until Save.
     await page.evaluate(()=>pickerLocale.setLanguage("en"));
     const context=async label=>page.evaluate(label=>{
@@ -131,7 +136,11 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await labels(),["Motion","Lamp"]);
     await page.evaluate(()=>pickerLocale.setLanguage("en"));
     assert.match(await page.$eval("#summary",x=>x.textContent),/Sensors/);
-    assert.match(await page.$eval(".dh-lib-ui-tree",x=>x.textContent),/Day: ON/);
+    assert.deepEqual(await tableCells("Motion"),[["Enabled","on","","",""]]);
+    const sensorCells=(await tableCells("Lamp"))[0];
+    assert.deepEqual(sensorCells.slice(0,4),["Enabled","on","ON · 00:20","OFF"]);
+    assert.match(sensorCells[4],/^01:[0-5][0-9]$/);
+    await page.evaluate(()=>activeTree.setColumnWidth("day",112));
     assert.equal((await labels()).includes("Spare sensor"),false);
     await page.click('.dh-lib-ui-explorer-tools button[aria-label="Add sensor"]');
     await menuClick("Add sensor");await menuClick("Room");await menuClick("Spare sensor");
@@ -140,6 +149,8 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>goBack());
     await clickLabel("Motion");assert.equal(await page.evaluate(()=>editing.sensor),true);
     await page.click("#schedules-nav");await page.waitForSelector(row);assert.deepEqual(await labels(),["Morning","Lamp"]);
+    assert.deepEqual(await tableCells("Morning"),[["Enabled","08:00","01/12 08:00","",""]]);
+    assert.deepEqual(await tableCells("Lamp"),[["","toggle","","","on"]]);
     await page.click('.dh-lib-ui-explorer-tools button[aria-label="New schedule"]');
     assert.equal(await page.evaluate(()=>editing.isNew),true);
     assert.deepEqual(await labels(),["Morning","Lamp"]);await page.evaluate(()=>goBack());
@@ -153,6 +164,7 @@ const server=http.createServer((req,res)=>{
     await clickLabel("Morning");assert.equal(await page.evaluate(()=>editing.schedule),true);
     await page.click("#devices-nav");await page.waitForSelector(row);
     assert.equal(await page.$eval('[aria-selected="true"] .dh-lib-ui-tree-label',x=>x.textContent),"single_left");
+    assert.equal(await page.evaluate(()=>activeTree.getState().columnWidths.power),91);
     assert.equal(await page.evaluate(()=>JSON.stringify(model.devices[0].bindings)),JSON.stringify(devices[0].bindings));
     await page.setViewport({width:1200,height:800});
     await page.click("#parameters-nav");

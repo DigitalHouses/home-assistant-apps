@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.12
+
+- Convert Keys, Sensors and Schedules to shared DH Lib UI TreeTable; independent persisted widths, sorting and scroll positions. Existing hierarchy and editing workflows preserved. Show verified relay/mode and device power, active timers, latest retained action events and known next schedule triggers. No new HA/MQTT polling. Lighting unchanged.
+
 ## 0.4.11
 
 - Rename the adaptive CCT node Sun. Read-only Editor Area shows solar phase, shared target, daily target curve, sunrise/solar noon/sunset, profiles and current settings. No additional HA requests.
