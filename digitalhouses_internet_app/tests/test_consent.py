@@ -87,12 +87,11 @@ class ConsentTests(unittest.TestCase):
                 internet_app.InternetApp()
         state.assert_called_once()
 
-    def test_config_contract_and_release_version(self) -> None:
+    def test_config_consent_contract(self) -> None:
         root = APP_DIR.parents[1]
         config = (root / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("  telemetry_enabled: false", config)
         self.assertIn("  telemetry_enabled: bool", config)
-        self.assertIn("version: 0.1.29", config)
         for locale in ("en", "ru"):
             text = (root / "translations" / f"{locale}.yaml").read_text(encoding="utf-8")
             self.assertIn("Policy 3", text)

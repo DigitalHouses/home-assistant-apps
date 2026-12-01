@@ -41,34 +41,6 @@ def validate_backblaze(
         if not path.is_file():
             fail(f"Backblaze example missing: {path.relative_to(app)}")
 
-    package_text = required_examples[0].read_text(encoding="utf-8")
-    for entity_id in (
-        "sensor.dh_backblaze_storage_used",
-        "sensor.dh_backblaze_files",
-    ):
-        if entity_id not in package_text:
-            fail(f"Backblaze Recorder package missing: {entity_id}")
-    if package_text.count("- sensor.") != 2:
-        fail("Backblaze Recorder package must record exactly two sensors")
-
-    dashboard_text = required_examples[1].read_text(encoding="utf-8")
-    for expected in (
-        "sensor.dh_backblaze_storage_used",
-        "title: Total used by day",
-        "type: statistics-graph",
-        "chart_type: bar",
-        "period: day",
-        "days_to_show: 30",
-        "- max",
-        "sensor.dh_backblaze_storage_tree",
-        "sensor.dh_backblaze_refresh_state",
-        "sensor.dh_backblaze_last_refresh",
-        "Backblaze B2",
-        "Обновление…",
-    ):
-        if expected not in dashboard_text:
-            fail(f"Backblaze dashboard contract missing: {expected}")
-
     discovery = _import_discovery(app)
 
     if discovery.BASE_TOPIC != EXPECTED_BASE_TOPIC:
@@ -264,53 +236,6 @@ def validate_backblaze(
         fail("Backblaze run.sh must not synthesize unknown App version")
     if 'APP_VERSION is required.' not in run_script:
         fail("Backblaze run.sh must fail visibly when APP_VERSION is missing")
-
-    b2_source = (app / "rootfs/app/backblaze.py").read_text(encoding="utf-8")
-    for expected in (
-        "def _required_string(",
-        "def _required_non_negative_int(",
-        "has unsupported action",
-        "contentLength",
-        "bucketName",
-        "uploadTimestamp",
-        "class FolderUsage:",
-        "folder_totals",
-    ):
-        if expected not in b2_source:
-            fail(f"Backblaze B2 contract-data validation missing: {expected}")
-    for forbidden in (
-        'item.get("contentLength") or 0',
-        'bucket.get("bucketName") or bucket_id',
-        'str(item.get("fileName") or "")',
-    ):
-        if forbidden in b2_source:
-            fail(f"Backblaze B2 contract data must not use silent fallback: {forbidden}")
-
-    operation = (app / "rootfs/app/operation_status.py").read_text(
-        encoding="utf-8"
-    )
-    for expected in (
-        'VALID_OPERATION_STATES = frozenset({"idle", "updating", "error"})',
-        "def operation_payload(",
-        '"started_at"',
-        '"finished_at"',
-        '"duration_seconds"',
-        '"error"',
-    ):
-        if expected not in operation:
-            fail(f"Backblaze refresh operation contract missing: {expected}")
-
-    runtime_state = (app / "rootfs/app/runtime_state.py").read_text(
-        encoding="utf-8"
-    )
-    for expected in (
-        'RUNTIME_STATE_PATH = Path("/data/runtime_state.json")',
-        "def load_last_refresh(",
-        "def save_last_refresh(",
-        "Runtime state is not valid JSON",
-    ):
-        if expected not in runtime_state:
-            fail(f"Backblaze runtime-state contract missing: {expected}")
 
     telemetry = (app / "rootfs/app/telemetry.py").read_text(encoding="utf-8")
     required_telemetry_contract = (

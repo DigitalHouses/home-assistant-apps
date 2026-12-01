@@ -15,6 +15,7 @@ class HomeAssistantExamplesTests(unittest.TestCase):
         self.assertIn("sensor.dh_backblaze_storage_used", text)
         self.assertIn("sensor.dh_backblaze_files", text)
 
+        self.assertEqual(text.count("- sensor."), 2)
         recorder_section = text.split("recorder:", 1)[1]
         self.assertEqual(
             recorder_section.count("- sensor."),

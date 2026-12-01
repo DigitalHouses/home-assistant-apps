@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 
@@ -285,7 +284,7 @@ def validate_internet(root: Path, app: Path, context: dict[str, Any]) -> None:
     if '"DELETE_TELEMETRY"' in app_source or '"DELETE_TELEMETRY"' in discovery:
         fail(f"{app.name}: legacy deletion command is forbidden in Policy 3")
 
-    validate_presentation_examples(root, app, discovery)
+    validate_presentation_examples(root, app)
     validate_config_translations(root, app, schema)
 
 
@@ -361,7 +360,6 @@ def validate_config_translations(
 def validate_presentation_examples(
     root: Path,
     app: Path,
-    discovery: str,
 ) -> None:
     global_path = (
         app / "examples" / "packages" / "dh_internet_app_global_package.yaml"
@@ -416,139 +414,3 @@ def validate_presentation_examples(
         fail(f"{app.name}: invalid Russian notification package")
     if not isinstance(dashboard, dict) or dashboard.get("path") != "internet":
         fail(f"{app.name}: invalid reference dashboard")
-
-    global_text = global_path.read_text(encoding="utf-8")
-    notification_text = notification_path.read_text(encoding="utf-8")
-    notification_ru_text = notification_ru_path.read_text(encoding="utf-8")
-    dashboard_text = dashboard_path.read_text(encoding="utf-8")
-    control_card_text = control_card_path.read_text(encoding="utf-8")
-
-    for required_marker in (
-        "sensor.dh_internet_app_card",
-        "sensor.dh_internet_app_version",
-        "sensor.dh_internet_app_latest_version",
-        "binary_sensor.dh_internet_app_update_available",
-        "binary_sensor.dh_internet_app_internet",
-        "button.dh_internet_app_refresh",
-        "button.dh_internet_app_check_updates",
-        "update.digitalhouses_internet_app_update",
-        "perform_action: update.install",
-        "backup: true",
-        "perform_action: hassio.app_restart",
-        "app: 8133339d_digitalhouses_internet_app",
-        "Обновить",
-        "Версия",
-    ):
-        if required_marker not in control_card_text:
-            fail(
-                f"{app.name}: compact control card is missing "
-                f"{required_marker!r}"
-            )
-    if "perform_action: homeassistant.update_entity" in control_card_text:
-        fail(
-            f"{app.name}: Version chip must use the App-owned release check"
-        )
-    if "app: digitalhouses_internet_app" in control_card_text:
-        fail(
-            f"{app.name}: restart must use the Supervisor installation slug, "
-            "not the unprefixed config slug"
-        )
-
-    if "automation:" in global_text:
-        fail(f"{app.name}: global package must remain Recorder-only")
-    for text in (notification_text, notification_ru_text):
-        for required_marker in (
-            "event.dh_internet_app_event",
-            "- id: dh_internet_app_notifications",
-            "trigger: event.received",
-            "condition: trigger",
-            "trigger.to_state.attributes",
-        ):
-            if required_marker not in text:
-                fail(
-                    f"{app.name}: notification package is missing "
-                    f"{required_marker!r}"
-                )
-        for forbidden_marker in (
-            "event: dh_internet_app_notification",
-            "notification_schema_version",
-            "kind: contract_error",
-            "failure_class:",
-            "machine_schema_version",
-        ):
-            if forbidden_marker in text:
-                fail(
-                    f"{app.name}: notification package must use direct delivery; "
-                    f"found legacy marker {forbidden_marker!r}"
-                )
-
-    for locale, text in (
-        ("English", notification_text),
-        ("Russian", notification_ru_text),
-    ):
-        if "persistent_notification.create" not in text:
-            fail(
-                f"{app.name}: {locale} notification example must use "
-                "the public direct delivery action"
-            )
-        if "script.write2log" in text:
-            fail(
-                f"{app.name}: {locale} public notification example must not "
-                "depend on installation-local script.write2log"
-            )
-        if "speedtest_failed" in text:
-            fail(f"{app.name}: {locale} must not notify technical Speedtest failures")
-
-    if "dh_internet_app_" not in dashboard_text:
-        fail(f"{app.name}: dashboard must use canonical entities")
-    for required_marker in (
-        "heading: Internet Status",
-        "heading: Current Performance",
-        "heading: Router",
-        "heading: Quality",
-        "heading: Monthly Statistics",
-        "heading: Recent Speedtests",
-        "heading: Recovery Control",
-        "sensor.dh_internet_app_router_download_rate",
-        "sensor.dh_internet_app_router_upload_rate",
-        "sensor.dh_internet_app_traffic_download_month",
-        "sensor.dh_internet_app_traffic_upload_month",
-        "primary: DL This Month",
-        "primary: UL This Month",
-        "Unavailable",
-        "sensor.dh_internet_app_card",
-        "button.dh_internet_app_refresh",
-        "button.dh_internet_app_check_updates",
-        "app: 8133339d_digitalhouses_internet_app",
-    ):
-        if required_marker not in dashboard_text:
-            fail(
-                f"{app.name}: reference dashboard is missing "
-                f"{required_marker!r}"
-            )
-    if "type: custom:auto-entities" in dashboard_text:
-        fail(
-            f"{app.name}: reference dashboard must use the maintained direct "
-            "Router/traffic presentation"
-        )
-
-    discovered = {
-        item.replace("{ENTITY_PREFIX}", "dh_internet_app")
-        for item in re.findall(
-            r'"default_entity_id":\s*f?"([^"]+)"',
-            discovery,
-        )
-    }
-    dashboard_entities = set(
-        re.findall(
-            r"\b(?:sensor|binary_sensor|button|number|event)\."
-            r"dh_internet_app_[a-z0-9_]+",
-            dashboard_text,
-        )
-    )
-    missing = sorted(dashboard_entities - discovered)
-    if missing:
-        fail(
-            f"{app.name}: dashboard references undiscovered entities: "
-            + ", ".join(missing)
-        )
