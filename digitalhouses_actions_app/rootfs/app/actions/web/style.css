@@ -254,3 +254,8 @@ body{height:100dvh;display:flex;flex-direction:column;background:var(--dh-lib-ui
 .solar-detail-group{border-top:1px solid var(--dh-lib-ui-border);padding:8px 0}
 .solar-detail{display:flex;align-items:center;gap:8px;min-height:28px}.solar-detail strong{margin-left:auto}
 @media(max-width:480px){#main .solar-editor{padding:8px}.solar-metrics strong{font-size:21px}.solar-events{font-size:12px}}
+
+/* Standard outline lightbulb, colored by observed state only. */
+.target-icon.standard-bulb svg{fill:currentColor;stroke:none;fill-rule:evenodd}
+.target-icon.standard-bulb.is-on{color:var(--dh-lib-ui-warning)}
+.target-icon.standard-bulb.is-off,.target-icon.standard-bulb.is-unknown{color:var(--dh-lib-ui-muted)}
