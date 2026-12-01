@@ -1,6 +1,6 @@
 # DH-View: dh_recorder_app
-# DH-View-Version: 1.1.0
-# DH-View-Date: 2026-11-28
+# DH-View-Version: 1.1.1
+# DH-View-Date: 2026-12-01
 # Published Russian Lovelace view; DH Sync automatically maintains this YAML.
 # Requires Mushroom, button-card >= 5.0, mini-graph-card, and entity-progress-card.
 title: DH Recorder
@@ -422,30 +422,64 @@ sections:
               {% endif %}
             tap_action:
               action: more-info
-      - type: entities
-        title: Настройки мониторинга
+      - type: custom:mushroom-chips-card
+        alignment: start
         visibility:
           - condition: numeric_state
             entity: number.dh_recorder_app_publish_interval_minutes
             above: 0
-        entities:
-          - entity: number.dh_recorder_app_publish_interval_minutes
-            name: Интервал проверки
-          - entity: number.dh_recorder_app_recorder_stale_seconds
-            name: Порог отсутствия записей
-          - entity: number.dh_recorder_app_top_entities_limit
-            name: Количество Top-N сущностей
-      - type: entities
-        title: Актуальность данных
+        grid_options:
+          columns: 12
+        chips:
+          - type: template
+            entity: number.dh_recorder_app_publish_interval_minutes
+            icon: mdi:timer-outline
+            content: >-
+              {% set value = states('number.dh_recorder_app_publish_interval_minutes') %}
+              Проверка: {{ (value | float | round(0) | int | string) ~ ' мин' if is_number(value) else '—' }}
+            tap_action:
+              action: more-info
+          - type: template
+            entity: number.dh_recorder_app_recorder_stale_seconds
+            icon: mdi:database-alert-outline
+            content: >-
+              {% set value = states('number.dh_recorder_app_recorder_stale_seconds') %}
+              Порог: {{ (value | float | round(0) | int | string) ~ ' с' if is_number(value) else '—' }}
+            tap_action:
+              action: more-info
+          - type: template
+            entity: number.dh_recorder_app_top_entities_limit
+            icon: mdi:format-list-numbered
+            content: >-
+              {% set value = states('number.dh_recorder_app_top_entities_limit') %}
+              Top: {{ (value | float | round(0) | int | string) ~ '' if is_number(value) else '—' }}
+            tap_action:
+              action: more-info
+      - type: custom:mushroom-chips-card
+        alignment: start
         visibility:
           - condition: numeric_state
             entity: number.dh_recorder_app_publish_interval_minutes
             above: 0
-        entities:
-          - entity: sensor.dh_recorder_app_db_medium_observed_at
-            name: Счётчики обновлены
-          - entity: sensor.dh_recorder_app_db_slow_observed_at
-            name: История обновлена
+        grid_options:
+          columns: 12
+        chips:
+          - type: template
+            entity: sensor.dh_recorder_app_db_medium_observed_at
+            icon: mdi:counter
+            content: >-
+              {% set measured = as_timestamp(states('sensor.dh_recorder_app_db_medium_observed_at'), none) %}
+              Счётчики: {{ measured | timestamp_custom('%d.%m %H:%M', true) if measured is not none else '—' }}
+            tap_action:
+              action: more-info
+          - type: template
+            entity: sensor.dh_recorder_app_db_slow_observed_at
+            icon: mdi:history
+            content: >-
+              {% set measured = as_timestamp(states('sensor.dh_recorder_app_db_slow_observed_at'), none) %}
+              История: {{ measured | timestamp_custom('%d.%m %H:%M', true) if measured is not none else '—' }}
+            tap_action:
+              action: more-info
       - type: entities
         title: SQLite WAL
         visibility:
