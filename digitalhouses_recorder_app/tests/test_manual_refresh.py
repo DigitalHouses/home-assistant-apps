@@ -115,6 +115,8 @@ class ManualRefreshTests(unittest.TestCase):
         app.publish_disk_usage_threshold = Mock()
         app.publish_runtime_settings = Mock()
         app.settings_changed = threading.Event()
+        app.ranking_refresh_lock = threading.Lock()
+        app.ranking_refresh_due = None
         app._publish_db_availability = Mock()
         app._publish_db_status_availability = Mock()
         app._publish_db_static_availability = Mock()
@@ -144,7 +146,8 @@ class ManualRefreshTests(unittest.TestCase):
             app._on_message(None, None, Message(topic, b"25"))
             save.assert_called_once_with("top_entities_limit", "25")
         self.assertEqual(app.config.top_entities_limit, 25)
-        self.assertTrue(app.settings_changed.is_set())
+        self.assertFalse(app.settings_changed.is_set())
+        self.assertIsNotNone(app.ranking_refresh_due)
         app.publish_runtime_settings.assert_called_once_with()
         retained = Message(topic, b"5")
         retained.retain = True
@@ -152,6 +155,31 @@ class ManualRefreshTests(unittest.TestCase):
             app._on_message(None, None, retained)
             save.assert_not_called()
         self.assertEqual(app.config.top_entities_limit, 25)
+
+    def test_ranking_limit_edits_debounce_and_refresh_only_rankings(self):
+        from config import AppConfig, DatabaseConfig, StorageConfig
+        app = self.make_app()
+        app.config = AppConfig(
+            DatabaseConfig("sqlite", "", 0, "home-assistant_v2.db", "", ""),
+            StorageConfig("local", "", 22, "", "", ""),
+            1, 300, True, "info", "UTC", 10,
+        )
+        with patch.object(APP_MODULE, "save_runtime_setting", side_effect=[11, 12, 12]), \
+             patch.object(APP_MODULE.time, "monotonic", side_effect=[100.0, 101.0]):
+            app._set_runtime_setting("top_entities_limit", "11")
+            self.assertIsNone(app._refresh_rankings_if_due(102.0))
+            app._set_runtime_setting("top_entities_limit", "12")
+            app._set_runtime_setting("top_entities_limit", "12")
+        self.assertTrue(app._ranking_refresh_pending())
+        self.assertIsNone(app._refresh_rankings_if_due(103.9))
+        self.assertEqual(app._refresh_rankings_if_due(104.0), (True, True))
+        self.assertEqual(app.collect_top_entities.call_args_list, [call("24h"), call("all_time")])
+        self.assertFalse(app._ranking_refresh_pending())
+        self.assertIsNone(app._refresh_rankings_if_due(105.0))
+        for collector in (app.collect_fast, app.collect_medium, app.collect_slow,
+                          app.collect_static, app.collect_storage):
+            collector.assert_not_called()
+        self.assertFalse(app.settings_changed.is_set())
 
     def test_refresh_command_queues_manual_refresh(self):
         app = self.make_app()
