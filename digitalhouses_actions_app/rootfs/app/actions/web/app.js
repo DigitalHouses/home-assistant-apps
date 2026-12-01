@@ -531,7 +531,8 @@ function treeIcon(node){
     "lighting-brightness":["M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5","M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
     "lighting-cct":["M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"],
     "lighting-rgb":["M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1-2.6 1.5 1.5 0 0 1 1-2.6H17a4 4 0 0 0 4-4C21 6.9 17 3 12 3Z","M7 10h.1M10 7h.1M14 7h.1M17 10h.1"],
-    "lighting-room":["M3 10l9-7 9 7M5 9v12h14V9M10 21v-7h4v7"]
+    "lighting-room":["M3 10l9-7 9 7M5 9v12h14V9M10 21v-7h4v7"],
+    "operational-common":["M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"]
   };
   if(Object.hasOwn(lightingIcons,node.icon)){
     const n=el("span",undefined,"target-icon lighting-node-icon");
@@ -589,11 +590,11 @@ function rootTreeActions(){
   const items=keys?model.devices.filter(d=>!configuredDevice(d)):model.sensors.filter(s=>!configuredSensor(s));
   const areas=new Map();
   for(const item of items){
-    const area=(keys?item.room:item.area)||"—";
-    if(!areas.has(area))areas.set(area,[]);
-    areas.get(area).push({id:keys?item.id:item.entity_id,label:(keys?(item.ha_name||item.name):(item.name||item.entity_id)),run:()=>beginTreeDraft(null,()=>keys?open(item):openSensor(item))});
+    const room=haRoom(item.area_id,keys?item.room:item.area),id=treeId("add-area",room.kind,room.id);
+    if(!areas.has(id))areas.set(id,{id,label:room.label,kind:room.kind,children:[]});
+    areas.get(id).children.push({id:keys?item.id:item.entity_id,label:(keys?(item.ha_name||item.name):(item.name||item.entity_id)),run:()=>beginTreeDraft(null,()=>keys?open(item):openSensor(item))});
   }
-  const children=[...areas].sort(([a],[b])=>a.localeCompare(b)).map(([area,entries])=>({id:"area:"+area,label:area,children:entries.sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id))}));
+  const children=[...areas.values()].sort((a,b)=>(a.kind==="none")-(b.kind==="none")||a.label.localeCompare(b.label)||a.id.localeCompare(b.id)).map(({kind,...area})=>({...area,children:area.children.sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id))}));
   return [{id:"new",label:keys?treeText("Добавить устройство","Add device"):treeText("Добавить датчик","Add sensor"),disabled:!children.length,children}];
 }
 const gridColumn=(id,ru,en,width,align="center")=>({id,label:()=>treeText(ru,en),width,minWidth:44,maxWidth:260,align});
@@ -643,9 +644,35 @@ function actionResult(row,eid){
 }
 const timerValue=due=>Number.isFinite(due)?formatDuration(Math.max(0,Math.ceil(due-Date.now()/1000))):null;
 const targetFact=id=>{const t=model.targets.find(t=>t.entity_id===id);return t?(liveStates[id]??t.state??null):null};
+// HA area identity, not a display name, owns the grouping. Device and
+// assignment occurrence IDs deliberately remain unchanged across area moves.
+const noRoom=()=>({kind:"none",id:null,label:treeText("Без комнаты","No area")});
+const commonRoom=()=>({kind:"common",id:null,label:treeText("Общие","General")});
+function haRoom(id,name){
+  return typeof id==="string"&&id?{kind:"area",id,label:name&&name!=="—"?name:id}:noRoom();
+}
+function scheduleRoom(schedule){
+  const rooms=new Map();
+  for(const assignment of schedule.assignments||[]){
+    const t=model.targets.find(t=>t.entity_id===assignment.entity_id);
+    const room=haRoom(t?.area_id,t?.area);
+    rooms.set(JSON.stringify([room.kind,room.id]),room);
+  }
+  return rooms.size>1?commonRoom():rooms.values().next().value??noRoom();
+}
+function groupByRoom(sectionId,items,roomOf,build){
+  const groups=new Map();
+  for(const item of items){
+    const room=roomOf(item),id=treeId(sectionId,"area",room.kind,room.id);
+    if(!groups.has(id))groups.set(id,{id,label:room.label,icon:room.kind==="common"?"operational-common":"lighting-room",selectable:false,children:[],roomKind:room.kind});
+    groups.get(id).children.push(build(item));
+  }
+  const order={area:0,none:1,common:2};
+  return [...groups.values()].sort((a,b)=>order[a.roomKind]-order[b.roomKind]||a.label.localeCompare(b.label,pickerLocale.language,{numeric:true})||a.id.localeCompare(b.id)).map(({roomKind,...node})=>({...node,children:node.children.sort((a,b)=>a.label.localeCompare(b.label,pickerLocale.language,{numeric:true})||a.id.localeCompare(b.id))}));
+}
 function deviceTree(){
   const events=latestEvents();
-  return model.devices.filter(configuredDevice).map(d=>{
+  return groupByRoom("keys",model.devices.filter(configuredDevice),d=>haRoom(d.area_id,d.room),d=>{
     const path=["keys",d.id], id=treeId(...path);
     treeObjects.set(id,()=>open(d));
     const groups=new Map();
@@ -695,7 +722,7 @@ function deviceTree(){
 }
 function scheduleTree(){
   const events=latestEvents();
-  return (model.schedules||[]).map(schedule=>{
+  return groupByRoom("schedules",model.schedules||[],scheduleRoom,schedule=>{
     const path=["schedules",schedule.entity_id],id=treeId(...path);
     treeObjects.set(id,()=>openSchedule(schedule));treeActions.set(id,[editMenu(id)]);
     const unique=(model.schedules||[]).filter(s=>s.name===schedule.name).length===1;
@@ -712,7 +739,7 @@ function scheduleTree(){
   });
 }
 function sensorTree(){
-  return (model.sensors||[]).filter(configuredSensor).map(sensor=>{
+  return groupByRoom("sensors",(model.sensors||[]).filter(configuredSensor),sensor=>haRoom(sensor.area_id,sensor.area),sensor=>{
     const path=["sensors",sensor.entity_id],id=treeId(...path);
     treeObjects.set(id,()=>openSensor(sensor));treeActions.set(id,[editMenu(id)]);
     const state=model.sensor_runtime_ready?sensor.state:"unavailable";
@@ -754,6 +781,7 @@ function updateTree(){
   treeObjects.clear();treeActions.clear();
   const nodes=section==="keys"?deviceTree():section==="sensors"?sensorTree():section==="lights"?lightingTree():scheduleTree();
   const memory=treeMemory.get(section)||{};
+  const objectCount=section==="lights"?nodes.length:nodes.reduce((sum,n)=>sum+n.children.length,0);
   const header=section==="schedules"?(model.schedule_timezone?treeText("Время HA: ","HA time: ")+model.schedule_timezone:treeText("Время HA не подтверждено","HA time unverified")):section==="sensors"?(model.sensor_runtime_ready?treeText("HA события: подключены","HA events: connected"):treeText("HA события: ожидание подключения","HA events: connecting")):"";
   const empty=section==="schedules"?treeText("Нет расписаний","No schedules"):section==="sensors"?treeText("Нет настроенных датчиков","No configured sensors"):treeText("Нет настроенных устройств","No configured devices");
   if(!activeTree){
@@ -769,7 +797,23 @@ function updateTree(){
     const expandedIds=[];
     const walk=items=>{for(const item of items)if(item.children?.length){expandedIds.push(item.id);walk(item.children)}};
     walk(nodes);
-    const options={target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:memory.expandedIds??expandedIds,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon,getActions:id=>treeActions.get(id)||[],getRootActions:rootTreeActions};
+    let restoredExpanded=memory.expandedIds??expandedIds;
+    if(section!=="lights"){
+      // Migrate each old flat view only once. On subsequent visits an
+      // explicitly collapsed room must remain collapsed even if its
+      // descendants retain expanded state.
+      const migrationKey="dh-actions:room-layout:v1:"+section;
+      try{
+        if(localStorage.getItem(migrationKey)!=="1"){
+          if(Array.isArray(memory.expandedIds)){
+            const hasArea=memory.expandedIds.some(id=>{try{const p=JSON.parse(id);return p[0]===section&&p[1]==="area"}catch(_){return false}});
+            if(!hasArea)restoredExpanded=[...new Set([...memory.expandedIds,...nodes.map(n=>n.id)])];
+          }
+          localStorage.setItem(migrationKey,"1");
+        }
+      }catch(_){/* Unavailable storage: retain existing view state. */}
+    }
+    const options={target:treeHost,locale:pickerLocale,nodes,selectedId:memory.selectedId??null,expandedIds:restoredExpanded,scrollTop:memory.scrollTop??0,onSelect:selectTreeNode,renderIcon:treeIcon,getActions:id=>treeActions.get(id)||[],getRootActions:rootTreeActions};
     const sectionId=section,columns={keys:keysColumns,sensors:sensorColumns,schedules:scheduleColumns,lights:lightingColumns}[sectionId];
     treeHost.classList.add(sectionId==="lights"?"lighting-table":"operational-table");
     const sort=memory.sort&&columns.some(c=>c.id===memory.sort.id)&&["asc","desc"].includes(memory.sort.direction)?memory.sort:null;
@@ -781,7 +825,7 @@ function updateTree(){
   treeHeader.firstChild.textContent=header;
   treeHeader.hidden=section==="keys"||section==="lights";
   treeEmpty.textContent=empty;treeEmpty.hidden=nodes.length>0;
-  const summary=section==="lights"?treeText("Освещение","Lighting")+" ("+Object.keys(model.lights||{}).length+")"+(model.lighting_fallback?treeText(" · HA: резервный снимок"," · HA: cached snapshot"):""):section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+nodes.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
+  const summary=section==="lights"?treeText("Освещение","Lighting")+" ("+Object.keys(model.lights||{}).length+")"+(model.lighting_fallback?treeText(" · HA: резервный снимок"," · HA: cached snapshot"):""):section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+objectCount+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+objectCount+")";
   document.querySelector("#summary").textContent=summary;
   const signature=JSON.stringify([nodes,model.targets.map(t=>[t.entity_id,liveStates[t.entity_id]??t.state,t.rgb,t.cct,t.brightness,t.group]),pickerLocale.language]);
   if(signature!==treeSignature){activeTree.update({nodes});treeSignature=signature}
@@ -1219,18 +1263,20 @@ async function save(){if(saving)return;saving=true;editorActions?.setDisabled("s
   if(editing?.schedule){
     const config={entity_id:draft.id,name:draft.name.trim(),enabled:draft.enabled,trigger:draft.trigger,catch_up:!!draft.catch_up,assignments:draft.bindings.schedule||[]};
     await api("save-schedule",{revision:draft.revision,config});
-    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();return;
+    const revealId=treeId("schedules",config.entity_id);
+    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();activeTree?.reveal(revealId);return;
   }
   if(editing?.sensor){
     const config={entity_id:draft.id,enabled:draft.enabled,assignments:draft.bindings.presence||[]};
     if(draft.lux_entity_id){config.lux_entity_id=draft.lux_entity_id;config.lux_threshold=draft.lux_threshold??null}
     await api("save-sensor",{revision:draft.revision,config});
-    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();return;
+    const revealId=treeId("sensors",config.entity_id);
+    editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();activeTree?.reveal(revealId);return;
   }
   for(const [key,policy] of Object.entries(draft.keep_mode||{}))
     if(policy==="decoupled"&&editing.keep_mode?.[key]!=="decoupled")
       throw Error("Выберите, удерживать ON или OFF: "+(keyNames[key]||key));
-  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});dirty=false;editing=null;keyEditorView=null;notice.textContent="Сохранено";await load()}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",false)}}
+  await api("save",{id:draft.id,revision:draft.revision,enabled:draft.enabled,bindings:draft.bindings,disabled_actions:draft.disabled_actions,...(Object.keys(draft.key_modes||{}).length?{keep_mode:draft.keep_mode||{},relay_timers:draft.relay_timers||{}}:{})});const revealId=treeId("keys",draft.id);dirty=false;editing=null;keyEditorView=null;notice.textContent="Сохранено";await load();activeTree?.reveal(revealId)}catch(e){notice.textContent=e.message}finally{saving=false;editorActions?.setDisabled("save",false)}}
 scan.onclick=async()=>{busy=true;scan.disabled=true;try{await api("scan",{});notice.textContent="Сканирование запущено"}catch(e){notice.textContent=e.message}finally{busy=false;await load()}};
 function selectSection(next){return workbench.navigate(next)}
 function mountSection(id,{explorer,editor,state,onDispose}){
