@@ -218,3 +218,24 @@ budget and hourly/failed-request TTLs are unchanged. No new service, timer,
 or database schema. DH Lib Journal 2.1.0 provides the top-right close link;
 its original SQLite path, event history, flags adapter and toast settings
 are retained.
+
+### Product details (0.4.34)
+
+Select a product name in the Products table to open its detail view, without
+leaving the Products tab. The back button restores the overview and its
+scroll position. Countries are grouped by the latest reported country and
+versions by the latest reported version per retained installation; only
+positive-count groups are displayed. Expand/collapse state is kept per
+product. Known includes unknown-country installations; the country KPI
+excludes the unknown group. Up to date means exact stable-version precedence
+(equivalent to Versions); missing catalog data is shown as unknown.
+
+The 30-day cumulative registration chart uses UTC days and counts only
+currently retained registrations, with a baseline for older registrations.
+The latest 50 registration events show the registration date in the local
+timezone and the first recorded country/version (not a later upgrade).
+Telemetry records installations, not GitHub downloads. An explicitly
+deleted registration cannot be reconstructed. Product, scope and view
+key the existing in-memory snapshot and refresh queue; there is no new
+poll, DB schema, or external request from the browser. The new read-only
+product-detail endpoint returns no installation identifiers.

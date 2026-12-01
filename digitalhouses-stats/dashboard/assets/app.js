@@ -343,6 +343,7 @@ function countryFlag(code) {
 }
 let productFilter="all", productRows=[];
 function renderProductTable(rows) {
+  const scroll=$("product-overview-scroll"),previous=scroll.scrollTop||0;
   productRows=rows;
   const visible=rows.filter(r=>n(r.observed_installations)>0 && (productFilter==="all" || (productFilter==="agents" ? r.product.endsWith("_agent") : r.product.endsWith("_app"))))
     .sort((a,b)=>n(b.observed_installations)-n(a.observed_installations)||a.name.localeCompare(b.name));
@@ -350,16 +351,108 @@ function renderProductTable(rows) {
   const max=Math.max(1,...visible.map(r=>n(r.observed_installations)));
   tableRows("product-rows",visible,r=>{
     const count=n(r.observed_installations);
-    return '<tr><td class="product">'+escapeHtml(r.name||r.product)+'</td><td><span class="geo-count"><strong>'+count+'</strong><span class="geo-bar"><i style="width:'+(count/max*100)+'%"></i></span></span></td><td>'+share(count,total)+'</td>'+
+    return '<tr><td class="product"><button type="button" class="product-detail-link" data-product="'+escapeHtml(r.product)+'">'+escapeHtml(r.name||r.product)+' <span aria-hidden="true">›</span></button></td><td><span class="geo-count"><strong>'+count+'</strong><span class="geo-bar"><i style="width:'+(count/max*100)+'%"></i></span></span></td><td>'+share(count,total)+'</td>'+
       ["active_24h","active_7d","active_30d","new_7d"].map(k=>'<td>'+n(r[k])+'</td>').join("")+'</tr>';
   },7);
   $("product-total").textContent=total;
   $("product-total-share").textContent=share(total,total);
+  scroll.scrollTop=previous;
   for (const [id,key] of [["product-total-24","active_24h"],["product-total-7","active_7d"],["product-total-30","active_30d"],["product-total-new","new_7d"]]) $(id).textContent=visible.reduce((sum,r)=>sum+n(r[key]),0);
+}
+// Product drill-down is a subview of Products, with a product-scoped cache.
+let detailProduct=null, detailName="", overviewScroll=0, overviewWindowScroll=0;
+const detailExpansion=new Map();
+function openProductDetail(product,name) {
+  overviewScroll=$("product-overview-scroll").scrollTop||0;
+  overviewWindowScroll=window.scrollY||0;
+  detailProduct=product;detailName=name;
+  $("product-detail-name").textContent=name;
+  return setView("product-detail");
+}
+function closeProductDetail(){
+  const job=setView("products");
+  $("product-overview-scroll").scrollTop=overviewScroll;
+  if(window.scrollY!==overviewWindowScroll)window.scrollTo({left:window.scrollX,top:overviewWindowScroll,behavior:"instant"});
+  return job;
+}
+function detailExpanded(){
+  if(!detailExpansion.has(detailProduct))detailExpansion.set(detailProduct,new Set());
+  return detailExpansion.get(detailProduct);
+}
+function setAllDetailExpanded(open){
+  const snapshot=viewCache.get(viewKey());
+  if(!snapshot||activeView!=="product-detail")return;
+  const expanded=detailExpanded();expanded.clear();
+  if(open)for(const g of snapshot.data.countries)if(n(g.observed_installations)>0)expanded.add(g.country);
+  renderProductDetail(snapshot.data);
+}
+function renderProductDetail(data){
+  $("product-detail-name").textContent=data.name||detailName;
+  $("product-detail-latest").textContent=data.latest?"Latest: "+data.latest:"Latest: —";
+  $("product-detail-known").textContent=n(data.observed_installations);
+  $("product-detail-active").textContent=n(data.active_7d)+" active (7d)";
+  $("product-detail-country-count").textContent=n(data.country_count);
+  $("product-detail-new").textContent="+"+n(data.new_7d);
+  $("product-detail-current").textContent=data.current==null?"—":share(n(data.current),n(data.observed_installations));
+  $("product-detail-current-count").textContent=data.current==null?"Release unknown":n(data.current)+" / "+n(data.observed_installations);
+  const body=$("product-detail-countries"),scroll=$("product-detail-scroll"),previous=scroll.scrollTop||0;
+  body.replaceChildren();
+  const expanded=detailExpanded(),countries=(data.countries||[]).filter(g=>n(g.observed_installations)>0);
+  if(!countries.length)body.innerHTML='<tr><td colspan="3" class="empty">No installations</td></tr>';
+  for(const g of countries){
+    const tr=document.createElement("tr");tr.className="country-summary-row";
+    const cell=tr.insertCell(),btn=document.createElement("button");btn.type="button";btn.className="country-toggle";
+    const label=document.createElement("span");label.textContent=countryName(g.country);
+    btn.append(countryFlag(g.country),label);cell.append(btn);
+    tr.insertCell().textContent=n(g.observed_installations);tr.insertCell().textContent=n(g.active_7d);body.append(tr);
+    const children=(g.versions||[]).filter(v=>n(v.observed_installations)>0).map(v=>{
+      const child=document.createElement("tr");child.className="country-product-row";
+      const version=child.insertCell();version.className="version-child";
+      const status=versionStatuses.find(s=>s.key===v.status)||versionStatuses[3];
+      const dot=document.createElement("span");dot.className="version-dot";dot.style.background=status.color;dot.title=status.name;
+      const text=document.createElement("span");text.textContent=v.version||"Unknown";version.append(dot,text);
+      child.insertCell().textContent=n(v.observed_installations);child.insertCell().textContent=n(v.active_7d);body.append(child);return child;
+    });
+    const update=()=>{const open=expanded.has(g.country);btn.setAttribute("aria-expanded",String(open));for(const child of children)child.hidden=!open;};
+    btn.disabled=!children.length;
+    btn.addEventListener("click",()=>{if(expanded.has(g.country))expanded.delete(g.country);else expanded.add(g.country);update();});
+    update();
+  }
+  scroll.scrollTop=previous;
+  $("product-detail-total").textContent=n(data.observed_installations);
+  $("product-detail-total-active").textContent=n(data.active_7d);
+  renderProductDetailHistory(data.history||[]);
+  tableRows("product-detail-recent",data.recent||[],r=>{
+    const code=String(r.country||"").toUpperCase();
+    const flag=flagCodes.has(code)?'<img class="recent-flag" src="/assets/flags/'+code.toLowerCase()+'.svg" alt="">':"";
+    return '<tr><td>'+escapeHtml(formatSiteTime(r.registered_at))+'</td><td><span class="recent-country">'+flag+escapeHtml(countryName(code))+'</span></td><td>'+escapeHtml(r.version||"Unknown")+'</td></tr>';
+  },3);
+}
+function renderProductDetailHistory(points){
+  const chart=$("product-detail-history");
+  if(!points.length){chart.textContent="No data";return;}
+  const left=35,right=465,top=15,bottom=172;
+  const step=Math.max(1,Math.ceil(Math.max(...points.map(p=>n(p.total_installations)))/4)),ceiling=step*4;
+  const x=i=>left+(right-left)*i/Math.max(1,points.length-1),y=v=>bottom-(bottom-top)*v/ceiling;
+  const axes=Array.from({length:5},(_,i)=>'<line x1="'+left+'" x2="'+right+'" y1="'+y(i*step)+'" y2="'+y(i*step)+'" stroke="#304154" stroke-dasharray="3 3"/><text x="29" y="'+(y(i*step)+4)+'" text-anchor="end">'+i*step+'</text>').join("");
+  let line="M"+x(0)+" "+y(n(points[0].total_installations));
+  for(let i=1;i<points.length;i++)line+=" H"+x(i)+" V"+y(n(points[i].total_installations));
+  const ticks=points.map((p,i)=>i===0||i===points.length-1||i%7===0&&i<points.length-4?'<text x="'+x(i)+'" y="191" text-anchor="'+(i===0?"start":i===points.length-1?"end":"middle")+'">'+escapeHtml(dayLabel(p.day))+'</text>':"").join("");
+  const hits=points.map((p,i)=>'<circle cx="'+x(i)+'" cy="'+y(n(p.total_installations))+'" r="3" tabindex="0" fill="#50bba7"><title>'+escapeHtml(p.day)+': '+n(p.total_installations)+' installations · +'+n(p.new_installations)+'</title></circle>').join("");
+  chart.innerHTML='<svg viewBox="0 0 480 200" role="img" aria-label="Cumulative product registrations" fill="#aebed1" font-size="11">'+axes+ticks+'<path d="'+line+' L'+x(points.length-1)+' '+bottom+' L'+left+' '+bottom+' Z" fill="#50bba7" opacity=".14"/><path d="'+line+'" fill="none" stroke="#50bba7" stroke-width="2.5"/>'+hits+'</svg>';
 }
 function setProductFilter(filter) {
   productFilter=filter;
-  for (const key of ["all","apps","agents"]) $("product-"+key).setAttribute("aria-pressed",String(key===filter));
+  $("product-rows").addEventListener("click",event=>{
+  const button=event.target.closest?.(".product-detail-link");
+  if(!button)return;
+  const row=productRows.find(r=>r.product===button.dataset.product);
+  if(row)return openProductDetail(row.product,row.name||row.product);
+});
+$("product-detail-back").addEventListener("click",closeProductDetail);
+$("product-detail-expand").addEventListener("click",()=>setAllDetailExpanded(true));
+$("product-detail-collapse").addEventListener("click",()=>setAllDetailExpanded(false));
+for (const key of ["all","apps","agents"]) $("product-"+key).setAttribute("aria-pressed",String(key===filter));
   renderProductTable(productRows);
 }
 function renderTech(summary,history) {
@@ -437,9 +530,9 @@ function clearUpdates() {
 function setView(view) {
   if(view!=="versions"&&releaseSelection)closeReleaseDetail();
   activeView=view;
-  for (const name of ["products","countries","versions","updates","tech"]) {
+  for (const name of ["products","product-detail","countries","versions","updates","tech"]) {
     $("view-"+name).hidden = name !== view;
-    $("tab-"+name).setAttribute("aria-pressed",String(name===view));
+    if(name!=="product-detail")$("tab-"+name).setAttribute("aria-pressed",String(name===view||(name==="products"&&view==="product-detail")));
   }
   showCachedView();
   return load();
@@ -726,8 +819,8 @@ function renderChart(points) {
 let statsScope = "client";
 const viewCache = new Map(), jobs = new Map(), rendered = new Map();
 let lastSummary = null, probeRunning = false;
-const viewKey = (scope=statsScope,view=activeView) => scope+":"+view;
-const isSelected = (scope,view) => scope===statsScope && view===activeView;
+const viewKey = (scope=statsScope,view=activeView,product=detailProduct) => scope+":"+view+(view==="product-detail"?":"+product:"");
+const isSelected = (scope,view,product=detailProduct) => viewKey(scope,view,product)===viewKey();
 function setStatsScope(scope) {
   if(scope!==statsScope && releaseSelection){
     releaseEpoch++;clearReleaseDetail("Loading release history…");
@@ -756,6 +849,8 @@ function renderSnapshot(scope,view,snapshot) {
     renderProductChart(data.products);renderProductTable(data.products);
     $("product-new").textContent=data.products.reduce((sum,r)=>sum+n(r.new_7d),0);
     renderChart(data.history);
+  }else if(view==="product-detail"){
+    renderProductDetail(data);
   }else if(view==="countries"){
     renderCountries(data.countries);renderGeoTrend(data.history);
   }else if(view==="versions"){
@@ -790,11 +885,12 @@ function showCachedView(){
   }
   $("refresh").disabled=jobs.has(viewKey());
 }
-async function fetchView(scope,view){
+async function fetchView(scope,view,product){
   const get=path=>getJson(scopedPath(path,scope));
   const summaryRequest=get("/api/summary");
   let dataRequest;
   if(view==="products")dataRequest=Promise.all([get("/api/products"),get("/api/installation-history?days=30")]).then(([products,history])=>({products,history}));
+  else if(view==="product-detail")dataRequest=get("/api/product-detail?product="+encodeURIComponent(product));
   else if(view==="countries")dataRequest=Promise.all([get("/api/countries"),get("/api/installation-history?days=30")]).then(([countries,history])=>({countries,history}));
   else if(view==="versions")dataRequest=get("/api/version-status").catch(async()=>({rows:await get("/api/versions"),catalog:null}));
   else if(view==="updates")dataRequest=get("/api/updates");
@@ -803,15 +899,15 @@ async function fetchView(scope,view){
   return {summary,data,at:new Date()};
 }
 async function pollSummary(){
-  const scope=statsScope,view=activeView,key=viewKey(),previous=lastSummary;
+  const scope=statsScope,view=activeView,product=detailProduct,key=viewKey(),previous=lastSummary;
   if(document.hidden||jobs.has(key)||probeRunning)return;
   probeRunning=true;
   try{
     const summary=await getJson(scopedPath("/api/summary",scope));
-    if(!isSelected(scope,view)||jobs.has(key)||previous!==lastSummary)return;
+    if(!isSelected(scope,view,product)||jobs.has(key)||previous!==lastSummary)return;
     const snapshot=viewCache.get(key);
     const catalog=snapshot?.data?.catalog;
-    const catalogDue=(view==="versions"||view==="updates")&&
+    const catalogDue=(view==="versions"||view==="updates"||view==="product-detail")&&
       (catalog?.status==="refreshing"||!snapshot||Date.now()-snapshot.at.getTime()>=60000);
     if(JSON.stringify(summary)!==previous||catalogDue)await load();
     else{
@@ -819,11 +915,11 @@ async function pollSummary(){
       if(releaseSelection&&Date.now()-releaseFetchedAt>=30000)await refreshReleaseDetail(scope);
     }
   }catch(error){
-    if(isSelected(scope,view)&&!jobs.has(key)&&previous===lastSummary){lastSummary=null;setStatus(false,"Unavailable");}
+    if(isSelected(scope,view,product)&&!jobs.has(key)&&previous===lastSummary){lastSummary=null;setStatus(false,"Unavailable");}
   }finally{probeRunning=false;}
 }
 async function load(){
-  const scope=statsScope,view=activeView,key=viewKey(scope,view);
+  const scope=statsScope,view=activeView,product=detailProduct,key=viewKey(scope,view,product);
   const existing=jobs.get(key);
   if(existing){existing.queued=true;return existing.promise;}
   const job={queued:false,promise:null};
@@ -834,22 +930,22 @@ async function load(){
       do{
         job.queued=false;
         try{
-          const snapshot=await fetchView(scope,view);
+          const snapshot=await fetchView(scope,view,product);
           viewCache.set(key,snapshot);
-          if(!isSelected(scope,view))break;
+          if(!isSelected(scope,view,product))break;
           renderSnapshot(scope,view,snapshot);setStatus(true,"Online");
           if(view==="versions"&&releaseSelection)await refreshReleaseDetail(scope);
         }catch(error){
-          if(isSelected(scope,view)){
+          if(isSelected(scope,view,product)){
             lastSummary=null;console.error(error);setStatus(false,"Unavailable");
             $("updated").textContent=error.message;
             if(!viewCache.has(key))$("view-"+view).setAttribute("data-load-state","error");
           }
         }
-      }while(job.queued&&isSelected(scope,view));
+      }while(job.queued&&isSelected(scope,view,product));
     }finally{
       jobs.delete(key);
-      if(isSelected(scope,view))$("refresh").disabled=false;
+      if(isSelected(scope,view,product))$("refresh").disabled=false;
     }
   })();
   return job.promise;

@@ -14,6 +14,7 @@ from .protocol import ALLOWED_PRODUCTS
 from .journal import APP_VERSION, dashboard_proxy, require_confirmation
 from .updates import updates, semver, release_detail
 from .release_catalog import get_releases
+from .product_detail import product_detail
 from .stats import countries, history, installation_history, products, summary, versions
 
 
@@ -58,6 +59,13 @@ def stats_summary(scope: str = Depends(_stats_scope), db: Session = Depends(get_
 @app.get("/v1/stats/products")
 def stats_products(scope: str = Depends(_stats_scope), db: Session = Depends(get_db)) -> list[dict[str, object]]:
     return products(db, scope=scope)
+
+
+@app.get("/v1/stats/product-detail")
+def stats_product_detail(product: str = Query(...), scope: str = Depends(_stats_scope),
+                         db: Session = Depends(get_db)) -> dict[str, object]:
+    _validate_product(product)
+    return product_detail(db, product=product, scope=scope)
 
 
 @app.get("/v1/stats/versions")
