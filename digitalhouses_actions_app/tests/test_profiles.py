@@ -138,3 +138,21 @@ class ProfileTests(unittest.TestCase):
         plans=list(profiles.apply_zero_to_ha_plans([call],{TV}))
         self.assertEqual(plans,[{"service":"light.turn_off","target":{"entity_id":[TV]},"data":{}},
                                 {"service":"light.turn_on","target":{"entity_id":[LAB]},"data":{"brightness_pct":0}}])
+
+    def test_global_schedule_read_only_and_invalidated(self):
+        app,ha,_=native.NativeLightIntegration().build([TV,LAB],tv="off",lab="off")
+        publish_profiles(app)
+        before=deepcopy(app._home_profile)
+        config={"auto_switch":True,"night_start":"23:00","night_end":"07:00","timezone":"Asia/Almaty"}
+        app._on_message(None,None,packet(profiles.CONFIG_TOPIC,config,True))
+        self.assertEqual(app._global_schedule,config)
+        self.assertEqual(app._home_profile,before)
+        self.assertTrue(app._jobs.empty())
+        for invalid in ({"night_start":"23:00"},{**config,"night_end":"24:00"},{**config,"night_end":"23:00"},{**config,"timezone":"bad/zone"}):
+            app._on_message(None,None,packet(profiles.CONFIG_TOPIC,invalid,True))
+            self.assertIsNone(app._global_schedule)
+            self.assertEqual(app._home_profile,before)
+        app._on_message(None,None,packet(profiles.CONFIG_TOPIC,{**config,"auto_switch":False},True))
+        self.assertFalse(app._global_schedule["auto_switch"])
+        app._on_disconnect(None,None,1)
+        self.assertIsNone(app._global_schedule)

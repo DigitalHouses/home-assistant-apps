@@ -148,6 +148,7 @@ def snapshot(app):
         schedule_timezone=getattr(scheduler.zone,"key",None) if scheduler and scheduler.ready else None
         schedule_next={eid:scheduler.next_occurrence(row) for eid,row in scheduler.rows().items()} if scheduler and scheduler.ready else {}
         global_mode = getattr(app,"_home_profile",None)
+        global_schedule = deepcopy(getattr(app,"_global_schedule",None))
         clock_time=datetime.now(timezone.utc)
         lighting_engine, solar_factor, sun_elevation, lighting_fallback = lighting_source(app,engine,clock_time=clock_time)
         auto_day_night = getattr(app,"globals",{}).get("auto_day_night",False)
@@ -204,7 +205,7 @@ def snapshot(app):
                         "bindings":{k:normalize(v) for k,v in row["actions"].items()}})
     zone, fallback = app.ha_timezone.snapshot() if getattr(app,"ha_timezone",None) else (None,True)
     return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"light_readings":light_readings,"lighting_fallback":lighting_fallback,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"schedule_next":schedule_next,"sensor_deadline_sources":sensor_deadline_sources,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
-            "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"adaptive_cct_step_k":adaptive_cct_step_k,"home_profiles":{k:global_mode[k] for k in ("day","night") if global_mode and k in global_mode},"solar_factor":solar_factor,"solar_elevation":sun_elevation,"solar":solar,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
+            "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"home_schedule":global_schedule,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"adaptive_cct_step_k":adaptive_cct_step_k,"home_profiles":{k:global_mode[k] for k in ("day","night") if global_mode and k in global_mode},"solar_factor":solar_factor,"solar_elevation":sun_elevation,"solar":solar,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
 
 def validate_assignment(assignment, targets):
     rule = parse_rule({"assignments":[assignment]})

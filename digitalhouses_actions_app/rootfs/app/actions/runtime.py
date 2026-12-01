@@ -210,6 +210,7 @@ class Application:
         self._next_adaptive = 0.
         self._global_mode = None
         self._global_profiles = None
+        self._global_schedule = None
         self._last_refresh = None
         self._light_shadows = {}
         self._ha_shadows = {}
@@ -564,6 +565,7 @@ class Application:
             self._home_profile = None
             self._global_mode = None
             self._global_profiles = None
+            self._global_schedule = None
             self.relay_timers.reset()
             self.readiness.reset()
             self.schedule_engine.recovery.disconnect()
@@ -594,6 +596,7 @@ class Application:
             self._home_profile = None
             self._global_mode = None
             self._global_profiles = None
+            self._global_schedule = None
             self.relay_timers.reset()
             self.readiness.reset()
             self.schedule_engine.recovery.disconnect()
@@ -611,6 +614,14 @@ class Application:
             from .binding_store import decode_json
             raw=bytes(message.payload)
             with self._mutex:
+                if message.topic==profiles.CONFIG_TOPIC:
+                    try:
+                        if len(raw)>4096:raise CatalogError("Global schedule too large")
+                        self._global_schedule=profiles.validate_schedule(decode_json(raw))
+                    except (CatalogError,ValueError,TypeError,KeyError,OverflowError) as exc:
+                        self._global_schedule=None
+                        LOG.warning("System Globals schedule rejected: %s",type(exc).__name__)
+                    return
                 if message.topic==profiles.STATE_TOPIC:
                     self._global_mode=profiles.state_mode(raw)
                 else:
