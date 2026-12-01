@@ -1,0 +1,9 @@
+# DEV test environment only; do not install in product runtimes.
+PyYAML==6.0.2
+Jinja2
+websocket-client
+pytest>=8,<9
+-r ../digitalhouses_pve_agent/requirements.txt
+-r ../digitalhouses_pbs_agent/requirements.txt
+-r ../digitalhouses_plex_agent/requirements.txt
+-r ../digitalhouses_system_globals_app/requirements.txt

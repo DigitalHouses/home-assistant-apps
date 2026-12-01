@@ -109,6 +109,34 @@ This is an approved direction, not a claim that the target workflow is already o
 
 During transition the current PR, CI PASS, merge, release and protection requirements continue to apply. Do not bypass them. Implementation must preserve a reversible migration and existing history. Document remaining blockers and evidence for each stage; do not publish a product version solely to test infrastructure.
 
+### 6.1 DEV shadow entry point
+
+The initial local runner is `scripts/dev_check.py`. It is an implementation of the shadow phase, **not** the enforced authorization gate. It does not push, merge, publish, sign evidence or alter the current GitHub protections.
+
+Run from a clean, committed development checkout using a DEV Python 3.13+ environment:
+
+```bash
+python scripts/dev_check.py --report /tmp/dh-dev-check-<unique-id>.json
+```
+
+By default the runner fetches current main and tags, requires main to be an ancestor of the candidate, derives the required product scope using the existing `scripts/ci_scope.py`, and tests a temporary detached worktree at the exact candidate SHA. It rechecks source identity and current main before reporting success. An explicit `--base` permits historical shadow comparison, not integration authorization. The runner returns nonzero for failed, unavailable or incomplete checks. JSON includes repository, base, head, tree, required checks, individual outcomes and elapsed times. A local report is editable evidence; it is not a trusted attestation.
+
+Environment prerequisites on an isolated DEV test host:
+
+- Python 3.13+ with a virtual environment outside the checkout; install `scripts/dev-requirements.txt` and the Stats project's dev dependencies from the candidate requirements using pip. Existing product requirements are reused rather than copied.
+- Node.js 22+, Go compatible with the Network App's go.mod, a local Mosquitto binary, PostgreSQL 17 server/client binaries, systemd-analyze and bubblewrap.
+- Network access for pinned upstream source checks and dependency provisioning.
+
+Example dependency setup in an already provisioned DEV Python environment:
+
+```bash
+python -m pip install -r scripts/dev-requirements.txt './digitalhouses-stats[dev]'
+```
+
+Do not install or start product services for validation. The Stats suite initializes a fresh private PostgreSQL cluster using a temporary Unix socket with no TCP listener, an isolated journal path, and no inherited database credentials; it stops that cluster after testing. System Globals uses its existing isolated loopback broker test. Native systemd validation uses temporary install paths in a mount namespace, not the host's service directories. A missing prerequisite is BLOCKED, not PASS. The runner is for trusted code on DEV; temporary worktrees and sanitized environment are not a sandbox for untrusted contributions.
+
+Full local coverage, exact-revision evidence enforcement, independent review and cutover remain separate acceptance gates. Until they pass, all existing GitHub checks remain mandatory.
+
 ## 7. Success criteria
 
 - Exact verified source reaches main, without untested changes or silent gate bypass.

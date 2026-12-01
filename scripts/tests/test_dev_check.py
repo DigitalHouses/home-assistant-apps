@@ -1,0 +1,126 @@
+"""The shadow gate must never report success for missing or stale evidence."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dev_check as gate
+
+
+class DevCheckTests(unittest.TestCase):
+    def test_scope_covers_all_existing_product_jobs(self):
+        self.assertEqual(set(gate.PRODUCT_DIRS), gate.ALL_JOBS)
+
+    def test_isolated_environment_does_not_inherit_runtime_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "DATABASE_URL": "production", "SUPERVISOR_TOKEN": "secret",
+            "MQTT_PASSWORD": "secret", "GH_TOKEN": "secret", "PGHOST": "production",
+            "JOURNAL_PATH": "/production/journal", "PYTHONPATH": "/other/checkout",
+        }):
+            env = gate.isolated_environment(Path(tmp))
+            for key in ("DATABASE_URL", "SUPERVISOR_TOKEN", "MQTT_PASSWORD",
+                        "GH_TOKEN", "PGHOST", "JOURNAL_PATH", "PYTHONPATH"):
+                self.assertNotIn(key, env)
+            self.assertEqual(Path(env["HOME"]), Path(tmp) / "home")
+
+    def test_clean_revision_rejects_untracked_or_modified_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            source = root / "source.txt"
+            source.write_text("one")
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=Test",
+                            "-c", "user.email=test@example.invalid",
+                            "commit", "-qm", "initial"], check=True)
+            head = gate.git(root, "rev-parse", "HEAD")
+            tree = gate.git(root, "rev-parse", "HEAD^{tree}")
+            gate.verify_revision(root, head, tree)
+            with self.assertRaisesRegex(gate.Blocked, "revision changed"):
+                gate.verify_revision(root, "0" * 40, tree)
+            with self.assertRaisesRegex(gate.Blocked, "revision changed"):
+                gate.verify_revision(root, head, "0" * 40)
+            source.write_text("two")
+            with self.assertRaisesRegex(gate.Blocked, "not clean"):
+                gate.verify_revision(root, head, tree)
+            source.write_text("one")
+            (root / "untracked").touch()
+            with self.assertRaisesRegex(gate.Blocked, "not clean"):
+                gate.verify_revision(root, head, tree)
+
+    def test_missing_dependency_and_failed_check_are_not_pass(self):
+        with patch.object(gate, "verify_revision"), \
+                patch.object(gate, "repository_checks",
+                             side_effect=gate.Blocked("dependency missing")), \
+                patch.object(gate, "run"), \
+                patch.object(gate, "product_checks",
+                             side_effect=subprocess.CalledProcessError(1, "test")):
+            checks = gate.evaluate(Path("."), {}, "base", "head", "tree",
+                                   {"recorder-app"}, Path("."))
+        self.assertEqual(checks["repository-contract"]["status"], "BLOCKED")
+        self.assertEqual(checks["recorder-app"]["status"], "FAIL")
+        self.assertEqual(checks["release-readiness"]["status"], "PASS")
+
+    def test_revision_change_during_check_blocks_result(self):
+        with patch.object(gate, "verify_revision",
+                          side_effect=[None, gate.Blocked("changed"), None, None]), \
+                patch.object(gate, "repository_checks"), patch.object(gate, "run"):
+            checks = gate.evaluate(Path("."), {}, "base", "head", "tree", set(), Path("."))
+        self.assertEqual(checks["repository-contract"]["status"], "BLOCKED")
+        self.assertEqual(checks["release-readiness"]["status"], "PASS")
+
+    def test_missing_tool_is_explicit_blocker(self):
+        with patch.object(gate.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(gate.Blocked, "Missing DEV tool"):
+                gate.require_command("go")
+
+    def test_stats_never_accepts_external_db_environment(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(gate, "require_modules"), \
+                patch.object(gate, "require_command"), \
+                patch.object(Path, "is_file", return_value=True), \
+                patch.object(gate.os, "geteuid", return_value=1000), \
+                patch.object(gate, "run") as command, \
+                patch.object(gate.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            scratch = Path(tmp)
+            gate.stats_checks(Path("."), {"DATABASE_URL": "production",
+                                        "JOURNAL_PATH": "/production/journal"}, scratch)
+            calls = [c.args for c in command.call_args_list]
+            init = next(c for c in calls if c[2].endswith("/initdb"))
+            self.assertIn(str(scratch / "stats/db"), init)
+            start = next(c for c in calls if c[2].endswith("/pg_ctl") and c[-1] == "start")
+            self.assertIn(f"-h '' -k {scratch / 'stats/socket'} -p 5432", start)
+            pytest_call = next(c for c in calls if "pytest" in c)
+            self.assertIn(str(scratch / "stats/socket"), pytest_call[1]["DATABASE_URL"])
+            self.assertNotIn("production", pytest_call[1]["DATABASE_URL"])
+            self.assertEqual(pytest_call[1]["JOURNAL_PATH"], str(scratch / "stats/journal.sqlite3"))
+            self.assertTrue(any(c[2].endswith("/pg_ctl") and c[-1] == "stop" for c in calls))
+
+    def test_aggregate_requires_exact_successful_check_set(self):
+        self.assertEqual(gate.aggregate(["a"], {"a": {"status": "PASS"}}), "PASS")
+        self.assertEqual(gate.aggregate(["a", "b"], {"a": {"status": "PASS"}}), "BLOCKED")
+        self.assertEqual(gate.aggregate(["a"], {"a": {"status": "SKIPPED"}}), "BLOCKED")
+        self.assertEqual(gate.aggregate(["a"], {"a": {"status": "FAIL"}}), "FAIL")
+        self.assertEqual(gate.aggregate(["a"], {"a": {"status": "BLOCKED"}}), "BLOCKED")
+        self.assertEqual(gate.aggregate(["a"], {"a": {"status": "PASS"}, "b": {"status": "PASS"}}), "BLOCKED")
+
+    def test_report_does_not_authorize_integration_on_dirty_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            with patch.object(gate.os, "chdir"), \
+                    patch.object(gate, "clean", side_effect=gate.Blocked("dirty")), \
+                    patch.object(sys, "argv", ["dev_check", "--report", str(report)]):
+                self.assertEqual(gate.main(), 1)
+            evidence = json.loads(report.read_text())
+            self.assertEqual(evidence["status"], "BLOCKED")
+            self.assertIs(evidence["authorization"], False)
+            self.assertEqual(evidence["mode"], "shadow")
+
+
+if __name__ == "__main__":
+    unittest.main()
