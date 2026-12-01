@@ -619,7 +619,7 @@ function updateTree(){
   treeHeader.firstChild.textContent=header;
   treeHeader.hidden=section==="keys"||section==="lights";
   treeEmpty.textContent=empty;treeEmpty.hidden=nodes.length>0;
-  const summary=section==="lights"?treeText("Освещение","Lighting")+" ("+Object.keys(model.lights||{}).length+")":section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+nodes.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
+  const summary=section==="lights"?treeText("Освещение","Lighting")+" ("+Object.keys(model.lights||{}).length+")"+(model.lighting_fallback?treeText(" · HA: резервный снимок"," · HA: cached snapshot"):""):section==="keys"?treeText("Клавиши · устройства (","Keys · devices (")+nodes.length+treeText(") · Сети Z2M (",") · Z2M networks (")+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")":(section==="sensors"?treeText("Датчики","Sensors"):treeText("Расписания","Schedules"))+" ("+nodes.length+")";
   document.querySelector("#summary").textContent=summary;
   const signature=JSON.stringify([nodes,model.targets.map(t=>[t.entity_id,liveStates[t.entity_id]??t.state,t.rgb,t.cct,t.brightness,t.group]),pickerLocale.language]);
   if(signature!==treeSignature){activeTree.update({nodes});treeSignature=signature}

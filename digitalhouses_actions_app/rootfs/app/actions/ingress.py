@@ -3,6 +3,8 @@ from copy import deepcopy
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import time
+from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
@@ -71,6 +73,39 @@ def solar_elevation(engine):
     return value if type(value) in (int, float) and -90 <= value <= 90 else None
 
 
+LIGHTING_SNAPSHOT_TTL = 30
+
+
+def lighting_source(app, engine, *, now=None):
+    """Prefer the live subscription. During reconnect use existing HA poll data.
+
+    The fallback is presentation-only, age-bounded, and explicitly identified.
+    Never restore the runtime SolarClock or SensorEngine from display data.
+    """
+    now = time.monotonic() if now is None else now
+    stamp = getattr(app, "_lighting_snapshot_at", None)
+    cached = getattr(app, "_lighting_snapshot", {})
+    fresh = stamp is not None and 0 <= now - stamp <= LIGHTING_SNAPSHOT_TTL
+    fallback = SimpleNamespace(ready=True, states=cached) if fresh else None
+    live = bool(engine and engine.ready)
+    source = engine if live else fallback
+    using_fallback = not live and fallback is not None
+    clock = getattr(app, "solar_clock", None)
+    factor = clock.factor() if clock else None
+    elevation = solar_elevation(source)
+    if factor is None and clock and fresh:
+        # Do not override an explicit unavailable live sun report. Only use
+        # the poll snapshot while the subscription is reconnecting, or when
+        # its solar clock was invalidated but the cached live sun is valid.
+        sun = (source.states.get("sun.sun", {}) if source else {})
+        if sun.get("state") in ("above_horizon", "below_horizon"):
+            display_clock = deepcopy(clock)
+            display_clock.observe(sun)
+            factor = display_clock.factor()
+            using_fallback = using_fallback or factor is not None
+    return source, factor, elevation, using_fallback
+
+
 def snapshot(app):
     with app._mutex:
         config = deepcopy(app.config)
@@ -107,8 +142,7 @@ def snapshot(app):
         scheduler=getattr(app,"schedule_engine",None)
         schedule_timezone=getattr(scheduler.zone,"key",None) if scheduler and scheduler.ready else None
         global_mode = getattr(app,"_home_profile",None)
-        solar_factor = app.solar_clock.factor() if getattr(app,"solar_clock",None) else None
-        sun_elevation = solar_elevation(engine)
+        lighting_engine, solar_factor, sun_elevation, lighting_fallback = lighting_source(app,engine)
         auto_day_night = getattr(app,"globals",{}).get("auto_day_night",False)
         adaptive_interval_minutes = getattr(app,"globals",{}).get("adaptive_interval_minutes",lights.DEFAULT_INTERVAL_MINUTES)
         saved_lights=deepcopy(getattr(app,"light_settings",{}))
@@ -118,7 +152,7 @@ def snapshot(app):
         light_settings={eid:row for eid,row in saved_lights.items()
                         if not is_profile_picker(eid,entries.get(eid))}
         lights_error=getattr(app,"light_settings_error",None)
-        light_readings=lighting_readings(light_settings,targets,engine,global_mode,solar_factor)
+        light_readings=lighting_readings(light_settings,targets,lighting_engine,global_mode,solar_factor)
     rows = parse_rows(app.options.read())
     indexed = {r["entity_id"]:r for r in rows if not sensor_rules.is_source(r["entity_id"]) and not schedule_rules.is_schedule(r["entity_id"])}
     sensor_rows={r["entity_id"]:r for r in rows if sensor_rules.is_source(r["entity_id"])}
@@ -156,7 +190,7 @@ def snapshot(app):
                         "enabled":row["enabled"],"disabled_actions":row.get("disabled_actions",[]),"actions":[],
                         "bindings":{k:normalize(v) for k,v in row["actions"].items()}})
     zone, fallback = app.ha_timezone.snapshot() if getattr(app,"ha_timezone",None) else (None,True)
-    return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"light_readings":light_readings,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
+    return {"ha_timezone":None if fallback else zone,"mqtt_status":getattr(app,"_diagnostic_mqtt",None),"telemetry_status":getattr(getattr(app,"telemetry",None),"delivery_status","disabled"),"refresh_state":getattr(app,"_refresh_state",{}).get("state"),"lights":light_settings,"light_readings":light_readings,"lighting_fallback":lighting_fallback,"lights_revision":light_revision,"lights_error":lights_error,"devices":devices,"sensors":sensors,"schedules":[r for r in rows if schedule_rules.is_schedule(r["entity_id"])],"schedule_timezone":schedule_timezone,"sensor_runtime_ready":sensor_runtime_ready,"sensor_deadlines":sensor_deadlines,"targets":list(targets.values()),"scan":scan,
             "report":report,"revision":revision(rows),"version":app.version,"app_management":app.lifecycle.snapshot() if getattr(app,"lifecycle",None) else {"installed_version":app.version,"operation":"idle","restart_error":None},"maintenance_mode":maintenance,"home_mode":global_mode["mode"] if global_mode else None,"auto_day_night":auto_day_night,"adaptive_interval_minutes":adaptive_interval_minutes,"home_profiles":{k:global_mode[k] for k in ("day","night") if global_mode and k in global_mode},"solar_factor":solar_factor,"solar_elevation":sun_elevation,"home_profiles_ready":bool(global_mode and "day" in global_mode and "night" in global_mode)}
 
 def validate_assignment(assignment, targets):
