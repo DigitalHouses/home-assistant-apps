@@ -140,6 +140,57 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(entry['source'], 'plex_library_storage_statvfs')
         self.assertEqual(entry['mountpoint'], '/media')
 
+    def test_discovery_preserves_dynamic_library_and_storage_contract(self):
+        from tempfile import TemporaryDirectory
+        from app import discovery as discovery_module, plex_api as plex_api_module
+        from app.config import load_config
+        from app.models import BuildInfo
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "agent.conf"
+            path.write_text("[mqtt]\nhost = mqtt\n[plex_api]\nenabled = true\n")
+            config = load_config(path)
+        build = BuildInfo("1.2.3", "test", "abcdef")
+        topics = discovery_module.build_topics(config)
+        components = discovery_module.build_discovery_payload(config, build)["components"]
+        sample_library = plex_api_module.LibraryInfo(
+            section_id="3",
+            title="Music",
+            library_type="artist",
+            content_type="audio",
+            item_count=160,
+            artists=3,
+            albums=20,
+            tracks=160,
+        )
+        library_payload = discovery_module.build_discovery_payload(
+            config,
+            build,
+            (sample_library,),
+        )
+        library_component = (library_payload.get("components") or {}).get("library_3")
+        if not isinstance(library_component, dict):
+            self.fail("Plex Agent dynamic library discovery is missing")
+        if library_component.get("default_entity_id") != "sensor.dh_plex_agent_library_3":
+            self.fail("Plex Agent dynamic library entity ID must use section ID")
+
+        storage_payload = discovery_module.build_discovery_payload(
+            config, build, (sample_library,), ("/media/library",),
+        )
+        storage_components = storage_payload["components"]
+        storage_key = "library_storage_" + discovery_module.storage_id("/media/library") + "_percent_used"
+        storage = storage_components.get(storage_key, {})
+        if set(storage_components) != set(library_payload["components"]) | {storage_key}:
+            self.fail("Plex Agent storage discovery changed legacy components")
+        if storage.get("default_entity_id") != f"sensor.dh_plex_agent_{storage_key}":
+            self.fail("Plex Agent storage entity ID must use stable mount hash")
+        for field in ("state_topic", "json_attributes_topic"):
+            if storage.get(field) != topics.state + "/library_storage":
+                self.fail("Plex Agent storage must use grouped retained state")
+        if storage.get("unit_of_measurement") != "%" or storage.get("state_class") != "measurement":
+            self.fail("Plex Agent storage must be a numeric percentage measurement")
+        if storage.get("availability") == components["libraries"].get("availability"):
+            self.fail("Plex Agent storage needs independent per-mount availability")
+
     def test_root_fallback_and_resolution_errors_are_unavailable(self):
         for target, kwargs in [('os.path.ismount', {'side_effect': lambda p: p == '/'}),
                                ('os.path.realpath', {'side_effect': OSError('denied')})]:

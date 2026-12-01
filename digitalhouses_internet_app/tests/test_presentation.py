@@ -151,6 +151,11 @@ class PresentationTests(unittest.TestCase):
             self.assertIn(required, card)
 
         self.assertNotIn("perform_action: homeassistant.update_entity", card)
+        self.assertNotIn("app: digitalhouses_internet_app", card)
+
+    def test_global_package_is_recorder_only(self) -> None:
+        package = APP_ROOT / "examples/packages/dh_internet_app_global_package.yaml"
+        self.assertNotIn("automation:", package.read_text(encoding="utf-8"))
 
     def test_notification_locales_use_direct_flow(self) -> None:
         en, ru = [
