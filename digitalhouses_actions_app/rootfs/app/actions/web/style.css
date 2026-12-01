@@ -149,8 +149,6 @@ label{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;color:#ccd8e
 .duration-control .duration-clear{padding:5px 9px;line-height:1.4}
 .duration-status:empty{display:none}
 .duration-status{font-size:12px}
-.sensor-profile .duration-caption{grid-template-columns: max-content 88px}
-@media(max-width:420px){.sensor-profile .duration-caption{grid-template-columns:minmax(0,1fr) 88px}}
 .duration-error:empty{display:none}
 .duration-error{flex-basis:100%;font-size:12px}
 .key-mode{flex-wrap:wrap}
@@ -168,10 +166,35 @@ label{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;color:#ccd8e
 .live-parameter input[role=switch]:checked{background:#137b78;border-color:#26b6a5}
 .live-parameter input[role=switch]:checked::after{left:23px;background:#82efc7}
 
-.sensor-profile{width:100%;border-left:2px solid #41536a;padding:5px 10px;margin:2px 0}
-.sensor-profile-heading{display:flex;align-items:center;justify-content:flex-start;gap:16px;flex-wrap:wrap;font-size:13px}
-.sensor-profile-heading>strong{min-width:44px}
-.sensor-profile{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+/* Equal panels use the actual Editor Area width, not viewport width. */
+.sensor-profile-layout{width:100%;min-width:0;container-type:inline-size}
+.sensor-profiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sensor-profile{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:1px solid var(--dh-lib-ui-border);border-radius:8px}
+.sensor-profile-heading{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;font-size:13px;padding-bottom:9px;border-bottom:1px solid var(--dh-lib-ui-border)}
+.sensor-profile-heading>label{margin-inline-start:auto}
+.sensor-day-icon{color:var(--dh-lib-ui-warning)}
+.sensor-night-icon{color:var(--dh-lib-ui-muted)}
+.sensor-profile-settings{flex:1;min-width:0}
+.sensor-field-caption{font-size:12px;color:var(--dh-lib-ui-muted);margin-bottom:6px}
+.sensor-profile-settings>.params{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.sensor-profile-settings>.params>select,.sensor-profile-settings>.params>label>select{width:100%;min-width:0}
+.sensor-profile-settings>.params>label{justify-content:flex-start}
+.sensor-profile-timer{min-width:0}
+.sensor-profile .duration-control{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px 8px;width:100%}
+.sensor-profile .duration-caption{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-size:12px;align-self:start}
+.sensor-profile .duration-control input[type=text]{width:100%;height:36px}
+.sensor-profile .duration-clear{height:36px;min-width:36px;padding:5px 9px}
+.sensor-profile .duration-status,.sensor-profile .duration-error{grid-column:1/-1}
+.sensor-mode-inactive{opacity:.55}
+.sensor-remove{display:inline-grid;place-items:center;min-width:36px;height:36px;padding:6px}
+.sensor-remove svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@supports(grid-template-rows:subgrid){
+  .sensor-profile{display:grid;grid-row:span 3;grid-template-rows:subgrid}
+}
+@container(max-width:520px){
+  .sensor-profiles{grid-template-columns:minmax(0,1fr)}
+}
+
 
 .lights-row{display:grid;grid-template-columns:minmax(140px,1fr) minmax(76px,110px) minmax(75px,105px) minmax(90px,115px);align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line)}
 .lights-row>input,.lights-row>span:not(.device-info){justify-self:center}

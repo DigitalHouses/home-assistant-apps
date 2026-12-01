@@ -32,7 +32,7 @@ const server=http.createServer((req,res)=>{
         res.end("{}");
       });return;
     }
-    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.17",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",home_schedule:{auto_switch:true,night_start:"23:00",night_end:"07:00",timezone:"Asia/Almaty"},solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
+    if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.18",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",home_schedule:{auto_switch:true,night_start:"23:00",night_end:"07:00",timezone:"Asia/Almaty"},solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -350,6 +350,39 @@ const server=http.createServer((req,res)=>{
     assert.equal(sensors[0].sensitivity[0].actual,60);
     assert.equal(sensors[0].sensitivity[0].target,25);
     assert.equal(posts.at(-1),"/api/apply-sensitivity");
+    // Check actual Editor Area geometry, not only CSS declarations.
+    await page.setViewport({width:1800,height:1000});
+    await page.evaluate(()=>{
+      const a=draft.bindings.presence[0];
+      a.modes.day.data={profile:"day"};a.modes.night.data={};a.modes.night.enabled=true;
+      a.modes.day.off_delay_seconds=0;a.modes.night.off_delay_seconds=0;renderSensorEdit();
+    });
+    const geometry=()=>page.$$eval(".sensor-profile",panels=>panels.map(p=>{
+      const rect=e=>{const {x,y,width,height}=e.getBoundingClientRect();return {x,y,width,height}};
+      return {panel:rect(p),select:rect(p.querySelector("select")),timer:rect(p.querySelector(".duration-control input")),clear:rect(p.querySelector(".duration-clear")),overflow:p.scrollWidth>p.clientWidth};
+    }));
+    const equal=(x,y)=>assert.ok(Math.abs(x-y)<1.1,JSON.stringify({x,y}));
+    const aligned=async()=>{const [d,n]=await geometry();assert.ok(n.panel.x>d.panel.x,JSON.stringify([d,n]));equal(d.panel.width,n.panel.width);equal(d.panel.height,n.panel.height);equal(d.panel.y,n.panel.y);equal(d.select.y,n.select.y);equal(d.timer.y,n.timer.y);equal(d.timer.y,d.clear.y);equal(n.timer.y,n.clear.y);assert.equal(d.overflow||n.overflow,false)};
+    await aligned();
+    assert.equal(await page.$eval(".sensor-profile[data-mode=day]",p=>p.textContent.includes("Глобальные параметры дома")),false);
+    assert.ok(await page.$(".sensor-remove svg"));
+    await page.$eval(".sensor-profile[data-mode=night] .sensor-profile-heading input",e=>e.click());
+    assert.equal(await page.$$eval(".sensor-profile[data-mode=night] .sensor-profile-settings input,.sensor-profile[data-mode=night] .sensor-profile-settings select,.sensor-profile[data-mode=night] .duration-control input,.sensor-profile[data-mode=night] .duration-clear",xs=>xs.every(x=>x.disabled)),true);
+    await aligned();
+    await page.$eval(".sensor-profile[data-mode=night] .sensor-profile-heading input",e=>e.click());
+    await page.$eval(".sensor-profile[data-mode=night] select",e=>{e.value="custom";e.dispatchEvent(new Event("change"))});
+    assert.ok(await page.$(".sensor-profile[data-mode=night] input[type=color]"));
+    await aligned();
+    // Narrow editor (mobile or split pane): one column even if viewport is wide.
+    await page.$eval(".sensor-profile-layout",e=>e.style.width="340px");
+    const [d,n]=await geometry();equal(d.panel.x,n.panel.x);equal(d.panel.width,n.panel.width);assert.ok(n.panel.y>=d.panel.y+d.panel.height);assert.equal(d.overflow||n.overflow,false);
+    await page.$eval(".sensor-profile-layout",e=>e.style.width="");
+    await page.evaluate(()=>pickerTheme.setMode("light"));await aligned();
+    await page.evaluate(()=>pickerTheme.setMode("dark"));await aligned();
+    await page.setViewport({width:375,height:740});
+    const mobile=await geometry();
+    assert.ok(mobile[1].panel.y>mobile[0].panel.y,JSON.stringify(mobile));
+    assert.equal(mobile.some(x=>x.overflow),false);
     assert.deepEqual(errors,[]);
     console.log("PASS: Compact Explorer, context creation, no phantom actions, Keys order and occurrence IDs, keyed refresh, focus/disclosure, live state/highlight, dirty guard, Sensors and Schedules navigation, RU/EN, Light/Dark/Auto, mobile, no writes before explicit Save, Lighting policy tree and fixed RGB picker");
   }finally{await browser.close();server.close()}
