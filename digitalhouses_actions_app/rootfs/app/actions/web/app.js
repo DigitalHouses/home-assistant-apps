@@ -101,7 +101,7 @@ function knownState(state){return typeof state==="string"&&!["unknown","unavaila
 function targetLabel(id,t){return t?.name&&t.name!==id?id+" - "+t.name:id}
 
 async function api(path,data,raw=false){const r=await fetch("api/"+path,data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:raw?data:JSON.stringify(data)});const v=await r.json();if(!r.ok)throw Error(v.error||"Ошибка");return v}
-async function load(){try{model=await api("state");updateShell();document.querySelector("#summary").textContent=section==="lights"?document.querySelector("#summary").textContent:section==="parameters"?"Параметры":section==="schedules"?"Расписания ("+(model.schedules||[]).length+")":section==="sensors"?"Датчики ("+(model.sensors||[]).length+")":"Клавиши · устройства ("+model.devices.length+") · Сети Z2M ("+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")";notice.classList.toggle("error",!!model.scan.error);scan.disabled=model.scan.state==="updating"||busy;scan.textContent=model.scan.state==="updating"?"Сканирование…":"⟳ Сканировать";if(!editing)renderList();else updateTree();if(!editing&&!busy){if(model.scan.error)notice.textContent=model.scan.error;else if(model.scan.state==="updating")notice.textContent="Сканирование…";else if(model.report){const p=model.report.problems||[];notice.textContent="Последний Scan: "+(model.report.scanned??0)+" устройств · "+p.length+" проблем";notice.title=p.map(x=>x.name+": "+x.reason).join("\n")}}}catch(e){notice.textContent=e.message}}
+async function load(){try{model=await api("state");updateShell();document.querySelector("#summary").textContent=section==="lights"?document.querySelector("#summary").textContent:section==="parameters"?"Параметры":section==="schedules"?"Расписания ("+(model.schedules||[]).length+")":section==="sensors"?"Датчики ("+(model.sensors||[]).length+")":"Клавиши · устройства ("+model.devices.length+") · Сети Z2M ("+new Set(model.devices.map(d=>d.network).filter(n=>n!=="—")).size+")";notice.classList.toggle("error",!!model.scan.error);scan.disabled=model.scan.state==="updating"||busy;scan.textContent=model.scan.state==="updating"?"Сканирование…":"⟳ Сканировать";if(!editing)renderList();else {updateTree();refreshSensitivityPanel();}if(!editing&&!busy){if(model.scan.error)notice.textContent=model.scan.error;else if(model.scan.state==="updating")notice.textContent="Сканирование…";else if(model.report){const p=model.report.problems||[];notice.textContent="Последний Scan: "+(model.report.scanned??0)+" устройств · "+p.length+" проблем";notice.title=p.map(x=>x.name+": "+x.reason).join("\n")}}}catch(e){notice.textContent=e.message}}
 const keyNames={main:"Основная",left:"Левая",right:"Правая",center:"Центральная"};
 const modeNames={"":"Не настроена",control_relay:"Физическая",decoupled:"Логическая","decoupled/ON":"Логическая · ON","decoupled/OFF":"Логическая · OFF"};
 const logicalPolicy=p=>["decoupled","decoupled/ON","decoupled/OFF"].includes(p);
@@ -527,6 +527,7 @@ function assignmentNode(path,a,description=""){
     value:state??"—",status:!t?treeStatus("error","Сущность не найдена","Entity missing"):!knownState(state)?treeStatus("warning","Сущность недоступна","Entity unavailable"):undefined};
 }
 function treeIcon(node){
+  if(node.icon==="sensor-motion")return motionIcon(node.sensorState);
   const lightingIcons={
     "lighting-brightness":["M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5","M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
     "lighting-cct":["M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"],
@@ -581,7 +582,7 @@ function configuredDevice(d){
 }
 function configuredSensor(sensor){
   const c=sensor.config;
-  return c.enabled||c.assignments.length>0||!!c.lux_entity_id||c.lux_threshold!=null;
+  return c.enabled||c.assignments.length>0||!!c.lux_entity_id||c.lux_threshold!=null||Object.keys(c.sensitivity||{}).length>0;
 }
 function rootTreeActions(){
   if(section==="lights")return lightingRootCommands();
@@ -606,7 +607,7 @@ const keysColumns=[
 const sensorColumns=[
   gridColumn("state","Статус","Status",83),gridColumn("actual","Факт","Actual",62),
   gridColumn("day","День","Day",116),gridColumn("night","Ночь","Night",116),
-  gridColumn("timer","Таймер","Timer",72,"end")
+  gridColumn("timer","Таймер","Timer",72,"end"),gridColumn("sensitivity","Чувствительность","Sensitivity",112)
 ];
 const scheduleColumns=[
   gridColumn("state","Статус","Status",83),gridColumn("trigger","Триггер","Trigger",100),
@@ -745,13 +746,26 @@ function sensorScheduleCells(){
   if(c.auto_switch!==true)return {};
   return {day:c.night_end+"–"+c.night_start,night:c.night_start+"–"+c.night_end};
 }
+function sensitivityCell(sensor){
+  const fields=sensor.sensitivity||[];
+  if(!fields.length)return null;
+  return fields.map(f=>{const fmt=v=>v==null?"—":String(v)+(f.unit||"");return fmt(f.actual)+" / "+fmt(f.target)}).join(" · ");
+}
+function motionIcon(state){
+  const n=el("span",undefined,"target-icon standard-motion");
+  n.title="mdi:motion-sensor";n.setAttribute("aria-label",treeText("Датчик движения","Motion sensor"));
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),p=document.createElementNS(ns,"path");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  p.setAttribute("d","M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z");
+  svg.append(p);n.append(svg);markIcon(n,state);return n;
+}
 function sensorTree(){
   return groupByRoom("sensors",(model.sensors||[]).filter(configuredSensor),sensor=>haRoom(sensor.area_id,sensor.area),sensor=>{
     const path=["sensors",sensor.entity_id],id=treeId(...path);
     treeObjects.set(id,()=>openSensor(sensor));treeActions.set(id,[editMenu(id)]);
     const state=model.sensor_runtime_ready?sensor.state:"unavailable";
-    return {id,label:sensor.name||sensor.entity_id,icon:"◉",tooltip:[sensor.entity_id,sensor.area,sensor.device_class].filter(Boolean).join(" · "),
-      cells:{state:!sensor.config.enabled?treeText("Откл.","Disabled"):knownState(state)?treeText("Активно","Enabled"):treeText("Недоступно","Unavailable"),actual:knownState(state)?state:null,...sensorScheduleCells()},
+    return {id,label:sensor.name||sensor.entity_id,icon:"sensor-motion",sensorState:state,tooltip:[sensor.entity_id,sensor.area,sensor.device_class].filter(Boolean).join(" · "),
+      cells:{state:!sensor.config.enabled?treeText("Откл.","Disabled"):knownState(state)?treeText("Активно","Enabled"):treeText("Недоступно","Unavailable"),actual:knownState(state)?state:null,...sensorScheduleCells(),sensitivity:sensitivityCell(sensor)},
       status:state==="on"?treeStatus("ok","Присутствие","Presence"):state==="off"?treeStatus("unknown","Нет присутствия","No presence"):treeStatus("warning","Недоступно","Unavailable"),
       children:(sensor.config.assignments||[]).map(a=>{
         const desc=Object.entries(sensorModeBlocks(a)).map(([mode,b])=>(mode==="day"?treeText("День","Day"):treeText("Ночь","Night"))+": "+(b.enabled?"ON":"OFF")+(b.enabled&&b.off_delay_seconds!=null?" · Auto-OFF "+formatDuration(b.off_delay_seconds):""));
@@ -1423,6 +1437,76 @@ function appendTargetLinks(container,eid){
   }
   container.append(box);
 }
+function sensitivityShape(fields){return JSON.stringify((fields||[]).map(({actual,target,online,...f})=>f))}
+function refreshSensitivityPanel(){
+  let panel=main.querySelector(".sensor-sensitivity");
+  if(!panel||!editing?.sensor||sensorEditorTarget)return;
+  const sensor=model.sensors.find(s=>s.entity_id===editing.entity_id);
+  if(!sensor)return;
+  if(panel.dataset.shape!==sensitivityShape(sensor.sensitivity)&&!busy){
+    const next=sensorSensitivityPanel(sensor);panel.replaceWith(next);panel=next;
+  }
+  markIcon(panel.querySelector(".standard-motion"),model.sensor_runtime_ready?sensor.state:"unavailable");
+  panel.querySelector(".sensor-presence").textContent=model.sensor_runtime_ready&&knownState(sensor.state)?sensor.state.toUpperCase():"—";
+  for(const block of panel.querySelectorAll("[data-sensitivity]")){
+    const f=sensor.sensitivity?.find(f=>f.property===block.dataset.sensitivity);
+    const actual=block.querySelector(".sensitivity-actual");
+    actual.textContent=f?.actual==null?"—":String(f.actual)+(f.unit||"");
+    actual.classList.toggle("problem",f?.actual!=null&&f?.target!=null&&f.actual!==f.target);
+    block.querySelector(".sensitivity-target").textContent=f?.target==null?"—":String(f.target)+(f.unit||"");
+    const apply=block.querySelector("button");if(apply)apply.disabled=!f||f.type==="unavailable"||draftProtected()||!block.querySelector(".sensitivity-value").checkValidity();
+  }
+}
+function sensorSensitivityPanel(sensor){
+  const panel=el("article",undefined,"sensor-sensitivity");panel.dataset.shape=sensitivityShape(sensor.sensitivity);
+  const head=el("div",undefined,"sensor-presence-row");
+  head.append(motionIcon(sensor.state),el("strong",treeText("Присутствие","Presence")),el("span",undefined,"sensor-presence"));
+  panel.append(head);
+  const fields=sensor.sensitivity||[];
+  if(fields.length)panel.append(el("h2",treeText("Чувствительность обнаружения","Detection sensitivity")));
+  for(const f of fields){
+    const block=el("div",undefined,"sensitivity-block");block.dataset.sensitivity=f.property;
+    if(fields.length>1)block.append(el("strong",f.property));
+    const values=el("div",undefined,"sensitivity-readings");
+    values.append(el("span",treeText("Факт: ","Actual: ")),el("strong",undefined,"sensitivity-actual"),el("span",treeText("Сохранено: ","Saved target: ")),el("strong",undefined,"sensitivity-target"));
+    block.append(values);
+    if(f.type==="unavailable"){block.append(el("p",treeText("Параметр недоступен","Parameter unavailable"),"muted"));panel.append(block);continue}
+    const input=el(f.type==="enum"?"select":"input",undefined,"sensitivity-value");
+    input.setAttribute("aria-label",treeText("Целевая чувствительность","Target sensitivity"));
+    const initial=f.target??f.actual;
+    const controls=el("div",undefined,"sensitivity-controls");
+    if(f.type==="enum"){
+      const placeholder=el("option","—");placeholder.value="";placeholder.disabled=true;input.append(placeholder);
+      for(const v of f.values){const o=el("option",v);o.value=v;input.append(o)}
+      input.value=initial??"";
+    }else{
+      input.type="number";input.min=f.min;input.max=f.max;input.step=f.step??"any";input.value=initial??"";
+      const slider=el("input");slider.type="range";slider.min=f.min;slider.max=f.max;slider.step=f.step??"any";slider.value=initial??f.min;
+      slider.setAttribute("aria-label",treeText("Чувствительность","Sensitivity"));
+      slider.oninput=()=>{input.value=slider.value;refreshSensitivityPanel()};
+      input.oninput=()=>{if(input.checkValidity())slider.value=input.value;refreshSensitivityPanel()};
+      controls.append(slider);
+    }
+    input.required=true;
+    input.onchange=()=>refreshSensitivityPanel();
+    const result=el("p",undefined,"muted");
+    const apply=button(treeText("Применить","Apply"),async()=>{
+      if(draftProtected()||!input.reportValidity())return;
+      if(dirty){result.textContent=treeText("Сначала сохраните настройки автоматизации.","Save automation settings first.");return}
+      const value=f.type==="enum"?input.value:Number(input.value);
+      busy=true;apply.disabled=true;
+      try{
+        const response=await api("apply-sensitivity",{revision:model.revision,entity_id:sensor.entity_id,property:f.property,value});
+        await load();draft.revision=model.revision;
+        const nodeId=treeId("sensors",sensor.entity_id);activeTree?.reveal(nodeId);activeTree?.update({selectedId:nodeId});workbench?.saveState();
+        result.textContent=response.result==="sent"?treeText("Цель сохранена · ожидается факт","Target saved · awaiting feedback"):response.result==="same"?treeText("Цель сохранена · соответствует факту","Target saved · already matches"):response.result==="offline"?treeText("Цель сохранена · датчик недоступен","Target saved · sensor unavailable"):treeText("Цель сохранена · команда не отправлена","Target saved · command not sent");
+      }catch(e){result.textContent=e.message}
+      finally{busy=false;refreshSensitivityPanel()}
+    });
+    controls.append(input);if(f.unit)controls.append(el("span",f.unit));controls.append(apply);block.append(controls,result);panel.append(block);
+  }
+  return panel;
+}
 function renderSensorEdit(){
   main.replaceChildren();
   const sourceId=treeId("sensors",editing.entity_id);
@@ -1437,6 +1521,8 @@ function renderSensorEdit(){
     return;
   }
   editorChrome(targetLabel(editing.entity_id,editing),[],[],sourceId);
+  main.append(sensorSensitivityPanel(model.sensors.find(s=>s.entity_id===editing.entity_id)||editing));
+  refreshSensitivityPanel();
   main.append(el("p","Автоматическое включение при обнаружении. Таймер запускается после отсутствия.","muted"));
   const enable=el("input");enable.type="checkbox";enable.checked=draft.enabled;enable.onchange=()=>{draft.enabled=enable.checked;update()};
   const l=el("label");l.append(enable,document.createTextNode("Включено"));main.append(l);

@@ -182,3 +182,9 @@ python scripts/validate_repository.py
 Historical releases and previous configuration examples are retained in Git
 history and the [changelog](CHANGELOG.md). The LAB package remains opt-in under
 `examples/packages/`. See [DOCS.md](DOCS.md) for historical engineering notes.
+
+### Sensor commissioning: detection sensitivity
+
+For verified MQTT presence/motion sensors with writable and reportable Zigbee2MQTT sensitivity Exposes, Actions displays actual / saved target and provides a numeric slider/field or enum selection. The explicit Apply command persists the desired value in the existing bindings store (included in JSON export and HA backups). Actual is based on a fresh device report, never on the submitted command; it can be unknown until a report arrives. If a verified sensor is unavailable, the target is saved without sending a command. No startup/reconnect restoration, periodic MQTT reads, or automatic retries. See [TD-001](docs/technical-debt.md).
+
+The motion sensor icon uses the Material Design Icons `mdi:motion-sensor` path (Pictogrammers, Apache-2.0).

@@ -278,6 +278,15 @@ class Application:
             else:
                 LOG.error("MQTT subscription failed: %s", topic)
 
+    def sensitivity_routes(self):
+        from .sensitivity import routes
+        result=routes(self._networks,getattr(self,"_target_registries",None),self.sensor_catalog,self._fresh_fields,self._input_availability)
+        if not self.sensor_engine.ready:
+            for route in result.values():
+                route["online"]=False
+                for feature in route["fields"].values():feature["actual"]=None
+        return result
+
     def _sync_light_topics(self):
         """Subscribe to verified route availability and Z2M state topics."""
         for route in self.config.get("light_routes", {}).values():
@@ -664,6 +673,7 @@ class Application:
                 self._publish_all()
             return
         if message.topic.endswith("/availability"):
+            from .sensitivity import features as sensitivity_features
             with self._mutex:
                 for base, net in self._networks.items():
                     if not message.topic.startswith(base+"/"):
@@ -672,7 +682,7 @@ class Application:
                     try:
                         inventory = decode_bridge_devices(net["devices"])
                         if not any(d.get("friendly_name")==name and
-                                   has_event_actions(d)
+                                   (has_event_actions(d) or sensitivity_features(d))
                                    for d in inventory):
                             continue
                         raw = bytes(message.payload).decode().strip()
@@ -745,8 +755,21 @@ class Application:
                     node[suffix]=bytes(message.payload)
                     self._sync_light_topics()
                 else:
+                    if suffix=="devices" and node.get("devices")!=bytes(message.payload):
+                        try:
+                            old=decode_bridge_devices(node.get("devices",b"[]"))
+                            new=decode_bridge_devices(bytes(message.payload))
+                            before={d.get("friendly_name"):d.get("ieee_address") for d in old}
+                            after={d.get("friendly_name"):d.get("ieee_address") for d in new}
+                            for name in set(before)|set(after):
+                                if before.get(name)!=after.get(name):
+                                    node["states"].pop(name,None)
+                                    self._input_availability.pop((base,name),None)
+                                    self._fresh_fields.difference_update({f for f in self._fresh_fields if f[:2]==(base,name)})
+                        except (CatalogError,ValueError,TypeError):pass
                     node[suffix] = bytes(message.payload)
                 if suffix == "devices":
+                    from .sensitivity import features as sensitivity_features
                     try:
                         devices = decode_bridge_devices(node["devices"])
                     except CatalogError:
@@ -756,7 +779,7 @@ class Application:
                         name = device.get("friendly_name")
                         if isinstance(name, str) and name and device.get("type") != "Coordinator":
                             self._subscribe(base + "/" + name)
-                            if has_event_actions(device):
+                            if has_event_actions(device) or sensitivity_features(device):
                                 self._subscribe(base + "/" + name + "/availability")
                     self._sync_light_topics()
             self._publish_details()
