@@ -16,7 +16,7 @@ A pull request is ready to merge only when the GitHub Actions check **CI PASS** 
 
 CI PASS requires successful validation scope, repository contract, applicable release readiness, and every selected product check. A failed, cancelled, missing or unexpectedly skipped required check fails CI PASS. Unaffected product jobs may be skipped only by the conservative CI scope defined in the [Release Policy](RELEASE_POLICY.md).
 
-The aggregate replaces individual product check requirements; it does not replace or weaken the underlying tests. Keep the existing automatic owner-PR integration and exact-revision provenance. If GitHub cannot establish a current synthetic merge ref, update the PR branch using the native GitHub Update branch mechanism and revalidate; never bypass the check.
+The aggregate replaces individual product check requirements; it does not replace or weaken the underlying tests. Repository validation checks packaging, identity, permissions, shared contracts and release metadata. Product-owned runtime tests run in the affected product job, not as subprocesses of the repository validator. Library compatibility is checked by protocol/policy and documented immutable dependency pins, not by fixed library release numbers. Keep the existing automatic owner-PR integration and exact-revision provenance. If GitHub cannot establish a current synthetic merge ref, update the PR branch using the native GitHub Update branch mechanism and revalidate; never bypass the check.
 
 ## 3. Merge strategy
 

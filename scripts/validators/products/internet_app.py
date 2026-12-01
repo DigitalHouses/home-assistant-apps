@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from validators.common import fail, load_yaml, require_files
+from validators.common import fail, load_yaml, require_files, validate_telemetry_library_pin
 
 
 def validate_internet(root: Path, app: Path, context: dict[str, Any]) -> None:
@@ -265,8 +265,8 @@ def validate_internet(root: Path, app: Path, context: dict[str, Any]) -> None:
     adapter_path = runtime / "telemetry.py"
     require_files(root, [telemetry_path, sync_path, adapter_path, app / "LIBRARIES.md"])
     telemetry_source = telemetry_path.read_text(encoding="utf-8")
+    validate_telemetry_library_pin(app, telemetry_source)
     for value in (
-        'VERSION = "1.0.0"',
         'SCHEMA_VERSION = 2',
         'TELEMETRY_POLICY_VERSION = 3',
         'STATE_FILE = Path("/data/telemetry.json")',

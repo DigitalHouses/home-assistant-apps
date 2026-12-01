@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any
 
 import yaml
@@ -104,3 +105,20 @@ def validate_common(root: Path, app: Path, metadata: dict[str, str]) -> None:
 
     if metadata.get("type") not in SUPPORTED_APP_TYPES:
         fail(f"Unsupported application type for {app.name}: {metadata.get('type')!r}")
+
+
+def validate_telemetry_library_pin(app: Path, source: str) -> None:
+    """Require the vendored version to match the documented immutable pin."""
+    versions = re.findall(r'^VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', source, re.MULTILINE)
+    if len(versions) != 1:
+        fail(f"{app.name}: invalid DH Lib Telemetry version")
+    version = versions[0]
+    tag = "dh-lib-telemetry-v" + version
+    manifest = (app / "LIBRARIES.md").read_text(encoding="utf-8")
+    rows = [line for line in manifest.splitlines() if line.startswith("| DH Lib Telemetry ")]
+    if len(rows) != 1 or not re.fullmatch(
+        r"\| DH Lib Telemetry " + re.escape(version) +
+        r" \| \[" + re.escape(tag) + r"\]\(https://github\.com/DigitalHouses/dh-app-libraries/tree/" +
+        re.escape(tag) + r"\) \| `[0-9a-f]{40}` \|", rows[0]
+    ):
+        fail(f"{app.name}: DH Lib Telemetry version/tag/commit pin mismatch")
