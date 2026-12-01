@@ -318,9 +318,10 @@ function renderProductChart(versions) {
 }
 
 let geoMode = "observed_installations", geoArea = "world", geoRows = [];
-const geoLabels = {observed_installations:"Installations", active_7d:"Active 7d", new_7d:"New installations (7d)"};
-const geoModeIds = {observed_installations:"geo-known-mode", active_7d:"geo-active-mode", new_7d:"geo-new-mode"};
+const geoLabels = {observed_installations:"Installations", active_7d:"Active 7d", new_24h:"New 24h",new_7d:"New 7d",new_30d:"New 30d"};
+const geoModeIds = {observed_installations:"geo-known-mode", active_7d:"geo-active-mode", new_24h:"geo-new24-mode",new_7d:"geo-new-mode",new_30d:"geo-new30-mode"};
 const n = value => Math.max(0, Number(value) || 0);
+const growthValue = value => n(value)>0?"+"+n(value):"—";
 const share = (value,total) => total ? (value / total * 100).toFixed(1) + "%" : "—";
 // Local 4:3 SVG flags (flag-icons 7.3.2, MIT). No OS emoji or network dependency.
 const flagCodes = new Set(["AD","AE","AF","AG","AI","AL","AM","AO","AQ","AR","AS","AT","AU","AW","AX","AZ","BA","BB","BD","BE","BF","BG","BH","BI","BJ","BL","BM","BN","BO","BQ","BR","BS","BT","BV","BW","BY","BZ","CA","CC","CD","CF","CG","CH","CI","CK","CL","CM","CN","CO","CP","CR","CU","CV","CW","CX","CY","CZ","DE","DG","DJ","DK","DM","DO","DZ","EC","EE","EG","EH","ER","ES","ET","EU","FI","FJ","FK","FM","FO","FR","GA","GB","GD","GE","GF","GG","GH","GI","GL","GM","GN","GP","GQ","GR","GS","GT","GU","GW","GY","HK","HM","HN","HR","HT","HU","IC","ID","IE","IL","IM","IN","IO","IQ","IR","IS","IT","JE","JM","JO","JP","KE","KG","KH","KI","KM","KN","KP","KR","KW","KY","KZ","LA","LB","LC","LI","LK","LR","LS","LT","LU","LV","LY","MA","MC","MD","ME","MF","MG","MH","MK","ML","MM","MN","MO","MP","MQ","MR","MS","MT","MU","MV","MW","MX","MY","MZ","NA","NC","NE","NF","NG","NI","NL","NO","NP","NR","NU","NZ","OM","PA","PC","PE","PF","PG","PH","PK","PL","PM","PN","PR","PS","PT","PW","PY","QA","RE","RO","RS","RU","RW","SA","SB","SC","SD","SE","SG","SH","SI","SJ","SK","SL","SM","SN","SO","SR","SS","ST","SV","SX","SY","SZ","TC","TD","TF","TG","TH","TJ","TK","TL","TM","TN","TO","TR","TT","TV","TW","TZ","UA","UG","UM","UN","US","UY","UZ","VA","VC","VE","VG","VI","VN","VU","WF","WS","XK","YE","YT","ZA","ZM","ZW"]);
@@ -352,12 +353,12 @@ function renderProductTable(rows) {
   tableRows("product-rows",visible,r=>{
     const count=n(r.observed_installations);
     return '<tr><td class="product"><button type="button" class="product-detail-link" data-product="'+escapeHtml(r.product)+'">'+escapeHtml(r.name||r.product)+' <span aria-hidden="true">›</span></button></td><td><span class="geo-count"><strong>'+count+'</strong><span class="geo-bar"><i style="width:'+(count/max*100)+'%"></i></span></span></td><td>'+share(count,total)+'</td>'+
-      ["active_24h","active_7d","active_30d","new_7d"].map(k=>'<td>'+n(r[k])+'</td>').join("")+'</tr>';
-  },7);
+      ["active_24h","active_7d","active_30d","new_24h","new_7d","new_30d"].map(k=>'<td class="'+(k.startsWith("new_")?"growth-cell":"")+'">'+(k.startsWith("new_")?growthValue(r[k]):n(r[k]))+'</td>').join("")+'</tr>';
+  },9);
   $("product-total").textContent=total;
   $("product-total-share").textContent=share(total,total);
   scroll.scrollTop=previous;
-  for (const [id,key] of [["product-total-24","active_24h"],["product-total-7","active_7d"],["product-total-30","active_30d"],["product-total-new","new_7d"]]) $(id).textContent=visible.reduce((sum,r)=>sum+n(r[key]),0);
+  for (const [id,key] of [["product-total-24","active_24h"],["product-total-7","active_7d"],["product-total-30","active_30d"],["product-total-new24","new_24h"],["product-total-new","new_7d"],["product-total-new30","new_30d"]]) $(id).textContent=visible.reduce((sum,r)=>sum+n(r[key]),0);
 }
 // Product drill-down is a subview of Products, with a product-scoped cache.
 let detailProduct=null, detailName="", overviewScroll=0, overviewWindowScroll=0;
@@ -390,28 +391,34 @@ function renderProductDetail(data){
   $("product-detail-name").textContent=data.name||detailName;
   $("product-detail-latest").textContent=data.latest?"Latest: "+data.latest:"Latest: —";
   $("product-detail-known").textContent=n(data.observed_installations);
-  $("product-detail-active").textContent=n(data.active_7d)+" active (7d)";
+  $("product-detail-active").textContent=n(data.active_7d);
+  $("product-detail-active24").textContent=n(data.active_24h);
+  $("product-detail-active30").textContent=n(data.active_30d);
   $("product-detail-country-count").textContent=n(data.country_count);
   $("product-detail-new").textContent="+"+n(data.new_7d);
+  $("product-detail-new24").textContent="+"+n(data.new_24h);
+  $("product-detail-new30").textContent="+"+n(data.new_30d);
   $("product-detail-current").textContent=data.current==null?"—":share(n(data.current),n(data.observed_installations));
   $("product-detail-current-count").textContent=data.current==null?"Release unknown":n(data.current)+" / "+n(data.observed_installations);
   const body=$("product-detail-countries"),scroll=$("product-detail-scroll"),previous=scroll.scrollTop||0;
   body.replaceChildren();
   const expanded=detailExpanded(),countries=(data.countries||[]).filter(g=>n(g.observed_installations)>0);
-  if(!countries.length)body.innerHTML='<tr><td colspan="3" class="empty">No installations</td></tr>';
+  if(!countries.length)body.innerHTML='<tr><td colspan="6" class="empty">No installations</td></tr>';
   for(const g of countries){
     const tr=document.createElement("tr");tr.className="country-summary-row";
     const cell=tr.insertCell(),btn=document.createElement("button");btn.type="button";btn.className="country-toggle";
     const label=document.createElement("span");label.textContent=countryName(g.country);
     btn.append(countryFlag(g.country),label);cell.append(btn);
-    tr.insertCell().textContent=n(g.observed_installations);tr.insertCell().textContent=n(g.active_7d);body.append(tr);
+    tr.insertCell().textContent=n(g.observed_installations);tr.insertCell().textContent=n(g.active_7d);
+    for(const k of ["new_24h","new_7d","new_30d"]){const c=tr.insertCell();c.className="growth-cell";c.textContent=growthValue(g[k]);}body.append(tr);
     const children=(g.versions||[]).filter(v=>n(v.observed_installations)>0).map(v=>{
       const child=document.createElement("tr");child.className="country-product-row";
       const version=child.insertCell();version.className="version-child";
       const status=versionStatuses.find(s=>s.key===v.status)||versionStatuses[3];
       const dot=document.createElement("span");dot.className="version-dot";dot.style.background=status.color;dot.title=status.name;
       const text=document.createElement("span");text.textContent=v.version||"Unknown";version.append(dot,text);
-      child.insertCell().textContent=n(v.observed_installations);child.insertCell().textContent=n(v.active_7d);body.append(child);return child;
+      child.insertCell().textContent=n(v.observed_installations);child.insertCell().textContent=n(v.active_7d);
+      for(const k of ["new_24h","new_7d","new_30d"]){const c=child.insertCell();c.className="growth-cell";c.textContent=growthValue(v[k]);}body.append(child);return child;
     });
     const update=()=>{const open=expanded.has(g.country);btn.setAttribute("aria-expanded",String(open));for(const child of children)child.hidden=!open;};
     btn.disabled=!children.length;
@@ -421,6 +428,7 @@ function renderProductDetail(data){
   scroll.scrollTop=previous;
   $("product-detail-total").textContent=n(data.observed_installations);
   $("product-detail-total-active").textContent=n(data.active_7d);
+  for(const [id,key] of [["new24","new_24h"],["new7","new_7d"],["new30","new_30d"]])$("product-detail-total-"+id).textContent=n(data[key]);
   renderProductDetailHistory(data.history||[]);
   tableRows("product-detail-recent",data.recent||[],r=>{
     const code=String(r.country||"").toUpperCase();
@@ -519,6 +527,7 @@ function clearUpdates() {
   for(const id of ["updates-products","updates-recent","updates-history","updates-speed","updates-legend"]) $(id).innerHTML="";
 }
 function setView(view) {
+  if(kpiSelection)closeKpi();
   if(view!=="versions"&&releaseSelection)closeReleaseDetail();
   activeView=view;
   for (const name of ["products","product-detail","countries","versions","updates","tech"]) {
@@ -601,7 +610,7 @@ function renderGeoTrend(history) {
       '<text x="'+(tx+6)+'" y="'+(ty+12)+'" fill="#aebed1">'+date+'</text>'+
       '<text x="'+(tx+6)+'" y="'+(ty+25)+'" fill="#e9f0f7" font-weight="700">'+value+' installations</text></g></g>';
   }).join("");
-  $("geo-trend").innerHTML = '<svg viewBox="0 0 300 120" role="img" aria-label="Known installations over last 7 days" font-size="10" fill="#aebed1">'+grid+'<polygon points="28,99 '+line+' '+x(points.length-1)+',99" fill="#699bd4" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#699bd4" stroke-width="2"/>'+dots+labels+hits+'</svg>';
+  $("geo-trend").innerHTML = '<svg viewBox="0 0 300 120" role="img" aria-label="Total installations over last 7 days" font-size="10" fill="#aebed1">'+grid+'<polygon points="28,99 '+line+' '+x(points.length-1)+',99" fill="#699bd4" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#699bd4" stroke-width="2"/>'+dots+labels+hits+'</svg>';
 }
 function renderCountries(rows) {
   geoRows = rows;
@@ -618,6 +627,7 @@ function renderCountries(rows) {
   $("geo-active").textContent = active;
   $("geo-active-share").textContent = share(active,total)+" of installations";
   $("geo-new").textContent = fresh;
+  for(const [id,key] of [["geo-new24","new_24h"],["geo-new30","new_30d"],["geo-active24","active_24h"],["geo-active30","active_30d"],["geo-total-new24","new_24h"],["geo-total-new30","new_30d"]])$(id).textContent=rows.reduce((sum,r)=>sum+n(r[key]),0);
   $("geo-new-share").textContent = "Across "+rows.filter(r=>n(r.new_7d)>0).length+" reported countries";
   const newest = countries.filter(row=>row.first_seen).reduce((latest,row)=>!latest||new Date(row.first_seen)>new Date(latest.first_seen)?row:latest,null);
   $("country-newest-name").replaceChildren();
@@ -629,7 +639,7 @@ function renderCountries(rows) {
   $("country-newest-first-seen").textContent = newest ? formatSiteTime(newest.first_seen) : "—";
   const max = Math.max(1,...rows.map(r=>n(r[geoMode])));
   const sorted = [...rows].sort((a,b)=>n(b[geoMode])-n(a[geoMode])||n(b.observed_installations)-n(a.observed_installations)||countryName(a.country).localeCompare(countryName(b.country)));
-  if (!rows.length) body.innerHTML = '<tr><td class="empty" colspan="5">No data</td></tr>';
+  if (!rows.length) body.innerHTML = '<tr><td class="empty" colspan="7">No data</td></tr>';
   for (const [rank,country] of sorted.entries()) {
     const count=n(country.observed_installations), key=String(country.country||"XX");
     const group=document.createElement("tr"); group.className="country-summary-row";
@@ -642,10 +652,11 @@ function renderCountries(rows) {
     toggle.append(rankLabel,countryFlag(key),countryLabel);
     const products=country.products||[];
     toggle.disabled=!products.length; nameCell.append(toggle);
-    for (const [metric,value] of [["observed_installations",count],["share",share(count,total)],["active_7d",n(country.active_7d)],["new_7d",n(country.new_7d)]]) {
+    for (const [metric,value] of [["observed_installations",count],["share",share(count,total)],["active_7d",n(country.active_7d)],["new_24h",n(country.new_24h)],["new_7d",n(country.new_7d)],["new_30d",n(country.new_30d)]]) {
       const cell=group.insertCell();
       if(metric===geoMode) cell.innerHTML='<span class="geo-count"><strong>'+value+'</strong><span class="geo-bar"><i style="width:'+(value/max*100)+'%"></i></span></span>';
-      else cell.textContent=value;
+      else cell.textContent=metric.startsWith("new_")?growthValue(value):value;
+      if(metric.startsWith("new_"))cell.className="growth-cell";
     }
     body.append(group);
     const details=products.map(product=>{
@@ -653,7 +664,8 @@ function renderCountries(rows) {
       const name=tr.insertCell(); name.className="country-product-name"; name.textContent=product.name||product.product;
       tr.insertCell().textContent=n(product.observed_installations);
       tr.insertCell().textContent=share(n(product.observed_installations),total);
-      tr.insertCell().textContent=n(product.active_7d); tr.insertCell().textContent="—";
+      tr.insertCell().textContent=n(product.active_7d);
+      for(const k of ["new_24h","new_7d","new_30d"]){const c=tr.insertCell();c.className="growth-cell";c.textContent=growthValue(product[k]);}
       body.append(tr); return tr;
     });
     function update() {
@@ -745,7 +757,7 @@ function renderChart(points) {
 
     const day = document.createElement("div");
     day.className = "day-wrap";
-    day.title = point.day + " · Known: " + total + " · Active 7d: " + active + " · Inactive: " + inactive;
+    day.title = point.day + " · Total: " + total + " · Active 7d: " + active + " · Inactive: " + inactive;
     day.setAttribute("aria-label", day.title);
     day.setAttribute("tabindex", "0");
 
@@ -806,6 +818,106 @@ function renderChart(points) {
   chart.appendChild(axis);
 }
 
+// Every dashboard KPI has one on-demand dynamics dialog.
+const kpiDefinitions={
+  known:["total","Total"],"product-count":["products","Products"],
+  "product-new24":["new_24h","New 24h"],"product-new":["new_7d","New 7d"],"product-new30":["new_30d","New 30d"],
+  active24:["active_24h","Active 24h"],active7:["active_7d","Active 7d"],active30:["active_30d","Active 30d"],
+  "product-detail-known":["total","Total"],"product-detail-country-count":["countries","Countries"],
+  "product-detail-new24":["new_24h","New 24h"],"product-detail-new":["new_7d","New 7d"],"product-detail-new30":["new_30d","New 30d"],
+  "product-detail-active24":["active_24h","Active 24h"],"product-detail-active":["active_7d","Active 7d"],"product-detail-active30":["active_30d","Active 30d"],"product-detail-current":["current_share","Up to date"],
+  "geo-known":["reported_total","Total"],"geo-country-count":["countries","Countries"],
+  "geo-new24":["new_24h","New 24h"],"geo-new":["new_7d","New 7d"],"geo-new30":["new_30d","New 30d"],
+  "geo-active24":["active_24h","Active 24h"],"geo-active":["active_7d","Active 7d"],"geo-active30":["active_30d","Active 30d"],
+  "version-known":["reported_total","Total"],"version-product-count":["reporting_products","Products"],"version-current":["current","Up to date"],"version-outdated":["outdated","Outdated"],
+  updates24:["updates_24h","Updates 24h"],updates7:["updates_7d","Updates 7d"],updates30:["updates_30d","Updates 30d"],"updates-latest":["latest_active_share","Latest version · active 7d"],
+  heartbeats:["heartbeats","Heartbeats"],"heartbeats-today":["heartbeats_today","Heartbeats today"],"last-heartbeat":["last_heartbeat","Last heartbeat"],"protocol-v1-percent":["protocol","Telemetry Protocol"]
+};
+let kpiSelection=null,kpiEpoch=0,kpiDays=30,kpiFetchedAt=0;
+const kpiCache=new Map(),kpiJobs=new Map();
+const kpiKey=()=>[statsScope,kpiSelection?.product||"",kpiSelection?.metric||"",kpiDays].join(":");
+function closeKpi(){
+  kpiSelection=null;kpiEpoch++;kpiFetchedAt=0;
+  if($("kpi-dialog").open)$("kpi-dialog").close();
+}
+function openKpi(id){
+  const [metric,title]=kpiDefinitions[id];
+  if(!viewCache.has(viewKey()))return;
+  kpiSelection={metric,title,product:activeView==="product-detail"?detailProduct:null};
+  kpiEpoch++;kpiFetchedAt=0;
+  $("kpi-title").textContent=title;
+  $("kpi-context").textContent=(kpiSelection.product?detailName+" · ":"")+({all:"All",client:"Clients",my:"Ours"}[statsScope])+" · "+timezoneLabel();
+  if(!$("kpi-dialog").open)$("kpi-dialog").showModal();
+  return refreshKpi(true);
+}
+function setKpiDays(days){
+  kpiDays=days;kpiEpoch++;kpiFetchedAt=0;
+  for(const d of [7,14,30])$("kpi-range-"+d).setAttribute("aria-pressed",String(d===days));
+  return refreshKpi(true);
+}
+function kpiFormat(value,unit){
+  if(value==null)return "—";
+  if(unit==="percent")return Number(value).toFixed(1)+"%";
+  if(unit==="seconds")return Math.round(value).toLocaleString("en-US")+" s";
+  return Number(value).toLocaleString("en-US");
+}
+function renderKpi(data){
+  const unit=data.unit||"count", points=data.points||[];
+  $("kpi-value").textContent=kpiFormat(data.value,unit);
+  $("kpi-note").textContent=data.note||"";
+  const chart=$("kpi-chart"),valid=points.filter(p=>p.value!=null);
+  if(!valid.length){chart.innerHTML="";chart.textContent="No historical data";}
+  else{
+    const left=58,right=780,top=20,bottom=250;
+    const max=Math.max(1,...valid.map(p=>n(p.value))),step=Math.max(1,Math.ceil(max/4));
+    const ceiling=unit==="percent"?100:step*4;
+    const x=i=>left+(right-left)*i/Math.max(1,points.length-1),y=v=>bottom-(bottom-top)*v/ceiling;
+    const grid=Array.from({length:5},(_,i)=>{const v=ceiling*i/4,yy=y(v);return '<line x1="'+left+'" x2="'+right+'" y1="'+yy+'" y2="'+yy+'" stroke="#304154" stroke-dasharray="3 4"/><text x="51" y="'+(yy+4)+'" text-anchor="end">'+escapeHtml(kpiFormat(v,unit))+'</text>';}).join("");
+    const bars=data.metric==="new_24h"||data.metric==="heartbeats_today"||data.metric==="updates_24h";
+    const band=(right-left)/Math.max(1,points.length);
+    const px=i=>bars?left+band*(i+.5):x(i);
+    let path="",connected=false;
+    for(const [i,p] of points.entries()){if(p.value==null){connected=false;continue;}path+=(connected?" L":" M")+x(i)+" "+y(n(p.value));connected=true;}
+    const marks=points.map((p,i)=>{
+      if(p.value==null)return "";
+      const label=formatSiteTime(p.at)+" · "+kpiFormat(p.value,unit);
+      return bars?'<rect tabindex="0" x="'+(px(i)-band*.36)+'" y="'+y(n(p.value))+'" width="'+band*.72+'" height="'+Math.max(0,bottom-y(n(p.value)))+'" fill="#50bba7"><title>'+escapeHtml(label)+'</title></rect>':
+        '<circle tabindex="0" cx="'+x(i)+'" cy="'+y(n(p.value))+'" r="3.5" fill="#82efc7"><title>'+escapeHtml(label)+'</title></circle>';
+    }).join("");
+    const ticks=points.map((p,i)=>i===0||i===points.length-1||i%7===0&&i<points.length-4?'<text x="'+px(i)+'" y="272" text-anchor="'+(i===0?"start":i===points.length-1?"end":"middle")+'">'+escapeHtml(new Intl.DateTimeFormat("en-GB",{timeZone:siteTimezone,day:"2-digit",month:"short"}).format(new Date(p.at)))+'</text>':"").join("");
+    chart.innerHTML='<svg viewBox="0 0 800 288" role="img" aria-label="Historical KPI dynamics" font-size="11" fill="#aebed1">'+grid+ticks+(bars?"":'<path d="'+path+'" fill="none" stroke="#50bba7" stroke-width="2.5"/>')+marks+'</svg>';
+  }
+  const showRecent=data.metric.startsWith("new_");
+  $("kpi-recent-panel").hidden=!showRecent;
+  if(showRecent)tableRows("kpi-recent",data.recent||[],r=>{
+    const code=String(r.country||"").toUpperCase();
+    const flag=flagCodes.has(code)?'<img class="recent-flag" src="/assets/flags/'+code.toLowerCase()+'.svg" alt="">':"";
+    return '<tr><td>'+escapeHtml(formatSiteTime(r.at))+'</td><td>'+escapeHtml(r.product)+'</td><td><span class="recent-country">'+flag+escapeHtml(countryName(code))+'</span></td><td>'+escapeHtml(r.version||"Unknown")+'</td></tr>';
+  },4);
+}
+async function refreshKpi(showCache=false){
+  if(!kpiSelection||!$("kpi-dialog").open)return;
+  const key=kpiKey(),epoch=kpiEpoch,selection=kpiSelection,days=kpiDays,scope=statsScope;
+  const selected=()=>kpiSelection&&$("kpi-dialog").open&&epoch===kpiEpoch&&key===kpiKey();
+  const cached=kpiCache.get(key);
+  if(showCache){
+    if(cached)renderKpi(cached);
+    else{$("kpi-value").textContent="—";$("kpi-chart").innerHTML="";$("kpi-chart").textContent="Loading history…";$("kpi-note").textContent="";$("kpi-recent-panel").hidden=true;}
+  }
+  try{
+    let job=kpiJobs.get(key);
+    if(!job){
+      const url=scopedPath("/api/kpi-history?metric="+encodeURIComponent(selection.metric)+"&days="+days+(selection.product?"&product="+encodeURIComponent(selection.product):""),scope);
+      job=getJson(url).then(data=>{kpiCache.set(key,data);return data;}).finally(()=>kpiJobs.delete(key));
+      kpiJobs.set(key,job);
+    }
+    const data=await job;
+    if(selected()){renderKpi(data);kpiFetchedAt=Date.now();}
+  }catch(error){
+    if(selected()){$("kpi-note").textContent="History unavailable · "+error.message;kpiFetchedAt=Date.now();if(!cached)$("kpi-chart").textContent="History unavailable";}
+  }
+}
+
 // At most one refresh per scope/view; switching never waits for an unrelated tab.
 let statsScope = "client";
 const viewCache = new Map(), jobs = new Map(), rendered = new Map();
@@ -813,6 +925,7 @@ let lastSummary = null, probeRunning = false;
 const viewKey = (scope=statsScope,view=activeView,product=detailProduct) => scope+":"+view+(view==="product-detail"?":"+product:"");
 const isSelected = (scope,view,product=detailProduct) => viewKey(scope,view,product)===viewKey();
 function setStatsScope(scope) {
+  if(scope!==statsScope&&kpiSelection)closeKpi();
   if(scope!==statsScope && releaseSelection){
     releaseEpoch++;clearReleaseDetail("Loading release history…");
   }
@@ -839,6 +952,8 @@ function renderSnapshot(scope,view,snapshot) {
     $("active30").textContent=summary.active_30d;
     renderProductChart(data.products);renderProductTable(data.products);
     $("product-new").textContent=data.products.reduce((sum,r)=>sum+n(r.new_7d),0);
+    $("product-new24").textContent=n(summary.new_24h);
+    $("product-new30").textContent=n(summary.new_30d);
     renderChart(data.history);
   }else if(view==="product-detail"){
     renderProductDetail(data);
@@ -904,6 +1019,7 @@ async function pollSummary(){
     else{
       $("last-heartbeat").textContent=formatLastHeartbeat(summary.last_heartbeat).relative;
       if(releaseSelection&&Date.now()-releaseFetchedAt>=30000)await refreshReleaseDetail(scope);
+      if(kpiSelection&&Date.now()-kpiFetchedAt>=60000)await refreshKpi();
     }
   }catch(error){
     if(isSelected(scope,view,product)&&!jobs.has(key)&&previous===lastSummary){lastSummary=null;setStatus(false,"Unavailable");}
@@ -926,6 +1042,7 @@ async function load(){
           if(!isSelected(scope,view,product))break;
           renderSnapshot(scope,view,snapshot);setStatus(true,"Online");
           if(view==="versions"&&releaseSelection)await refreshReleaseDetail(scope);
+          if(kpiSelection&&Date.now()-kpiFetchedAt>=60000)await refreshKpi();
         }catch(error){
           if(isSelected(scope,view,product)){
             lastSummary=null;console.error(error);setStatus(false,"Unavailable");
@@ -972,6 +1089,19 @@ $("scope-all").addEventListener("click", () => setStatsScope("all"));
 $("scope-clients").addEventListener("click", () => setStatsScope("client"));
 $("scope-my").addEventListener("click", () => setStatsScope("my"));
 $("refresh").addEventListener("click", load);
+for(const id of Object.keys(kpiDefinitions)){
+  const card=$("kpi-"+id);
+  card.addEventListener("click",()=>openKpi(id));
+  card.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();return openKpi(id);}});
+}
+$("kpi-close").addEventListener("click",closeKpi);
+$("kpi-dialog").addEventListener("cancel",event=>{event.preventDefault();closeKpi();});
+$("kpi-dialog").addEventListener("click",event=>{
+  const dialog=$("kpi-dialog");if(event.target!==dialog)return;
+  const rect=dialog.getBoundingClientRect();
+  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeKpi();
+});
+for(const d of [7,14,30])$("kpi-range-"+d).addEventListener("click",()=>setKpiDays(d));
 setStatsScope(statsScope);
 setInterval(pollSummary, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollSummary(); });

@@ -35,28 +35,30 @@ def product_detail(db, *, product, scope="all", catalog=None, now=None):
         ORDER BY i.created_at DESC, i.installation_id
     """), {"product":product, "scope":scope, "now":now}))
     countries, daily, recent = {}, Counter(), []
-    active_total = current = new = 0
+    counters = {"active_24h":0,"active_7d":0,"active_30d":0,"new_24h":0,"new_7d":0,"new_30d":0}
+    current = 0
     for r in rows:
         country = r["country"] or "XX"
         if country in ("XX", "ZZ"):
             country = "XX"
         group = countries.setdefault(country, {"country":country, "observed_installations":0,
-                                               "active_7d":0, "versions":{}})
+                                               **dict.fromkeys(counters,0), "versions":{}})
         version = r["version"]
         status = "unknown"
         if version and target is not None:
             observed = semver(version)
             status = "current" if observed == target else "outdated" if observed < target else "ahead"
-        active = int(r["received_at"] is not None and r["received_at"] >= now-timedelta(days=7))
         v = group["versions"].setdefault(version, {"version":version, "status":status,
-                                                  "observed_installations":0,"active_7d":0})
+                                                  "observed_installations":0,**dict.fromkeys(counters,0)})
+        created = r["created_at"].astimezone(timezone.utc)
         for item in (group, v):
             item["observed_installations"] += 1
-            item["active_7d"] += active
-        active_total += active
+        for suffix, days in (("24h",1),("7d",7),("30d",30)):
+            for key, timestamp in (("active_"+suffix,r["received_at"]),("new_"+suffix,created)):
+                increment = int(timestamp is not None and timestamp >= now-timedelta(days=days))
+                for item in (counters, group, v):
+                    item[key] += increment
         current += status == "current"
-        created = r["created_at"].astimezone(timezone.utc)
-        new += created >= now-timedelta(days=7)
         daily[created.date()] += 1
         if len(recent)<50:
             recent.append({"registered_at":created.isoformat(),
@@ -76,7 +78,7 @@ def product_detail(db, *, product, scope="all", catalog=None, now=None):
         history.append({"day":day.isoformat(),"total_installations":total,
                         "new_installations":daily[day]})
     return {"product":product,"name":product_name(product),"scope":scope,
-            "observed_installations":len(rows),"active_7d":active_total,"new_7d":new,
+            "observed_installations":len(rows),**counters,
             "country_count":sum(g["country"]!="XX" for g in groups),
             "current":current if target is not None else None,
             "latest":latest["version"] if latest else None,"catalog":metadata,

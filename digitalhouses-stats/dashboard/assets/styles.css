@@ -444,3 +444,26 @@ th.distribution-country, td.distribution-country { text-align:left; }
   #product-detail-scroll {max-height:540px;}
 }
 @media(max-width:620px) {.product-detail-kpis {grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Compact growth-first KPI rows, all cards are keyboard-operable drilldowns. */
+.product-kpis,.country-kpis {grid-template-columns:repeat(4,minmax(0,1fr));}
+.product-detail-kpis {grid-template-columns:repeat(20,minmax(0,1fr));}
+.product-detail-kpis > .card {grid-column:span 4;}
+.product-detail-kpis > .card:nth-child(-n+4) {grid-column:span 5;}
+.card[role="button"] {cursor:pointer;position:relative;}
+.card[role="button"]::after {content:"↗";position:absolute;right:7px;top:4px;color:#8ca2b8;font-size:12px;}
+.card[role="button"]:hover,.card[role="button"]:focus-visible {outline:1px solid #699bd4;outline-offset:-1px;}
+.card[role="button"] > span:first-child {padding-right:12px;}
+.tab-kpis .card strong.new-kpi,.growth-cell {color:#82efc7;}
+.kpi-dialog-summary {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;}
+#kpi-value {font-size:30px;color:#82efc7;}
+.dialog-close {background:none;border:0;color:#aebed1;cursor:pointer;padding:0 8px;font-size:26px;line-height:1;}
+#kpi-recent-panel .table-wrap {max-height:240px;overflow:auto;}
+#kpi-recent-panel h3 {font-size:14px;margin:8px 0;}
+#kpi-note {margin:8px 0;line-height:1.5;}
+#kpi-chart [tabindex]:focus {outline:none;stroke:#e9f0f7;stroke-width:2;}
+@media(max-width:800px) {
+  .product-detail-kpis {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .product-detail-kpis > .card,.product-detail-kpis > .card:nth-child(-n+4) {grid-column:auto;}
+  .product-kpis,.country-kpis {grid-template-columns:repeat(2,minmax(0,1fr));}
+}

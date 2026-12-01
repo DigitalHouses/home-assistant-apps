@@ -74,10 +74,7 @@ def release_detail(db: Session, *, product: str, scope: str = "all", catalog=Non
     return result
 
 
-def updates(db: Session, *, scope: str = "all", catalog=None, now=None):
-    now = now or datetime.now(timezone.utc)
-    since = now - timedelta(days=30)
-    releases, metadata = catalog if catalog is not None else get_releases()
+def upgrade_events(db, *, scope, since, now):
     params = {"scope": scope, "since": since, "now": now}
     changes = _rows(db.execute(_scoped_query("""
         WITH recent AS (
@@ -103,7 +100,15 @@ def updates(db: Session, *, scope: str = "all", catalog=None, now=None):
         FROM transitions WHERE received_at >= :since AND previous IS NOT NULL AND previous <> version
         ORDER BY received_at DESC,id DESC
     """), params))
-    events = [r for r in changes if semver(r["version"]) > semver(r["previous"])]
+    return [r for r in changes if semver(r["version"]) > semver(r["previous"])]
+
+
+def updates(db: Session, *, scope: str = "all", catalog=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(days=30)
+    releases, metadata = catalog if catalog is not None else get_releases()
+    params = {"scope": scope, "since": since, "now": now}
+    events = upgrade_events(db, scope=scope, since=since, now=now)
     days = [(now.date()-timedelta(days=i)).isoformat() for i in range(29,-1,-1)]
     daily = Counter(r["received_at"].astimezone(timezone.utc).date().isoformat() for r in events)
     per_product = Counter(r["product"] for r in events if r["received_at"] >= now-timedelta(days=7))

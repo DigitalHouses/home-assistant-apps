@@ -35,6 +35,9 @@ def test_empty_dashboard_summary(tmp_path, monkeypatch) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "observed_installations": 0,
+        "new_24h": 0,
+        "new_7d": 0,
+        "new_30d": 0,
         "protocol_v1": 0,
         "protocol_v2": 0,
         "active_24h": 0,
@@ -356,6 +359,10 @@ def test_local_stats_use_latest_installation_state() -> None:
         {
             "product": "digitalhouses_pve_agent",
             "name": "PVE Agent",
+            "active_24h": 1,
+            "new_24h": 1,
+            "new_7d": 1,
+            "new_30d": 1,
             "observed_installations": 1,
             "active_7d": 1,
             "active_30d": 1,
@@ -443,6 +450,10 @@ def test_country_product_breakdown_uses_latest_country_per_installation() -> Non
         {
             "product": "digitalhouses_internet_app",
             "name": "Internet App",
+            "active_24h": 2,
+            "new_24h": 2,
+            "new_7d": 2,
+            "new_30d": 2,
             "observed_installations": 2,
             "active_7d": 2,
             "active_30d": 2,
@@ -450,6 +461,10 @@ def test_country_product_breakdown_uses_latest_country_per_installation() -> Non
         {
             "product": "digitalhouses_zigbee_monitor_app",
             "name": "Zigbee Monitor App",
+            "active_24h": 1,
+            "new_24h": 1,
+            "new_7d": 1,
+            "new_30d": 1,
             "observed_installations": 1,
             "active_7d": 1,
             "active_30d": 1,

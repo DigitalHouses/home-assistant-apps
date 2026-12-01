@@ -37,6 +37,10 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
       if(p==="/api/summary")data={protocol_v1:count-(parsed.searchParams.get("scope")==="all"?20:10),protocol_v2:parsed.searchParams.get("scope")==="all"?20:10,observed_installations:count,active_24h:count,active_7d:count,active_30d:count,heartbeats:count+300+extraBeats,heartbeats_today:today+(parsed.searchParams.get("scope")==="all"?3:0),timezone:zone,timezone_fallback:false,last_heartbeat:lastBeat};
       else if(p==="/api/countries")data=[{country:"DE",observed_installations:1,active_7d:0,new_7d:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]},{country:"KZ",observed_installations:count-3,active_7d:count-3,new_7d:2,products:[{product:"pve",name:"PVE",observed_installations:count-3,active_7d:count-3}]},{country:"XX",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:1}]},{country:"ZZ",observed_installations:1,products:[{product:"pve",name:"PVE",observed_installations:1,active_7d:0}]}];
       else if(p==="/api/products")data=[{product:"digitalhouses_pve_agent",name:"PVE",observed_installations:count,active_24h:count-2,active_7d:count,active_30d:count,new_7d:3}];
+      else if(p==="/api/kpi-history"){
+        const metric=parsed.searchParams.get("metric"),days=Number(parsed.searchParams.get("days")),product=parsed.searchParams.get("product");
+        data={metric,scope:parsed.searchParams.get("scope"),product,unit:"count",value:3,note:"Rolling window",points:Array.from({length:days},(_,i)=>({at:new Date(Date.UTC(2026,10,1+i)).toISOString(),value:i===days-1?3:1})),recent:metric.startsWith("new_")?[{at:"2026-11-28T12:00:00Z",product:"PVE",country:"KZ",version:"1.0.0"}]:[]};
+      }
       else if(p==="/api/product-detail"){
         const product=parsed.searchParams.get("product"),own=parsed.searchParams.get("scope")==="my";
         data={product,name:product==="digitalhouses_pve_agent"?"PVE":"Network",observed_installations:own?0:3,active_7d:own?0:2,new_7d:own?0:1,country_count:own?0:2,current:own?0:2,latest:"1.0.0",catalog:{status:"fresh"},countries:own?[]:[
@@ -76,11 +80,37 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(get("product-new").textContent,3);
   assert.equal(get("product-total").textContent,50);
   assert.equal(get("product-total-24").textContent,48);
+  // KPI dynamics must work at startup, before switching filters or tabs.
+  const kpiBefore=calls.length;
+  await get("kpi-product-new24").events.click();
+  assert.deepEqual(calls.slice(kpiBefore),["/api/kpi-history"]);
+  assert.equal(get("kpi-dialog").open,true);
+  assert.equal(get("kpi-title").textContent,"New 24h");
+  assert.equal(get("kpi-value").textContent,"3");
+  assert.match(get("kpi-chart").rows[0],/<rect tabindex="0"/);
+  assert.equal(get("kpi-recent-panel").hidden,false);
+  assert.match(get("kpi-recent").rows[0],/flags\/kz.svg/);
+  await get("kpi-range-7").events.click();
+  assert.equal(get("kpi-range-7").attrs["aria-pressed"],"true");
+  assert.equal((get("kpi-chart").rows[0].match(/<rect tabindex/g)||[]).length,7);
+  get("kpi-close").events.click();
+  assert.equal(get("kpi-dialog").open,false);
   const initialProductClick=get("product-rows").events.click;
   assert.equal(typeof initialProductClick,"function","Product click must be registered at startup");
   await initialProductClick({target:{closest:()=>({dataset:{product:"digitalhouses_pve_agent"}})}});
   assert.equal(get("view-product-detail").hidden,false);
   assert.equal(get("product-detail-known").textContent,3);
+  const originalKpiFetch=context.fetch;
+  let productKpiUrl;
+  context.fetch=async url=>{if(String(url).includes("/api/kpi-history"))productKpiUrl=String(url);return originalKpiFetch(url);};
+  await get("kpi-product-detail-new24").events.click();
+  assert.match(productKpiUrl,/product=digitalhouses_pve_agent/);
+  assert.match(productKpiUrl,/scope=client/);
+  assert.equal(get("kpi-dialog").open,true);
+  assert.match(get("kpi-context").textContent,/PVE/);
+  get("kpi-close").events.click();
+  context.fetch=originalKpiFetch;
+
   await get("product-detail-back").events.click();
   assert.equal(get("view-products").hidden,false);
   get("product-apps").events.click();
@@ -221,7 +251,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   await get("tab-products").events.click();
   assert.equal(get("known").textContent,1);
   assert.equal(get("product-donut-total").textContent,1);
-  assert.match(get("chart").children[0].title,/Known: 1/);
+  assert.match(get("chart").children[0].title,/Total: 1/);
   await get("tab-countries").events.click();
   assert.equal(get("geo-region-total").textContent,1);
   await get("tab-tech").events.click();
@@ -302,7 +332,7 @@ test("notification batch refreshes data, not toast nodes or timers; disabled mod
   assert.equal(values[1].className,"stacked-value active-value");
   assert.equal(values[1].style.bottom,"max(calc(100% + 2px), calc(25% + 13px))");
   assert.equal(days[0].children[0].children.length,1);
-  assert.match(days[29].title,/Known: 60.*Active 7d: 45.*Inactive: 15/);
+  assert.match(days[29].title,/Total: 60.*Active 7d: 45.*Inactive: 15/);
   assert.deepEqual(days.map(d=>d.children[1].textContent).filter(Boolean),["01.11","08.11","15.11","22.11","30.11"]);
   assert.equal(get("chart").children[30].children[4].children[0].textContent,"60");
   vm.runInContext('renderChart([{day:"2026-11-29",total_installations:1,active_installations:0},{day:"2026-11-30",total_installations:1,active_installations:1}])',context);
