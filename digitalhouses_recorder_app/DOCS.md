@@ -1,6 +1,20 @@
 # DigitalHouses Recorder App — Technical documentation
 
-Recorder App publishes Home Assistant Recorder database health, storage metrics, runtime settings and machine events through MQTT Discovery.
+Recorder App publishes Home Assistant Recorder database health, storage metrics, runtime settings and machine events through MQTT Discovery. It monitors the database without deleting history or changing Recorder's configuration.
+
+## Dashboard and quick start
+
+See the [product README](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_recorder_app/README.md) for installation, supported databases and a visual overview.
+
+![Recorder App English dashboard preview](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_recorder_app/images/recorder_dashboard_en.png)
+
+*Earlier dashboard preview; the maintained YAML includes the current four-section layout and Top row-count control.*
+
+- [English view](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_recorder_app/dashboards/en/10_recorder.yaml)
+- [Russian view](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_recorder_app/dashboards/ru/10_recorder.yaml)
+- [Common Recorder package](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_recorder_app/packages/common/dh_recorder_app.yaml)
+
+Install Mushroom, Button Card (5.0 or newer), Mini Graph Card and Entity Progress Card via HACS. Import one language as a standalone entry under `views:`, or use optional DH Sync for the managed Russian view. The links above are absolute so they do not depend on the Home Assistant App store's Markdown base URL.
 
 ## Runtime identity
 
@@ -47,13 +61,12 @@ The JSON contains `schema`, `product_id`, `type`, `version`,
 
 The canonical resources are:
 
-- [English view](dashboards/en/10_recorder.yaml) and [Russian view](dashboards/ru/10_recorder.yaml), both with stable `path: recorder`. DH Sync 0.6.5 selects Russian; the English view can be imported manually.
+- [English view](dashboards/en/10_recorder.yaml) and [Russian view](dashboards/ru/10_recorder.yaml), both with stable `path: recorder`. The current DH Sync implementation selects Russian; the English view can be imported manually.
 - [Common Recorder package](packages/common/dh_recorder_app.yaml).
 - Optional [English](packages/locales/en/dh_recorder_app_notification_package.yaml) and [Russian notification packages](packages/locales/ru/dh_recorder_app_notification_package.yaml) for sites with the local notification script.
 
 DH Sync discovers canonical YAML from the repository default branch.
-Dashboard placement is owned by DH Sync, not the Recorder App. Resource changes
-must remain compatible with installed App versions. DH Sync is optional.
+Dashboard placement is owned by DH Sync, not the Recorder App. Managed views can overwrite local edits. A new App release is not needed for dashboard-only changes; backend features require the corresponding App version. Resource changes must remain compatible with installed App versions. DH Sync is optional.
 See the [current standard](../docs/standards/DH_SYNC_DEVELOPER_STANDARD.md).
 
 ## Common runtime diagnostics
@@ -282,6 +295,15 @@ values from `1` through `100`. The SQL query itself uses this limit, so a
 larger user-selected value changes both query result size and the published
 ranking payload.
 
+Starting with 0.2.2, changing the row count schedules a targeted refresh of
+both rankings on the existing collection worker. A three-second debounce
+coalesces repeated adjustments; the actual execution may occur later if the
+worker is busy. No full refresh is requested and no additional SQL worker is
+created. The new results are published on the existing retained ranking topics.
+Successful targeted refreshes restart the corresponding normal ranking interval;
+failed queries preserve the previous result and retry on the normal worker.
+No Home Assistant automation or extra button press is necessary.
+
 Ranking sensors are presentation data sources for the Top entities tables. Their
 state (`top_records`) and every `top_entities[].records` value use absolute
 Recorder row counts with the `records` unit; they are not scaled to thousands.
@@ -371,6 +393,37 @@ machine event
 → choose
 → direct action
 ```
+
+### Example: native Home Assistant storage notification
+
+This is a standalone automation example for the Home Assistant automation YAML
+editor. It uses the built-in persistent notification integration and does not
+require a custom script or another DigitalHouses product.
+
+```yaml
+alias: DH Recorder - Disk usage warning
+triggers:
+  - trigger: mqtt
+    topic: DigitalHouses/Global/digitalhouses_recorder_app/event/diagnostic
+    value_template: "{{ value_json.event_type }}"
+    payload: storage_usage_high
+actions:
+  - action: persistent_notification.create
+    data:
+      notification_id: dh_recorder_disk_usage
+      title: "Recorder: high disk usage"
+      message: >-
+        Used {{ trigger.payload_json.used_percent | round(1) }}%
+        (threshold {{ trigger.payload_json.threshold_percent | round(1) }}%).
+        Free {{ trigger.payload_json.free_gb | round(1) }} GB.
+mode: single
+```
+
+A corresponding automation can listen for `storage_usage_normal` and call
+`persistent_notification.dismiss` with the same notification ID. The optional
+localized packages instead call a site-specific notification helper for the two
+storage events; install them only if that helper exists or adapt the actions.
+The other four supported event types are available for your own automations.
 
 ## Telemetry
 
@@ -510,7 +563,7 @@ Optional metrics may remain absent/null where their schema allows it, for exampl
 
 ## Metric collection schedule
 
-Recorder health uses the MQTT number `number.dh_recorder_app_publish_interval_minutes`, default one minute. The other runtime numbers set the stale threshold (300 seconds), ranking size (10) and disk threshold (80%). Existing configuration values migrate to `/data/runtime_settings.json` before deprecated options are removed. Settings are applied without an App restart; ranking size takes effect at the next scheduled collection or manual refresh. Expensive work is rate-limited:
+Recorder health uses the MQTT number `number.dh_recorder_app_publish_interval_minutes`, default one minute. The other runtime numbers set the stale threshold (300 seconds), ranking size (10) and disk threshold (80%). Existing configuration values migrate to `/data/runtime_settings.json` before deprecated options are removed. Settings are applied without an App restart. Since 0.2.2, ranking size changes trigger the targeted debounced refresh described above. Expensive work is rate-limited:
 
 | Metric group | Interval |
 | --- | ---: |
@@ -518,8 +571,8 @@ Recorder health uses the MQTT number `number.dh_recorder_app_publish_interval_mi
 | Database size/current record counters | 5 minutes |
 | Storage metrics | 5 minutes |
 | History depth/total records | 1 hour |
-| Top entities — 24h | 1 hour |
-| Top entities — all retained history | 1 day |
+| Top entities — 24h | 1 hour; also after a row-count edit |
+| Top entities — all retained history | 1 day; also after a row-count edit |
 | Static database information | Startup/reconnect until successful |
 
 The five-minute database metric group is aligned to local five-minute clock boundaries after its immediate startup collection. The hourly history-depth/total-record group is aligned to the local top of the hour instead of drifting from App startup time.
