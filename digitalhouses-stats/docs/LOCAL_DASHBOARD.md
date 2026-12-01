@@ -108,6 +108,14 @@ v2 identity is specific to the HAOS installation and product. Never collect
 or transmit the original Supervisor machine ID or telemetry tokens. Removing
 an exclusion restores its entire retained history in the statistics.
 
+Since 0.4.32, accepted Protocol v2 installation events in the local LOG
+include the canonical authenticated UUIDv8 as `installation_id` in Details
+and the .log export. Copy it from Details for exclusion management. Ordinary
+heartbeat traffic does not create additional journal events. Existing log
+entries and Protocol v1 are unchanged; no source UUID, machine ID, token or
+unauthenticated submitted value is recorded. The main message and toast
+payloads remain unchanged; aggregated statistics never expose identifiers.
+
 ### Countries (0.4.23)
 
 Countries is the second dashboard view. Scope labels are All / Clients / Ours;

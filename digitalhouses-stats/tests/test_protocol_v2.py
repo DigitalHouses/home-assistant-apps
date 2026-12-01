@@ -138,7 +138,11 @@ def test_migration_does_not_emit_registration_toast(tmp_path, monkeypatch):
         assert [r["code"] for r in events].count("version_upgraded") == 1
         serialized = str(events)
         assert OLD_TOKEN not in serialized and NEW_TOKEN not in serialized
-        assert str(old) not in serialized and str(new) not in serialized
+        assert str(old) not in serialized
+        upgrade = next(r for r in events if r["code"] == "version_upgraded")
+        assert upgrade["params"]["installation_id"] == str(new)
+        assert all(str(new) not in r.get("message", "") for r in events)
+        assert all("installation_id" not in r["params"] for r in events if r["code"] == "installation_new")
 
 
 def test_failed_transaction_preserves_old_record(monkeypatch):
