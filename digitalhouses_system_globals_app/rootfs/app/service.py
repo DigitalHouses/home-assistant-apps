@@ -18,7 +18,7 @@ from runtime import Session, TransportError, COMMANDS
 from discovery import (ID, PREFIX, AVAIL, LEASE, PROBE, LOOP, DISCOVERY, HA_STATUS, GATE_EVENT,
                        CTRL, FIELD, OPS, GATES, state_topic, discovery, retired_discovery, RETIRED_ENTITIES, sync, projections, translate, scalar)
 from gates import Gates, Z2MRegistry, ha_probe
-from dh_lib_ha import CoreAPI, HAError, HATimezone, SupervisorAPI
+from dh_lib_ha import HAClient, HAError, HATimezone, SupervisorAPI
 from dh_lib_runtime import Operations, AppLifecycle
 from ha_timezone import timezone_value
 from lifecycle import Lifecycle
@@ -51,6 +51,12 @@ class Service:
         self.clock=clock
         self.ha_fn=ha_fn
         self.ha_api=ha_api
+        self.ha_wakeup=threading.Event()
+        self.ha_shutdown=threading.Event()
+        self.ha_status_dirty=threading.Event()
+        self.ha_status_dirty.set()
+        self.ha_cache_epoch=None
+        self.ha_unsubscribe=[]
         if supervisor_api is None:
             try:
                 supervisor_api=SupervisorAPI(timeout=10)
@@ -81,6 +87,44 @@ class Service:
         self.last_refresh=None
         self.last_life=None
         self.update_view()
+
+    def _start_ha(self):
+        if self.ha_api is None:
+            return
+        self.ha_unsubscribe=[
+            self.ha_api.on_status(self._ha_status_callback),
+            self.ha_api.subscribe(self._ha_entity_callback),
+        ]
+        self.ha_api.start()
+
+    def _ha_status_callback(self, status):
+        # Reader thread: no product mutations or synchronous HA requests.
+        self.ha_status_dirty.set()
+        self.ha_wakeup.set()
+
+    def _ha_entity_callback(self, entity, old, new):
+        if entity=="sensor."+PREFIX+"_ha_probe":
+            self.ha_wakeup.set()
+
+    def _observe_ha_status(self):
+        if self.ha_api is None or not self.ha_status_dirty.is_set():
+            return
+        self.ha_status_dirty.clear()
+        status=self.ha_api.status()
+        epoch=(status["generation"],status["ready"],status["resources"]["config"]["fresh"])
+        if epoch!=self.ha_cache_epoch:
+            self.ha_cache_epoch=epoch
+            self.ha_generation+=1
+            self.gates.invalidate("ha_ready","ha_cache_changed")
+            self.next_probe=0
+        try:
+            cfg=self.ha_api.config()
+        except HAError:
+            return
+        if self.ha_timezone is not None:
+            self.ha_timezone.update(cfg.get("time_zone"))
+        if isinstance(cfg.get("language"),str):
+            self.ha_language=cfg["language"]
 
     def app_lifecycle_snapshot(self):
         result=self.app_lifecycle.snapshot()
@@ -289,6 +333,7 @@ class Service:
                 self.journal.warning("command_rejected",notify=True)
 
     def probe(self):
+        self._observe_ha_status()
         t=self.clock()
         if self.ha_future and self.ha_future[1].done():
             generation,future=self.ha_future
@@ -333,15 +378,16 @@ class Service:
             self.ha_future=(self.ha_generation,self.executor.submit(self._ha_wait,nonce))
 
     def _ha_wait(self,nonce):
-        # HA discovery and state delivery are asynchronous; bounded retries.
+        # Cache-only wait, woken by live nonce/status changes; no HA network polling.
         until=time.monotonic()+5
         while True:
+            self.ha_wakeup.clear()
             r=self.ha_fn(self.ha_api,nonce,"sensor."+PREFIX+"_ha_probe")
-            if r.nonce_seen or time.monotonic()>=until or self.ha_api is None:
+            if r.nonce_seen or time.monotonic()>=until or self.ha_api is None or self.ha_shutdown.is_set():
                 return r
-            if r.reachable and r.state!="RUNNING":
+            if r.reachable and r.state not in (None,"RUNNING"):
                 return r
-            time.sleep(.3)
+            self.ha_wakeup.wait(max(0,until-time.monotonic()))
 
     @property
     def active_operation(self):
@@ -418,6 +464,7 @@ class Service:
             elif t-self.work_started>25:
                 self.finish_operation("Required readiness probes did not complete")
     def step(self):
+        self._observe_ha_status()
         self.drain()
         pubs=self.engine.tick(utcnow())
         self.send([p for p in pubs if p.retain])
@@ -439,6 +486,7 @@ class Service:
 
     def run(self,host,port,user,password,stop):
         try:
+            self._start_ha()
             while not stop():
                 try:
                     self.step()
@@ -458,8 +506,18 @@ class Service:
                         self.step()
                         time.sleep(.1)
         finally:
-            self.disconnect(graceful=True)
-            self.executor.shutdown(wait=False,cancel_futures=True)
+            self.ha_shutdown.set()
+            self.ha_wakeup.set()
+            try:
+                self.disconnect(graceful=True)
+            finally:
+                try:
+                    for unsubscribe in self.ha_unsubscribe:
+                        unsubscribe()
+                    if self.ha_api is not None:
+                        self.ha_api.stop()
+                finally:
+                    self.executor.shutdown(wait=False,cancel_futures=True)
 
 
 def main():
@@ -472,7 +530,7 @@ def main():
         LOG.error("Telemetry terms have not been accepted; official App activation is disabled")
         return
     try:
-        ha_api=CoreAPI(timeout=3)
+        ha_api=HAClient(timeout=3,registries=True)
     except HAError:
         ha_api=None
     engine=Engine(Store("/data/state.json"))
@@ -485,14 +543,6 @@ def main():
     except Exception:
         LOG.warning("DH Journal initialization failed; application continues")
     ha_timezone=HATimezone("/data/ha_timezone")
-    if ha_api is not None:
-        try:
-            cfg=ha_api.config()
-            ha_timezone.update(cfg.get("time_zone"))
-            if isinstance(cfg.get("language"),str):
-                opts["ha_language"]=cfg["language"]
-        except HAError:
-            pass
     svc=Service(engine,os.environ["APP_VERSION"],opts,journal=journal,ha_timezone=ha_timezone,ha_api=ha_api)
     stop=threading.Event()
     signal.signal(signal.SIGTERM,lambda *_:stop.set())

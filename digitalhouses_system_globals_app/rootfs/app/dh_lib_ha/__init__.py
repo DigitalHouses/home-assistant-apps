@@ -1,5 +1,7 @@
-"""Native HAOS API helpers; no independent runtime or polling."""
+"""Native HAOS API helpers and App-owned persistent Core transport."""
 from .api import HAError, CoreAPI, SupervisorAPI, RegistryAPI, authenticate, command
 from .timezone import HATimezone, valid_zone
 
-VERSION = "1.1.0"
+from .client import HAClient, HAUnavailable, HAOutcomeUnknown, HACommandError
+
+VERSION = "2.0.0"
