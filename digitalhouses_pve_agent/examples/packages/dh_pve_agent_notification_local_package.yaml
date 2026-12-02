@@ -635,7 +635,7 @@ dh_pve_agent_notification_local_package:
                     message: >-
                       NFS storage access restored: {{ trigger.to_state.attributes.object_name | default('—', true) }} ·
                       NFS: {{ trigger.to_state.attributes.server | default('—', true) }} ·
-                      Duration: {{ trigger.to_state.attributes.duration_seconds | default('—', true) }} s.
+                      Duration: {{ (trigger.to_state.attributes.duration_seconds if trigger.to_state.attributes.duration_seconds is not none else '—') | default('—') }} s.
 
             # High CPU temperature
             - conditions:
@@ -647,7 +647,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🌡️⚠️ PVE: high CPU temperature"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · average: {{ trigger.to_state.attributes.average_temperature_c | default('—', true) }} °C · threshold: {{ trigger.to_state.attributes.threshold_c | default('—', true) }} °C · frequency: {{ trigger.to_state.attributes.cpu_frequency_mhz | default('—', true) }} MHz · load: {{ trigger.to_state.attributes.cpu_usage_percent | default('—', true) }}%.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · average: {{ (trigger.to_state.attributes.average_temperature_c if trigger.to_state.attributes.average_temperature_c is not none else '—') | default('—') }} °C · threshold: {{ (trigger.to_state.attributes.threshold_c if trigger.to_state.attributes.threshold_c is not none else '—') | default('—') }} °C · frequency: {{ (trigger.to_state.attributes.cpu_frequency_mhz if trigger.to_state.attributes.cpu_frequency_mhz is not none else '—') | default('—') }} MHz · load: {{ (trigger.to_state.attributes.cpu_usage_percent if trigger.to_state.attributes.cpu_usage_percent is not none else '—') | default('—') }}%.
 
             # CPU temperature normal
             - conditions:
@@ -659,7 +659,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🌡️✅ PVE: CPU temperature normal"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · average: {{ trigger.to_state.attributes.average_temperature_c | default('—', true) }} °C · threshold: {{ trigger.to_state.attributes.threshold_c | default('—', true) }} °C.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · average: {{ (trigger.to_state.attributes.average_temperature_c if trigger.to_state.attributes.average_temperature_c is not none else '—') | default('—') }} °C · threshold: {{ (trigger.to_state.attributes.threshold_c if trigger.to_state.attributes.threshold_c is not none else '—') | default('—') }} °C.
 
             # CPU throttling started
             - conditions:
@@ -671,7 +671,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "⚙️⚠️ PVE: CPU throttling"
                     message: >-
-                      CPU throttling detected. Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · frequency: {{ trigger.to_state.attributes.cpu_frequency_mhz | default('—', true) }} MHz · load: {{ trigger.to_state.attributes.cpu_usage_percent | default('—', true) }}%.
+                      CPU throttling detected. Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · frequency: {{ (trigger.to_state.attributes.cpu_frequency_mhz if trigger.to_state.attributes.cpu_frequency_mhz is not none else '—') | default('—') }} MHz · load: {{ (trigger.to_state.attributes.cpu_usage_percent if trigger.to_state.attributes.cpu_usage_percent is not none else '—') | default('—') }}%.
 
             # CPU throttling cleared
             - conditions:
@@ -683,7 +683,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "⚙️✅ PVE: CPU throttling cleared"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · frequency: {{ trigger.to_state.attributes.cpu_frequency_mhz | default('—', true) }} MHz · load: {{ trigger.to_state.attributes.cpu_usage_percent | default('—', true) }}%.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · frequency: {{ (trigger.to_state.attributes.cpu_frequency_mhz if trigger.to_state.attributes.cpu_frequency_mhz is not none else '—') | default('—') }} MHz · load: {{ (trigger.to_state.attributes.cpu_usage_percent if trigger.to_state.attributes.cpu_usage_percent is not none else '—') | default('—') }}%.
 
             # Storage usage high
             - conditions:
@@ -695,7 +695,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "💾⚠️ PVE: storage {{ trigger.to_state.attributes.object_name }} usage high"
                     message: >-
-                      Used: {{ trigger.to_state.attributes.used_percent | default('—', true) }}% · average: {{ trigger.to_state.attributes.average_used_percent | default('—', true) }}% · threshold: {{ trigger.to_state.attributes.threshold_percent | default('—', true) }}% · free: {{ trigger.to_state.attributes.available_gib | default('—', true) }} GiB of {{ trigger.to_state.attributes.total_gib | default('—', true) }} GiB.
+                      Used: {{ (trigger.to_state.attributes.used_percent if trigger.to_state.attributes.used_percent is not none else '—') | default('—') }}% · average: {{ (trigger.to_state.attributes.average_used_percent if trigger.to_state.attributes.average_used_percent is not none else '—') | default('—') }}% · threshold: {{ (trigger.to_state.attributes.threshold_percent if trigger.to_state.attributes.threshold_percent is not none else '—') | default('—') }}% · free: {{ (trigger.to_state.attributes.available_gib if trigger.to_state.attributes.available_gib is not none else '—') | default('—') }} GiB of {{ (trigger.to_state.attributes.total_gib if trigger.to_state.attributes.total_gib is not none else '—') | default('—') }} GiB.
 
             # Storage usage normal
             - conditions:
@@ -705,9 +705,9 @@ dh_pve_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "💾✅ PVE: storage {{ trigger.to_state.attributes.object_name }} normal"
+                    title: "💾✅ PVE: storage {{ trigger.to_state.attributes.object_name }} usage below threshold"
                     message: >-
-                      Used: {{ trigger.to_state.attributes.used_percent | default('—', true) }}% · threshold: {{ trigger.to_state.attributes.threshold_percent | default('—', true) }}% · free: {{ trigger.to_state.attributes.available_gib | default('—', true) }} GiB.
+                      Used: {{ (trigger.to_state.attributes.used_percent if trigger.to_state.attributes.used_percent is not none else '—') | default('—') }}% · threshold: {{ (trigger.to_state.attributes.threshold_percent if trigger.to_state.attributes.threshold_percent is not none else '—') | default('—') }}% · free: {{ (trigger.to_state.attributes.available_gib if trigger.to_state.attributes.available_gib is not none else '—') | default('—') }} GiB.
 
             # High disk temperature
             - conditions:
@@ -719,7 +719,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🌡️⚠️ PVE: high temperature {{ trigger.to_state.attributes.object_name }}"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · average: {{ trigger.to_state.attributes.average_temperature_c | default('—', true) }} °C · threshold: {{ trigger.to_state.attributes.threshold_c | default('—', true) }} °C · type: {{ trigger.to_state.attributes.disk_type | default('—', true) }} · device: {{ trigger.to_state.attributes.device_path | default('—', true) }}.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · average: {{ (trigger.to_state.attributes.average_temperature_c if trigger.to_state.attributes.average_temperature_c is not none else '—') | default('—') }} °C · threshold: {{ (trigger.to_state.attributes.threshold_c if trigger.to_state.attributes.threshold_c is not none else '—') | default('—') }} °C · type: {{ trigger.to_state.attributes.disk_type | default('—', true) }} · device: {{ trigger.to_state.attributes.device_path | default('—', true) }}.
 
             # Disk temperature normal
             - conditions:
@@ -731,7 +731,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🌡️✅ PVE: temperature {{ trigger.to_state.attributes.object_name }} normal"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · threshold: {{ trigger.to_state.attributes.threshold_c | default('—', true) }} °C.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · threshold: {{ (trigger.to_state.attributes.threshold_c if trigger.to_state.attributes.threshold_c is not none else '—') | default('—') }} °C.
 
             # High GPU temperature
             - conditions:
@@ -743,7 +743,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🎮🌡️⚠️ PVE: high temperature {{ trigger.to_state.attributes.object_name }}"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · average: {{ trigger.to_state.attributes.average_temperature_c | default('—', true) }} °C · threshold: {{ trigger.to_state.attributes.threshold_c | default('—', true) }} °C · owner: {{ trigger.to_state.attributes.owner | default('—', true) }}.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · average: {{ (trigger.to_state.attributes.average_temperature_c if trigger.to_state.attributes.average_temperature_c is not none else '—') | default('—') }} °C · threshold: {{ (trigger.to_state.attributes.threshold_c if trigger.to_state.attributes.threshold_c is not none else '—') | default('—') }} °C · owner: {{ trigger.to_state.attributes.owner | default('—', true) }}.
 
             # GPU temperature normal
             - conditions:
@@ -755,7 +755,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🎮🌡️✅ PVE: temperature {{ trigger.to_state.attributes.object_name }} normal"
                     message: >-
-                      Temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · threshold: {{ trigger.to_state.attributes.threshold_c | default('—', true) }} °C.
+                      Temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · threshold: {{ (trigger.to_state.attributes.threshold_c if trigger.to_state.attributes.threshold_c is not none else '—') | default('—') }} °C.
 
             # Fan control restore failed
             - conditions:
@@ -767,7 +767,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🌀❌ PVE: fan control restore failed for {{ trigger.to_state.attributes.object_name }}"
                     message: >-
-                      Status: {{ trigger.to_state.attributes.calibration_status | default('—', true) }} · speed: {{ trigger.to_state.attributes.rpm | default('—', true) }} RPM.
+                      Status: {{ trigger.to_state.attributes.calibration_status | default('—', true) }} · speed: {{ (trigger.to_state.attributes.rpm if trigger.to_state.attributes.rpm is not none else '—') | default('—') }} RPM.
 
             # Fan control restored
             - conditions:
@@ -779,7 +779,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🌀✅ PVE: fan control restored for {{ trigger.to_state.attributes.object_name }}"
                     message: >-
-                      Status: {{ trigger.to_state.attributes.calibration_status | default('—', true) }} · speed: {{ trigger.to_state.attributes.rpm | default('—', true) }} RPM.
+                      Status: {{ trigger.to_state.attributes.calibration_status | default('—', true) }} · speed: {{ (trigger.to_state.attributes.rpm if trigger.to_state.attributes.rpm is not none else '—') | default('—') }} RPM.
 
             # Disk SMART failed
             - conditions:
@@ -789,9 +789,9 @@ dh_pve_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "💾🔴 PVE: SMART CRITICAL {{ trigger.to_state.attributes.object_name }}"
+                    title: "💾🔴 PVE: SMART reports FAILED · {{ trigger.to_state.attributes.object_name }}"
                     message: >-
-                      {% set reasons = trigger.to_state.attributes.health_reasons | default([], true) %}SMART: FAILED{% if reasons %} · reason: {{ reasons | join(', ') }}{% endif %} · temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · wear: {{ trigger.to_state.attributes.wear_used_percent | default('—', true) }}% · media errors: {{ trigger.to_state.attributes.media_errors | default('—', true) }} · unsafe shutdowns: {{ trigger.to_state.attributes.unsafe_shutdowns | default('—', true) }} · CRC errors: {{ trigger.to_state.attributes.crc_errors | default('—', true) }}.
+                      {% set reasons = trigger.to_state.attributes.health_reasons | default([], true) %}SMART: FAILED{% if reasons %} · reason: {{ reasons | join(', ') }}{% endif %} · temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · wear: {{ (trigger.to_state.attributes.wear_used_percent if trigger.to_state.attributes.wear_used_percent is not none else '—') | default('—') }}% · media errors: {{ (trigger.to_state.attributes.media_errors if trigger.to_state.attributes.media_errors is not none else '—') | default('—') }} · unsafe shutdowns: {{ (trigger.to_state.attributes.unsafe_shutdowns if trigger.to_state.attributes.unsafe_shutdowns is not none else '—') | default('—') }} · CRC errors: {{ (trigger.to_state.attributes.crc_errors if trigger.to_state.attributes.crc_errors is not none else '—') | default('—') }}. Check independent backups and diagnose the drive.
 
             # Disk SMART restored
             - conditions:
@@ -801,9 +801,9 @@ dh_pve_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "💾✅ PVE: SMART {{ trigger.to_state.attributes.object_name }} normal"
+                    title: "💾✅ PVE: SMART reports PASSED again · {{ trigger.to_state.attributes.object_name }}"
                     message: >-
-                      SMART is normal again · temperature: {{ trigger.to_state.attributes.temperature_c | default('—', true) }} °C · wear: {{ trigger.to_state.attributes.wear_used_percent | default('—', true) }}%.
+                      SMART no longer reports FAILED; other disk or storage problems may persist · temperature: {{ (trigger.to_state.attributes.temperature_c if trigger.to_state.attributes.temperature_c is not none else '—') | default('—') }} °C · wear: {{ (trigger.to_state.attributes.wear_used_percent if trigger.to_state.attributes.wear_used_percent is not none else '—') | default('—') }}%.
 
             # Unsafe disk shutdown counter increased
             - conditions:
@@ -813,9 +813,9 @@ dh_pve_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "💾⚠️ PVE: unexpected disk shutdown · {{ trigger.to_state.attributes.object_name | default('Disk', true) }}"
+                    title: "💾⚠️ PVE: SMART unsafe shutdown counter increased · {{ trigger.to_state.attributes.object_name | default('Disk', true) }}"
                     message: >-
-                      SMART unsafe shutdowns: {{ trigger.to_state.attributes.previous_value }} → {{ trigger.to_state.attributes.current_value }} (+{{ trigger.to_state.attributes.delta }}). Observed: {{ trigger.to_state.attributes.observed_at }}.
+                      SMART unsafe shutdowns: {{ trigger.to_state.attributes.previous_value }} → {{ trigger.to_state.attributes.current_value }} (+{{ trigger.to_state.attributes.delta }}). Observed: {{ trigger.to_state.attributes.observed_at }}. The counter alone does not identify the cause; check power and shutdown history.
                       Device: {{ trigger.to_state.attributes.device_path | default('—', true) }}.
                       Cause unknown; check power supply and whether PVE shut down cleanly.
 
@@ -841,7 +841,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: NUT connection restored"
                     message: >-
-                      UPS monitoring is available again · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V.
+                      UPS monitoring is available again · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V.
 
             # Power state unknown
             - conditions:
@@ -853,7 +853,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋⚠️ UPS: power state unknown"
                     message: >-
-                      Cannot determine power source · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}%.
+                      Cannot determine power source · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}%.
 
             # Power state restored
             - conditions:
@@ -865,7 +865,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: power state restored"
                     message: >-
-                      UPS reports a valid power state again · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}%.
+                      UPS reports a valid power state again · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}%.
 
             # Line power lost
             - conditions:
@@ -877,7 +877,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔌⚠️ Line power lost"
                     message: >-
-                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}UPS switched to battery · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}%{% if r is number %} · runtime: {{ '%d:%02d' | format(rh, rm) }}{% endif %} · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}UPS switched to battery · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}%{% if r is number %} · runtime: {{ '%d:%02d' | format(rh, rm) }}{% endif %} · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Line power restored
             - conditions:
@@ -889,7 +889,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔌✅ Line power restored"
                     message: >-
-                      {% set d = trigger.to_state.attributes.outage_duration_seconds | default(none) %}{% if d is number %}{% set ds = d | int %}{% set dh = ds // 3600 %}{% set dm = (ds % 3600) // 60 %}{% set dsec = ds % 60 %}{% endif %}UPS returned to line power{% if d is number %} · outage: {{ '%02d:%02d:%02d' | format(dh, dm, dsec) }}{% endif %} · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      {% set d = trigger.to_state.attributes.outage_duration_seconds | default(none) %}{% if d is number %}{% set ds = d | int %}{% set dh = ds // 3600 %}{% set dm = (ds % 3600) // 60 %}{% set dsec = ds % 60 %}{% endif %}UPS returned to line power{% if d is number %} · outage: {{ '%02d:%02d:%02d' | format(dh, dm, dsec) }}{% endif %} · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Low battery started
             - conditions:
@@ -901,7 +901,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋❗ UPS: low battery"
                     message: >-
-                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}%{% if r is number %} · runtime: {{ '%d:%02d' | format(rh, rm) }}{% endif %} · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · NUT threshold: {{ trigger.to_state.attributes.low_charge_percent | default('—', true) }}%.
+                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}%{% if r is number %} · runtime: {{ '%d:%02d' | format(rh, rm) }}{% endif %} · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · NUT threshold: {{ (trigger.to_state.attributes.low_charge_percent if trigger.to_state.attributes.low_charge_percent is not none else '—') | default('—') }}%.
 
             # Low battery cleared
             - conditions:
@@ -913,7 +913,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: low-battery warning cleared"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · runtime: {{ trigger.to_state.attributes.battery_runtime_seconds | default('—', true) }} s · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · runtime: {{ (trigger.to_state.attributes.battery_runtime_seconds if trigger.to_state.attributes.battery_runtime_seconds is not none else '—') | default('—') }} s · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # High battery started
             - conditions:
@@ -925,7 +925,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋⚠️ UPS: HIGH BATTERY"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · battery voltage: {{ trigger.to_state.attributes.battery_voltage_v | default('—', true) }} V.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · battery voltage: {{ (trigger.to_state.attributes.battery_voltage_v if trigger.to_state.attributes.battery_voltage_v is not none else '—') | default('—') }} V.
 
             # High battery cleared
             - conditions:
@@ -937,7 +937,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: HIGH BATTERY cleared"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · battery voltage: {{ trigger.to_state.attributes.battery_voltage_v | default('—', true) }} V.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · battery voltage: {{ (trigger.to_state.attributes.battery_voltage_v if trigger.to_state.attributes.battery_voltage_v is not none else '—') | default('—') }} V.
 
             # Replace battery started
             - conditions:
@@ -948,9 +948,9 @@ dh_pve_agent_notification_local_package:
                 - action: persistent_notification.create
                   data:
                     notification_id: dh_pve_agent_ups_replace_battery
-                    title: "🔋🔴 UPS: replace battery"
+                    title: "🔋🔴 UPS: REPLACE BATTERY reported"
                     message: >-
-                      UPS reported REPLACE BATTERY · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · battery voltage: {{ trigger.to_state.attributes.battery_voltage_v | default('—', true) }} V.
+                      UPS reported REPLACE BATTERY · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · battery voltage: {{ (trigger.to_state.attributes.battery_voltage_v if trigger.to_state.attributes.battery_voltage_v is not none else '—') | default('—') }} V. Check the battery pack according to UPS documentation.
 
             # Replace battery cleared
             - conditions:
@@ -963,7 +963,7 @@ dh_pve_agent_notification_local_package:
                     notification_id: dh_pve_agent_ups_replace_battery
                     title: "🔋✅ UPS: replace-battery warning cleared"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · battery voltage: {{ trigger.to_state.attributes.battery_voltage_v | default('—', true) }} V.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · battery voltage: {{ (trigger.to_state.attributes.battery_voltage_v if trigger.to_state.attributes.battery_voltage_v is not none else '—') | default('—') }} V.
 
             # Bypass started
             - conditions:
@@ -975,7 +975,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋⚠️ UPS: bypass enabled"
                     message: >-
-                      Load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # Bypass ended
             - conditions:
@@ -987,7 +987,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: bypass ended"
                     message: >-
-                      Load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # Calibration started
             - conditions:
@@ -999,7 +999,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋🧪 UPS: calibration started"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Calibration ended
             - conditions:
@@ -1011,7 +1011,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: calibration ended"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Output off
             - conditions:
@@ -1023,7 +1023,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋⏹️ UPS: output off"
                     message: >-
-                      Input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      Input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Output restored
             - conditions:
@@ -1035,7 +1035,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: output restored"
                     message: >-
-                      Input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      Input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Overload started
             - conditions:
@@ -1047,7 +1047,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋❌ UPS: overload"
                     message: >-
-                      Load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · nominal UPS power: {{ trigger.to_state.attributes.nominal_real_power_w | default('—', true) }} W · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · nominal UPS power: {{ (trigger.to_state.attributes.nominal_real_power_w if trigger.to_state.attributes.nominal_real_power_w is not none else '—') | default('—') }} W · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # Overload cleared
             - conditions:
@@ -1059,7 +1059,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: overload cleared"
                     message: >-
-                      Load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # AVR Trim started
             - conditions:
@@ -1071,7 +1071,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "⚡⚠️ UPS: AVR Trim enabled"
                     message: >-
-                      High input voltage: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V · high transfer threshold: {{ trigger.to_state.attributes.input_transfer_high_v | default('—', true) }} V.
+                      High input voltage: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V · high transfer threshold: {{ (trigger.to_state.attributes.input_transfer_high_v if trigger.to_state.attributes.input_transfer_high_v is not none else '—') | default('—') }} V.
 
             # AVR Trim ended
             - conditions:
@@ -1083,7 +1083,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "⚡✅ UPS: AVR Trim ended"
                     message: >-
-                      Input voltage normalized: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Input voltage normalized: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # AVR Boost started
             - conditions:
@@ -1095,7 +1095,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "⚡⚠️ UPS: AVR Boost enabled"
                     message: >-
-                      Low input voltage: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V · low transfer threshold: {{ trigger.to_state.attributes.input_transfer_low_v | default('—', true) }} V.
+                      Low input voltage: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V · low transfer threshold: {{ (trigger.to_state.attributes.input_transfer_low_v if trigger.to_state.attributes.input_transfer_low_v is not none else '—') | default('—') }} V.
 
             # AVR Boost ended
             - conditions:
@@ -1107,7 +1107,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "⚡✅ UPS: AVR Boost ended"
                     message: >-
-                      Input voltage normalized: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Input voltage normalized: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # NUT FSD started
             - conditions:
@@ -1119,7 +1119,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋🛑 UPS: Forced Shutdown started"
                     message: >-
-                      NUT activated FSD · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · runtime: {{ trigger.to_state.attributes.battery_runtime_seconds | default('—', true) }} s · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      NUT activated FSD · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · runtime: {{ (trigger.to_state.attributes.battery_runtime_seconds if trigger.to_state.attributes.battery_runtime_seconds is not none else '—') | default('—') }} s · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # NUT FSD cleared
             - conditions:
@@ -1131,7 +1131,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: Forced Shutdown cleared"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V.
 
             # Alarm started
             - conditions:
@@ -1143,7 +1143,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋🚨 UPS: alarm active"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V · output: {{ trigger.to_state.attributes.output_voltage_v | default('—', true) }} V.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V · output: {{ (trigger.to_state.attributes.output_voltage_v if trigger.to_state.attributes.output_voltage_v is not none else '—') | default('—') }} V.
 
             # Alarm cleared
             - conditions:
@@ -1155,7 +1155,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: alarm cleared"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}% · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}%.
+                      Charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}% · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}%.
 
             # Battery discharge milestone
             - conditions:
@@ -1167,7 +1167,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋⚠️ UPS: charge {{ trigger.to_state.attributes.current_charge_percent }}%"
                     message: >-
-                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}Runtime: {% if r is number %}{{ '%d:%02d' | format(rh, rm) }}{% else %}—{% endif %} · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · crossed: {{ trigger.to_state.attributes.crossed_thresholds | join(', ') }}%.
+                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}Runtime: {% if r is number %}{{ '%d:%02d' | format(rh, rm) }}{% else %}—{% endif %} · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · crossed: {{ trigger.to_state.attributes.crossed_thresholds | join(', ') }}%.
 
             # Battery fully charged
             - conditions:
@@ -1179,7 +1179,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋✅ UPS: battery charged"
                     message: >-
-                      Charge: {{ trigger.to_state.attributes.current_charge_percent | default(trigger.to_state.attributes.battery_charge_percent, true) }}% · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · input: {{ trigger.to_state.attributes.input_voltage_v | default('—', true) }} V.
+                      Charge: {{ trigger.to_state.attributes.current_charge_percent | default(trigger.to_state.attributes.battery_charge_percent, true) }}% · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · input: {{ (trigger.to_state.attributes.input_voltage_v if trigger.to_state.attributes.input_voltage_v is not none else '—') | default('—') }} V.
 
             # Emergency shutdown committed
             - conditions:
@@ -1191,7 +1191,7 @@ dh_pve_agent_notification_local_package:
                   data:
                     title: "🔋🛑 PVE: emergency shutdown started"
                     message: >-
-                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}Reason: {{ trigger.to_state.attributes.reason }} · charge: {{ trigger.to_state.attributes.battery_charge_percent | default('—', true) }}%{% if r is number %} · runtime: {{ '%d:%02d' | format(rh, rm) }}{% endif %} · load: {{ trigger.to_state.attributes.load_percent | default('—', true) }}% · shutdown budget: {{ trigger.to_state.attributes.shutdown_budget_seconds | default('—', true) }} s · reserve: {{ trigger.to_state.attributes.runtime_reserve_seconds | default('—', true) }} s.
+                      {% set r = trigger.to_state.attributes.battery_runtime_seconds | default(none) %}{% if r is number %}{% set rs = r | int %}{% set rh = rs // 3600 %}{% set rm = (rs % 3600) // 60 %}{% endif %}Reason: {{ trigger.to_state.attributes.reason }} · charge: {{ (trigger.to_state.attributes.battery_charge_percent if trigger.to_state.attributes.battery_charge_percent is not none else '—') | default('—') }}%{% if r is number %} · runtime: {{ '%d:%02d' | format(rh, rm) }}{% endif %} · load: {{ (trigger.to_state.attributes.load_percent if trigger.to_state.attributes.load_percent is not none else '—') | default('—') }}% · shutdown budget: {{ (trigger.to_state.attributes.shutdown_budget_seconds if trigger.to_state.attributes.shutdown_budget_seconds is not none else '—') | default('—') }} s · reserve: {{ (trigger.to_state.attributes.runtime_reserve_seconds if trigger.to_state.attributes.runtime_reserve_seconds is not none else '—') | default('—') }} s.
 
             # UPS Trigger configuration changed
             - conditions:
@@ -1222,7 +1222,7 @@ dh_pve_agent_notification_local_package:
         - action: persistent_notification.create
           data:
             notification_id: dh_pve_agent_ups_replace_battery
-            title: "🔋🔴 UPS: battery still requires replacement"
+            title: "🔋🔴 UPS: REPLACE BATTERY still reported"
             message: >-
               {% set charge = states('sensor.dh_pve_agent_ups_battery_charge') %}{% set voltage = states('sensor.dh_pve_agent_ups_battery_voltage') %}REPLACE BATTERY remains active · charge: {{ '—' if charge in ['unknown', 'unavailable', 'none', ''] else charge }}% · battery voltage: {{ '—' if voltage in ['unknown', 'unavailable', 'none', ''] else voltage }} V. This reminder repeats every hour until the UPS clears the condition.
 

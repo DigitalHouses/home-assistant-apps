@@ -43,3 +43,18 @@ def test_unsafe_shutdown_growth_is_warning_not_disk_failure():
     assert result.state is DiskHealthState.WARNING
     assert "unsafe_shutdown_growth" in result.reasons
     assert "питание" in result.recommendation.lower()
+
+
+def test_critical_temperature_alone_does_not_recommend_disk_replacement():
+    result = evaluate_disk_health(replace(nvme(), temperature_c=90))
+    assert result.state is DiskHealthState.CRITICAL
+    assert "temperature" in result.reasons
+    assert "охлаждение" in result.recommendation
+    assert "замен" not in result.recommendation
+
+
+def test_nvme_critical_warning_requires_decoding_not_unconditional_replacement():
+    result = evaluate_disk_health(replace(nvme(), critical_warning=2))
+    assert result.state is DiskHealthState.CRITICAL
+    assert "Critical Warning" in result.recommendation
+    assert "замен" not in result.recommendation

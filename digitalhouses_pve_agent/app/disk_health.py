@@ -79,9 +79,20 @@ def evaluate_disk_health(snapshot: SmartSnapshot, previous: dict[str, int | floa
             warning.append("temperature")
 
     if critical:
-        recommendation = "Срочно проверить резервную копию и подготовить замену диска"
-        if critical == ["wearout"]:
-            recommendation = "Подготовить замену диска"
+        # A critical indicator is not always a physical media failure.
+        replacement_evidence = (
+            "smart_failed" in critical
+            or "wearout" in critical
+            or any(reason == key + "_growth" for key in _CONCERNING for reason in critical)
+        )
+        actions = []
+        if replacement_evidence:
+            actions.append("Проверить независимую резервную копию и диагностировать диск; подготовить замену при подтверждении неисправности")
+        if "temperature" in critical:
+            actions.append("Проверить охлаждение и снизить температуру накопителя")
+        if "nvme_critical_warning" in critical:
+            actions.append("Проверить независимую резервную копию и расшифровать NVMe Critical Warning")
+        recommendation = "; ".join(actions)
         return DiskHealthResult(DiskHealthState.CRITICAL, tuple(dict.fromkeys(critical)), recommendation)
     if warning:
         if "wearout" in warning:
