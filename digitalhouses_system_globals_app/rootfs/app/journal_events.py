@@ -3,6 +3,12 @@ import time
 
 LOCALES = {
     "ru": {
+        "notification_accepted": "Уведомление принято",
+        "notification_rejected": "Уведомление отклонено",
+        "notification_test_accepted": "Тестовое уведомление принято",
+        "notification_retry": "Повтор доставки уведомления",
+        "notification_sent": "HA подтвердил отправку уведомления",
+        "notification_storage_failure": "Ошибка хранилища уведомлений",
         "mqtt_connected": "MQTT подключён",
         "mqtt_disconnected": "MQTT · соединение потеряно",
         "mqtt_unavailable": "MQTT недоступен",
@@ -35,6 +41,12 @@ LOCALES = {
         "command_applied": "Изменение применено движком",
     },
     "en": {
+        "notification_accepted": "Notification accepted",
+        "notification_rejected": "Notification rejected",
+        "notification_test_accepted": "Test notification accepted",
+        "notification_retry": "Notification retry",
+        "notification_sent": "HA confirmed notification action",
+        "notification_storage_failure": "Notification storage failure",
         "mqtt_connected": "MQTT connected",
         "mqtt_disconnected": "MQTT connection lost",
         "mqtt_unavailable": "MQTT unavailable",

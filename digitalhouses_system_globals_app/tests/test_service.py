@@ -104,8 +104,8 @@ class ContractTests(unittest.TestCase):
         app=Path(__file__).resolve().parents[1]
         lock=json.loads((app/"dh-lib-ha.lock.json").read_text())
         self.assertEqual(lock["version"],HA_VERSION)
-        self.assertEqual(lock["tag"],"dh-lib-ha-v2.0.0")
-        self.assertEqual(lock["commit"],"99e352d34db05da449120b7ec344a43698c88cc7")
+        self.assertEqual(lock["tag"],"dh-lib-ha-v2.1.0")
+        self.assertEqual(lock["commit"],"d28866e4ac251ae486cf5b12106315fd145c054e")
         library=app/"rootfs/app/dh_lib_ha"
         self.assertEqual(set(lock["files"]),{str(p.relative_to(library)) for p in library.rglob("*.py")})
         for name,digest in lock["files"].items():
@@ -188,6 +188,8 @@ class HAWebSocketFixture:
         self.observed=observed
         self.lock=threading.Lock()
         self.active={}
+        self.event_subs={}
+        self.service_calls=[]
         self.requests=[]
         self.errors=[]
         self.server=ws_serve(self.handle,"127.0.0.1",0,ping_interval=None)
@@ -219,12 +221,26 @@ class HAWebSocketFixture:
                     with self.lock:
                         result()
                         ws.send(json.dumps({"type":"event","id":ident,"event":{"a":{self.entity:{
-                            "s":self.observed["nonce"] or "unknown","a":{},"c":"ctx","lc":1700000000}}}}))
+                            "s":self.observed["nonce"] or "unknown","a":{},"c":"ctx","lc":1700000000},
+                            "notify.telegram":{"s":"unknown","a":{"friendly_name":"Telegram"},"c":"ctx","lc":1700000000},
+                            "binary_sensor.internet":{"s":"on","a":{},"c":"ctx","lc":1700000000}}}}))
                         self.active[ws]=ident
                 elif kind=="subscribe_events":
-                    result()
+                    with self.lock:
+                        self.event_subs[(ws,ident)]=m["event_type"]
+                        result()
+                elif kind=="unsubscribe_events":
+                    with self.lock:
+                        self.event_subs.pop((ws,m["subscription"]),None)
+                        result()
+                elif kind=="call_service":
+                    self.service_calls.append(m)
+                    result({"context":{"id":"service-context"}})
                 elif kind=="get_config":
                     result({"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"})
+                elif kind=="config/entity_registry/list":
+                    result([{"id":"registry-id","entity_id":"notify.telegram","platform":"telegram_bot"},
+                            {"id":"sensor-id","entity_id":"binary_sensor.internet","platform":"test"}])
                 elif kind.startswith("config/"):
                     result([])
                 elif kind=="ping":
@@ -237,6 +253,17 @@ class HAWebSocketFixture:
         finally:
             with self.lock:
                 self.active.pop(ws,None)
+                for key in list(self.event_subs):
+                    if key[0] is ws:
+                        self.event_subs.pop(key)
+
+    def fire_notify(self,text):
+        with self.lock:
+            for (ws,ident),event_type in list(self.event_subs.items()):
+                if event_type=="dh_notify":
+                    ws.send(json.dumps({"type":"event","id":ident,"event":{
+                        "event_type":event_type,"data":{"message":text},"origin":"LOCAL",
+                        "time_fired":"2026-12-02T04:00:00+00:00","context":{"id":"event-context"}}}))
 
     def update(self, nonce):
         with self.lock:

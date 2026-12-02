@@ -17,7 +17,7 @@ UI_ASSETS={
     "/globals-ui.js": ("globals-ui.js","application/javascript"),
     "/globals-locales.js": ("globals-locales.js","application/javascript"),
 }
-ALLOWED={"internal/restart","internal/import",GLOBAL+"/set",PRODUCT+"/config/set",PRODUCT+"/profiles/set"}|{CTRL+o for o in OPS}
+ALLOWED={"internal/notifications/config","internal/notifications/test","internal/restart","internal/import",GLOBAL+"/set",PRODUCT+"/config/set",PRODUCT+"/profiles/set"}|{CTRL+o for o in OPS}
 
 
 def serve(service,*,host,port,allowed):

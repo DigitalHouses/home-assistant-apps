@@ -4,4 +4,4 @@ from .timezone import HATimezone, valid_zone
 
 from .client import HAClient, HAUnavailable, HAOutcomeUnknown, HACommandError
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"

@@ -60,7 +60,7 @@ const patch={};for(const k of [...Object.keys(numeric),...Object.keys(flags),"co
 }
 makeProfile("day");makeProfile("night");
 function populate(f,values){if(dirty.has(f.id))return;baseline[f.id]=structuredClone(values);for(const[k,v]of Object.entries(values)){const e=f.elements[k];if(!e)continue;e.value=k==="rgb_color"&&v?"#"+v.map(n=>n.toString(16).padStart(2,"0")).join(""):v===null?"":String(v)}if(f.elements.picker){f.elements.picker.value=f.elements.rgb_color.value||"#000000";f.colorStatus();f.syncSliders()}}
-function render(v){latest=v;renderChrome(v);renderMode(v.state.night_mode);$("card").textContent=v.card.state==="idle"?"":v.card.state+(v.card.operation?" · "+v.card.operation:"")+(v.card.error?" · "+v.card.error:"");populate($("config"),v.state.config);for(const m of ["day","night"])populate($(m+"Form"),v.state.profiles[m]);$("gates").replaceChildren();for(const[k,ready]of Object.entries(v.gates)){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=ready?"ok":"error";const d=v.diagnostics[k];p.textContent=k+": "+(ready?"ON":"OFF")+(d?" · "+d.reason+(d.required?"":tr(" (необязательный)")):"");$("gates").append(p)}for(const[base,b]of Object.entries(v.zigbee_bridges||{})){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=b.ready?"ok":"error";p.textContent="Z2M · "+base+": "+(b.ready?"ON":"OFF");$("gates").append(p)}}
+function render(v){latest=v;renderChrome(v);renderNotifications(v.notifications);renderMode(v.state.night_mode);$("card").textContent=v.card.state==="idle"?"":v.card.state+(v.card.operation?" · "+v.card.operation:"")+(v.card.error?" · "+v.card.error:"");populate($("config"),v.state.config);for(const m of ["day","night"])populate($(m+"Form"),v.state.profiles[m]);$("gates").replaceChildren();for(const[k,ready]of Object.entries(v.gates)){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=ready?"ok":"error";const d=v.diagnostics[k];p.textContent=k+": "+(ready?"ON":"OFF")+(d?" · "+d.reason+(d.required?"":tr(" (необязательный)")):"");$("gates").append(p)}for(const[base,b]of Object.entries(v.zigbee_bridges||{})){const p=document.createElement("p");p.className="dh-lib-ui-indicator";p.dataset.tone=b.ready?"ok":"error";p.textContent="Z2M · "+base+": "+(b.ready?"ON":"OFF");$("gates").append(p)}}
 async function poll(){if(document.hidden)return;const request=++stateRequest;try{const r=await fetch("./api/state",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const v=await r.json();if(request===stateRequest&&!pending)render(v)}catch(e){if(request===stateRequest&&!pending){$("card").textContent=tr("Связь с App потеряна");shell.setStatuses(unknownStatuses);settings.setValue("telemetry",tr("Неизвестно"));if(restartWaiter){const w=restartWaiter;restartWaiter=null;w.reject(e)}}}}
 async function send(topic,payload,form){if(pending)return;pending=true;const editVersion=edits.get(form);setBusy(true);try{const r=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload})});const v=await r.json();if(!r.ok)throw Error(v.error||"HTTP "+r.status);if(form){if(edits.get(form)===editVersion)dirty.delete(form);else baseline[form]=structuredClone(form==="config"?v.state.config:v.state.profiles[form==="dayForm"?"day":"night"]);}++stateRequest;render(v);$("result").textContent=""}catch(e){$("result").textContent=e.message}finally{pending=false;setBusy(false)}}
 $("config").addEventListener("input",()=>markDirty("config"));$("config").addEventListener("change",()=>markDirty("config"));
@@ -106,6 +106,149 @@ const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
   {id:"config",actions:[{id:"import",onClick:()=>$("file").click()},{id:"export",onClick:exportConfig}]},
   {id:"diagnostics",rows:[{id:"telemetry"},{id:"debug"}]}
 ]});
+// Notifications is an App-specific settings card; common settings sections remain unchanged.
+const notifyPanel=document.createElement("section");
+notifyPanel.id="notification-settings";
+notifyPanel.className="dh-lib-ui-panel";
+$("app-settings").querySelector(".dh-lib-ui-settings").append(notifyPanel);
+const notifyText={
+  en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",inactive:"Notification Manager is not running.",
+    recipients:"Recipients",add:"Add recipient",persistent:"Add HA notification",home:"House name",time:"Add date and time",
+    internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
+    limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
+    orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
+    rejected:"Rejected events",dropped:"Dropped events",none:"No recipients selected",ready:"Ready",offline:"Internet offline",
+    unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
+    unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
+    limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
+  ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",inactive:"Notification Manager не запущен.",
+    recipients:"Получатели",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома",time:"Добавлять дату и время",
+    internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
+    limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
+    orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
+    rejected:"Отклонено событий",dropped:"Пропущено событий",none:"Получатели не выбраны",ready:"Готово",offline:"Интернет недоступен",
+    unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
+    unavailable:"HA недоступен",disabledRecipient:"Получатель отключён",rate:"Ограничение скорости",sending:"Отправляется",
+    limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?"}
+};
+let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
+const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
+const np="persistent_notification.create";
+function notifyNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy)fn()};return b}
+function notifyDirty(){dirty.add("notifications");notifyStatus(latest?.notifications)}
+function notifyChange(rebuild=false){notifyDirty();if(rebuild)buildNotifications(latest.notifications)}
+function notifyCheck(name,checked,change){const label=notifyNode("label",undefined,"notify-check");const e=notifyNode("input");e.type="checkbox";e.checked=checked;e.onchange=()=>{change(e.checked);notifyChange()};label.append(e,notifyNode("span",name));return label}
+function notifyReason(reason){return nt(({ready:"ready",internet_offline:"offline",internet_unknown:"unknown",blocked:"blocked",
+  retry:"retry",unknown:"retry",recipient_unavailable:"changed",recipient_changed:"changed",ha_unavailable:"unavailable",
+  recipient_disabled:"disabledRecipient",rate_limit:"rate",sending:"sending",frozen_batch_exceeds_limit:"limitBlocked"})[reason]||"waiting")}
+async function notifyCommand(topic,payload){
+  if(notificationBusy||pending)return false;
+  notificationBusy=true;pending=true;setBusy(true);notifyStatus(latest?.notifications);
+  try{
+    const response=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload})});
+    const v=await response.json();if(!response.ok)throw Error(v.error||"HTTP "+response.status);
+    if(topic.endsWith("/config")){dirty.delete("notifications");notificationBase=null;}
+    ++stateRequest;render(v);$("result").textContent="";return true;
+  }catch(e){$("result").textContent=e.message;return false}
+  finally{notificationBusy=false;pending=false;setBusy(false);notifyStatus(latest?.notifications)}
+}
+function picker(domain,onConfirm){
+  const state=latest?.notifications?.runtime;
+  if(!state?.catalog_fresh)return;
+  const items=state.catalog.filter(x=>x.entity_id.startsWith(domain+"."));
+  DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
+    locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
+}
+function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:true,max_length:4000,enabled:true}}
+function buildNotifications(value){
+  if(!value||!notificationDraft)return;
+  notificationLanguage=locale.language;
+  const d=notificationDraft;
+  notifyPanel.replaceChildren();
+  const header=notifyNode("div",undefined,"notify-header");
+  header.append(notifyNode("h2",nt("title"),"dh-lib-ui-settings-title"));
+  const toggle=notifyNode("input");toggle.type="checkbox";toggle.id="notifications-enabled";toggle.checked=d.enabled;
+  toggle.setAttribute("aria-label",nt("title"));toggle.setAttribute("role","switch");
+  toggle.onchange=async()=>{
+    const on=toggle.checked;toggle.checked=notificationDraft.enabled;
+    if(dirty.has("notifications")&&!confirm(nt("discard")))return;
+    await notifyCommand("internal/notifications/config",{...structuredClone(value.config),enabled:on});
+  };
+  const toggleLabel=notifyNode("label",undefined,"notify-check");toggleLabel.append(toggle,notifyNode("span",nt(d.enabled?"enabled":"disabled")));header.append(toggleLabel);notifyPanel.append(header);
+  const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
+  if(!d.enabled){notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));notifyStatus(value);return}
+  const recHeader=notifyNode("div",undefined,"notify-header");recHeader.append(notifyNode("h3",nt("recipients")));
+  const add=notifyButton(nt("add"),()=>picker("notify",items=>{
+    for(const item of items)if(!d.recipients.some(r=>r.key===item.key||r.target===item.entity_id))
+      d.recipients.push(newRecipient(item.key,item.entity_id,item.integration==="telegram_bot"));
+    notifyChange(true);
+  }));add.dataset.catalog="true";recHeader.append(add);
+  const persistent=notifyButton(nt("persistent"),()=>{d.recipients.push(newRecipient(np,np,false));notifyChange(true)});
+  persistent.disabled=d.recipients.some(r=>r.key===np);recHeader.append(persistent);notifyPanel.append(recHeader);
+  if(!d.recipients.length)notifyPanel.append(notifyNode("p",nt("none"),"notify-muted"));
+  for(const r of d.recipients){
+    const row=notifyNode("div",undefined,"notify-recipient");
+    const name=value.runtime?.catalog?.find(x=>x.key===r.key&&x.entity_id===r.target)?.name||r.target;
+    const title=notifyNode("div",undefined,"notify-header");
+    const info=notifyNode("div",undefined,"notify-name");info.append(notifyNode("strong",name),notifyNode("small",r.target,"notify-muted"));
+    title.append(info,notifyCheck(nt("enabled"),r.enabled,v=>r.enabled=v));
+    const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));
+    test.dataset.test="true";test.dataset.key=r.key;title.append(test,notifyButton(nt("remove"),()=>{d.recipients=d.recipients.filter(x=>x.key!==r.key);notifyChange(true)}));
+    row.append(title);
+    const opts=notifyNode("div",undefined,"notify-options");
+    opts.append(notifyCheck(nt("required"),r.requires_internet,v=>r.requires_internet=v),notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v));
+    const lim=notifyNode("input",undefined,"dh-lib-ui-input");lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
+    const limit=notifyNode("label",nt("limit"),"notify-check");limit.append(lim);opts.append(limit);row.append(opts);
+    const rs=notifyNode("small",undefined,"notify-muted");rs.dataset.recipientStatus=r.key;row.append(rs);notifyPanel.append(row);
+  }
+  const form=notifyNode("div",undefined,"notify-format");
+  const home=notifyNode("input",undefined,"dh-lib-ui-input");home.value=d.home;home.maxLength=256;home.oninput=()=>{d.home=home.value;notifyChange()};
+  const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);form.append(homeLabel,notifyCheck(nt("time"),d.include_time,v=>d.include_time=v));
+  const sensor=notifyNode("div",undefined,"notify-header");sensor.append(notifyNode("span",nt("internet")),notifyNode("small",d.internet_sensor||"—"));
+  const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){d.internet_sensor=items[0].entity_id;notifyChange(true)}}));choose.dataset.catalog="true";
+  sensor.append(choose,notifyButton(nt("clear"),()=>{d.internet_sensor=null;notifyChange(true)}));form.append(sensor);notifyPanel.append(form);
+  const footer=notifyNode("div",undefined,"notify-header");
+  const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
+  const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(d)),true);save.id="notifications-save";footer.append(all,save);notifyPanel.append(footer);
+  const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";notifyPanel.append(result);
+  notifyStatus(value);
+}
+function notifyStatus(value){
+  if(!value)return;
+  const runtime=value.runtime, cfg=value.config, isDirty=dirty.has("notifications");
+  const box=$("notification-runtime-status");
+  if(box){const text=[];if(value.error||runtime?.error)text.push(nt("error")+" · "+(value.error||runtime.error));
+    if(runtime)text.push(nt("subscription")+": "+(runtime.subscription?.state||"waiting"),nt("pending")+": "+runtime.pending.reduce((n,x)=>n+x.count,0),
+      ...(runtime.orphaned?[nt("orphaned")+": "+runtime.orphaned]:[]),
+      nt("rejected")+": "+runtime.rejected,nt("dropped")+": "+(runtime.event_dispatch?.dropped||0),...(!runtime.catalog_fresh?[nt("fresh")]:[]));
+    box.textContent=text.join(" · ")}
+  for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!runtime?.catalog_fresh;
+  for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=notificationBusy||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
+  for(const e of notifyPanel.querySelectorAll("[data-recipient-status]")){
+    const key=e.dataset.recipientStatus,st=runtime?.statuses?.[key];
+    const n=runtime?.pending?.find(x=>x.recipient===key)?.count||0;
+    e.textContent=nt("pending")+": "+n+(st?.reason?" · "+notifyReason(st.reason):"")+(st?.batch?.duplicate_possible?" · ⚠":"");
+  }
+  for(const e of notifyPanel.querySelectorAll("input"))e.disabled=notificationBusy;
+  const save=$("notifications-save");if(save)save.disabled=notificationBusy||!isDirty;
+  const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy;
+  const result=$("notification-test-result");
+  if(result){
+    if(isDirty)result.textContent=nt("dirty");
+    else if(runtime?.test)result.textContent=nt("testResult")+": "+runtime.test.deliveries.map(x=>(cfg.recipients.find(r=>r.key===x.recipient)?.target||x.recipient)+" — "+nt(x.state==="sent"?"sent":"pending")).join(" · ");
+    else result.textContent="";
+  }
+}
+function renderNotifications(value){
+  if(!value){notifyPanel.hidden=true;return}
+  notifyPanel.hidden=false;
+  const key=JSON.stringify(value.config);
+  if(!notificationDraft||(!dirty.has("notifications")&&notificationBase!==key)){
+    notificationDraft=structuredClone(value.config);notificationBase=key;buildNotifications(value);
+  }else if(notificationLanguage!==locale.language)buildNotifications(value);
+  else notifyStatus(value);
+}
 function gateStatus(v,key){const state=v.gates?.[key];const reason=v.diagnostics?.[key]?.reason;
   if(state===true)return "ok";if(state!==false)return "unknown";
   return reason==="awaiting_probe"?"unknown":"error";
@@ -177,7 +320,7 @@ function relabel(){
   for(const mode of ["day","night"]){$(mode+"Form").colorStatus();$(mode+"Form").syncSliders()}
   $("config-timezone").setAttribute("aria-label",tr("Часовой пояс расписания"));
   if(!toast)toastTarget.textContent=tr("Журнал недоступен");
-  if(latest){renderChrome(latest);renderMode(latest.state.night_mode)}
+  if(latest){renderChrome(latest);renderMode(latest.state.night_mode);renderNotifications(latest.notifications)}
   const reverse=Object.fromEntries(Object.values(catalogs).flatMap(c=>Object.entries(c).map(([key,value])=>[value,key])));
   for(const id of ["result","card"]){const node=$(id);const ru=reverse[node.textContent]||node.textContent;if(Object.hasOwn(words,ru))node.textContent=tr(ru)}
 }

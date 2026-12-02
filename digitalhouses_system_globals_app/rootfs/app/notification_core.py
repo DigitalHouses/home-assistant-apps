@@ -97,6 +97,7 @@ class Batch:
     text: str
     attempts: int
     duplicate_possible: bool
+    requires_internet: bool = False
 
 
 _SCHEMA = (
@@ -253,6 +254,17 @@ class NotificationQueue:
             return [dict(r) for r in self.db.execute("""SELECT recipient, count(*) AS count
                 FROM deliveries WHERE sent=0 GROUP BY recipient ORDER BY recipient""")]
 
+    def message_status(self, ident):
+        with self.lock:
+            rows=self.db.execute("""SELECT d.recipient,d.sent,d.duplicate_possible
+                FROM deliveries d JOIN messages m ON d.message_id=m.seq
+                WHERE m.id=? ORDER BY d.seq""",(ident,)).fetchall()
+            # A recipient batch may contain an older message; never label a
+            # later test as sent until its own delivery is committed.
+            return {"id":ident,"deliveries":[{"recipient":r["recipient"],
+                "state":"sent" if r["sent"] else "pending",
+                "duplicate_possible":bool(r["duplicate_possible"])} for r in rows]}
+
     def status(self, recipient):
         with self.lock:
             row = self.db.execute("""SELECT state,attempts,next_at,duplicate_possible,reason
@@ -316,7 +328,8 @@ class NotificationQueue:
                 self.db.execute("""UPDATE batches SET state='sending',attempts=attempts+1
                     WHERE id=?""",(batch["id"],))
                 return Batch(batch["id"],recipient.key,batch["target"],batch["payload"],
-                             batch["attempts"]+1,bool(batch["duplicate_possible"]))
+                             batch["attempts"]+1,bool(batch["duplicate_possible"]),
+                             bool(head["requires_internet"] or recipient.requires_internet))
             progress = self.db.execute("SELECT next_at FROM channel_progress WHERE recipient=?",
                                        (recipient.key,)).fetchone()
             if progress and progress["next_at"] > now:
@@ -352,7 +365,8 @@ class NotificationQueue:
                 (id,recipient,target,payload,parts,state,attempts)
                 VALUES (?,?,?,?,?,'sending',1)""",
                 (ident,recipient.key,recipient.target,payload,json.dumps(parts)))
-            return Batch(ident,recipient.key,recipient.target,payload,1,False)
+            return Batch(ident,recipient.key,recipient.target,payload,1,False,
+                         bool(head["requires_internet"] or recipient.requires_internet))
 
     def _inflight(self, batch):
         row = self.db.execute("SELECT * FROM batches WHERE id=?", (batch.id,)).fetchone()

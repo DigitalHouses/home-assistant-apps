@@ -1,5 +1,6 @@
 """Persistent Core transport. Independent of the App's MQTT and lifecycle."""
 import copy
+from collections import deque
 import json
 import threading
 import time
@@ -67,8 +68,9 @@ _RESOURCES = {
 class HAClient:
     """One reader, serialized sends, bounded waits; explicitly App-owned.
 
-    Local callbacks run on the reader thread and must return promptly; never
-    wait for a request from a callback. No MQTT or App readiness dependency.
+    State/status callbacks run on the reader thread and must return promptly;
+    never wait for a request from those callbacks. Public event callbacks run on
+    a separate bounded FIFO dispatcher. No MQTT or App readiness dependency.
     """
 
     def __init__(self, token=None, *, connect=None, timeout=8,
@@ -104,6 +106,17 @@ class HAClient:
             for key in (_RESOURCES if registries else ("config",))
         }
         self._internal = {}
+        self._event_listeners = {}
+        self._event_wire = {}
+        self._event_commands = {}
+        self._event_queue = deque()
+        self._event_condition = threading.Condition(self._lock)
+        self._event_epoch = 0
+        self._event_worker = None
+        self._event_dropped = 0
+        self._event_callback_errors = 0
+        self._event_queue_limit = 1024
+        self._resource_events = {_RESOURCES[key][0]: key for key in self._resources}
 
     @property
     def connected(self):
@@ -123,6 +136,10 @@ class HAClient:
                     "generation": self._generation,
                     "entities": len(self._states), "reason": self._reason,
                     "last_pong": self._last_pong,
+                    "events": self._event_status_locked(),
+                    "event_dispatch": {"queued": len(self._event_queue),
+                                       "dropped": self._event_dropped,
+                                       "callback_errors": self._event_callback_errors},
                     "resources": {key: {"fresh": value["fresh"] and self._connected,
                                         "available": value["value"] is not None,
                                         "error": value["error"]}
@@ -143,6 +160,153 @@ class HAClient:
     def subscribe(self, callback):
         """Callback(entity_id, old_state, new_state); live updates only."""
         return self._listen(self._listeners, callback)
+
+    def subscribe_event(self, event_type, callback):
+        """Register callback(event), receiving the original HA event object.
+
+        Each registration is independent. The returned function is idempotent;
+        an already running callback may finish after unsubscribe. No replay.
+        """
+        if not isinstance(event_type, str) or not event_type.strip() or event_type == "*":
+            raise ValueError("Specific HA event type required")
+        if not callable(callback):
+            raise TypeError("Callback required")
+        token = object()
+        with self._lock:
+            self._event_listeners.setdefault(event_type, {})[token] = callback
+            self._reconcile_event_locked(event_type)
+
+        def unsubscribe():
+            with self._lock:
+                listeners = self._event_listeners.get(event_type)
+                if listeners is None or token not in listeners:
+                    return
+                del listeners[token]
+                if not listeners:
+                    del self._event_listeners[event_type]
+                self._reconcile_event_locked(event_type)
+        return unsubscribe
+
+    def _event_status_locked(self):
+        result = {}
+        for event_type in self._event_listeners.keys() | self._event_wire.keys():
+            wire = self._event_wire.get(event_type, {})
+            key = self._resource_events.get(event_type)
+            if key is not None:
+                resource = self._resources[key]
+                ident = resource["subscription"]
+                state = ("active" if resource.get("event_ack") else
+                         "subscribing" if ident is not None else
+                         "error" if resource.get("event_error") else "waiting")
+                error = resource.get("event_error")
+            else:
+                ident, state, error = (wire.get("id"), wire.get("state", "waiting"),
+                                       wire.get("error"))
+            result[event_type] = {
+                "listeners": len(self._event_listeners.get(event_type, {})),
+                "state": state if self._connected else "waiting",
+                "subscription_id": ident if self._connected else None,
+                "shared_internal": key is not None,
+                "error": error if self._connected else None,
+            }
+        return result
+
+    def _reconcile_event_locked(self, event_type):
+        if event_type in self._resource_events:
+            return  # Registry/config subscription already belongs to this client.
+        desired = bool(self._event_listeners.get(event_type))
+        wire = self._event_wire.get(event_type)
+        if wire is not None and wire["state"] == "error" and not desired:
+            self._event_wire.pop(event_type)
+            return
+        if not self._connected or self._stop.is_set():
+            return
+        try:
+            if desired and wire is None:
+                ident = self._send_locked("subscribe_events", {"event_type": event_type})
+                self._event_wire[event_type] = {"id": ident, "state": "subscribing"}
+                self._event_commands[ident] = (event_type, "subscribe", time.monotonic() + self._timeout)
+            elif not desired and wire is not None and wire["state"] == "active":
+                ident = self._send_locked("unsubscribe_events", {"subscription": wire["id"]})
+                wire["state"] = "unsubscribing"
+                self._event_commands[ident] = (event_type, "unsubscribe", time.monotonic() + self._timeout)
+        except HAOutcomeUnknown:
+            # Transport shutdown already requested by _send_locked. Local
+            # intent survives and is reconciled on the next connection.
+            return
+
+    def _event_result(self, ident, msg):
+        with self._lock:
+            command = self._event_commands.pop(ident, None)
+            if command is None:
+                return False
+            event_type, operation, _ = command
+            wire = self._event_wire[event_type]
+            if operation == "subscribe":
+                if msg.get("success") is True:
+                    wire["state"] = "active"
+                else:
+                    wire.update(id=None, state="error", error="Subscription rejected")
+            elif msg.get("success") is True:
+                del self._event_wire[event_type]
+            else:
+                # Cannot establish whether the server still holds the old
+                # subscription; close the session rather than duplicate it.
+                raise HAError("Event unsubscribe rejected")
+            self._reconcile_event_locked(event_type)
+            return True
+
+    def _queue_event(self, ident, event):
+        if not isinstance(event, dict):
+            return
+        event_type = event.get("event_type")
+        if not isinstance(event_type, str):
+            return
+        with self._lock:
+            if not self._connected or self._stop.is_set():
+                return
+            listeners = self._event_listeners.get(event_type)
+            if not listeners:
+                return
+            key = self._resource_events.get(event_type)
+            if key is not None:
+                resource = self._resources[key]
+                valid = resource["subscription"] == ident and resource.get("event_ack")
+            else:
+                wire = self._event_wire.get(event_type, {})
+                valid = wire.get("id") == ident and wire.get("state") == "active"
+            if not valid:
+                return
+            if len(self._event_queue) >= self._event_queue_limit:
+                self._event_dropped += 1
+                return
+            self._event_queue.append((self._event_epoch, event_type, tuple(listeners), event))
+            if self._event_worker is None:
+                self._event_worker = threading.Thread(target=self._dispatch_events,
+                                                      name="dh-ha-events", daemon=True)
+                self._event_worker.start()
+            self._event_condition.notify()
+
+    def _dispatch_events(self):
+        while True:
+            with self._lock:
+                while not self._event_queue and not self._stop.is_set():
+                    self._event_condition.wait()
+                if self._stop.is_set():
+                    self._event_worker = None
+                    return
+                epoch, event_type, tokens, event = self._event_queue.popleft()
+            for token in tokens:
+                with self._lock:
+                    if self._stop.is_set() or epoch != self._event_epoch:
+                        break
+                    callback = self._event_listeners.get(event_type, {}).get(token)
+                if callback is not None:
+                    try:
+                        callback(copy.deepcopy(event))
+                    except Exception:
+                        with self._lock:
+                            self._event_callback_errors += 1
 
     def on_status(self, callback):
         """Callback(status); includes snapshot readiness and disconnection."""
@@ -207,6 +371,10 @@ class HAClient:
     def stop(self):
         self._stop.set()
         with self._lock:
+            self._event_dropped += len(self._event_queue)
+            self._event_queue.clear()
+            self._event_epoch += 1
+            self._event_condition.notify_all()
             sock, thread = self._socket, self._thread
         if sock is not None:
             try:
@@ -301,9 +469,11 @@ class HAClient:
             self._initial_deadline = None
             self._last_pong = None
             self._internal.clear()
+            self._event_wire.clear()
+            self._event_commands.clear()
             for resource in self._resources.values():
                 resource.update(fresh=False, dirty=False, error=None,
-                                subscription=None, request=None)
+                                subscription=None, request=None, event_ack=False, event_error=None)
             pending, self._pending = self._pending, {}
             self._phase = "STOPPED" if stopped else "RECONNECTING"
             self._reason = reason
@@ -410,9 +580,11 @@ class HAClient:
             success = message.get("success") is True
             if operation == "subscribe":
                 if success:
+                    resource["event_ack"] = True
                     self._refresh_resource(key)
                 else:
-                    resource.update(subscription=None, error="Subscription rejected")
+                    resource.update(subscription=None, error="Subscription rejected",
+                                    event_error="Subscription rejected")
             else:
                 resource["request"] = None
                 result = message.get("result")
@@ -440,7 +612,7 @@ class HAClient:
                     # Do not duplicate an ambiguous subscription or disturb
                     # the healthy state stream. Retry on the next reconnect.
                     resource.update(subscription=None, fresh=False,
-                                    error="Subscription timeout")
+                                    error="Subscription timeout", event_error="Subscription timeout")
                     expired = True
                     continue
                 resource.update(request=None, fresh=False, error="Resource timeout")
@@ -464,9 +636,10 @@ class HAClient:
                     self._ping = None
                     self._last_pong = time.time()
         elif kind == "event":
+            self._queue_event(ident, msg.get("event"))
             self._resource_event(ident)
         elif kind == "result":
-            if self._internal_result(ident, msg):
+            if self._event_result(ident, msg) or self._internal_result(ident, msg):
                 return
             with self._lock:
                 future = self._pending.pop(ident, None)
@@ -496,6 +669,8 @@ class HAClient:
                     self._initial_deadline = time.monotonic() + self._timeout
                     self._subscription = self._send_locked("subscribe_entities", {})
                     self._setup_resources()
+                    for event_type in self._event_listeners:
+                        self._reconcile_event_locked(event_type)
                 self._notify(self._status_listeners, self.status())
                 next_ping = time.monotonic() + self._heartbeat
                 while not self._stop.is_set():
@@ -503,6 +678,8 @@ class HAClient:
                     with self._lock:
                         if not self._connected:
                             raise HAError("HA transport failed")
+                        if any(now >= deadline for _, _, deadline in self._event_commands.values()):
+                            raise HAError("Event subscription response timeout")
                         if self._initial_deadline is not None and now >= self._initial_deadline:
                             raise HAError("Initial snapshot timeout")
                         if self._ping is not None and now >= self._ping[1]:
@@ -539,7 +716,8 @@ class HAClient:
                     "HA WebSocket send failed", "HA WebSocket closed",
                     "HA transport failed", "Initial snapshot timeout", "PONG timeout",
                     "HA entity subscription rejected", "Invalid initial entity snapshot",
-                    "Entity delta without baseline"
+                    "Entity delta without baseline", "Event subscription response timeout",
+                    "Event unsubscribe rejected"
                 } else "HA WebSocket failure"
             except Exception:
                 reason = "HA WebSocket receive/connect failure"
