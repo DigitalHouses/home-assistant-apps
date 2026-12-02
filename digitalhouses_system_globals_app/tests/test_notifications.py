@@ -17,12 +17,25 @@ class HA:
         self.calls=[]
         self.fail=set()
         self.sensor="on"
-        self.identity="registry-id"
+        self.identity="a"*32
         self.block=None
+        self.reject_subscription=0
+        self.subscription_state="waiting"
+        self.subscription_calls=0
+        self.executed=[]
     def subscribe_event(self, typ, callback):
         assert typ==EVENT
         self.listeners.append(callback)
-        return lambda:self.listeners.remove(callback)
+        self.subscription_calls+=1
+        if self.reject_subscription:
+            self.reject_subscription-=1
+            self.subscription_state="error"
+        else:
+            self.subscription_state="active"
+        def unsubscribe():
+            self.listeners.remove(callback)
+            self.subscription_state="waiting"
+        return unsubscribe
     def subscribe(self, callback):
         self.state_listeners.append(callback)
         return lambda:self.state_listeners.remove(callback)
@@ -30,14 +43,14 @@ class HA:
         self.status_listeners.append(callback)
         return lambda:self.status_listeners.remove(callback)
     def status(self):
-        return {"events":{EVENT:{"state":"active","listeners":len(self.listeners)}}}
+        return {"events":{EVENT:{"state":self.subscription_state,"listeners":len(self.listeners)}}}
     def catalog(self):
         if not self.ready:
             raise HAUnavailable("offline")
         return {"states":[{"entity_id":"notify.telegram","state":"unknown","attributes":{}},
                           {"entity_id":"binary_sensor.internet","state":self.sensor,"attributes":{}}],
                 "entities":[{"entity_id":"notify.telegram","id":self.identity,"platform":"telegram_bot"},
-                            {"entity_id":"binary_sensor.internet","id":"sensor-id"}]}
+                            {"entity_id":"binary_sensor.internet","id":"c"*32}]}
     def state(self, entity):
         if not self.ready:
             raise HAUnavailable("offline")
@@ -48,8 +61,18 @@ class HA:
             self.block.wait(3)
         if domain in self.fail:
             raise HACommandError("private message should not be logged")
+    def request(self,kind,*,sequence,variables):
+        assert kind=="execute_script"
+        self.executed.append((sequence,variables))
+        action=sequence[0]
+        assert action["action"]=="notify.send_message"
+        assert action["data"]=="{{ {'message': dh_message} }}"
+        if action["target"]["entity_id"] != self.identity:
+            raise HACommandError("Registry UUID no longer exists")
+        self.call_service("notify","send_message",{"message":variables["dh_message"]},
+                          target={"entity_id":"notify.telegram"})
     def event(self,message="hello",**kw):
-        for callback in list(self.listeners):
+        for callback in list(self.listeners) if self.subscription_state=="active" else ():
             callback({"event_type":EVENT,"time_fired":"2026-12-02T04:00:00+00:00",
                       "data":{"message":message,**kw}})
     def change(self):
@@ -69,7 +92,7 @@ class RuntimeTest(unittest.TestCase):
         self.addCleanup(self.ctrl.close)
         self.cfg=copy.deepcopy(DEFAULT)
         self.cfg.update(enabled=True,include_time=False,internet_sensor="binary_sensor.internet",
-                        recipients=[recipient("registry-id","notify.telegram",True),recipient(PERSISTENT,PERSISTENT)])
+                        recipients=[recipient("a"*32,"notify.telegram",True),recipient(PERSISTENT,PERSISTENT)])
     def until(self,condition,seconds=3):
         end=time.monotonic()+seconds
         while not condition():
@@ -100,7 +123,7 @@ class RuntimeTest(unittest.TestCase):
         self.ha.sensor="on"
         self.ha.change()
         self.until(lambda:any(c[0]=="notify" for c in self.ha.calls))
-        self.until(lambda:self.ctrl.runtime.queue.status("registry-id") is not None and self.ctrl.runtime.queue.status("registry-id")["state"]=="unknown")
+        self.until(lambda:self.ctrl.runtime.queue.status("a"*32) is not None and self.ctrl.runtime.queue.status("a"*32)["state"]=="unknown")
         self.assertEqual([c[2]["message"] for c in self.ha.calls if c[0]=="notify"],["one\n\ntwo"])
         self.until(lambda:len([c for c in self.ha.calls if c[0]=="persistent_notification"])==2)
     def test_disable_closes_database_and_rejects_stale_callback(self):
@@ -122,7 +145,7 @@ class RuntimeTest(unittest.TestCase):
             self.ctrl.test()
         self.assertIsNone(self.ctrl.view()["runtime"])
         self.ctrl.configure(self.cfg)
-        self.assertEqual(self.ctrl.runtime.queue.pending(),[{"recipient":"registry-id","count":1}])
+        self.assertEqual(self.ctrl.runtime.queue.pending(),[{"recipient":"a"*32,"count":1}])
         self.ha.sensor="on"
         self.ha.change()
         self.until(lambda:len(self.ha.calls)==2)
@@ -132,13 +155,13 @@ class RuntimeTest(unittest.TestCase):
         self.ctrl.configure(self.cfg)
         self.ha.event("private")
         self.until(lambda:len(self.ha.calls)==1)
-        self.ha.identity="replacement"
+        self.ha.identity="b"*32
         self.ha.sensor="on"
         self.ha.change()
         time.sleep(.1)
         self.assertEqual(len(self.ha.calls),1)
-        self.assertEqual(self.ctrl.view()["runtime"]["statuses"]["registry-id"]["reason"],"recipient_unavailable")
-        self.ha.identity="registry-id"
+        self.assertEqual(self.ctrl.view()["runtime"]["statuses"]["a"*32]["reason"],"recipient_unavailable")
+        self.ha.identity="a"*32
         self.ha.change()
         self.until(lambda:len(self.ha.calls)==2)
     def test_test_message_and_validation(self):
@@ -153,13 +176,93 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.ctrl.runtime.accepted,1)
         with self.assertRaises(NotificationError):
             self.ctrl.configure({**self.cfg,"recipients":[recipient("forged","notify.telegram")]})
+    def test_rejected_subscription_recovers_without_reconnect(self):
+        from unittest.mock import patch
+        self.ha.reject_subscription=2
+        with patch("notifications.SUBSCRIPTION_DELAYS",(0.02,0.04)):
+            self.ctrl.configure(self.cfg)
+            self.until(lambda:self.ha.subscription_calls==3 and self.ha.subscription_state=="active")
+            self.assertEqual(len(self.ha.listeners),1)
+            self.ha.event("recovered")
+            self.until(lambda:len(self.ha.calls)==2)
+            self.ctrl.configure({**self.cfg,"enabled":False})
+            self.assertFalse(self.ha.listeners)
+            self.assertEqual(self.ha.subscription_calls,3)
+
+    def test_replacement_after_final_catalog_check_fails_closed(self):
+        original=self.ha.catalog
+        self.ctrl.configure({**self.cfg,"recipients":[self.cfg["recipients"][0]]})
+        self.ha.sensor="off"
+        self.ha.event("private")
+        self.until(lambda:bool(self.ctrl.runtime.queue.pending()))
+        self.ha.sensor="on"
+        checks=[0]
+        def catalog():
+            result=original()
+            checks[0]+=1
+            if checks[0]==2:
+                # Original cached registry result becomes stale just before
+                # HA executes the native action.
+                self.ha.identity="b"*32
+            return result
+        self.ha.catalog=catalog
+        self.ha.change()
+        self.until(lambda:bool(self.ha.executed))
+        self.until(lambda:self.ctrl.runtime.queue.status("a"*32)["state"]=="unknown")
+        self.assertEqual(self.ha.calls,[])
+        self.assertEqual(self.ha.executed[0][0][0]["target"],{"entity_id":"a"*32})
+        self.assertTrue(self.ctrl.runtime.queue.pending())
+
+    def test_disable_during_final_internet_check_never_starts_action(self):
+        self.ha.sensor="off"
+        self.ctrl.configure({**self.cfg,"recipients":[self.cfg["recipients"][0]]})
+        rt=self.ctrl.runtime
+        self.ha.event("before stop")
+        self.until(lambda:bool(rt.queue.pending()))
+        entered,release=threading.Event(),threading.Event()
+        self.addCleanup(release.set)
+        checks=[0]
+        def internet():
+            checks[0]+=1
+            if checks[0]==2:
+                entered.set()
+                self.assertTrue(release.wait(3))
+            return True
+        rt.internet=internet
+        self.ha.change()
+        self.assertTrue(entered.wait(3))
+        close=threading.Thread(target=lambda:self.ctrl.configure({**self.cfg,"enabled":False}))
+        close.start()
+        try:
+            self.assertTrue(rt.closing.wait(3))
+            release.set()
+            close.join(3)
+            self.assertFalse(close.is_alive())
+        finally:
+            release.set()
+            close.join(3)
+        self.assertEqual(self.ha.calls,[])
+        self.assertIsNone(self.ctrl.runtime)
+        self.ctrl.configure({**self.cfg,"enabled":True})
+        self.assertEqual(self.ctrl.runtime.queue.pending(),[{"recipient":"a"*32,"count":1}])
+
+    def test_native_action_never_interpolates_message_into_template(self):
+        text="  123 {{ states('sensor.private') }} \n {'x': 1} 😀  "
+        self.ctrl.configure(self.cfg)
+        self.ha.event(text)
+        self.until(lambda:len(self.ha.calls)==2)
+        seq,variables=self.ha.executed[0]
+        self.assertEqual(seq[0]["data"],"{{ {'message': dh_message} }}")
+        self.assertEqual(variables,{"dh_message":text})
+        self.assertEqual(next(c for c in self.ha.calls if c[0]=="notify")[2]["message"],text)
+
     def test_native_websocket_event_and_delivery(self):
         from test_service import HAWebSocketFixture, ws_serve
         from dh_lib_ha import HAClient
         if ws_serve is None:
             self.skipTest("native websocket fixture unavailable")
         import websocket
-        fixture=HAWebSocketFixture({"ha":True,"nonce":None})
+        fixture=HAWebSocketFixture({"ha":True,"nonce":None,"reject_notify":1})
         self.addCleanup(fixture.close)
         client=HAClient(token="test",connect=lambda *a,**k:websocket.create_connection(
             fixture.url,timeout=1),timeout=2,registries=True)
@@ -169,19 +272,28 @@ class RuntimeTest(unittest.TestCase):
         ctrl=Notifications(client,self.root)
         self.addCleanup(ctrl.close)
         self.until(lambda:all(client.status()["resources"][x]["fresh"] for x in ("entities","devices","areas")))
-        ctrl.configure(self.cfg)
-        self.until(lambda:client.status()["events"].get(EVENT,{}).get("state")=="active")
+        from unittest.mock import patch
+        with patch("notifications.SUBSCRIPTION_DELAYS",(0.05,)):
+            ctrl.configure(self.cfg)
+            self.until(lambda:client.status()["events"].get(EVENT,{}).get("state")=="active")
+        self.assertEqual(fixture.observed["reject_notify"],0)
+        self.assertEqual(client.status()["events"][EVENT]["listeners"],1)
         fixture.fire_notify("native event")
         self.until(lambda:len(fixture.service_calls)==2)
         self.until(lambda:not ctrl.runtime.queue.pending())
-        self.assertEqual({m["domain"] for m in fixture.service_calls},{"notify","persistent_notification"})
-        self.assertTrue(all(m["service_data"]["message"]=="native event" for m in fixture.service_calls))
+        direct=next(m for m in fixture.service_calls if m["type"]=="call_service")
+        native=next(m for m in fixture.service_calls if m["type"]=="execute_script")
+        self.assertEqual(direct["domain"],"persistent_notification")
+        self.assertEqual(direct["service_data"]["message"],"native event")
+        self.assertEqual(native["sequence"][0]["target"],{"entity_id":"a"*32})
+        self.assertEqual(native["variables"],{"dh_message":"native event"})
         ctrl.configure({**self.cfg,"enabled":False})
         self.until(lambda:EVENT not in client.status()["events"])
         self.assertIn("unsubscribe_events",fixture.requests)
         self.assertTrue(client.ready)
         self.assertFalse(fixture.errors)
         self.assertEqual(fixture.requests.count("subscribe_entities"),1)
+        self.assertEqual(fixture.requests.count("subscribe_events"),6) # 4 internal + rejected + accepted
 
     def test_config_restart_and_corruption(self):
         self.ctrl.configure(self.cfg)

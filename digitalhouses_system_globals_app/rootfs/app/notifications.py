@@ -1,6 +1,5 @@
 """Optional local HA Event Bus notification runtime, independent of MQTT gates."""
 from copy import deepcopy
-import hashlib
 import json
 import logging
 import os
@@ -17,6 +16,8 @@ from notification_core import NotificationQueue, NotificationError, Recipient, P
 
 LOG = logging.getLogger(__name__)
 EVENT = "dh_notify"
+SUBSCRIPTION_DELAYS = (5, 15, 30, 60, 120, 300)
+REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
 DEFAULT = {"enabled": False, "home": "", "include_time": True,
            "internet_sensor": None, "recipients": []}
 
@@ -38,6 +39,8 @@ def validate(config):
             raise NotificationError("Invalid recipient")
         r = Recipient(**item)
         r.validate()
+        if r.target != PERSISTENT and not REGISTRY_ID.fullmatch(r.key):
+            raise NotificationError("Invalid recipient registry ID")
         if r.key in keys or r.target in targets or (r.key == PERSISTENT) != (r.target == PERSISTENT):
             raise NotificationError("Duplicate or invalid recipient identity")
         keys.add(r.key)
@@ -72,7 +75,7 @@ def catalog(ha):
         entity = e.get("entity_id", "")
         key = e.get("id")
         if (not isinstance(entity, str) or not entity.startswith(("notify.", "binary_sensor."))
-                or not isinstance(key, str) or not key or e.get("disabled_by")):
+                or not isinstance(key, str) or not REGISTRY_ID.fullmatch(key) or e.get("disabled_by")):
             continue
         state = states.get(entity)
         if state is None:
@@ -89,15 +92,21 @@ class Runtime:
         self.recipients = [Recipient(**r) for r in config["recipients"]]
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
+        self.closing = threading.Event()
+        self.dispatch_lock = threading.Lock()
         self.wake = threading.Event()
         self.queue = NotificationQueue(path)
         self.unsub = []
+        self.event_unsub = None
+        self.subscription_attempt = 0
+        self.subscription_due = None
+        self.subscription_failed = False
         self.worker = None
         self.last_test = None
         self.last_error = None
         self.accepted = self.rejected = 0
         try:
-            self.unsub.append(ha.subscribe_event(EVENT, self.receive))
+            self.event_unsub = ha.subscribe_event(EVENT, self.receive)
             self.unsub.append(ha.on_status(lambda _:self.wake.set()))
             self.unsub.append(ha.subscribe(self.changed))
             self.worker = threading.Thread(target=self.run, name="dh-notify", daemon=True)
@@ -120,7 +129,7 @@ class Runtime:
 
     def receive(self, event):
         with self.lock:
-            if self.stop_event.is_set():
+            if self.closing.is_set():
                 return
             try:
                 if event.get("event_type") != EVENT:
@@ -146,7 +155,7 @@ class Runtime:
 
     def test(self, key=None):
         with self.lock:
-            if self.stop_event.is_set() or self.last_error:
+            if self.closing.is_set() or self.last_error:
                 raise NotificationError("Notifications disabled or unavailable")
             recipients = [r for r in self.recipients if r.enabled and (key is None or r.key == key)]
             if not recipients:
@@ -174,11 +183,76 @@ class Runtime:
         return any(x["key"] == r.key and x["entity_id"] == r.target
                    and x["state"] != "unavailable" for x in items)
 
+    def check_subscription(self):
+        """Only inspect local state while a subscription is unresolved.
+        Retry explicit rejection via the public API; never duplicate a wire
+        subscription or reconnect the shared client.
+        """
+        state = self.ha.status().get("events", {}).get(EVENT, {}).get("state", "waiting")
+        now = time.monotonic()
+        if state == "active":
+            if self.subscription_failed:
+                self.report("notification_subscription_restored")
+            self.subscription_failed = False
+            self.subscription_attempt = 0
+            self.subscription_due = None
+            return None
+        if state == "error":
+            if self.subscription_due is None:
+                delay = SUBSCRIPTION_DELAYS[min(self.subscription_attempt,len(SUBSCRIPTION_DELAYS)-1)]
+                self.subscription_due = now + delay
+                self.subscription_attempt += 1
+                self.subscription_failed = True
+                self.report("notification_subscription_failed")
+            if now >= self.subscription_due:
+                with self.lock:
+                    if self.closing.is_set():
+                        return None
+                    # The library does not retry explicit rejection in-session.
+                    # Removing the last local registration clears its error.
+                    self.event_unsub()
+                    self.event_unsub = self.ha.subscribe_event(EVENT, self.receive)
+                    self.subscription_due = None
+                return 0.5
+            return max(0,self.subscription_due-now)
+        # Library 2.1.0 does not emit a status callback for public event ACK.
+        # Bounded local checks only until ACK; no HA I/O, no steady-state polling.
+        if state in ("subscribing","unsubscribing") or self.ha.ready:
+            return 0.5
+        return None
+
+    def dispatch(self, r, batch):
+        # Fresh checks can block; complete them before reserving the HA handoff.
+        if r.target != PERSISTENT and not self.available(r, catalog(self.ha)):
+            raise HAUnavailable("Recipient identity unavailable")
+        if batch.requires_internet and self.internet() is not True:
+            raise HAUnavailable("Internet unavailable")
+        with self.dispatch_lock:
+            # Linearization: once reserved, this is the sole in-flight action;
+            # close waits for it, and no later reservation is allowed.
+            if self.closing.is_set() or self.stop_event.is_set():
+                raise HAUnavailable("Stopping")
+            if r.target == PERSISTENT:
+                self.ha.call_service("persistent_notification","create",{"message":batch.text})
+            else:
+                # Native HA script action resolves immutable registry UUID
+                # server-side. Never pass mutable entity_id or interpolate
+                # message into executable YAML/Jinja. A fixed mapping template
+                # preserves string types, whitespace and literal template text.
+                if not REGISTRY_ID.fullmatch(r.key):
+                    raise HAUnavailable("Invalid registry ID")
+                self.ha.request("execute_script", sequence=[{
+                    "action":"notify.send_message",
+                    "target":{"entity_id":r.key},
+                    "data":"{{ {'message': dh_message} }}"
+                }], variables={"dh_message":batch.text})
+
     def run(self):
         try:
-            while not self.stop_event.is_set():
+            while not self.closing.is_set():
                 self.wake.clear()
                 deadline = None
+                subscription_wait = self.check_subscription()
                 if self.ha.ready:
                     try:
                         items = catalog(self.ha)
@@ -186,33 +260,23 @@ class Runtime:
                         items = []
                     online = self.internet()
                     for r in self.recipients:
-                        if self.stop_event.is_set():
+                        if self.closing.is_set():
                             break
                         if not r.enabled or not self.available(r, items):
                             continue
                         if r.requires_internet and online is not True:
                             continue
                         with self.lock:
-                            if self.stop_event.is_set():
+                            if self.closing.is_set():
                                 break
                             batch = self.queue.claim(r, ha_ready=self.ha.ready, internet_online=online)
                         if batch:
-                            # Recheck current identity before handing off to HA.
                             try:
-                                if r.target != PERSISTENT and not self.available(r, catalog(self.ha)):
-                                    raise HAUnavailable("Recipient identity unavailable")
-                                if self.stop_event.is_set():
-                                    raise HAUnavailable("Stopping")
-                                if batch.requires_internet and self.internet() is not True:
-                                    raise HAUnavailable("Internet unavailable")
-                                if r.target == PERSISTENT:
-                                    self.ha.call_service("persistent_notification","create",{"message":batch.text})
-                                else:
-                                    self.ha.call_service("notify","send_message",{"message":batch.text},
-                                                         target={"entity_id":r.target})
+                                self.dispatch(r,batch)
                             except HAUnavailable:
                                 self.queue.fail(batch)
-                                self.report("notification_retry")
+                                if not self.closing.is_set():
+                                    self.report("notification_retry")
                             except HAError:
                                 # A service error is not proof of no external side effects.
                                 self.queue.fail(batch, outcome="unknown")
@@ -224,8 +288,12 @@ class Runtime:
                         due = self.queue.next_due(r.key)
                         if due is not None and reason in ("ready","retry","unknown","rate_limit"):
                             deadline = due if deadline is None else min(deadline,due)
-                if not self.stop_event.is_set():
-                    self.wake.wait(None if deadline is None else max(0,deadline-time.time()))
+                if not self.closing.is_set():
+                    delay = None if deadline is None else max(0,deadline-time.time())
+                    # Re-evaluate subscription timeout after delivery work.
+                    if subscription_wait is not None:
+                        delay = subscription_wait if delay is None else min(delay,subscription_wait)
+                    self.wake.wait(delay)
         except (sqlite3.Error, OSError, NotificationError, HAError, TypeError, ValueError):
             self.last_error = "storage_or_queue_failure"
             self.report("notification_storage_failure")
@@ -256,11 +324,17 @@ class Runtime:
 
     def close(self):
         with self.lock:
-            self.stop_event.set()
+            self.closing.set()
+            if self.event_unsub is not None:
+                self.event_unsub()
+                self.event_unsub = None
             for unsubscribe in self.unsub:
                 unsubscribe()
             self.unsub.clear()
             self.wake.set()
+        # Do not hold the state lock while waiting for the active HA action.
+        with self.dispatch_lock:
+            self.stop_event.set()
         if self.worker:
             self.worker.join()
         self.queue.close()
@@ -287,7 +361,7 @@ class Notifications:
         if self.journal:
             try:
                 level = ("error" if code == "notification_storage_failure" else
-                         "warning" if code in ("notification_rejected","notification_retry") else "info")
+                         "warning" if code in ("notification_rejected","notification_retry","notification_subscription_failed") else "info")
                 getattr(self.journal, level)(code)
             except Exception:
                 self.journal.report_failure()

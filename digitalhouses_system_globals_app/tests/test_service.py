@@ -227,20 +227,25 @@ class HAWebSocketFixture:
                         self.active[ws]=ident
                 elif kind=="subscribe_events":
                     with self.lock:
-                        self.event_subs[(ws,ident)]=m["event_type"]
-                        result()
+                        if m["event_type"]=="dh_notify" and self.observed.get("reject_notify",0)>0:
+                            self.observed["reject_notify"]-=1
+                            ws.send(json.dumps({"type":"result","id":ident,"success":False,
+                                                "error":{"code":"unknown_error","message":"synthetic rejection"}}))
+                        else:
+                            self.event_subs[(ws,ident)]=m["event_type"]
+                            result()
                 elif kind=="unsubscribe_events":
                     with self.lock:
                         self.event_subs.pop((ws,m["subscription"]),None)
                         result()
-                elif kind=="call_service":
+                elif kind in ("call_service","execute_script"):
                     self.service_calls.append(m)
                     result({"context":{"id":"service-context"}})
                 elif kind=="get_config":
                     result({"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"})
                 elif kind=="config/entity_registry/list":
-                    result([{"id":"registry-id","entity_id":"notify.telegram","platform":"telegram_bot"},
-                            {"id":"sensor-id","entity_id":"binary_sensor.internet","platform":"test"}])
+                    result([{"id":"a"*32,"entity_id":"notify.telegram","platform":"telegram_bot"},
+                            {"id":"c"*32,"entity_id":"binary_sensor.internet","platform":"test"}])
                 elif kind.startswith("config/"):
                     result([])
                 elif kind=="ping":
