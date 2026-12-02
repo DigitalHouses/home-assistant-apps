@@ -57,6 +57,9 @@ def _patch(old, diff):
     return new
 
 
+_EVENT_RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
+
+
 _RESOURCES = {
     "config": ("core_config_updated", "get_config", dict),
     "entities": ("entity_registry_updated", "config/entity_registry/list", list),
@@ -109,6 +112,7 @@ class HAClient:
         self._event_listeners = {}
         self._event_wire = {}
         self._event_commands = {}
+        self._event_retry = {}
         self._event_queue = deque()
         self._event_condition = threading.Condition(self._lock)
         self._event_epoch = 0
@@ -208,23 +212,29 @@ class HAClient:
                 "subscription_id": ident if self._connected else None,
                 "shared_internal": key is not None,
                 "error": error if self._connected else None,
+                "retry_attempt": wire.get("rejections", 0),
+                "retry_in": max(0, self._event_retry[event_type] - time.monotonic())
+                    if event_type in self._event_retry else None,
             }
         return result
 
-    def _reconcile_event_locked(self, event_type):
+    def _reconcile_event_locked(self, event_type, *, retry=False):
         if event_type in self._resource_events:
             return  # Registry/config subscription already belongs to this client.
         desired = bool(self._event_listeners.get(event_type))
         wire = self._event_wire.get(event_type)
         if wire is not None and wire["state"] == "error" and not desired:
             self._event_wire.pop(event_type)
+            self._event_retry.pop(event_type, None)
             return
         if not self._connected or self._stop.is_set():
             return
         try:
-            if desired and wire is None:
+            if desired and (wire is None or (retry and wire["state"] == "error")):
                 ident = self._send_locked("subscribe_events", {"event_type": event_type})
-                self._event_wire[event_type] = {"id": ident, "state": "subscribing"}
+                self._event_wire[event_type] = {"id": ident, "state": "subscribing",
+                                                "rejections": wire.get("rejections", 0) if wire else 0}
+                self._event_retry.pop(event_type, None)
                 self._event_commands[ident] = (event_type, "subscribe", time.monotonic() + self._timeout)
             elif not desired and wire is not None and wire["state"] == "active":
                 ident = self._send_locked("unsubscribe_events", {"subscription": wire["id"]})
@@ -244,9 +254,12 @@ class HAClient:
             wire = self._event_wire[event_type]
             if operation == "subscribe":
                 if msg.get("success") is True:
-                    wire["state"] = "active"
+                    wire.update(state="active", rejections=0, error=None)
                 else:
-                    wire.update(id=None, state="error", error="Subscription rejected")
+                    count = wire.get("rejections", 0) + 1
+                    wire.update(id=None, state="error", error="Subscription rejected", rejections=count)
+                    self._event_retry[event_type] = time.monotonic() + _EVENT_RETRY_DELAYS[
+                        min(count - 1, len(_EVENT_RETRY_DELAYS) - 1)]
             elif msg.get("success") is True:
                 del self._event_wire[event_type]
             else:
@@ -254,7 +267,17 @@ class HAClient:
                 # subscription; close the session rather than duplicate it.
                 raise HAError("Event unsubscribe rejected")
             self._reconcile_event_locked(event_type)
-            return True
+        # Public subscription ACK/error is a real status transition. Existing
+        # status callbacks run on the reader, outside the transport lock.
+        self._notify(self._status_listeners, self.status())
+        return True
+
+    def _retry_events_locked(self, now):
+        # Same owner/lock as reconnect and unsubscribe; do not replace local
+        # listener tokens, and never tear down an already active subscription.
+        for event_type, due in list(self._event_retry.items()):
+            if now >= due:
+                self._reconcile_event_locked(event_type, retry=True)
 
     def _queue_event(self, ident, event):
         if not isinstance(event, dict):
@@ -471,6 +494,7 @@ class HAClient:
             self._internal.clear()
             self._event_wire.clear()
             self._event_commands.clear()
+            self._event_retry.clear()
             for resource in self._resources.values():
                 resource.update(fresh=False, dirty=False, error=None,
                                 subscription=None, request=None, event_ack=False, event_error=None)
@@ -680,6 +704,8 @@ class HAClient:
                             raise HAError("HA transport failed")
                         if any(now >= deadline for _, _, deadline in self._event_commands.values()):
                             raise HAError("Event subscription response timeout")
+                        if self._event_retry:
+                            self._retry_events_locked(now)
                         if self._initial_deadline is not None and now >= self._initial_deadline:
                             raise HAError("Initial snapshot timeout")
                         if self._ping is not None and now >= self._ping[1]:

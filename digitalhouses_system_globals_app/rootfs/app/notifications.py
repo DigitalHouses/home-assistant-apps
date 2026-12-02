@@ -16,7 +16,6 @@ from notification_core import NotificationQueue, NotificationError, Recipient, P
 
 LOG = logging.getLogger(__name__)
 EVENT = "dh_notify"
-SUBSCRIPTION_DELAYS = (5, 15, 30, 60, 120, 300)
 REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
 DEFAULT = {"enabled": False, "home": "", "include_time": True,
            "internet_sensor": None, "recipients": []}
@@ -98,8 +97,6 @@ class Runtime:
         self.queue = NotificationQueue(path)
         self.unsub = []
         self.event_unsub = None
-        self.subscription_attempt = 0
-        self.subscription_due = None
         self.subscription_failed = False
         self.worker = None
         self.last_test = None
@@ -184,42 +181,14 @@ class Runtime:
                    and x["state"] != "unavailable" for x in items)
 
     def check_subscription(self):
-        """Only inspect local state while a subscription is unresolved.
-        Retry explicit rejection via the public API; never duplicate a wire
-        subscription or reconnect the shared client.
-        """
+        """Observe library-owned subscription transitions; never re-register."""
         state = self.ha.status().get("events", {}).get(EVENT, {}).get("state", "waiting")
-        now = time.monotonic()
-        if state == "active":
-            if self.subscription_failed:
-                self.report("notification_subscription_restored")
+        if state == "error" and not self.subscription_failed:
+            self.subscription_failed = True
+            self.report("notification_subscription_failed")
+        elif state == "active" and self.subscription_failed:
             self.subscription_failed = False
-            self.subscription_attempt = 0
-            self.subscription_due = None
-            return None
-        if state == "error":
-            if self.subscription_due is None:
-                delay = SUBSCRIPTION_DELAYS[min(self.subscription_attempt,len(SUBSCRIPTION_DELAYS)-1)]
-                self.subscription_due = now + delay
-                self.subscription_attempt += 1
-                self.subscription_failed = True
-                self.report("notification_subscription_failed")
-            if now >= self.subscription_due:
-                with self.lock:
-                    if self.closing.is_set():
-                        return None
-                    # The library does not retry explicit rejection in-session.
-                    # Removing the last local registration clears its error.
-                    self.event_unsub()
-                    self.event_unsub = self.ha.subscribe_event(EVENT, self.receive)
-                    self.subscription_due = None
-                return 0.5
-            return max(0,self.subscription_due-now)
-        # Library 2.1.0 does not emit a status callback for public event ACK.
-        # Bounded local checks only until ACK; no HA I/O, no steady-state polling.
-        if state in ("subscribing","unsubscribing") or self.ha.ready:
-            return 0.5
-        return None
+            self.report("notification_subscription_restored")
 
     def dispatch(self, r, batch):
         # Fresh checks can block; complete them before reserving the HA handoff.
@@ -252,7 +221,7 @@ class Runtime:
             while not self.closing.is_set():
                 self.wake.clear()
                 deadline = None
-                subscription_wait = self.check_subscription()
+                self.check_subscription()
                 if self.ha.ready:
                     try:
                         items = catalog(self.ha)
@@ -289,11 +258,7 @@ class Runtime:
                         if due is not None and reason in ("ready","retry","unknown","rate_limit"):
                             deadline = due if deadline is None else min(deadline,due)
                 if not self.closing.is_set():
-                    delay = None if deadline is None else max(0,deadline-time.time())
-                    # Re-evaluate subscription timeout after delivery work.
-                    if subscription_wait is not None:
-                        delay = subscription_wait if delay is None else min(delay,subscription_wait)
-                    self.wake.wait(delay)
+                    self.wake.wait(None if deadline is None else max(0,deadline-time.time()))
         except (sqlite3.Error, OSError, NotificationError, HAError, TypeError, ValueError):
             self.last_error = "storage_or_queue_failure"
             self.report("notification_storage_failure")

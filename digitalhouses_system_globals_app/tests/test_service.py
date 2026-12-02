@@ -104,8 +104,8 @@ class ContractTests(unittest.TestCase):
         app=Path(__file__).resolve().parents[1]
         lock=json.loads((app/"dh-lib-ha.lock.json").read_text())
         self.assertEqual(lock["version"],HA_VERSION)
-        self.assertEqual(lock["tag"],"dh-lib-ha-v2.1.0")
-        self.assertEqual(lock["commit"],"d28866e4ac251ae486cf5b12106315fd145c054e")
+        self.assertEqual(lock["tag"],"dh-lib-ha-v2.1.1")
+        self.assertEqual(lock["commit"],"b72ee4626815a191a63800787e830c21a56b97f0")
         library=app/"rootfs/app/dh_lib_ha"
         self.assertEqual(set(lock["files"]),{str(p.relative_to(library)) for p in library.rglob("*.py")})
         for name,digest in lock["files"].items():

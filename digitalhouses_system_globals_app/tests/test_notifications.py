@@ -19,7 +19,6 @@ class HA:
         self.sensor="on"
         self.identity="a"*32
         self.block=None
-        self.reject_subscription=0
         self.subscription_state="waiting"
         self.subscription_calls=0
         self.executed=[]
@@ -27,11 +26,7 @@ class HA:
         assert typ==EVENT
         self.listeners.append(callback)
         self.subscription_calls+=1
-        if self.reject_subscription:
-            self.reject_subscription-=1
-            self.subscription_state="error"
-        else:
-            self.subscription_state="active"
+        self.subscription_state="active"
         def unsubscribe():
             self.listeners.remove(callback)
             self.subscription_state="waiting"
@@ -176,18 +171,23 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.ctrl.runtime.accepted,1)
         with self.assertRaises(NotificationError):
             self.ctrl.configure({**self.cfg,"recipients":[recipient("forged","notify.telegram")]})
-    def test_rejected_subscription_recovers_without_reconnect(self):
-        from unittest.mock import patch
-        self.ha.reject_subscription=2
-        with patch("notifications.SUBSCRIPTION_DELAYS",(0.02,0.04)):
-            self.ctrl.configure(self.cfg)
-            self.until(lambda:self.ha.subscription_calls==3 and self.ha.subscription_state=="active")
-            self.assertEqual(len(self.ha.listeners),1)
-            self.ha.event("recovered")
-            self.until(lambda:len(self.ha.calls)==2)
-            self.ctrl.configure({**self.cfg,"enabled":False})
-            self.assertFalse(self.ha.listeners)
-            self.assertEqual(self.ha.subscription_calls,3)
+    def test_subscription_health_diagnostics_without_reregistration(self):
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        reports=[]
+        rt.report=reports.append
+        self.ha.subscription_state="error"
+        self.ha.change()
+        self.until(lambda:"notification_subscription_failed" in reports)
+        self.ha.subscription_state="active"
+        self.ha.change()
+        self.until(lambda:"notification_subscription_restored" in reports)
+        self.assertEqual(self.ha.subscription_calls,1)
+        self.assertEqual(len(self.ha.listeners),1)
+        self.ha.event("recovered")
+        self.until(lambda:len(self.ha.calls)==2)
+        self.ctrl.configure({**self.cfg,"enabled":False})
+        self.assertFalse(self.ha.listeners)
 
     def test_replacement_after_final_catalog_check_fails_closed(self):
         original=self.ha.catalog
@@ -273,7 +273,7 @@ class RuntimeTest(unittest.TestCase):
         self.addCleanup(ctrl.close)
         self.until(lambda:all(client.status()["resources"][x]["fresh"] for x in ("entities","devices","areas")))
         from unittest.mock import patch
-        with patch("notifications.SUBSCRIPTION_DELAYS",(0.05,)):
+        with patch("dh_lib_ha.client._EVENT_RETRY_DELAYS",(0.05,)):
             ctrl.configure(self.cfg)
             self.until(lambda:client.status()["events"].get(EVENT,{}).get("state")=="active")
         self.assertEqual(fixture.observed["reject_notify"],0)
