@@ -1,6 +1,13 @@
 # DigitalHouses Release Policy
 
-**Transition notice:** The approved [Engineering Architecture](ENGINEERING_ARCHITECTURE.md) defines the future DEV-centric CI / GitHub-native CD model. This document remains the active policy until its replacement mechanisms are implemented, verified and explicitly adopted.
+**Active transition — 2026-12-04:** The mandatory main-branch check is now `DH LOCAL CI`, recorded by the authorized local DEV release process. The legacy cloud Validate and Integrate workflows are disabled; their historical implementation below is retained for reference and is superseded wherever it conflicts with this notice. Existing pull-request, deletion and force-push protections remain active; no administrative merge bypass. Trusted repository writers can post the local status through the native GitHub API.
+
+- Each product owns its local checks; only actual affected products and pinned dependencies are validated. Documentation-only changes require a locally verified documentation diff.
+- A ready, owner-controlled release PR is tested against the exact candidate tree; a HA release builds, tests and publishes its verified versioned AMD64/ARM64 image **before** merging the catalog version. Emulated ARM64 build/runtime smoke is allowed for the pilot; native target-device acceptance remains a separate product criterion. The image revision identifies the tested PR source, and the release record identifies the tested tree, merged commit and registry digest. The merged product tree must match the tested product tree. The canonical release tag still identifies the merged commit. Existing published tags/images are immutable.
+- The locally invoked operation posts PASS only for actual successful checks, merges without bypass and creates the canonical GitHub Release. One active release per product. A failed release must not expose a new catalog version without a verified image.
+- System Globals is the first HA pilot with a local release entrypoint. Other products must adapt and verify their own local gate/release entrypoint before their next release. No automatic cloud publication or false status to unblock them. Draft product PRs and incomplete field acceptance are not release approvals.
+- Measure the actual HA update availability separately from the local build/publication cycle. The production release and HA end-to-end acceptance are pending for the pilot.
+
 
 Status: active for releases created after adoption of this policy.
 
