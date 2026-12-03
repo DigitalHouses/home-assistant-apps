@@ -243,6 +243,46 @@ os._exit(17)
         self.q.complete(b)
         self.assertEqual(self.q.pending(),[])
 
+    def test_consistent_online_backup_restore_preserves_pending_and_progress(self):
+        # An SQLite online backup includes committed WAL pages. A plain copy
+        # of the main database file while the queue runs is not equivalent.
+        r=Recipient("chat",self.tg.target,max_length=5)
+        self.enqueue("1","abcde😀tail",[r,self.local])
+        self.q.complete(self.claim(self.local))
+        first=self.claim(r)
+        self.assertEqual(first.text,"abcde")
+        self.q.complete(first)
+        self.now+=MIN_INTERVAL
+        frozen=self.claim(r)
+        self.assertEqual(frozen.text,"😀tai")
+        backup=Path(self.temp.name)/"snapshot.sqlite3"
+        with sqlite3.connect(backup) as destination:
+            self.q.db.backup(destination)
+        self.enqueue("later","outside snapshot",[r])
+        with self.subTest("restore into separate queue"):
+            restored=NotificationQueue(backup,clock=lambda:self.now,pending_limit=12)
+            try:
+                self.assertEqual(restored.pending(),[{"recipient":"chat","count":1}])
+                self.assertIsNone(restored.claim(self.local,ha_ready=True,internet_online=True))
+                self.assertEqual(restored.status("chat")["state"],"unknown")
+                self.assertFalse(restored.enqueue("1","abcde😀tail",[r],include_time=False))
+                self.assertEqual(restored.message_status("later")["deliveries"],[])
+                self.now+=RETRY_DELAYS[0]
+                retry=restored.claim(r,ha_ready=True,internet_online=True)
+                self.assertEqual((retry.id,retry.text),(frozen.id,frozen.text))
+                self.assertTrue(retry.duplicate_possible)
+                restored.complete(retry)
+                self.now+=MIN_INTERVAL
+                tail=restored.claim(r,ha_ready=True,internet_online=True)
+                self.assertEqual(tail.text,"l")
+                restored.complete(tail)
+                self.assertEqual(restored.pending(),[])
+                self.assertTrue(all(x["state"]=="sent" for x in restored.message_status("1")["deliveries"]))
+            finally:
+                restored.close()
+        self.assertEqual(self.q.status("chat")["state"],"sending")
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+
     def test_sqlite_full_rejects_new_message_without_losing_old(self):
         self.enqueue("old","durable",[self.tg])
         pages=self.q.db.execute("PRAGMA page_count").fetchone()[0]

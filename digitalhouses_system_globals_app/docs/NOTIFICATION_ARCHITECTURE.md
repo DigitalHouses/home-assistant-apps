@@ -177,3 +177,22 @@ The three P1 reproductions from Issue #855 are covered by targeted regression te
 - Stable recipients: validate actual 32-hex HA registry ID for configured notify recipients. Use native HA WebSocket `execute_script` with a single fixed `notify.send_message` action targeted by registry UUID, not mutable entity_id. Original message passed as a variable into a constant mapping template, never interpolated into template source. No persisted script, new protocol, permissions, credentials or HA integration. Direct `persistent_notification.create` remains unchanged. Source basis: HA Core 2026.11.3 `websocket_api/commands.py`, `helpers/service.py`, `helpers/entity_registry.py`, `helpers/script.py`; native script resolves UUID inside HA. The existing Supervisor Core API identity is already admin in that version (`components/hassio/__init__.py`); no permission escalation or fallback to mutable entity_id on refusal. Local identity checks still block known changes, and deleted UUID fails native resolution. Native HAOS acceptance (including service result, missing UUID, literal message rendering and permission) is required; loopback fixture is not actual Core. Do not claim the external HA API provides an atomic recipient-identity transaction.
 - Subscription rejection: independent review found a race in the initial consumer retry: a reconnect could activate a new subscription just before the consumer removed the old listener. **DH Lib HA 2.1.1** fixes this in the shared reader/lock, preserving the original listener token and cancelling stale deadlines on disconnect or last unsubscribe. Pin `dh-lib-ha-v2.1.1`, commit `b72ee4626815a191a63800787e830c21a56b97f0`, Library Standard 1.17.0. The consumer no longer owns retry, polling, or subscription replacement; existing status callbacks wake the worker and Journal records failure/recovery. Native HA event subscription is still best-effort before SQLite.
 - Old DEV + existing mandatory GitHub CI while new managed DEV is being provisioned (owner decision 2026-12-02). Do not waive the existing branch/release protections. Field test, history policy and backup/restore remain open. No HOME/CORE deployment.
+
+## 14. Backup / restore verification boundary
+
+The queue uses SQLite WAL. An online snapshot must include committed WAL
+transactions (SQLite Online Backup API or equivalent consistent snapshot);
+copying the main database alone while the App is running is not a supported
+backup. For a stopped App, preserve the complete notification settings and
+database state together. Never start two dispatchers against the same logical
+backlog. Restore to a separate, disabled TEST instance first and validate
+recipient identity before enabling delivery. In-flight batches from the
+snapshot are recovered as unknown, with the documented possible-duplicate
+marker; later activity after the snapshot is not represented by that backup.
+Completed deliveries and partial fragment offsets must survive restoration.
+
+A local regression exercises SQLite online backup into a separate database,
+restores completed/pending/partially delivered messages and checks deduplication
+and frozen-batch recovery. This is database-level evidence, not proof of a
+native HAOS backup/restore procedure. Native HAOS acceptance and completed
+history retention/storage limits remain release gates.
