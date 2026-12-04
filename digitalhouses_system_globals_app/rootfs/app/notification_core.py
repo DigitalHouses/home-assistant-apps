@@ -86,6 +86,7 @@ class Recipient:
     layout: str = "multiline"
     include_time: bool = True
     home: str = ""
+    note: str = ""
 
     def validate(self):
         text_value(self.key, "recipient key", required=True, max_size=256)
@@ -100,6 +101,7 @@ class Recipient:
         if self.layout not in ("single_line", "multiline"):
             raise NotificationError("Invalid notification layout")
         text_value(self.home, "home", max_size=256)
+        text_value(self.note, "note", max_size=1024)
 
 
 @dataclass(frozen=True)
@@ -273,7 +275,7 @@ class NotificationQueue:
             self.db.executemany("""INSERT INTO deliveries
                 (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key)
                 VALUES (?,?,?,?,?,?,?,?)""",
-                [(seq,r.key,r.target,r.requires_internet,r.consolidate,r.max_length,*render(r))
+                [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r))
                  for r in selected.values()])
         return True
 
@@ -434,7 +436,8 @@ class NotificationQueue:
                 # Existing v2 frozen/queued payloads and old format keys are immutable.
                 separator = ("\n" if json.loads(head["format_key"])[-1]=="single_line" else SEPARATOR) if pieces else ""
                 room = limit-used-units(separator)
-                if pieces and (not head["consolidate"] or not recipient.consolidate
+                if pieces and (not head["requires_internet"] or not recipient.requires_internet
+                               or not head["consolidate"] or not recipient.consolidate
                                or units(remaining)>room or row["offset"]):
                     break
                 piece = take(remaining, room)
