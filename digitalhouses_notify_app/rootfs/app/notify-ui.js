@@ -131,11 +131,12 @@ async function initialize() {
   let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
   const np="persistent_notification.create";
+  const rootId="dh_notify_app";
   const groupId="default";
   let recipientTree, treeState, treeModel, selectedKey=null, groupExpanded=true;
   let editorTarget, editedRecipient, sensorValue;
   let recipientSplit, recipientExplorer, recipientEditor, recipientBreadcrumbs;
-  let selectedParameter=null, editedParameter=null, paramsExpanded=true, splitWidth=520;
+  let selectedParameter=null, editedParameter=null, paramsExpanded=true, rootExpanded=true, splitWidth=520;
   const paramsId="parameters";
   const parameterIds=["internet","integration","application","toast","queue"];
   const parameterId=k=>"parameter:"+k;
@@ -279,15 +280,16 @@ async function initialize() {
     recipientTree=DHLibUI.mountTreeTable({
       ...treeState, target:treeTarget, locale, nodes,
       selectedId:selectedParameter?parameterId(selectedParameter):selectedKey===null?null:recipientId(selectedKey),
-      expandedIds:[...(groupExpanded?[groupId]:[]),...(paramsExpanded?[paramsId]:[])],
+      expandedIds:[...(rootExpanded?[rootId]:[]),...(groupExpanded?[groupId]:[]),...(paramsExpanded?[paramsId]:[])],
       onStateChange(state){
         if(notificationDraft.recipients.length)groupExpanded=state.expandedIds.includes(groupId);
         paramsExpanded=state.expandedIds.includes(paramsId);
+        rootExpanded=state.expandedIds.includes(rootId);
       },
       hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("application")?"dashboard":node.id===parameterId("toast")?"changes":node.id===parameterId("queue")?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("application")?"dashboard":node.id===parameterId("toast")?"changes":node.id===parameterId("queue")?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -316,7 +318,7 @@ async function initialize() {
     notificationDraft.recipients.push(...recipients);
     selectedParameter=null;selectedKey??=recipients[0].key;
     notifyChange();
-    if(wasEmpty&&groupExpanded)recipientTree.reveal(recipientId(selectedKey));
+    if(wasEmpty||!rootExpanded||!groupExpanded)recipientTree.reveal(recipientId(selectedKey));
   }
   function recipientTitle(recipient,catalog){
     return recipient.note?.trim()||catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.name||recipient.target;
@@ -324,7 +326,7 @@ async function initialize() {
   function recipientNodes(value){
     const runtime=value?.runtime;
     const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
-    return [{
+    return [{id:rootId,label:rootId,selectable:false,children:[{
       id:groupId,label:nt("defaultGroup"),description:groupId,selectable:false,
       children:(notificationDraft.enabled?notificationDraft.recipients:[]).map(r=>{
         const status=runtime?.statuses?.[r.key];
@@ -343,7 +345,7 @@ async function initialize() {
         item.status={tone:status==="online"?"ok":status==="offline"?"error":"warning",label:pt(status)};
       }
       return item;
-    })}];
+    })}]}];
   }
   function buildParameterEditor(k){
     const box=notifyNode("div",undefined,"notify-parameter");
@@ -400,7 +402,7 @@ async function initialize() {
     const heading=notifyNode("h3");
     heading.dataset.recipientTitle="";
     info.append(heading,notifyNode("small",r.target,"notify-muted"),integration);
-    title.append(info,notifyCheck(nt("enabled"),r.enabled,v=>r.enabled=v));
+    title.append(info);
     const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));
     test.dataset.test="true";test.dataset.key=r.key;
     const remove=notifyButton(nt("remove"),()=>{
@@ -417,28 +419,45 @@ async function initialize() {
     remove.dataset.removeRecipient="";
     title.append(test,remove);
     row.append(title);
-    const opts=notifyNode("div",undefined,"notify-options");
-    const consolidation=notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
-    consolidation.hidden=!r.requires_internet;
-    opts.append(notifyCheck(nt("required"),r.requires_internet,v=>{
-      r.requires_internet=v;
-      if(!v)r.consolidate=false;
-      consolidation.querySelector("input").checked=r.consolidate;
-      consolidation.hidden=!v;
-    }),consolidation);
-    const lim=notifyNode("input",undefined,"dh-lib-ui-input");lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
-    const limit=notifyNode("label",nt("limit"),"notify-check");limit.append(lim);opts.append(limit);row.append(opts);
-    const fmt=notifyNode("div",undefined,"notify-options notify-recipient-format");
-    const select=notifyNode("select",undefined,"dh-lib-ui-select");select.setAttribute("aria-label",nt("layout"));
+    const form=notifyNode("div",undefined,"notify-recipient-fields");
+    // One shared label/control grid, including checkboxes and message formatting.
+    const field=(label,control)=>{
+      const item=notifyNode("label",undefined,"notify-field");
+      item.append(notifyNode("span",label),control);
+      return item;
+    };
+    const check=(name,checked,change)=>{
+      const input=notifyNode("input");input.type="checkbox";input.checked=checked;
+      input.onchange=()=>{change(input.checked);notifyChange()};
+      return field(name,input);
+    };
+    const select=notifyNode("select",undefined,"dh-lib-ui-select");
+    select.setAttribute("aria-label",nt("layout"));
     for(const [v,t] of [["single_line","single"],["multiline","multi"]])select.append(option(v,nt(t)));
     select.value=r.layout;select.onchange=()=>{r.layout=select.value;notifyChange()};
-    const layoutLabel=notifyNode("label",nt("layout"),"notify-check");layoutLabel.append(select);
-    fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v));row.append(fmt);
-    const noteLabel=notifyNode("label",nt("note"),"notify-note");
+    const lim=notifyNode("input",undefined,"dh-lib-ui-input");
+    lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;
+    lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
+    const consolidation=check(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
+    consolidation.hidden=!r.requires_internet;
     const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
     note.rows=2;note.maxLength=1024;note.value=r.note||"";
     note.oninput=()=>{r.note=note.value;notifyChange()};
-    noteLabel.append(note);row.append(noteLabel);
+    form.append(
+      check(nt("time"),r.include_time,v=>r.include_time=v),
+      field(nt("layout"),select),
+      field(nt("limit"),lim),
+      check(nt("enabled"),r.enabled,v=>r.enabled=v),
+      check(nt("required"),r.requires_internet,v=>{
+        r.requires_internet=v;
+        if(!v)r.consolidate=false;
+        consolidation.querySelector("input").checked=r.consolidate;
+        consolidation.hidden=!v;
+      }),
+      consolidation,
+      field(nt("note"),note)
+    );
+    row.append(form);
     return row;
   }
   function updateNotifications(value){
@@ -457,6 +476,7 @@ async function initialize() {
         editedRecipient=selected;editedParameter=selectedParameter;
       }
       const crumbItems=selectedParameter?[{id:paramsId,label:()=>pt("parameters")},{id:parameterId(selectedParameter),label:()=>pt(selectedParameter)}]:[{id:groupId,label:()=>nt("defaultGroup")}];
+      crumbItems.unshift({id:rootId,label:rootId});
       if(selected)crumbItems.push({id:recipientId(selected.key),label:recipientTitle(selected,value?.runtime?.catalog)});
       const crumbSignature=JSON.stringify(crumbItems.map(x=>[x.id,typeof x.label==="function"?x.label():x.label]));
       if(recipientEditor.breadcrumbs.dataset.signature!==crumbSignature){

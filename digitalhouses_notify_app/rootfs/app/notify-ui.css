@@ -59,3 +59,13 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-parameter [data-tone=ok]{color:var(--dh-lib-ui-success)}
 .notify-parameter [data-tone=warning]{color:var(--dh-lib-ui-warning)}
 .notify-parameter [data-tone=error]{color:var(--dh-lib-ui-error)}
+
+/* Shared alignment for every recipient field; no inline wrapping groups. */
+.notify-recipient-fields{display:grid;gap:10px;max-width:600px;min-width:0;padding-top:12px;border-top:1px solid var(--dh-lib-ui-border)}
+.notify-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;column-gap:12px;min-width:0;min-height:30px}
+.notify-field > span{overflow-wrap:anywhere}
+.notify-field > input[type=checkbox]{justify-self:start;margin:0;accent-color:var(--dh-lib-ui-primary)}
+.notify-field > :is(select,input[type=number],textarea){width:100%;min-width:0;box-sizing:border-box;justify-self:stretch}
+.notify-field > textarea{resize:vertical;min-height:48px}
+.notify-field:has(textarea){align-items:start}
+.notify-field[hidden]{display:none}
