@@ -209,4 +209,4 @@ def ha_probe(core, nonce, entity):
         obj = core.state(entity)
     except (HAError, ValueError):
         return HAResult(state, False, True, zone, language)
-    return HAResult(state, obj.get("state") == nonce, True, zone, language)
+    return HAResult(state, isinstance(obj, dict) and obj.get("state") == nonce and obj.get("entity_id") == entity, True, zone, language)

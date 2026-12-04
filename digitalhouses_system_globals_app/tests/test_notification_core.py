@@ -1,0 +1,404 @@
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+
+from notification_core import (
+    NotificationQueue, NotificationError, Recipient, PERSISTENT, units,
+    RETRY_DELAYS, MIN_INTERVAL, HISTORY_RETENTION,
+)
+
+
+class QueueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/"notifications.sqlite3"
+        self.now=1700000000.0
+        self.q=NotificationQueue(self.path,clock=lambda:self.now,pending_limit=12)
+        self.addCleanup(lambda:self.q.close())
+        self.tg=Recipient("chat","notify.telegram_client",requires_internet=True)
+        self.local=Recipient("ui",PERSISTENT)
+
+    def restart(self):
+        self.q.close()
+        self.q=NotificationQueue(self.path,clock=lambda:self.now,pending_limit=12)
+
+    def enqueue(self, ident, text, recipients=None, **kw):
+        return self.q.enqueue(ident,text,[self.tg,self.local] if recipients is None else recipients,
+                              include_time=False,**kw)
+
+    def claim(self, recipient=None, online=True, ready=True):
+        return self.q.claim(recipient or self.tg,ha_ready=ready,internet_online=online)
+
+    def test_independent_fifo_and_internet_recovery_batch(self):
+        self.enqueue("1","one",title="Title")
+        self.enqueue("2","two")
+        self.assertIsNone(self.claim(online=False))
+        self.assertIsNone(self.claim(online=None))
+        self.assertIsNone(self.claim(ready=False))
+        b=self.claim(self.local,online=False)
+        self.assertEqual(b.text,"Title\none\n\ntwo")
+        self.q.complete(b)
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+        b=self.claim()
+        self.assertEqual(b.text,"Title\none\n\ntwo")
+        self.q.complete(b)
+        self.restart()
+        self.assertEqual(self.q.pending(),[])
+        self.assertIsNone(self.claim())
+
+    def test_unknown_and_retry_resume_exact_frozen_batch(self):
+        self.enqueue("1","first")
+        batch=self.claim()
+        self.restart()
+        self.assertEqual(self.q.status("chat")["state"],"unknown")
+        self.assertIsNone(self.claim())
+        self.enqueue("2","second")
+        self.now+=5
+        retry=self.claim()
+        self.assertEqual((retry.id,retry.text,retry.attempts),(batch.id,batch.text,2))
+        self.assertTrue(retry.duplicate_possible)
+        with self.assertRaises(NotificationError):
+            self.q.complete(batch)
+        self.q.complete(retry)
+        row=self.q.db.execute("SELECT duplicate_possible,sent FROM deliveries WHERE recipient='chat' ORDER BY seq").fetchone()
+        self.assertEqual(tuple(row),(1,1))
+        self.assertIsNone(self.claim())
+        self.now+=MIN_INTERVAL
+        self.assertEqual(self.claim().text,"second")
+
+    def test_service_failure_online_backoff_and_isolation(self):
+        self.enqueue("1","payload")
+        for delay in RETRY_DELAYS+(RETRY_DELAYS[-1],):
+            batch=self.claim()
+            self.assertIsNotNone(batch)
+            self.q.fail(batch)
+            self.assertEqual(self.q.next_due("chat"),self.now+delay)
+            self.assertIsNone(self.claim())
+            self.now+=delay
+        local=self.claim(self.local)
+        self.assertEqual(local.text,"payload")
+        self.q.complete(local)
+        blocked=self.claim()
+        self.q.fail(blocked,outcome="blocked")
+        self.now+=999
+        self.assertIsNone(self.claim())
+        self.assertIsNone(self.q.next_due("chat"))
+        self.assertTrue(self.q.retry_blocked("chat"))
+        self.q.complete(self.claim())
+
+    def test_unicode_split_restart_and_no_loss(self):
+        r=Recipient("chat","notify.telegram_client",max_length=4000)
+        original="A"*3999+"😀"+"漢字"*3000+"\nend"
+        self.enqueue("1",original,[r])
+        fragments=[]
+        b=self.claim(r)
+        self.assertEqual(units(b.text),3999)
+        fragments.append(b.text)
+        self.q.complete(b)
+        self.restart()
+        self.now+=1
+        b=self.claim(r)
+        self.assertTrue(b.text.startswith("😀"))
+        self.q.fail(b,outcome="unknown")
+        self.restart()
+        self.now+=5
+        again=self.claim(r)
+        self.assertEqual((again.id,again.text),(b.id,b.text))
+        self.assertTrue(again.duplicate_possible)
+        fragments.append(again.text)
+        self.q.complete(again)
+        self.now+=1
+        while (b:=self.claim(r)) is not None:
+            fragments.append(b.text)
+            self.q.complete(b)
+            self.now+=1
+        self.assertTrue(all(units(s)<=4000 for s in fragments))
+        self.assertEqual("".join(fragments),original)
+        self.assertEqual(self.q.pending(),[])
+
+    def test_batch_budget_and_separator(self):
+        self.enqueue("1","a"*1999,[self.tg])
+        self.enqueue("2","b"*1999,[self.tg])
+        self.enqueue("3","c",[self.tg])
+        b=self.claim()
+        self.assertEqual(units(b.text),4000)
+        self.assertEqual(b.text,"a"*1999+"\n\n"+"b"*1999)
+        self.q.complete(b)
+        self.now+=1
+        self.assertEqual(self.claim().text,"c")
+
+    def test_duplicate_id_and_destination_snapshot(self):
+        self.assertTrue(self.enqueue("1","one"))
+        self.assertFalse(self.enqueue("1","one",[Recipient("other","notify.other")]))
+        with self.assertRaisesRegex(NotificationError,"conflict"):
+            self.enqueue("1","different")
+        self.assertIsNone(self.claim(Recipient("chat","notify.someone_else")))
+        self.assertIsNone(self.claim(Recipient("chat",self.tg.target,enabled=False)))
+        self.assertEqual(self.claim().target,self.tg.target)
+        self.assertEqual(len(self.q.pending()),2)
+
+    def test_invalid_and_atomic_capacity(self):
+        for route in ("admins","unknown",None):
+            with self.assertRaises(NotificationError):
+                self.enqueue("bad","x",route=route)
+        for bad in ("","  ","\x00","\ud800"):
+            with self.assertRaises(NotificationError):
+                self.enqueue("bad",bad)
+        with self.assertRaises(NotificationError):
+            self.enqueue("bad","x",[Recipient("bad","light.foo")])
+        with self.assertRaises(NotificationError):
+            self.enqueue("bad","x",[])
+        with self.assertRaises(NotificationError):
+            self.enqueue("bad","x",[self.tg,self.tg])
+        self.assertEqual(self.q.pending(),[])
+        for i in range(6):
+            self.enqueue(str(i),"ok")
+        with self.assertRaisesRegex(NotificationError,"capacity"):
+            self.enqueue("overflow","x")
+        self.assertIsNone(self.q.db.execute("SELECT id FROM messages WHERE id='overflow'").fetchone())
+        self.assertEqual(sum(r["count"] for r in self.q.pending()),12)
+
+    def test_transaction_failure_rolls_back_entire_fanout(self):
+        self.q.db.execute("""CREATE TRIGGER inject_failure BEFORE INSERT ON deliveries
+            WHEN NEW.recipient='ui' BEGIN SELECT RAISE(ABORT,'fault'); END""")
+        with self.assertRaises(sqlite3.Error):
+            self.enqueue("1","test")
+        self.assertEqual(self.q.pending(),[])
+        self.assertEqual(self.q.db.execute("SELECT count(*) FROM messages").fetchone()[0],0)
+        self.q.db.execute("DROP TRIGGER inject_failure")
+        self.assertTrue(self.enqueue("1","test"))
+
+    def test_completion_rollback_preserves_all_batch_parts(self):
+        self.enqueue("1","one",[self.tg])
+        self.enqueue("2","two",[self.tg])
+        b=self.claim()
+        self.q.db.execute("""CREATE TRIGGER fail_commit BEFORE UPDATE ON deliveries
+            WHEN OLD.seq=2 BEGIN SELECT RAISE(ABORT,'fault'); END""")
+        with self.assertRaises(sqlite3.Error):
+            self.q.complete(b)
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+        self.q.db.execute("DROP TRIGGER fail_commit")
+        self.restart()
+        self.now+=5
+        again=self.claim()
+        self.assertEqual(again.text,"one\n\ntwo")
+        self.q.complete(again)
+        self.assertEqual(self.q.pending(),[])
+
+    def test_no_grouping_and_changed_format(self):
+        r=Recipient("chat",self.tg.target,consolidate=False)
+        self.enqueue("1","one",[r])
+        self.enqueue("2","two",[r])
+        b=self.claim(r)
+        self.assertEqual(b.text,"one")
+        self.q.complete(b)
+        self.now+=1
+        self.q.complete(self.claim(r))
+        self.enqueue("3","three",[self.tg],home="HOME")
+        self.enqueue("4","four",[self.tg],home="OTHER")
+        self.now+=1
+        self.assertEqual(self.claim().text,"[HOME]\nthree")
+
+    def test_concurrent_enqueue_idempotent(self):
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            results=list(executor.map(lambda _:self.enqueue("same","content"),range(8)))
+        self.assertEqual(results.count(True),1)
+        self.assertEqual(sum(r["count"] for r in self.q.pending()),2)
+
+    def test_timestamp_and_unknown_schema(self):
+        self.q.enqueue("1","message",[self.tg],title="Hello",home="HOME",
+                       event_at="2026-12-02T06:00:00+05:00")
+        self.assertEqual(self.claim().text,"[HOME]\n2026-12-02T06:00:00+05:00\nHello\nmessage")
+        with self.assertRaises(NotificationError):
+            self.q.enqueue("2","message",[self.tg],event_at="2026-12-02T06:00:00")
+        self.q.db.execute("PRAGMA user_version=99")
+        self.q.close()
+        with self.assertRaisesRegex(NotificationError,"Unsupported"):
+            NotificationQueue(self.path)
+
+    def test_actual_process_exit_after_claim(self):
+        self.q.close()
+        script = """
+import os, sys
+from notification_core import NotificationQueue, Recipient
+q=NotificationQueue(sys.argv[1],clock=lambda:1700000000.0)
+r=Recipient("chat","notify.telegram_client")
+q.enqueue("crash","durable",[r],include_time=False)
+assert q.claim(r,ha_ready=True,internet_online=True).text=="durable"
+os._exit(17)
+"""
+        result=subprocess.run([sys.executable,"-c",script,str(self.path)],timeout=10)
+        self.assertEqual(result.returncode,17)
+        self.q=NotificationQueue(self.path,clock=lambda:self.now,pending_limit=12)
+        self.assertEqual(self.q.status("chat")["state"],"unknown")
+        self.now+=5
+        b=self.claim()
+        self.assertTrue(b.duplicate_possible)
+        self.assertEqual(b.text,"durable")
+        self.q.complete(b)
+        self.assertEqual(self.q.pending(),[])
+
+    def test_consistent_online_backup_restore_preserves_pending_and_progress(self):
+        # An SQLite online backup includes committed WAL pages. A plain copy
+        # of the main database file while the queue runs is not equivalent.
+        r=Recipient("chat",self.tg.target,max_length=5)
+        self.enqueue("1","abcde😀tail",[r,self.local])
+        self.q.complete(self.claim(self.local))
+        first=self.claim(r)
+        self.assertEqual(first.text,"abcde")
+        self.q.complete(first)
+        self.now+=MIN_INTERVAL
+        frozen=self.claim(r)
+        self.assertEqual(frozen.text,"😀tai")
+        backup=Path(self.temp.name)/"snapshot.sqlite3"
+        with sqlite3.connect(backup) as destination:
+            self.q.db.backup(destination)
+        self.enqueue("later","outside snapshot",[r])
+        with self.subTest("restore into separate queue"):
+            restored=NotificationQueue(backup,clock=lambda:self.now,pending_limit=12)
+            try:
+                self.assertEqual(restored.pending(),[{"recipient":"chat","count":1}])
+                self.assertIsNone(restored.claim(self.local,ha_ready=True,internet_online=True))
+                self.assertEqual(restored.status("chat")["state"],"unknown")
+                self.assertFalse(restored.enqueue("1","abcde😀tail",[r],include_time=False))
+                self.assertEqual(restored.message_status("later")["deliveries"],[])
+                self.now+=RETRY_DELAYS[0]
+                retry=restored.claim(r,ha_ready=True,internet_online=True)
+                self.assertEqual((retry.id,retry.text),(frozen.id,frozen.text))
+                self.assertTrue(retry.duplicate_possible)
+                restored.complete(retry)
+                self.now+=MIN_INTERVAL
+                tail=restored.claim(r,ha_ready=True,internet_online=True)
+                self.assertEqual(tail.text,"l")
+                restored.complete(tail)
+                self.assertEqual(restored.pending(),[])
+                self.assertTrue(all(x["state"]=="sent" for x in restored.message_status("1")["deliveries"]))
+            finally:
+                restored.close()
+        self.assertEqual(self.q.status("chat")["state"],"sending")
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+
+    def test_retention_keeps_pending_and_mixed_until_last_terminal(self):
+        self.enqueue("old","complete",[self.local])
+        self.q.complete(self.claim(self.local))
+        self.now+=MIN_INTERVAL
+        self.enqueue("mixed","both")
+        self.q.complete(self.claim(self.local))
+        self.enqueue("pending","never expire",[self.tg])
+        self.now+=HISTORY_RETENTION-2
+        self.assertEqual(self.q.prune_history(),0)
+        self.now+=2
+        self.assertEqual(self.q.prune_history(),1)
+        self.assertEqual(self.q.message_status("old")["deliveries"],[])
+        self.assertFalse(self.enqueue("mixed","both"))
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+        b=self.claim()
+        self.q.complete(b)
+        self.now+=HISTORY_RETENTION
+        self.assertEqual(self.q.prune_history(),2)
+        self.assertEqual(self.q.pending(),[])
+
+    def test_clear_rejects_stale_or_sending_and_preserves_dedup(self):
+        self.enqueue("first","one")
+        self.q.complete(self.claim(self.local))
+        stale=self.q.pending_confirmation()
+        self.enqueue("second","two",[self.tg])
+        with self.assertRaisesRegex(NotificationError,"Queue changed"):
+            self.q.clear_pending(**stale)
+        batch=self.claim()
+        with self.assertRaisesRegex(NotificationError,"in progress"):
+            self.q.clear_pending(**self.q.pending_confirmation())
+        self.q.fail(batch,outcome="unknown")
+        confirm=self.q.pending_confirmation()
+        self.assertEqual(confirm["count"],2)
+        self.assertEqual(self.q.clear_pending(**confirm),2)
+        self.assertEqual(self.q.pending(),[])
+        self.assertIsNone(self.q.status("chat"))
+        self.assertEqual(self.q.message_status("first")["deliveries"],[
+            {"recipient":"chat","state":"cancelled","duplicate_possible":True},
+            {"recipient":"ui","state":"sent","duplicate_possible":False}])
+        self.restart()
+        self.assertFalse(self.enqueue("first","one"))
+        self.assertIsNone(self.claim())
+        self.now+=HISTORY_RETENTION
+        self.assertEqual(self.q.prune_history(),2)
+
+    def test_clear_rolls_back_and_migrates_schema_one(self):
+        self.enqueue("original","abc")
+        self.q.complete(self.claim(self.local))
+        batch=self.claim()
+        self.q.fail(batch,outcome="unknown")
+        self.q.db.execute("PRAGMA user_version=1")
+        self.restart()
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],2)
+        self.assertEqual(self.q.status("chat")["state"],"unknown")
+        confirm=self.q.pending_confirmation()
+        self.q.db.execute("""CREATE TRIGGER cancel_fail BEFORE DELETE ON batches
+            BEGIN SELECT RAISE(ABORT,'injected failure'); END""")
+        with self.assertRaises(sqlite3.Error):
+            self.q.clear_pending(**confirm)
+        self.assertEqual(self.q.pending_confirmation(),confirm)
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":1}])
+        self.q.db.execute("DROP TRIGGER cancel_fail")
+        self.assertEqual(self.q.clear_pending(**confirm),1)
+
+    def test_prune_rolls_back_atomically(self):
+        self.enqueue("old","one",[self.local])
+        self.q.complete(self.claim(self.local))
+        self.now+=HISTORY_RETENTION
+        self.q.db.execute("""CREATE TRIGGER prune_fail BEFORE DELETE ON messages
+            BEGIN SELECT RAISE(ABORT,'injected failure'); END""")
+        with self.assertRaises(sqlite3.Error):
+            self.q.prune_history()
+        self.assertEqual(self.q.message_status("old")["deliveries"][0]["state"],"sent")
+        self.q.db.execute("DROP TRIGGER prune_fail")
+        self.assertEqual(self.q.prune_history(),1)
+
+    def test_sqlite_full_rejects_new_message_without_losing_old(self):
+        self.enqueue("old","durable",[self.tg])
+        pages=self.q.db.execute("PRAGMA page_count").fetchone()[0]
+        self.q.db.execute("PRAGMA max_page_count="+str(pages))
+        with self.assertRaises(sqlite3.Error):
+            self.enqueue("too-big","x"*100000,[self.tg])
+        self.assertIsNone(self.q.db.execute("SELECT id FROM messages WHERE id='too-big'").fetchone())
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":1}])
+        self.assertEqual(self.claim().text,"durable")
+
+    def test_second_owner_cannot_recover_live_inflight(self):
+        self.enqueue("1","payload",[self.tg])
+        b=self.claim()
+        with self.assertRaisesRegex(NotificationError,"owner"):
+            NotificationQueue(self.path)
+        self.assertEqual(self.q.status("chat")["state"],"sending")
+        self.q.complete(b)
+
+    def test_waiting_reasons_no_content(self):
+        self.enqueue("1","private payload",[self.tg])
+        self.assertEqual(self.q.waiting_reason(self.tg,ha_ready=True,internet_online=None),"internet_unknown")
+        self.assertEqual(self.q.waiting_reason(self.tg,ha_ready=False,internet_online=True),"ha_unavailable")
+        self.assertEqual(self.q.waiting_reason(Recipient("chat","notify.other"),
+            ha_ready=True,internet_online=True),"recipient_changed")
+        b=self.claim()
+        self.q.fail(b)
+        self.assertEqual(self.q.waiting_reason(self.tg,ha_ready=True,internet_online=True),"retry")
+
+    def test_lower_limit_cannot_send_frozen_oversize(self):
+        self.enqueue("1","x"*100,[self.tg])
+        b=self.claim()
+        self.q.fail(b)
+        self.now+=5
+        changed=Recipient("chat",self.tg.target,max_length=20)
+        self.assertIsNone(self.claim(changed))
+        self.assertEqual(self.q.waiting_reason(changed,ha_ready=True,internet_online=True),
+                         "frozen_batch_exceeds_limit")
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":1}])
+        self.assertEqual(self.claim().text,b.text)
+
+
+if __name__=="__main__":
+    unittest.main()

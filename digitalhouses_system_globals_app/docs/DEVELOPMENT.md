@@ -226,3 +226,20 @@ mobile, confirmation/cancel, draft guard and duplicate restart latch;
 Toast legacy 2 min -> 02:00 and 01:37 survives browser reload.
 Native restart on a real HA Supervisor and actual HOME Ingress acceptance
 are pending. No HOME/CORE deployments performed.
+
+## DH Lib HA 2.0.0 migration — Issue #855, checkpoint 1
+
+One App-owned persistent HAClient uses the immutable 2.0.0 release. The existing
+MQTT nonce probe reads the fresh HA cache and waits for status/entity callbacks,
+not Core REST polling. A cache generation/readiness change closes the HA gate;
+MQTT and autonomous profiles are independent. HA timezone/language come from
+fresh config; the persisted timezone remains available on disconnect.
+Supervisor operations remain native REST. No product version or public
+MQTT contract changes in this checkpoint.
+
+DEV loopback test uses Mosquitto plus a native RFC 6455 server when the DEV-only
+websockets dependency is available, otherwise the equivalent deterministic
+socket fixture. The native server is not bundled into the App. Actual HAOS
+Supervisor authentication, Core restart and lifecycle observations still need
+field acceptance. Cached Core config is not a guarantee that STOPPING/STOPPED
+transitions are observed before a disconnect; do not fabricate shutdown facts.

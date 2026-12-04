@@ -1,4 +1,5 @@
 import json
+import queue
 import hashlib
 import os
 from pathlib import Path
@@ -8,14 +9,14 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from datetime import datetime,timezone
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import urllib.request
 
 from core import Engine,Store,ContractError,GLOBAL,PRODUCT
 from gates import HAResult,ha_probe
-from dh_lib_ha import CoreAPI, HATimezone, VERSION as HA_VERSION
+from dh_lib_ha import CoreAPI, HAClient, HATimezone, VERSION as HA_VERSION
 from discovery import (discovery,translate,projections,FIELD,LEASE,PROBE,LOOP,AVAIL,
                        DISCOVERY,SYNC,GATE_EVENT,CTRL,state_topic,PREFIX)
 from lifecycle import Lifecycle
@@ -103,8 +104,8 @@ class ContractTests(unittest.TestCase):
         app=Path(__file__).resolve().parents[1]
         lock=json.loads((app/"dh-lib-ha.lock.json").read_text())
         self.assertEqual(lock["version"],HA_VERSION)
-        self.assertEqual(lock["tag"],"dh-lib-ha-v1.1.0")
-        self.assertEqual(lock["commit"],"11e1a289390fe0b30059e1abae63a4a5e68befc8")
+        self.assertEqual(lock["tag"],"dh-lib-ha-v2.1.1")
+        self.assertEqual(lock["commit"],"b72ee4626815a191a63800787e830c21a56b97f0")
         library=app/"rootfs/app/dh_lib_ha"
         self.assertEqual(set(lock["files"]),{str(p.relative_to(library)) for p in library.rglob("*.py")})
         for name,digest in lock["files"].items():
@@ -173,6 +174,213 @@ class ContractTests(unittest.TestCase):
             self.assertTrue(ha_probe(core,"fresh","sensor.probe").nonce_seen)
 
 
+try:
+    from websockets.sync.server import serve as ws_serve
+except ImportError:
+    ws_serve=None
+
+
+class HAWebSocketFixture:
+    """Native loopback HA wire with compressed entity updates, no REST polling."""
+    entity="sensor."+PREFIX+"_ha_probe"
+
+    def __init__(self, observed):
+        self.observed=observed
+        self.lock=threading.Lock()
+        self.active={}
+        self.event_subs={}
+        self.service_calls=[]
+        self.requests=[]
+        self.errors=[]
+        self.server=ws_serve(self.handle,"127.0.0.1",0,ping_interval=None)
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
+        self.thread.start()
+        self.url="ws://127.0.0.1:"+str(self.server.socket.getsockname()[1])+"/api/websocket"
+
+    def handle(self, ws):
+        try:
+            if not self.observed["ha"]:
+                ws.close()
+                return
+            ws.send(json.dumps({"type":"auth_required"}))
+            auth=json.loads(ws.recv(timeout=3))
+            if auth!={"type":"auth","access_token":"test"}:
+                raise AssertionError("auth")
+            ws.send(json.dumps({"type":"auth_ok"}))
+            last_id=0
+            for raw in ws:
+                m=json.loads(raw)
+                ident,kind=m["id"],m["type"]
+                if ident<=last_id:
+                    raise AssertionError("id reuse")
+                last_id=ident
+                self.requests.append(kind)
+                def result(value=None):
+                    ws.send(json.dumps({"type":"result","id":ident,"success":True,"result":value}))
+                if kind=="subscribe_entities":
+                    with self.lock:
+                        result()
+                        ws.send(json.dumps({"type":"event","id":ident,"event":{"a":{self.entity:{
+                            "s":self.observed["nonce"] or "unknown","a":{},"c":"ctx","lc":1700000000},
+                            "notify.telegram":{"s":"unknown","a":{"friendly_name":"Telegram"},"c":"ctx","lc":1700000000},
+                            "binary_sensor.internet":{"s":"on","a":{},"c":"ctx","lc":1700000000}}}}))
+                        self.active[ws]=ident
+                elif kind=="subscribe_events":
+                    with self.lock:
+                        if m["event_type"]=="dh_notify" and self.observed.get("reject_notify",0)>0:
+                            self.observed["reject_notify"]-=1
+                            ws.send(json.dumps({"type":"result","id":ident,"success":False,
+                                                "error":{"code":"unknown_error","message":"synthetic rejection"}}))
+                        else:
+                            self.event_subs[(ws,ident)]=m["event_type"]
+                            result()
+                elif kind=="unsubscribe_events":
+                    with self.lock:
+                        self.event_subs.pop((ws,m["subscription"]),None)
+                        result()
+                elif kind in ("call_service","execute_script"):
+                    self.service_calls.append(m)
+                    result({"context":{"id":"service-context"}})
+                elif kind=="get_config":
+                    result({"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"})
+                elif kind=="config/entity_registry/list":
+                    result([{"id":"a"*32,"entity_id":"notify.telegram","platform":"telegram_bot"},
+                            {"id":"c"*32,"entity_id":"binary_sensor.internet","platform":"test"}])
+                elif kind.startswith("config/"):
+                    result([])
+                elif kind=="ping":
+                    ws.send(json.dumps({"type":"pong","id":ident}))
+                else:
+                    raise AssertionError(kind)
+        except Exception as e:
+            if not type(e).__name__.startswith("ConnectionClosed"):
+                self.errors.append(str(e))
+        finally:
+            with self.lock:
+                self.active.pop(ws,None)
+                for key in list(self.event_subs):
+                    if key[0] is ws:
+                        self.event_subs.pop(key)
+
+    def fire_notify(self,text):
+        with self.lock:
+            for (ws,ident),event_type in list(self.event_subs.items()):
+                if event_type=="dh_notify":
+                    ws.send(json.dumps({"type":"event","id":ident,"event":{
+                        "event_type":event_type,"data":{"message":text},"origin":"LOCAL",
+                        "time_fired":"2026-12-02T04:00:00+00:00","context":{"id":"event-context"}}}))
+
+    def update(self, nonce):
+        with self.lock:
+            for ws,ident in list(self.active.items()):
+                try:
+                    ws.send(json.dumps({"type":"event","id":ident,"event":{"c":{self.entity:{"+":{"s":nonce}}}}}))
+                except Exception as e:
+                    if not type(e).__name__.startswith("ConnectionClosed"):
+                        self.errors.append(str(e))
+
+    def disconnect(self):
+        with self.lock:
+            sockets=list(self.active)
+        for ws in sockets:
+            ws.close(code=1012)
+
+    def close(self):
+        self.disconnect()
+        self.server.shutdown()
+        self.thread.join(3)
+
+
+class HASimulatedSocket:
+    """Dependency-free HA wire fixture for CI without DEV websockets server."""
+    def __init__(self, owner):
+        self.owner=owner
+        self.inbox=queue.Queue()
+        self.inbox.put({"type":"auth_required"})
+        self.timeout=.1
+        self.subscription=None
+        self.last_id=0
+
+    def settimeout(self, timeout):
+        self.timeout=min(timeout,.1)
+
+    def send(self, raw):
+        m=json.loads(raw)
+        kind=m["type"]
+        if kind=="auth":
+            if m.get("access_token")!="test":
+                raise AssertionError("auth")
+            self.inbox.put({"type":"auth_ok"})
+            return
+        ident=m["id"]
+        if ident<=self.last_id:
+            self.owner.errors.append("id reuse")
+        self.last_id=ident
+        self.owner.requests.append(kind)
+        def result(value=None):
+            self.inbox.put({"type":"result","id":ident,"success":True,"result":value})
+        if kind=="subscribe_entities":
+            with self.owner.lock:
+                result()
+                self.subscription=ident
+                self.inbox.put({"id":ident,"type":"event","event":{"a":{
+                    HAWebSocketFixture.entity:{"s":self.owner.observed["nonce"] or "unknown",
+                    "a":{},"c":"ctx","lc":1700000000}}}})
+        elif kind=="subscribe_events":
+            result()
+        elif kind=="get_config":
+            result({"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"})
+        elif kind.startswith("config/"):
+            result([])
+        elif kind=="ping":
+            self.inbox.put({"type":"pong","id":ident})
+        else:
+            self.owner.errors.append(kind)
+
+    def recv(self):
+        try:
+            value=self.inbox.get(timeout=self.timeout)
+        except queue.Empty:
+            raise TimeoutError from None
+        return "" if value is None else json.dumps(value)
+
+    def shutdown(self):
+        self.inbox.put(None)
+
+    def close(self):
+        self.shutdown()
+
+
+class HASimulatedFixture:
+    def __init__(self, observed):
+        self.observed=observed
+        self.lock=threading.Lock()
+        self.active=None
+        self.requests=[]
+        self.errors=[]
+
+    def connect(self, *args, **kwargs):
+        if not self.observed["ha"]:
+            raise OSError("fixture offline")
+        with self.lock:
+            self.active=HASimulatedSocket(self)
+            return self.active
+
+    def update(self, nonce):
+        with self.lock:
+            if self.active and self.active.subscription is not None:
+                self.active.inbox.put({"id":self.active.subscription,"type":"event",
+                    "event":{"c":{HAWebSocketFixture.entity:{"+":{"s":nonce}}}}})
+
+    def disconnect(self):
+        with self.lock:
+            if self.active:
+                self.active.shutdown()
+
+    def close(self):
+        self.disconnect()
+
+
 @unittest.skipUnless(os.environ.get("DH_TEST_MOSQUITTO"),"isolated broker binary not configured")
 class LiveService(unittest.TestCase):
     def wait(self,predicate,timeout=22):
@@ -197,12 +405,21 @@ class LiveService(unittest.TestCase):
             self.wait(broker_up,5)
             received=[]
             observed={"nonce":None,"ha":True,"healthy":False,"accept_nonce":False}
+            ha_wire=HAWebSocketFixture(observed) if ws_serve else HASimulatedFixture(observed)
+            self.addCleanup(ha_wire.close)
+            connect=None
+            if ws_serve:
+                ws_patch=patch("dh_lib_ha.client.WS",ha_wire.url)
+                ws_patch.start();self.addCleanup(ws_patch.stop)
+            else:
+                connect=ha_wire.connect
             actor=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,protocol=mqtt.MQTTv5)
             def onmsg(client,u,msg):
                 value=msg.payload.decode()
                 received.append((msg.topic,value))
                 if msg.topic==PROBE and observed["accept_nonce"]:
                     observed["nonce"]=value
+                    ha_wire.update(value)
                 if msg.topic.endswith("/bridge/request/health_check"):
                     q=json.loads(value)
                     r={"transaction":q["transaction"],"status":"ok","data":{"healthy":observed["healthy"]}}
@@ -221,21 +438,11 @@ class LiveService(unittest.TestCase):
             pub("floor/second/zigbee/bridge/info",{"version":"2.8.0"},True)
             pub("floor/second/zigbee/bridge/devices",[],True)
             pub("homeassistant/status","online",True)
-            class H(BaseHTTPRequestHandler):
-                def do_GET(self):
-                    if not observed["ha"]:
-                        self.send_error(503);return
-                    v={"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"} if self.path=="/config" else {"state":observed["nonce"],"entity_id":self.path.rsplit("/",1)[-1]}
-                    self.send_response(200);self.end_headers();self.wfile.write(json.dumps(v).encode())
-                def log_message(self,*a):pass
-            h=ThreadingHTTPServer(("127.0.0.1",0),H)
-            threading.Thread(target=h.serve_forever,daemon=True).start()
-            self.addCleanup(h.server_close);self.addCleanup(h.shutdown)
             journal=Journal(root/"journal.sqlite3",product="digitalhouses_system_globals_app",locales=LOCALES)
             journal.start("0.1.0")
             self.addCleanup(journal.close)
             supervisor=Mock();supervisor.restart_self.return_value=True
-            svc=Service(Engine(Store(root/"state.json")),"0.1.0",{"require_z2m":True},supervisor_api=supervisor,journal=journal,ha_api=local_core(h),ha_timezone=HATimezone(root/"ha_timezone"))
+            svc=Service(Engine(Store(root/"state.json")),"0.1.0",{"require_z2m":True},supervisor_api=supervisor,journal=journal,ha_api=HAClient("test",connect=connect,timeout=2,reconnect_max=.3,heartbeat=.5,pong_timeout=2,registries=True),ha_timezone=HATimezone(root/"ha_timezone"))
             stop=threading.Event()
             errors=[]
             def run():
@@ -275,6 +482,9 @@ class LiveService(unittest.TestCase):
             pub("floor/second/zigbee/bridge/devices",[],True)
             self.wait(lambda:svc.view()["gates"]["system_ready"])
             observed["ha"]=False
+            ha_wire.disconnect()
+            # Invalidate via WebSocket even without HA MQTT will.
+            self.wait(lambda:not svc.view()["gates"]["ha_ready"])
             pub("homeassistant/status","offline",True)
             self.wait(lambda:not svc.view()["gates"]["ha_ready"])
             self.assertFalse(svc.view()["gates"]["system_ready"])
@@ -300,6 +510,9 @@ class LiveService(unittest.TestCase):
             self.assertEqual(svc.view()["state"]["night_mode"],"off")
             self.assertFalse(any(svc.view()["gates"].values()))
             stop_service()
+            self.assertEqual(ha_wire.errors,[])
+            self.assertNotIn("get_states",ha_wire.requests)
+            self.assertEqual(ha_wire.requests.count("subscribe_entities"),ha_wire.requests.count("get_config"))
             rows=journal.snapshot()["rows"]
             codes=[r["code"] for r in rows]
             self.assertEqual(codes[0],"app_started")

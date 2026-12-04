@@ -1,11 +1,12 @@
 {
   "repository": "https://github.com/DigitalHouses/dh-app-libraries",
-  "tag": "dh-lib-ha-v1.1.0",
-  "commit": "11e1a289390fe0b30059e1abae63a4a5e68befc8",
-  "version": "1.1.0",
+  "tag": "dh-lib-ha-v2.1.1",
+  "commit": "b72ee4626815a191a63800787e830c21a56b97f0",
+  "version": "2.1.1",
   "files": {
-    "__init__.py": "1fbf9862cbe08fa334d239842417ea4c2ae2baf3368fc3c91e36227e816d4486",
+    "__init__.py": "1ff0b86ea349bbcacf661ca5f182e441bef3b69dc496c3c29478a71cf37b677e",
     "api.py": "9dbfa0e245a7d6a189cf7aae5beed37706081d7ade0235029f7a2e355af809f2",
+    "client.py": "79843c675ba79d2f94f9792d4f5871302a07d90db4683ab73eba94343ac6a24c",
     "timezone.py": "2562dac821c796aa9cf16240a06914b85211132bff156ee60c8420c335c2ee98"
   }
 }
