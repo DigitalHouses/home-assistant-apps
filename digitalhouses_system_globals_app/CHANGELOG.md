@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.30
+- Multiline notifications put the local date/time and message on the same line, below the title. Previously accepted payloads and frozen batches stay unchanged. No library upgrades.
+
 ## 0.1.29
 - Show registry integration for each recipient and add optional local recipient notes. Notes are settings only, never sent.
 - Show and apply consolidation only for internet-dependent recipients. Existing frozen batches remain immutable; existing settings migrate with empty notes and ineffective local consolidation disabled.
