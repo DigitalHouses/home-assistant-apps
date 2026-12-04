@@ -69,3 +69,6 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-field > textarea{resize:vertical;min-height:48px}
 .notify-field:has(textarea){align-items:start}
 .notify-field[hidden]{display:none}
+
+#status-workspace:not([hidden]){display:grid;gap:12px;min-width:0}
+#status-workspace[hidden]{display:none}

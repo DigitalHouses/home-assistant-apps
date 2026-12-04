@@ -11,11 +11,11 @@ from zoneinfo import ZoneInfo
 from dh_lib_journal.viewer import ViewerUnavailable, ViewerTooLarge
 
 LABELS = {
-    "en": {"title":"MESSAGES","group":"Group","recipient":"Recipient","delivery":"Delivery",
+    "en": {"title":"MESSAGES","group":"Notification group","default_group":"Default group","recipient":"Recipient","delivery":"Delivery",
            "sent":"Sent (HA action confirmed)","pending":"Pending","cancelled":"Cancelled",
            "retry":"Retry pending","unknown":"Outcome unknown","blocked":"Blocked","sending":"Sending",
            "error":"Errors / uncertain","duplicate":"Duplicate possible","more":"Open details for all recipients"},
-    "ru": {"title":"СООБЩЕНИЯ","group":"Группа","recipient":"Получатель","delivery":"Доставка",
+    "ru": {"title":"СООБЩЕНИЯ","group":"Группа уведомлений","default_group":"Группа по умолчанию","recipient":"Получатель","delivery":"Доставка",
            "sent":"Отправлено (действие HA подтверждено)","pending":"В очереди","cancelled":"Отменено",
            "retry":"Повторная попытка","unknown":"Результат неизвестен","blocked":"Заблокировано","sending":"Отправляется",
            "error":"Ошибки / неопределённость","duplicate":"Возможен дубль","more":"Все получатели в подробностях"}
@@ -154,7 +154,7 @@ class NotificationViewer:
             if preview and size+len(line)>1500:
                 lines.append("… "+t["more"]);break
             lines.append(line);size+=len(line)+1
-        return {"group":"default","delivery":"\n".join(lines)}
+        return {"group":t["default_group"],"delivery":"\n".join(lines)}
 
     def latest(self,db,query):
         rows=self.rows(db,limit=query.limit)
@@ -220,7 +220,7 @@ class NotificationViewer:
                     if not self.matches(r,deliveries,query):continue
                     full=db.execute("SELECT title,message FROM messages WHERE seq=?",(r["seq"],)).fetchone()
                     text="\n".join((local_time(r,query.timezone),full["title"],full["message"],
-                                    "default",self.fields(deliveries,query.lang)["delivery"]))+"\n\n"
+                                    LABELS[query.lang]["default_group"],self.fields(deliveries,query.lang)["delivery"]))+"\n\n"
                     size+=len(text.encode())
                     if size>max_bytes:raise ViewerTooLarge()
                     out.append(text)

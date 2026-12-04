@@ -43,7 +43,7 @@ async function initialize() {
     messagesTarget.hidden = id !== "messages";
     $("workspace").hidden = id === "messages";
     $("workspace-settings").hidden = id !== "settings";
-    $("service-status").hidden = id !== "status";
+    $("status-workspace").hidden = id !== "status";
     if (id === "messages") {
       if (!messagesTarget.firstElementChild) mountMessages();
     } else {
@@ -106,7 +106,7 @@ async function initialize() {
   const notifyPanel=$("notification-settings");
   const notifyText={
     en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-      recipients:"Group and recipients",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Recipients",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+      recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
       limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
@@ -115,9 +115,9 @@ async function initialize() {
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
       unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
-      limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
+      limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?",discardAction:"Discard",confirmTitle:"Confirm action",enableWarning:"Confirm that the DH System Globals notification dispatcher is disabled."},
     ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-      recipients:"Группа и получатели",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Получатели",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+      recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
       limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
@@ -126,7 +126,7 @@ async function initialize() {
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
       unavailable:"HA недоступен",disabledRecipient:"Получатель отключён",rate:"Ограничение скорости",sending:"Отправляется",
       queueFull:"Отклонено: очередь заполнена",clearQueue:"Отменить очередь",confirmQueue:"Отменить все неотправленные уведомления?",cancelled:"Отменено",
-      limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?"}
+      limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableWarning:"Убедитесь, что диспетчер уведомлений DH System Globals выключен."}
   };
   let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
@@ -138,7 +138,7 @@ async function initialize() {
   let recipientSplit, recipientExplorer, recipientEditor, recipientBreadcrumbs;
   let selectedParameter=null, editedParameter=null, paramsExpanded=true, rootExpanded=true, splitWidth=520;
   const paramsId="parameters";
-  const parameterIds=["internet","integration","application","toast","queue"];
+  const parameterIds=["internet","integration","toast","queue"];
   const parameterId=k=>"parameter:"+k;
   const catalogState=value=>value?.runtime??value??{};
   const dhSource=value=>{
@@ -162,7 +162,7 @@ async function initialize() {
     if(stored>=160&&stored<=1200)splitWidth=stored;
   }catch{}
   function disposeRecipientLayout(){
-    $("settings-library-parking").append($("app-management"),$("toast-settings"));
+    $("settings-library-parking").append($("toast-settings"));
     if(recipientTree){treeState=recipientTree.getState();recipientTree.destroy();recipientTree=null}
     if(recipientSplit){splitWidth=recipientSplit.getState().width;recipientBreadcrumbs?.destroy();recipientExplorer?.destroy();recipientEditor?.destroy();recipientSplit.destroy()}
     recipientSplit=recipientExplorer=recipientEditor=recipientBreadcrumbs=null;
@@ -175,6 +175,10 @@ async function initialize() {
     updateNotifications(latest?.notifications);
   }
   function notifyCheck(name,checked,change){const label=notifyNode("label",undefined,"notify-check");const e=notifyNode("input");e.type="checkbox";e.checked=checked;e.onchange=()=>{change(e.checked);notifyChange()};label.append(e,notifyNode("span",name));return label}
+  function confirmAction(content,onConfirm,{destructive=false,confirmLabel}={}){
+    return DHLibUI.openDialog({title:()=>nt("confirmTitle"),content,locale,
+      destructive,confirmLabel,onConfirm});
+  }
   function notifyReason(reason){return nt(({ready:"ready",internet_offline:"offline",internet_unknown:"unknown",blocked:"blocked",
     retry:"retry",unknown:"retry",recipient_unavailable:"changed",recipient_changed:"changed",ha_unavailable:"unavailable",
     recipient_disabled:"disabledRecipient",rate_limit:"rate",sending:"sending",frozen_batch_exceeds_limit:"limitBlocked"})[reason]||"waiting")}
@@ -242,11 +246,14 @@ async function initialize() {
     const badge=notifyNode("span",nt(d.enabled?"enabled":"disabled"),"notify-state");
     badge.dataset.tone=d.enabled?"ok":"off";
     const toggle=notifyButton(nt(d.enabled?"disable":"enable"),async()=>{
-      if(dirty.has("notifications")&&!confirm(nt("discard")))return;
-      if(!d.enabled&&!confirm(locale.language==="ru"
-        ?"Убедитесь, что диспетчер уведомлений DH System Globals выключен."
-        :"Confirm that the DH System Globals notification dispatcher is disabled."))return;
-      await notifyCommand("internal/notifications/config",{...structuredClone(latest.notifications.config),enabled:!d.enabled});
+      const isDirty=dirty.has("notifications");
+      const apply=()=>notifyCommand("internal/notifications/config",{...structuredClone(latest.notifications.config),enabled:!d.enabled});
+      const prompts=[...(isDirty?[nt("discard")]:[]),...(!d.enabled?[nt("enableWarning")]:[])];
+      if(prompts.length){
+        const body=notifyNode("div");
+        for(const text of prompts)body.append(notifyNode("p",text));
+        confirmAction(body,apply,{destructive:isDirty,confirmLabel:()=>nt(d.enabled?"disable":"enable")});
+      }else await apply();
     },!d.enabled);toggle.id="notifications-enabled";
     header.append(heading,badge,toggle);notifyPanel.append(header);
     const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
@@ -289,7 +296,7 @@ async function initialize() {
       hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("application")?"dashboard":node.id===parameterId("toast")?"changes":node.id===parameterId("queue")?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":node.id===parameterId("queue")?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -327,7 +334,7 @@ async function initialize() {
     const runtime=value?.runtime;
     const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
     return [{id:rootId,label:rootId,selectable:false,children:[{
-      id:groupId,label:nt("defaultGroup"),description:groupId,selectable:false,
+      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,
       children:(notificationDraft.enabled?notificationDraft.recipients:[]).map(r=>{
         const status=runtime?.statuses?.[r.key];
         const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
@@ -350,14 +357,14 @@ async function initialize() {
   function buildParameterEditor(k){
     const box=notifyNode("div",undefined,"notify-parameter");
     box.append(notifyNode("h3",pt(k)));
-    if(k==="application"||k==="toast"){
-      box.append($(k==="application"?"app-management":"toast-settings"));
+    if(k==="toast"){
+      box.append($("toast-settings"));
     }else if(k==="integration")box.append(eventHelp());
     else if(k==="queue"){
       const clear=notifyButton(nt("clearQueue"),()=>{
         const c=latest?.notifications?.runtime?.clear_confirmation;
-        if(c?.count&&confirm(nt("confirmQueue")+" ("+c.count+")"))
-          notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token});
+        if(c?.count)confirmAction(nt("confirmQueue")+" ("+c.count+")",
+          ()=>notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token}),{destructive:true,confirmLabel:()=>nt("clearQueue")});
       });clear.id="notifications-clear";box.append(clear);
     }else{
       const line=notifyNode("div",undefined,"notify-header");
@@ -471,7 +478,7 @@ async function initialize() {
       }
       const selected=notificationDraft.enabled?notificationDraft.recipients.find(r=>r.key===selectedKey):undefined;
       if(selected!==editedRecipient||selectedParameter!==editedParameter){
-        $("settings-library-parking").append($("app-management"),$("toast-settings"));
+        $("settings-library-parking").append($("toast-settings"));
         editorTarget.replaceChildren(selectedParameter?buildParameterEditor(selectedParameter):selected?buildRecipientEditor(selected):notifyNode("p",pt("select"),"notify-muted"));
         editedRecipient=selected;editedParameter=selectedParameter;
       }
@@ -550,7 +557,10 @@ async function initialize() {
     if (root) DHLibUI.setTheme(theme.effective, root);
   });
   document.querySelector(".dh-lib-ui-nav-log").addEventListener("click", event => {
-    if (dirty.size && !confirm(nt("discard"))) event.preventDefault();
+    if(!dirty.size)return;
+    event.preventDefault();
+    const href=event.currentTarget.href;
+    confirmAction(nt("discard"),()=>{window.location.assign(href)},{destructive:true,confirmLabel:()=>nt("discardAction")});
   });
   const toastTarget = $("toast-settings");
   const toast = globalThis.DHLibJournalToast?.mount({

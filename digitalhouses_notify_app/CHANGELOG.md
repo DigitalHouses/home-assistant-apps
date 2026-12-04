@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- Use library dialogs for confirmation and discarding drafts; label the default notification group consistently and move Application management to Status.
+
 ## 0.1.6
 
 - Prefix internet-delayed outgoing batches with 🛜🚫 after a confirmed outage; persist the delay marker across restarts, respecting delivery length and frozen retries. Move Enabled to the first recipient setting.
