@@ -12,20 +12,56 @@ async function initialize() {
   } catch {}
   const locale = DHLibUI.createLocale({product: PRODUCT, haLanguage: initial?.ha_language, languages: ["en", "ru"]});
   const theme = DHLibUI.createTheme({product: PRODUCT});
+  const messagesTarget = $("messages-workspace");
+  const messagesLabel = () => locale.language === "ru" ? "СООБЩЕНИЯ" : "MESSAGES";
+  let activePage = "messages";
+
+  function mountMessages() {
+    const frame = document.createElement("iframe");
+    frame.title = messagesLabel();
+    frame.style.visibility = "hidden";
+    frame.src = "./messages?" + new URLSearchParams({lang: locale.language, theme: theme.effective});
+    frame.addEventListener("load", () => {
+      const doc = frame.contentDocument;
+      if (doc) {
+        // The same-origin standalone viewer keeps its own controls and API lifecycle.
+        const style = doc.createElement("style");
+        style.textContent = `
+          .dh-lib-journal-header { padding-inline-end: 16px; min-height: 0; }
+          #back, #heading, #dh-lib-journal-close { display: none; }
+        `;
+        doc.head.append(style);
+        doc.documentElement.dataset.dhLibUiTheme = theme.effective;
+      }
+      frame.style.removeProperty("visibility");
+    }, {once: true});
+    messagesTarget.replaceChildren(frame);
+  }
+
+  function showPage(id) {
+    activePage = id;
+    messagesTarget.hidden = id !== "messages";
+    $("workspace").hidden = id === "messages";
+    $("workspace-settings").hidden = id !== "settings";
+    $("service-status").hidden = id !== "status";
+    if (id === "messages") {
+      if (!messagesTarget.firstElementChild) mountMessages();
+    } else {
+      messagesTarget.replaceChildren();
+    }
+    shell.setActive(id);
+  }
+
   const shell = DHLibUI.mount({
     target: $("chrome"), title: "DH Notify", locale, theme, onRefresh: poll,
-    active: "home", statusTarget: $("service-status"),
-    onNavigate(id) {
-      $("workspace-home").hidden = id !== "home";
-      $("service-status").hidden = id !== "status";
-      shell.setActive(id);
-    },
+    active: activePage, statusTarget: $("service-status"), onNavigate: showPage,
     items: [
-      {id: "home"},
-      {id: "messages", label: () => locale.language === "ru" ? "СООБЩЕНИЯ" : "MESSAGES", href: "./messages"},
+      {id: "messages", label: messagesLabel},
+      {id: "settings", labelKey: "settings"},
       {id: "log", href: "./log"}
     ]
   });
+  showPage(activePage);
 
   const management = DHLibUI.mountAppManagement({
     target: $("app-management"), product: PRODUCT, locale
@@ -70,23 +106,23 @@ async function initialize() {
   const notifyPanel=$("notification-settings");
   const notifyText={
     en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-      recipients:"Recipients",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA notification",home:"House name (optional)",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+      recipients:"Group and recipients",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",home:"House name (optional)",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
       limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
       orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
-      rejected:"Rejected events",dropped:"Dropped events",none:"No recipients selected",ready:"Ready",offline:"Internet offline",
+      rejected:"Rejected events",dropped:"Dropped events",ready:"Ready",offline:"Internet offline",
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
       unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
       limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
     ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-      recipients:"Получатели",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома (необязательно)",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+      recipients:"Группа и получатели",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",home:"Название дома (необязательно)",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
       limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
       orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
-      rejected:"Отклонено событий",dropped:"Пропущено событий",none:"Получатели не выбраны",ready:"Готово",offline:"Интернет недоступен",
+      rejected:"Отклонено событий",dropped:"Пропущено событий",ready:"Готово",offline:"Интернет недоступен",
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
       unavailable:"HA недоступен",disabledRecipient:"Получатель отключён",rate:"Ограничение скорости",sending:"Отправляется",
       queueFull:"Отклонено: очередь заполнена",clearQueue:"Отменить очередь",confirmQueue:"Отменить все неотправленные уведомления?",cancelled:"Отменено",
@@ -95,24 +131,34 @@ async function initialize() {
   let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
   const np="persistent_notification.create";
+  const groupId="default";
+  let recipientTree, treeState, treeModel, selectedKey=null, groupExpanded=true;
+  let editorTarget, editedRecipient, sensorValue;
+  const recipientId=key=>"recipient:"+key;
   function notifyNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
-  function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy)fn()};return b}
-  function notifyDirty(){dirty.add("notifications");notifyStatus(latest?.notifications)}
-  function notifyChange(rebuild=false){notifyDirty();if(rebuild)buildNotifications(latest.notifications)}
+  function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy&&latest?.notifications?.config)fn()};return b}
+  function notifyChange(){
+    dirty.add("notifications");
+    updateNotifications(latest?.notifications);
+  }
   function notifyCheck(name,checked,change){const label=notifyNode("label",undefined,"notify-check");const e=notifyNode("input");e.type="checkbox";e.checked=checked;e.onchange=()=>{change(e.checked);notifyChange()};label.append(e,notifyNode("span",name));return label}
   function notifyReason(reason){return nt(({ready:"ready",internet_offline:"offline",internet_unknown:"unknown",blocked:"blocked",
     retry:"retry",unknown:"retry",recipient_unavailable:"changed",recipient_changed:"changed",ha_unavailable:"unavailable",
     recipient_disabled:"disabledRecipient",rate_limit:"rate",sending:"sending",frozen_batch_exceeds_limit:"limitBlocked"})[reason]||"waiting")}
   async function notifyCommand(topic,payload){
     if(notificationBusy||pending)return false;
+    const focused=editorTarget?.contains(document.activeElement)?document.activeElement:null;
     notificationBusy=true;pending=true;setBusy(true);notifyStatus(latest?.notifications);
     try{
       const response=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload})});
       const v=await response.json();if(!response.ok)throw Error(v.error||"HTTP "+response.status);
-      if(topic.endsWith("/config")){dirty.delete("notifications");notificationBase=null;}
+      if(topic.endsWith("/config"))dirty.delete("notifications");
       ++stateRequest;render(v);$("result").textContent="";return true;
     }catch(e){$("result").textContent=e.message;return false}
-    finally{notificationBusy=false;pending=false;setBusy(false);notifyStatus(latest?.notifications)}
+    finally{
+      notificationBusy=false;pending=false;setBusy(false);notifyStatus(latest?.notifications);
+      if(focused?.isConnected&&document.activeElement===document.body)focused.focus({preventScroll:true});
+    }
   }
   function picker(domain,onConfirm){
     const state=latest?.notifications?.runtime;
@@ -154,6 +200,12 @@ async function initialize() {
   function buildNotifications(value){
     if(!value||!notificationDraft)return;
     notificationLanguage=locale.language;
+    if(recipientTree){
+      treeState=recipientTree.getState();
+      recipientTree.destroy();
+      recipientTree=null;
+    }
+    editorTarget=editedRecipient=sensorValue=null;
     const d=notificationDraft;
     notifyPanel.replaceChildren();
     const header=notifyNode("div",undefined,"notify-header");
@@ -170,61 +222,50 @@ async function initialize() {
     header.append(heading,badge,toggle);notifyPanel.append(header);
     const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
     if(!d.enabled){notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));notifyStatus(value);return}
-    const recHeader=notifyNode("div",undefined,"notify-header");recHeader.append(notifyNode("h3",nt("recipients")+" · default"));
+    const toolbar=notifyNode("div",undefined,"dh-lib-ui-toolbar");
+    toolbar.setAttribute("role","group");
+    toolbar.setAttribute("aria-label",nt("recipients"));
     const add=notifyButton(nt("add"),()=>picker("notify",items=>{
-      for(const item of items)if(!d.recipients.some(r=>r.key===item.key||r.target===item.entity_id))
-        d.recipients.push(newRecipient(item.key,item.entity_id,item.integration==="telegram_bot"));
-      notifyChange(true);
-    }));add.dataset.catalog="true";recHeader.append(add);
-    const persistent=notifyButton(nt("persistent"),()=>{d.recipients.push(newRecipient(np,np,false));notifyChange(true)});
-    persistent.disabled=d.recipients.some(r=>r.key===np);recHeader.append(persistent);notifyPanel.append(recHeader);
-    if(!d.recipients.length)notifyPanel.append(notifyNode("p",nt("none"),"notify-muted"));
-    for(const r of d.recipients){
-      const row=notifyNode("div",undefined,"notify-recipient");
-      const name=value.runtime?.catalog?.find(x=>x.key===r.key&&x.entity_id===r.target)?.name||r.target;
-      const title=notifyNode("div",undefined,"notify-header");
-      const info=notifyNode("div",undefined,"notify-name");
-      const integration=notifyNode("small",integrationLabel(r,value.runtime?.catalog),"notify-muted");
-      integration.dataset.recipientIntegration=r.key;
-      info.append(notifyNode("strong",name),notifyNode("small",r.target,"notify-muted"),integration);
-      title.append(info,notifyCheck(nt("enabled"),r.enabled,v=>r.enabled=v));
-      const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));
-      test.dataset.test="true";test.dataset.key=r.key;title.append(test,notifyButton(nt("remove"),()=>{d.recipients=d.recipients.filter(x=>x.key!==r.key);notifyChange(true)}));
-      row.append(title);
-      const opts=notifyNode("div",undefined,"notify-options");
-      const consolidation=notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
-      consolidation.hidden=!r.requires_internet;
-      opts.append(notifyCheck(nt("required"),r.requires_internet,v=>{
-        r.requires_internet=v;
-        if(!v)r.consolidate=false;
-        consolidation.querySelector("input").checked=r.consolidate;
-        consolidation.hidden=!v;
-      }),consolidation);
-      const lim=notifyNode("input",undefined,"dh-lib-ui-input");lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
-      const limit=notifyNode("label",nt("limit"),"notify-check");limit.append(lim);opts.append(limit);row.append(opts);
-      const fmt=notifyNode("div",undefined,"notify-options notify-recipient-format");
-      const select=notifyNode("select",undefined,"dh-lib-ui-select");select.setAttribute("aria-label",nt("layout"));
-      for(const [v,t] of [["single_line","single"],["multiline","multi"]])select.append(option(v,nt(t)));
-      select.value=r.layout;select.onchange=()=>{r.layout=select.value;notifyChange()};
-      const layoutLabel=notifyNode("label",nt("layout"),"notify-check");layoutLabel.append(select);
-      const home=notifyNode("input",undefined,"dh-lib-ui-input");home.value=r.home;home.maxLength=256;home.oninput=()=>{r.home=home.value;notifyChange()};
-      home.placeholder=nt("home");
-      const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);
-      fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v),homeLabel);row.append(fmt);
-      const noteLabel=notifyNode("label",nt("note"),"notify-note");
-      const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
-      note.rows=2;note.maxLength=1024;note.value=r.note||"";
-      note.oninput=()=>{r.note=note.value;notifyChange()};
-      noteLabel.append(note);row.append(noteLabel);
-      const rs=notifyNode("small",undefined,"notify-muted");rs.dataset.recipientStatus=r.key;row.append(rs);notifyPanel.append(row);
-    }
+      const added=items.filter(item=>!notificationDraft.recipients.some(r=>r.key===item.key||r.target===item.entity_id));
+      addRecipients(added.map(item=>newRecipient(item.key,item.entity_id,item.integration==="telegram_bot")));
+    }));
+    add.dataset.catalog="true";
+    const persistent=notifyButton(nt("persistent"),()=>addRecipients([newRecipient(np,np,false)]));
+    persistent.id="notifications-add-persistent";
+    toolbar.append(add,persistent);
+    const treeTarget=notifyNode("div",undefined,"notify-tree");
+    editorTarget=notifyNode("div");
+    notifyPanel.append(toolbar,treeTarget,editorTarget);
+    const nodes=recipientNodes(value.runtime);
+    recipientTree=DHLibUI.mountTreeTable({
+      ...treeState, target:treeTarget, locale, nodes,
+      selectedId:selectedKey===null?null:recipientId(selectedKey),
+      expandedIds:groupExpanded?[groupId]:[],
+      onStateChange(state){
+        if(notificationDraft.recipients.length)groupExpanded=state.expandedIds.includes(groupId);
+      },
+      hierarchyLabel:()=>nt("recipients"), statusLabel:()=>nt("status"),
+      columns:[
+        {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
+        {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
+      ],
+      onSelect(id){
+        const key=notificationDraft.recipients.find(r=>recipientId(r.key)===id)?.key;
+        if(key===undefined||selectedKey===key||notificationBusy)return;
+        selectedKey=key;
+        updateNotifications(latest?.notifications);
+      }
+    });
+    treeModel=undefined;
     const form=notifyNode("div",undefined,"notify-format");
-    const sensor=notifyNode("div",undefined,"notify-header");sensor.append(notifyNode("span",nt("internet")),notifyNode("small",d.internet_sensor||"—"));
-    const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){d.internet_sensor=items[0].entity_id;notifyChange(true)}}));choose.dataset.catalog="true";
-    sensor.append(choose,notifyButton(nt("clear"),()=>{d.internet_sensor=null;notifyChange(true)}));form.append(sensor);notifyPanel.append(form);
+    const sensor=notifyNode("div",undefined,"notify-header");
+    sensorValue=notifyNode("small");
+    sensor.append(notifyNode("span",nt("internet")),sensorValue);
+    const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){notificationDraft.internet_sensor=items[0].entity_id;notifyChange()}}));choose.dataset.catalog="true";
+    sensor.append(choose,notifyButton(nt("clear"),()=>{notificationDraft.internet_sensor=null;notifyChange()}));form.append(sensor);notifyPanel.append(form);
     const footer=notifyNode("div",undefined,"notify-header");
     const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
-    const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(d)),true);save.id="notifications-save";footer.append(all,save);
+    const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(notificationDraft)),true);save.id="notifications-save";footer.append(all,save);
     const clearQueue=notifyButton(nt("clearQueue"),()=>{
       const c=latest?.notifications?.runtime?.clear_confirmation;
       if(c?.count&&confirm(nt("confirmQueue")+" ("+c.count+")")){
@@ -233,42 +274,139 @@ async function initialize() {
     });clearQueue.id="notifications-clear";footer.append(clearQueue);notifyPanel.append(footer);
     const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";notifyPanel.append(result);
     notifyPanel.append(eventHelp());
+    updateNotifications(value);
+  }
+  function addRecipients(recipients){
+    if(!recipients.length)return;
+    const wasEmpty=!notificationDraft.recipients.length;
+    notificationDraft.recipients.push(...recipients);
+    selectedKey??=recipients[0].key;
+    notifyChange();
+    if(wasEmpty&&groupExpanded)recipientTree.reveal(recipientId(selectedKey));
+  }
+  function recipientTitle(recipient,catalog){
+    return recipient.note?.trim()||catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.name||recipient.target;
+  }
+  function recipientNodes(runtime){
+    const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
+    return [{
+      id:groupId,label:nt("defaultGroup"),description:groupId,selectable:false,
+      children:notificationDraft.recipients.map(r=>{
+        const status=runtime?.statuses?.[r.key];
+        const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
+        return {
+          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,
+          cells:{enabled:nt(r.enabled?"enabled":"disabled"),pending:pendingCounts.get(r.key)??0},
+          value:reason+(status?.batch?.duplicate_possible?" · ⚠":"")
+        };
+      })
+    }];
+  }
+  function buildRecipientEditor(r){
+    const row=notifyNode("div",undefined,"notify-recipient");
+    const title=notifyNode("div",undefined,"notify-header");
+    const info=notifyNode("div",undefined,"notify-name");
+    const integration=notifyNode("small",undefined,"notify-muted");
+    integration.dataset.recipientIntegration="";
+    const heading=notifyNode("h3");
+    heading.dataset.recipientTitle="";
+    info.append(heading,notifyNode("small",r.target,"notify-muted"),integration);
+    title.append(info,notifyCheck(nt("enabled"),r.enabled,v=>r.enabled=v));
+    const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));
+    test.dataset.test="true";test.dataset.key=r.key;
+    const remove=notifyButton(nt("remove"),()=>{
+      const recipients=notificationDraft.recipients;
+      const index=recipients.indexOf(r);
+      recipients.splice(index,1);
+      selectedKey=(recipients[index]??recipients[index-1])?.key??null;
+      notifyChange();
+      const id=selectedKey===null?groupId:recipientId(selectedKey);
+      const selector=id=>'[data-dh-lib-ui-tree-id="'+CSS.escape(id)+'"]';
+      const focusRow=notifyPanel.querySelector(selector(id))??notifyPanel.querySelector(selector(groupId));
+      focusRow?.focus({preventScroll:true});
+    });
+    remove.dataset.removeRecipient="";
+    title.append(test,remove);
+    row.append(title);
+    const opts=notifyNode("div",undefined,"notify-options");
+    const consolidation=notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
+    consolidation.hidden=!r.requires_internet;
+    opts.append(notifyCheck(nt("required"),r.requires_internet,v=>{
+      r.requires_internet=v;
+      if(!v)r.consolidate=false;
+      consolidation.querySelector("input").checked=r.consolidate;
+      consolidation.hidden=!v;
+    }),consolidation);
+    const lim=notifyNode("input",undefined,"dh-lib-ui-input");lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
+    const limit=notifyNode("label",nt("limit"),"notify-check");limit.append(lim);opts.append(limit);row.append(opts);
+    const fmt=notifyNode("div",undefined,"notify-options notify-recipient-format");
+    const select=notifyNode("select",undefined,"dh-lib-ui-select");select.setAttribute("aria-label",nt("layout"));
+    for(const [v,t] of [["single_line","single"],["multiline","multi"]])select.append(option(v,nt(t)));
+    select.value=r.layout;select.onchange=()=>{r.layout=select.value;notifyChange()};
+    const layoutLabel=notifyNode("label",nt("layout"),"notify-check");layoutLabel.append(select);
+    const home=notifyNode("input",undefined,"dh-lib-ui-input");home.value=r.home;home.maxLength=256;home.oninput=()=>{r.home=home.value;notifyChange()};
+    home.placeholder=nt("home");
+    const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);
+    fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v),homeLabel);row.append(fmt);
+    const noteLabel=notifyNode("label",nt("note"),"notify-note");
+    const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
+    note.rows=2;note.maxLength=1024;note.value=r.note||"";
+    note.oninput=()=>{r.note=note.value;notifyChange()};
+    noteLabel.append(note);row.append(noteLabel);
+    return row;
+  }
+  function updateNotifications(value){
+    if(recipientTree){
+      const nodes=recipientNodes(value?.runtime);
+      const selectedId=selectedKey===null?null:recipientId(selectedKey);
+      const model=JSON.stringify([nodes,selectedId]);
+      if(treeModel!==model){
+        recipientTree.update({nodes,selectedId});
+        treeModel=model;
+      }
+      const selected=notificationDraft.recipients.find(r=>r.key===selectedKey);
+      if(selected!==editedRecipient){
+        editorTarget.replaceChildren(...(selected?[buildRecipientEditor(selected)]:[]));
+        editedRecipient=selected;
+      }
+      if(selected){
+        editorTarget.querySelector("[data-recipient-title]").textContent=recipientTitle(selected,value?.runtime?.catalog);
+        editorTarget.querySelector("[data-recipient-integration]").textContent=integrationLabel(selected,value?.runtime?.catalog);
+      }
+      sensorValue.textContent=notificationDraft.internet_sensor||"—";
+    }
     notifyStatus(value);
   }
   function notifyStatus(value){
-    if(!value)return;
-    const runtime=value.runtime, cfg=value.config, isDirty=dirty.has("notifications");
+    const runtime=value?.runtime, cfg=value?.config, isDirty=dirty.has("notifications");
+    const unavailable=notificationBusy||!cfg;
     const box=$("notification-runtime-status");
-    if(box){const text=[];if(value.error||runtime?.error)text.push(nt("error")+" · "+(value.error||runtime.error));
+    if(box){const text=[];if(!cfg)text.push(nt("missing"));if(value?.error||runtime?.error)text.push(nt("error")+" · "+(value.error||runtime.error));
       if(runtime)text.push(nt("subscription")+": "+(runtime.subscription?.state||"waiting"),nt("pending")+": "+runtime.pending.reduce((n,x)=>n+x.count,0),
         ...(runtime.orphaned?[nt("orphaned")+": "+runtime.orphaned]:[]),
         nt("rejected")+": "+runtime.rejected,...(runtime.capacity_rejected?[nt("queueFull")+": "+runtime.capacity_rejected]:[]),nt("dropped")+": "+(runtime.event_dispatch?.dropped||0),...(!runtime.catalog_fresh?[nt("fresh")]:[]));
       box.textContent=text.join(" · ")}
     for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!runtime?.catalog_fresh;
-    for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=notificationBusy||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
-    for(const e of notifyPanel.querySelectorAll("[data-recipient-status]")){
-      const key=e.dataset.recipientStatus,st=runtime?.statuses?.[key];
-      const n=runtime?.pending?.find(x=>x.recipient===key)?.count||0;
-      e.textContent=nt("pending")+": "+n+(st?.reason?" · "+notifyReason(st.reason):"")+(st?.batch?.duplicate_possible?" · ⚠":"");
-    }
-    for(const e of notifyPanel.querySelectorAll("[data-recipient-integration]")){
-      const r=notificationDraft?.recipients.find(x=>x.key===e.dataset.recipientIntegration);
-      if(r)e.textContent=integrationLabel(r,runtime?.catalog);
-    }
-    for(const e of notifyPanel.querySelectorAll("input,select,textarea"))e.disabled=notificationBusy;
-    const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=notificationBusy||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
-    const save=$("notifications-save");if(save)save.disabled=notificationBusy||!isDirty;
-    const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy||pending;
+    for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=unavailable||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
+    const persistent=$("notifications-add-persistent");
+    if(persistent)persistent.disabled=unavailable||notificationDraft.recipients.some(r=>r.key===np);
+    for(const input of notifyPanel.querySelectorAll("input,select,textarea"))input.disabled=notificationBusy;
+    const remove=notifyPanel.querySelector("[data-remove-recipient]");
+    if(remove)remove.disabled=unavailable;
+    const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
+    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty;
+    const toggle=$("notifications-enabled");if(toggle)toggle.disabled=unavailable||pending;
     const result=$("notification-test-result");
     if(result){
       if(isDirty)result.textContent=nt("dirty");
-      else if(runtime?.test)result.textContent=nt("testResult")+": "+runtime.test.deliveries.map(x=>(cfg.recipients.find(r=>r.key===x.recipient)?.target||x.recipient)+" — "+nt(x.state==="sent"?"sent":x.state==="cancelled"?"cancelled":"pending")).join(" · ");
+      else if(cfg&&runtime?.test)result.textContent=nt("testResult")+": "+runtime.test.deliveries.map(x=>(cfg.recipients.find(r=>r.key===x.recipient)?.target||x.recipient)+" — "+nt(x.state==="sent"?"sent":x.state==="cancelled"?"cancelled":"pending")).join(" · ");
       else result.textContent="";
     }
   }
   function renderNotifications(value){
     notifyPanel.hidden=false;
     if(!value?.config){
+      if(notificationDraft?.enabled){notifyStatus(value);return}
       notificationBase=null;notificationDraft=null;
       notifyPanel.replaceChildren();
       const header=notifyNode("div",undefined,"notify-header");
@@ -279,28 +417,36 @@ async function initialize() {
     }
     const key=JSON.stringify(value.config);
     if(!notificationDraft||(!dirty.has("notifications")&&notificationBase!==key)){
-      notificationDraft=structuredClone(value.config);notificationBase=key;buildNotifications(value);
+      const previous=notificationDraft;
+      const draft=structuredClone(value.config);
+      // Keep the selected editor and its input nodes when Save acknowledges its values.
+      const recipients=new Map(previous?.recipients.map(r=>[r.key,r]));
+      draft.recipients=draft.recipients.map(r=>{
+        const prior=recipients.get(r.key);
+        return prior&&Object.keys(r).every(field=>r[field]===prior[field])?prior:r;
+      });
+      notificationDraft=draft;
+      notificationBase=key;
+      if(!draft.recipients.some(r=>r.key===selectedKey))selectedKey=null;
+      if(previous?.enabled!==draft.enabled||notificationLanguage!==locale.language)buildNotifications(value);
+      else updateNotifications(value);
     }else if(notificationLanguage!==locale.language)buildNotifications(value);
-    else notifyStatus(value);
+    else updateNotifications(value);
   }
-  const messages = document.querySelector('a[href="./messages"]');
-  function updateMessagesLink() {
-    messages.href = "./messages?" + new URLSearchParams({ui: "1", lang: locale.language, theme: theme.effective});
-  }
-  updateMessagesLink();
-  theme.subscribe(updateMessagesLink);
-  for (const link of [messages, document.querySelector(".dh-lib-ui-nav-log")]) {
-    link.addEventListener("click", event => {
-      if (dirty.size && !confirm(nt("discard"))) event.preventDefault();
-    });
-  }
+  theme.subscribe(() => {
+    const root = messagesTarget.firstElementChild?.contentDocument?.documentElement;
+    if (root) DHLibUI.setTheme(theme.effective, root);
+  });
+  document.querySelector(".dh-lib-ui-nav-log").addEventListener("click", event => {
+    if (dirty.size && !confirm(nt("discard"))) event.preventDefault();
+  });
   const toastTarget = $("toast-settings");
   const toast = globalThis.DHLibJournalToast?.mount({
     product: PRODUCT, language: () => locale.language, settingsTarget: toastTarget, onEvents: poll
   });
   toastTarget.hidden = !toast;
   locale.subscribe(language => {
-    updateMessagesLink();
+    if (activePage === "messages") mountMessages();
     renderNotifications(latest?.notifications);
     toast?.setLanguage(language);
   });

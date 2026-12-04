@@ -1,5 +1,10 @@
 body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
+#notify-shell:has(.notify-messages:not([hidden])){display:flex;flex-direction:column;height:100dvh}
+.notify-messages{display:flex;flex:1;min-height:0}
+.notify-messages[hidden]{display:none}
+.notify-messages iframe{display:block;width:100%;border:0}
 #workspace{--dh-lib-ui-page-width:1000px;--dh-lib-ui-gap:12px;--dh-lib-ui-control-height:30px}
+#chrome{flex:none}
 #chrome .dh-lib-ui-header{padding:5px 14px;gap:6px}
 #chrome .dh-lib-ui-heading{gap:8px;flex-wrap:wrap}
 #chrome .dh-lib-ui-title{font-size:1rem}
@@ -11,6 +16,8 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-header,.notify-options{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .notify-header h2,.notify-header h3,.notify-name{flex:1;min-width:140px}
 .notify-name{display:grid;gap:2px;overflow-wrap:anywhere}
+.notify-tree{min-width:0;border:1px solid var(--dh-lib-ui-border);border-radius:8px}
+.notify-tree > .dh-lib-ui-tree-grid{height:auto;max-height:320px}
 .notify-check{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .notify-recipient{border:1px solid var(--dh-lib-ui-border);border-radius:8px;padding:10px;display:grid;gap:8px;min-width:0}
 .notify-muted,.notify-status{color:var(--dh-lib-ui-muted);overflow-wrap:anywhere;font-size:.9em}

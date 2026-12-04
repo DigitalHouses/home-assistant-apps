@@ -6,7 +6,7 @@ DH Notify is an experimental Home Assistant OS App for delivering Home Assistant
 
 1. Install DH Notify from the DigitalHouses Store and accept the [telemetry policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) in Supervisor configuration. Start the app and open its Ingress panel.
 2. Make sure the DH System Globals notification dispatcher is disabled before enabling the DH Notify dispatcher. Both listen to `dh_notify`. Running both can deliver messages twice.
-3. Enable the dispatcher, select recipients, save, and use the test action. For internet-dependent recipients, select a Home Assistant binary sensor whose `on` state reports internet availability.
+3. The Ingress panel opens the message history. Open Settings to enable the dispatcher, add recipients, save, and send a test. For internet-dependent recipients, select a Home Assistant binary sensor whose `on` state reports internet availability.
 
 The dispatcher defaults to disabled. R01 supports only fresh installation. Leave Globals settings, queued messages and administrative routes in Globals. Migration and rollback between applications are deferred. Keep each application's database and WAL in its own app storage. Globals HA lifecycle and connectivity, MQTT, Zigbee2MQTT and System Ready transition notifications remain in Globals.
 
@@ -30,7 +30,7 @@ MESSAGES supports history, recipient status, search, filters, copy and export, i
 
 DH Notify — экспериментальное приложение Home Assistant OS. Через событие HA `dh_notify` оно ставит сообщения в локальную очередь SQLite и доставляет их в `notify.*` и постоянные уведомления Home Assistant. Для обычной доставки достаточно HA Core.
 
-Установите приложение с нуля, примите условия телеметрии в Supervisor и запустите приложение. Диспетчер по умолчанию выключен. Сначала выключите диспетчер уведомлений DH System Globals, затем включите диспетчер DH Notify, выберите получателей, сохраните настройки и отправьте тест. Одновременная работа двух диспетчеров может привести к дубликатам.
+Установите приложение с нуля, примите условия телеметрии в Supervisor и запустите приложение. Панель приложения открывает историю сообщений. Диспетчер по умолчанию выключен. Сначала выключите диспетчер уведомлений DH System Globals, затем откройте «Настройки» и включите диспетчер DH Notify, выберите получателей, сохраните настройки и отправьте тест. Одновременная работа двух диспетчеров может привести к дубликатам.
 
 Перенос настроек и очереди и откат между приложениями отложены. Оставьте базы SQLite и WAL в хранилищах исходных приложений. Системные уведомления HA, MQTT, Zigbee2MQTT и System Ready остаются в DH System Globals.
 
