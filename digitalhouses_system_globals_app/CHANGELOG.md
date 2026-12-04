@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.28
+- Per-recipient single-line or multiline formatting, optional home prefix and local HA date/time (dd/mm/yy hh:mm:ss). New messages only; accepted/frozen payloads remain immutable. Migrate old recipient settings and timestamp flag, reset old global home prefix to empty.
+- Community group default (omitted group_id defaults to default); reject other groups. Add copyable HA automation/event YAML.
+- Optional, individually enabled system transition notifications (HA lifecycle/connectivity, MQTT connectivity, each observed Zigbee2MQTT bridge, system readiness) use existing evidence and local SQLite queue even when HA is unavailable. No new library versions or polling. Initial observations are baselines; loss of connection is not proof of component shutdown.
+
 ## 0.1.27
 - Make Notification Manager prominent at the top of Ingress Settings with explicit Enable/Disable actions and a visible unavailable-state message. Version changed UI assets to avoid stale browser resources. No change to delivery, persisted settings or queue.
 

@@ -44,12 +44,24 @@ async function until(check,timeout=10000){
   await panel.getByRole("button",{name:"Тест всем"}).click();
   await until(async()=>{const t=await panel.locator("#notification-test-result").textContent();return t.includes("notify.telegram — Отправлено")&&t.includes("persistent_notification.create — Отправлено")});
   // Unsaved input survives the existing 3 s polling cycle.
-  const name=panel.locator(".notify-format input").first();
+  const name=panel.locator(".notify-recipient-format input.dh-lib-ui-input").first();
+  await panel.getByRole("combobox",{name:"Формат сообщения"}).first().selectOption("single_line");
+  await panel.getByLabel("Добавлять дату и время").first().uncheck();
+  await panel.getByLabel("Готовность системы", {exact:true}).check();
+  assert.equal(await panel.locator(".notify-yaml").count(),2);
+  assert.match(await panel.locator(".notify-yaml").first().textContent(),/event: dh_notify[\s\S]*group_id: default/);
+  assert.equal(await panel.getByRole("button",{name:"Скопировать YAML",exact:true}).count(),2);
   await name.fill("Test HOME");
   await page.waitForTimeout(3300);
   assert.equal(await name.inputValue(),"Test HOME");
   await panel.locator("#notifications-save").click();
   await until(()=>panel.locator("#notifications-save").isDisabled());
+  const persisted=await page.evaluate(async()=>(await (await fetch("./api/state")).json()).notifications.config);
+  assert.equal(persisted.recipients[0].layout,"single_line");
+  assert.equal(persisted.recipients[0].include_time,false);
+  assert.equal(persisted.recipients[0].home,"Test HOME");
+  assert.equal(persisted.recipients[1].layout,"multiline");
+  assert.equal(persisted.system_events.system_ready,true);
   await page.setViewportSize({width:390,height:844});
   assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+2),true);
   await toggle.click();

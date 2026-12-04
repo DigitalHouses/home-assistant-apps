@@ -110,7 +110,9 @@ const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
 const notifyPanel=$("notification-settings");
 const notifyText={
   en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-    recipients:"Recipients",add:"Add recipient",persistent:"Add HA notification",home:"House name",time:"Add date and time",
+    recipients:"Recipients",add:"Add recipient",persistent:"Add HA notification",home:"House name (optional)",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+    system:"System notifications",ha:"Home Assistant",mqtt:"MQTT",zigbee2mqtt:"Zigbee2MQTT (all bridges)",system_ready:"System readiness",
+    eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
     internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
     limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
     orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
@@ -120,7 +122,9 @@ const notifyText={
     queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
     limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
   ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-    recipients:"Получатели",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома",time:"Добавлять дату и время",
+    recipients:"Получатели",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома (необязательно)",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+    system:"Системные уведомления",ha:"Home Assistant",mqtt:"MQTT",zigbee2mqtt:"Zigbee2MQTT (все bridges)",system_ready:"Готовность системы",
+    eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
     internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
     limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
     orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
@@ -159,7 +163,28 @@ function picker(domain,onConfirm){
   DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
     locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
 }
-function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:true,max_length:4000,enabled:true}}
+function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:true,max_length:4000,enabled:true,layout:"multiline",include_time:true,home:""}}
+function eventHelp(){
+  const box=notifyNode("div",undefined,"notify-format");
+  const body='group_id: default\ntitle: "DH"\nmessage: "Test notification"';
+  const snippets=[[nt("eventHelp"),'- event: dh_notify\n  event_data:\n'+body.split("\n").map(x=>"    "+x).join("\n")],
+                  [nt("eventManual"),body]];
+  for(const [label,yaml] of snippets){
+    const h=notifyNode("div",undefined,"notify-header");h.append(notifyNode("span",label));
+    const pre=notifyNode("pre",yaml,"notify-yaml");pre.tabIndex=0;
+    const copy=notifyButton(nt("copy"),async()=>{
+      try{await navigator.clipboard.writeText(yaml);copy.textContent=nt("copied")}
+      catch{
+        const range=document.createRange();range.selectNodeContents(pre);
+        const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+        try{copy.textContent=document.execCommand("copy")?nt("copied"):nt("copyFailed")}
+        catch{copy.textContent=nt("copyFailed")}
+      }
+    });
+    h.append(copy);box.append(h,pre);
+  }
+  return box;
+}
 function buildNotifications(value){
   if(!value||!notificationDraft)return;
   notificationLanguage=locale.language;
@@ -176,7 +201,7 @@ function buildNotifications(value){
   header.append(heading,badge,toggle);notifyPanel.append(header);
   const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
   if(!d.enabled){notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));notifyStatus(value);return}
-  const recHeader=notifyNode("div",undefined,"notify-header");recHeader.append(notifyNode("h3",nt("recipients")));
+  const recHeader=notifyNode("div",undefined,"notify-header");recHeader.append(notifyNode("h3",nt("recipients")+" · default"));
   const add=notifyButton(nt("add"),()=>picker("notify",items=>{
     for(const item of items)if(!d.recipients.some(r=>r.key===item.key||r.target===item.entity_id))
       d.recipients.push(newRecipient(item.key,item.entity_id,item.integration==="telegram_bot"));
@@ -198,11 +223,23 @@ function buildNotifications(value){
     opts.append(notifyCheck(nt("required"),r.requires_internet,v=>r.requires_internet=v),notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v));
     const lim=notifyNode("input",undefined,"dh-lib-ui-input");lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
     const limit=notifyNode("label",nt("limit"),"notify-check");limit.append(lim);opts.append(limit);row.append(opts);
+    const fmt=notifyNode("div",undefined,"notify-options notify-recipient-format");
+    const select=notifyNode("select",undefined,"dh-lib-ui-select");select.setAttribute("aria-label",nt("layout"));
+    for(const [v,t] of [["single_line","single"],["multiline","multi"]])select.append(option(v,nt(t)));
+    select.value=r.layout;select.onchange=()=>{r.layout=select.value;notifyChange()};
+    const layoutLabel=notifyNode("label",nt("layout"),"notify-check");layoutLabel.append(select);
+    const home=notifyNode("input",undefined,"dh-lib-ui-input");home.value=r.home;home.maxLength=256;home.oninput=()=>{r.home=home.value;notifyChange()};
+    home.placeholder=nt("home");
+    const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);
+    fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v),homeLabel);row.append(fmt);
     const rs=notifyNode("small",undefined,"notify-muted");rs.dataset.recipientStatus=r.key;row.append(rs);notifyPanel.append(row);
   }
   const form=notifyNode("div",undefined,"notify-format");
-  const home=notifyNode("input",undefined,"dh-lib-ui-input");home.value=d.home;home.maxLength=256;home.oninput=()=>{d.home=home.value;notifyChange()};
-  const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);form.append(homeLabel,notifyCheck(nt("time"),d.include_time,v=>d.include_time=v));
+  const system=notifyNode("div",undefined,"notify-format");
+  system.append(notifyNode("h3",nt("system")));
+  const checks=notifyNode("div",undefined,"notify-options");
+  for(const key of ["ha","mqtt","zigbee2mqtt","system_ready"])checks.append(notifyCheck(nt(key),d.system_events[key],v=>d.system_events[key]=v));
+  system.append(checks);notifyPanel.append(system);
   const sensor=notifyNode("div",undefined,"notify-header");sensor.append(notifyNode("span",nt("internet")),notifyNode("small",d.internet_sensor||"—"));
   const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){d.internet_sensor=items[0].entity_id;notifyChange(true)}}));choose.dataset.catalog="true";
   sensor.append(choose,notifyButton(nt("clear"),()=>{d.internet_sensor=null;notifyChange(true)}));form.append(sensor);notifyPanel.append(form);
@@ -216,6 +253,7 @@ function buildNotifications(value){
     }
   });clearQueue.id="notifications-clear";footer.append(clearQueue);notifyPanel.append(footer);
   const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";notifyPanel.append(result);
+  notifyPanel.append(eventHelp());
   notifyStatus(value);
 }
 function notifyStatus(value){
@@ -234,7 +272,7 @@ function notifyStatus(value){
     const n=runtime?.pending?.find(x=>x.recipient===key)?.count||0;
     e.textContent=nt("pending")+": "+n+(st?.reason?" · "+notifyReason(st.reason):"")+(st?.batch?.duplicate_possible?" · ⚠":"");
   }
-  for(const e of notifyPanel.querySelectorAll("input"))e.disabled=notificationBusy;
+  for(const e of notifyPanel.querySelectorAll("input,select"))e.disabled=notificationBusy;
   const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=notificationBusy||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
   const save=$("notifications-save");if(save)save.disabled=notificationBusy||!isDirty;
   const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy||pending;
