@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Add the dh_notify_app root to the settings tree and align recipient fields in a single vertical label/control grid, with date and time first.
+
 ## 0.1.4
 
 - Move all settings into the Parameters tree. Discover DH Internet App through its canonical MQTT entity registry identity; recommend the app or a manually selected binary sensor, without changing existing choices automatically.

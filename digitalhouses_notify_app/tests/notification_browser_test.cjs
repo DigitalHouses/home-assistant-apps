@@ -67,7 +67,11 @@ async function until(check,timeout=10000){
   const group=tree.locator('[data-dh-lib-ui-tree-id="default"]');
   await group.waitFor();
   assert.equal(await group.count(),1);
-  assert.equal(await tree.locator('[aria-level="1"]').count(),2);
+  assert.equal(await tree.locator('[aria-level="1"]').count(),1);
+  const root=tree.locator('[data-dh-lib-ui-tree-id="dh_notify_app"]');
+  assert.equal(await root.locator(".dh-lib-ui-tree-label").textContent(),"dh_notify_app");
+  assert.equal(await tree.locator('[aria-level="2"]').count(),2);
+  assert.equal(await group.getAttribute("aria-level"),"2");
   assert.match(await group.textContent(),/default/);
   assert.equal(await panel.locator("table,[role=tree],[role=grid]").count(),0);
   assert.equal(await panel.locator(".notify-recipient").count(),0);
@@ -109,9 +113,9 @@ async function until(check,timeout=10000){
   await panel.getByRole("button",{name:"Выбрать",exact:true}).click();
   await page.locator('[data-dh-lib-ui-entity="binary_sensor.internet"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
-  const tg=tree.locator('[aria-level="2"]').filter({hasText:"notify.telegram"});
+  const tg=tree.locator('[aria-level="3"]').filter({hasText:"notify.telegram"});
   await tg.click();
-  const local=tree.locator('[aria-level="2"]').filter({hasText:"persistent_notification.create"});
+  const local=tree.locator('[aria-level="3"]').filter({hasText:"persistent_notification.create"});
   assert.equal(await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').count(),2);
   const identities=await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId));
   assert.equal(new Set(identities).size,2);
@@ -126,6 +130,18 @@ async function until(check,timeout=10000){
   const internet=editor.getByLabel("Требуется интернет",{exact:true});
   const consolidate=editor.getByLabel("Консолидировать очередь",{exact:true});
   assert.equal(await consolidate.isVisible(),true);
+  async function aligned(){
+    return editor.locator(".notify-recipient-fields").evaluate(form=>{
+      const fields=[...form.querySelectorAll(".notify-field:not([hidden])")];
+      const a=fields.map(x=>({label:x.firstElementChild.getBoundingClientRect(),control:x.lastElementChild.getBoundingClientRect(),row:x.getBoundingClientRect()}));
+      return fields[0].querySelector('input[type=checkbox]')!==null
+        &&fields[1].querySelector("select")!==null
+        &&a.every(x=>Math.abs(x.label.left-a[0].label.left)<1&&Math.abs(x.control.left-a[0].control.left)<1)
+        &&a.every((x,i)=>i===0||x.row.top>=a[i-1].row.bottom);
+    });
+  }
+  assert.equal(await aligned(),true);
+  assert.equal(await editor.locator(".notify-field").first().textContent(),"Добавлять дату и время");
   await internet.uncheck();
   assert.equal(await consolidate.isVisible(),false);
   await internet.check();
@@ -200,6 +216,8 @@ async function until(check,timeout=10000){
   const language=page.locator(".dh-lib-ui-language");
   await language.selectOption("en");
   assert.match(await group.textContent(),/Recipients/);
+  assert.equal(await aligned(),true);
+  assert.equal(await editor.locator(".notify-field").first().textContent(),"Add date and time");
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   assert.equal(await editor.getByLabel("House name (optional)").count(),0);
   assert.equal(await editor.getByLabel("Note (optional)").inputValue(),"Telegram updated");
@@ -218,6 +236,7 @@ async function until(check,timeout=10000){
     return l.bottom<=r.top+2&&Math.abs(l.left-r.left)<2;
   }),true);
   assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+2),true);
+  assert.equal(await aligned(),true);
   const scroll=await tree.evaluate(e=>{e.scrollLeft=80;return e.scrollLeft});
   assert.ok(scroll>0);
   await Promise.all([
