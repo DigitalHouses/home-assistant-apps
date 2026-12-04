@@ -19,6 +19,7 @@ async function until(check,timeout=10000){
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:["--no-sandbox"]}:{})});
   const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];
   page.on("pageerror",e=>errors.push(e.message));
+  page.on("dialog",async d=>{errors.push("Unexpected browser dialog: "+d.message());await d.dismiss()});
   const appUrl="http://127.0.0.1:"+port+"/";
   await page.goto(appUrl);
   const messages=page.getByRole("button",{name:"СООБЩЕНИЯ",exact:true});
@@ -36,12 +37,13 @@ async function until(check,timeout=10000){
   await page.getByRole("button",{name:/^Статус/}).click();
   assert.equal(await messageFrame.isDetached(),true);
   assert.equal(await page.locator("#service-status").isVisible(),true);
+  await page.locator("#app-management").waitFor({state:"visible"});
   assert.equal(await frameElement.count(),0);
   await settings.click();
   assert.equal(await frameElement.count(),0);
   const parameter=k=>page.locator('[data-dh-lib-ui-tree-id="parameter:'+k+'"]');
-  await parameter("application").click();
-  await page.locator("#app-management").waitFor({state:"visible"});
+  assert.equal(await parameter("application").count(),0);
+  assert.equal(await page.locator("#app-management").isVisible(),false);
   await parameter("toast").click();
   await page.locator("#toast-settings").waitFor({state:"visible"});
   assert.equal(await page.locator("#app-management").isVisible(),false);
@@ -58,8 +60,12 @@ async function until(check,timeout=10000){
   assert.equal(await toggle.isEnabled(),true);
   assert.equal(await panel.getByRole("treegrid").count(),1);
   assert.equal(await toggle.evaluate(e=>e.getBoundingClientRect().height>=36),true);
-  page.once("dialog",dialog=>dialog.accept());
   await toggle.click();
+  await page.locator("dialog.dh-lib-ui-dialog").waitFor();
+  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-button").first().click();
+  assert.equal(await toggle.textContent(),"Включить");
+  await toggle.click();
+  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
   await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).waitFor();
   await until(async()=>await toggle.textContent()==="Выключить");
   const tree=panel.getByRole("treegrid");
@@ -72,7 +78,8 @@ async function until(check,timeout=10000){
   assert.equal(await root.locator(".dh-lib-ui-tree-label").textContent(),"dh_notify_app");
   assert.equal(await tree.locator('[aria-level="2"]').count(),2);
   assert.equal(await group.getAttribute("aria-level"),"2");
-  assert.match(await group.textContent(),/default/);
+  assert.match(await group.textContent(),/Группа по умолчанию/);
+  assert.match(await group.textContent(),/Группа уведомлений/);
   assert.equal(await panel.locator("table,[role=tree],[role=grid]").count(),0);
   assert.equal(await panel.locator(".notify-recipient").count(),0);
   assert.equal(await panel.locator(".dh-lib-ui-split-view").count(),1);
@@ -190,6 +197,19 @@ async function until(check,timeout=10000){
   assert.equal(await panel.getByRole("button",{name:"Скопировать YAML",exact:true}).count(),2);
   await tg.click();
   await note.fill("Telegram updated");
+  // Rejecting discard leaves both the current draft and selected editor intact.
+  await page.getByRole("link",{name:"LOG",exact:true}).click();
+  const discard=page.locator("dialog.dh-lib-ui-dialog");
+  await discard.waitFor();
+  assert.match(await discard.textContent(),/несохранённые настройки/);
+  await discard.locator(".dh-lib-ui-button").first().click();
+  assert.equal(await note.inputValue(),"Telegram updated");
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
+  await toggle.click();
+  await discard.waitFor();
+  await discard.locator(".dh-lib-ui-button").first().click();
+  assert.equal(await note.inputValue(),"Telegram updated");
+  await note.focus();
   const activeInput=await note.elementHandle();
   await page.waitForResponse(response => response.url().endsWith("/api/state") && response.ok());
   assert.equal(await activeInput.evaluate(e=>e===document.activeElement&&e.value==="Telegram updated"),true);
@@ -217,7 +237,8 @@ async function until(check,timeout=10000){
   assert.equal(persisted.recipients[1].consolidate,false);
   const language=page.locator(".dh-lib-ui-language");
   await language.selectOption("en");
-  assert.match(await group.textContent(),/Recipients/);
+  assert.match(await group.textContent(),/Default group/);
+  assert.match(await group.textContent(),/Notification group/);
   assert.equal(await aligned(),true);
   assert.equal(await editor.locator(".notify-field").first().textContent(),"Enabled");
   assert.equal(await editor.locator(".notify-field").nth(1).textContent(),"Add date and time");
