@@ -108,6 +108,43 @@ class RuntimeTest(unittest.TestCase):
         self.until(lambda:not self.ctrl.runtime.queue.pending())
         self.assertEqual(next(c for c in self.ha.calls if c[0]=="notify"),("notify","send_message",{"message":"test\nhello"},{"entity_id":"notify.telegram"}))
         self.assertEqual(next(c for c in self.ha.calls if c[0]=="persistent_notification"),("persistent_notification","create",{"message":"test\nhello"},None))
+    def test_legacy_house_name_removed_without_rewriting_queue(self):
+        import json
+        import sqlite3
+        from notification_core import NotificationQueue, Recipient
+        legacy = copy.deepcopy(self.cfg)
+        legacy["recipients"] = [legacy["recipients"][0]]
+        legacy["recipients"][0]["home"] = "Old house"
+        (self.root / "notification-settings.json").write_text(json.dumps(legacy))
+        path = self.root / "notifications.sqlite3"
+        q = NotificationQueue(path)
+        q.enqueue("legacy", "queued before update", [Recipient(**legacy["recipients"][0])])
+        q.close()
+        self.ha.sensor = "off"
+        self.ctrl.close()
+        self.ctrl = Notifications(self.ha, self.root)
+        self.addCleanup(self.ctrl.close)
+        self.ctrl.start()
+        self.assertEqual(self.ctrl.view()["config"]["recipients"][0]["home"], "")
+        self.assertEqual(self.ctrl.view()["config"]["recipients"][0]["key"], "a"*32)
+        self.ha.event("queued after update", message_id="after-update")
+        self.ctrl.test("a"*32)
+        self.until(lambda: self.ctrl.runtime.queue.pending()==[{"recipient":"a"*32,"count":3}])
+        with sqlite3.connect(path) as db:
+            rows = db.execute("SELECT rendered FROM deliveries ORDER BY message_id").fetchall()
+        self.assertEqual(rows[0][0], "[Old house]\nqueued before update")
+        self.assertEqual(rows[1][0], "queued after update")
+        self.assertNotIn("Old house", rows[2][0])
+        self.assertIn("Notification delivery test", rows[2][0])
+        self.ctrl.configure(legacy)
+        self.assertEqual(json.loads((self.root / "notification-settings.json").read_text())["recipients"][0]["home"], "")
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute("SELECT rendered FROM deliveries ORDER BY message_id").fetchall(), rows)
+        self.ha.sensor = "on"
+        self.ha.change()
+        self.until(lambda: len(self.ha.calls)>=1)
+        self.assertEqual(self.ha.calls[0][2]["message"], rows[0][0])
+
     def test_internet_and_recipient_failure_isolation(self):
         self.ha.sensor="off"
         self.ctrl.configure(self.cfg)

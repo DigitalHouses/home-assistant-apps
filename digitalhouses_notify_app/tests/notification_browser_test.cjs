@@ -121,16 +121,17 @@ async function until(check,timeout=10000){
   await until(async()=>await liveRows.count()>count);
   await settings.click();
   // Unsaved input survives the existing 3 s polling cycle.
-  const name=panel.locator(".notify-recipient-format input.dh-lib-ui-input").first();
+  assert.equal(await editor.getByLabel("Название дома (необязательно)").count(),0);
+  const note=editor.getByLabel("Заметка (необязательно)");
   await panel.getByRole("combobox",{name:"Формат сообщения"}).first().selectOption("single_line");
   await panel.getByLabel("Добавлять дату и время").first().uncheck();
   assert.equal(await panel.locator(".notify-yaml").count(),2);
   assert.match(await panel.locator(".notify-yaml").first().textContent(),/event: dh_notify[\s\S]*group_id: default/);
   assert.equal(await panel.getByRole("button",{name:"Скопировать YAML",exact:true}).count(),2);
-  await name.fill("Test HOME");
-  const activeInput=await name.elementHandle();
+  await note.fill("Telegram updated");
+  const activeInput=await note.elementHandle();
   await page.waitForResponse(response => response.url().endsWith("/api/state") && response.ok());
-  assert.equal(await activeInput.evaluate(e=>e===document.activeElement&&e.value==="Test HOME"),true);
+  assert.equal(await activeInput.evaluate(e=>e===document.activeElement&&e.value==="Telegram updated"),true);
   await group.locator(".dh-lib-ui-tree-toggle").click();
   assert.equal(await group.getAttribute("aria-expanded"),"false");
   await Promise.all([
@@ -141,23 +142,24 @@ async function until(check,timeout=10000){
   await panel.locator("#notifications-save").click();
   await until(()=>panel.getByRole("button",{name:"Тест всем"}).isEnabled());
   assert.equal(await group.getAttribute("aria-expanded"),"false");
-  assert.equal(await activeInput.evaluate(e=>e.isConnected&&e.value==="Test HOME"),true);
+  assert.equal(await activeInput.evaluate(e=>e.isConnected&&e.value==="Telegram updated"),true);
   await group.locator(".dh-lib-ui-tree-toggle").click();
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   assert.deepEqual(await tree.locator('[aria-level="2"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId)),identities);
   const persisted=await page.evaluate(async()=>(await (await fetch("./api/state")).json()).notifications.config);
   assert.equal(persisted.recipients[0].layout,"single_line");
   assert.equal(persisted.recipients[0].include_time,false);
-  assert.equal(persisted.recipients[0].home,"Test HOME");
+  assert.equal(persisted.recipients[0].home,"");
   assert.equal(persisted.recipients[1].layout,"multiline");
-  assert.equal(persisted.recipients[0].note,"Telegram for owners");
+  assert.equal(persisted.recipients[0].note,"Telegram updated");
   assert.equal(persisted.recipients[1].note,"Local log");
   assert.equal(persisted.recipients[1].consolidate,false);
   const language=page.locator(".dh-lib-ui-language");
   await language.selectOption("en");
   assert.match(await group.textContent(),/Default group/);
   assert.equal(await tg.getAttribute("aria-selected"),"true");
-  assert.equal(await editor.getByLabel("House name (optional)").inputValue(),"Test HOME");
+  assert.equal(await editor.getByLabel("House name (optional)").count(),0);
+  assert.equal(await editor.getByLabel("Note (optional)").inputValue(),"Telegram updated");
   const theme=page.locator(".dh-lib-ui-theme-select");
   await page.emulateMedia({colorScheme:"dark"});
   for(const mode of ["light","dark","auto"]){
