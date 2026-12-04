@@ -3,7 +3,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
 from dh_lib_journal.http import get as journal_get
-from dh_lib_journal import StorageUnavailable
+from dh_lib_journal import StorageUnavailable, viewer
+from notification_viewer import NotificationViewer
 import threading
 from core import ContractError, GLOBAL, PRODUCT
 from discovery import CTRL, OPS
@@ -21,6 +22,8 @@ ALLOWED={"internal/notifications/config","internal/notifications/test","internal
 
 
 def serve(service,*,host,port,allowed):
+    manager=getattr(service,"notifications",None)
+    adapter=NotificationViewer(manager) if manager is not None else None
     class Handler(BaseHTTPRequestHandler):
         def authorized(self):
             if self.client_address[0] not in allowed:
@@ -28,13 +31,13 @@ def serve(service,*,host,port,allowed):
                 return False
             return True
 
-        def output(self,status,body,content_type="application/json",filename=None):
+        def output(self,status,body,content_type="application/json",filename=None,headers=None):
             if content_type=="application/json":
                 body=json.dumps(body,ensure_ascii=False,allow_nan=False).encode()
             self.send_response(status)
-            self.send_header("Content-Type",content_type+"; charset=utf-8")
-            self.send_header("Cache-Control","no-store")
-            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Content-Type",content_type if ";" in content_type else content_type+"; charset=utf-8")
+            for name,value in (headers or {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}).items():
+                self.send_header(name,value)
             self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'")
             if filename:
                 self.send_header("Content-Disposition",'attachment; filename="'+filename+'"')
@@ -42,9 +45,20 @@ def serve(service,*,host,port,allowed):
             self.end_headers()
             self.wfile.write(body)
 
+        def viewer_response(self,method):
+            if adapter is None:return False
+            # Keep original shared LOG CSS dispatch and bytes.
+            if self.path.split("?",1)[0]=="/dh-lib-journal.css" and getattr(service,"journal",None) is not None:
+                return False
+            response=viewer.get(adapter,self.path,timezone_value(getattr(service,"ha_timezone",None)),method=method)
+            if response is None:return False
+            self.output(response.status,response.body,response.content_type,response.filename,response.headers)
+            return True
+
         def do_GET(self):
             if not self.authorized():
                 return
+            if self.viewer_response("GET"):return
             if self.path in ("/","/index.html"):
                 self.output(200,HTML.read_bytes(),"text/html")
             elif self.path.split("?",1)[0] in UI_ASSETS:
@@ -70,6 +84,7 @@ def serve(service,*,host,port,allowed):
         def do_POST(self):
             if not self.authorized():
                 return
+            if self.viewer_response("POST"):return
             if self.path=="/api/log/clear" and getattr(service,"journal",None) is not None:
                 try:
                     if self.headers.get_content_type()!="application/json" or not 0<int(self.headers.get("Content-Length","0"))<=128:

@@ -94,7 +94,7 @@ $("file").onchange=async()=>{try{const f=$("file").files[0];if(!f)return;if(f.si
 // The shell and common settings mount once. Navigation hides, never rebuilds, the forms.
 const unknownStatuses={ha:"unknown",mqtt:"unknown",sync:"unknown",telemetry:"unknown"};
 const shell=DHLibUI.mount({target:$("chrome"),title:"DigitalHouses System Globals",layout:"workbench",locale,theme,statusTarget:$("service-status"),
-  items:[{id:"home"},{id:"settings"},{id:"log",href:"./log"}],
+  items:[{id:"home"},{id:"settings"},{id:"messages",label:()=>locale.language==="ru"?"СООБЩЕНИЯ":"MESSAGES",href:"./messages"},{id:"log",href:"./log"}],
   active:"home",statuses:unknownStatuses,onRefresh:()=>send(PRODUCT+"/control/refresh","PRESS"),
   onNavigate:id=>{$("overview").hidden=id!=="home";$("settings-page").hidden=id!=="settings";$("status-page").hidden=id!=="status";shell.setActive(id)}
 });
@@ -384,7 +384,12 @@ function setBusy(value){
   if(latest?.notifications?.config)notifyStatus(latest.notifications);
 }
 setBusy(false);
-document.querySelector(".dh-lib-ui-nav-log").addEventListener("click",e=>{
+const messagesLink=document.querySelector('a[href="./messages"]');
+function updateMessagesLink(){
+  messagesLink.href="./messages?"+new URLSearchParams({ui:"1",lang:locale.language,theme:theme.effective});
+}
+updateMessagesLink();locale.subscribe(updateMessagesLink);theme.subscribe(updateMessagesLink);
+for(const link of [document.querySelector(".dh-lib-ui-nav-log"),messagesLink])link.addEventListener("click",e=>{
   if(dirty.size&&!confirm(tr("Есть несохранённые изменения. Открыть журнал без сохранения?")))e.preventDefault();
 });
 const textNodes=[];
