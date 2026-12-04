@@ -162,6 +162,8 @@ class Service:
         if self.notifications is not None and observe_journal:
             states={("ha",""):self.notification_ha_state,
                     ("mqtt",""):self.session is not None,
+                    ("sync",""):"unknown",
+                    ("telemetry",""):self._view["telemetry_status"],
                     ("system_ready",""):self._view["gates"]["system_ready"]}
             self.notifications.observe_system(states,self.ha_language)
         if self.journal_observer and observe_journal:
@@ -536,6 +538,7 @@ class Service:
             self._start_ha()
             if self.notifications is not None:
                 self.notifications.start()
+                self.notifications.lifecycle(True,self.ha_language)
             while not stop():
                 try:
                     self.step()
@@ -555,6 +558,10 @@ class Service:
                         self.step()
                         time.sleep(.1)
         finally:
+            # A stopping notice must be queued while HA is still usable.
+            if self.notifications is not None:
+                try:self.notifications.shutdown_notice(self.ha_language)
+                except Exception:LOG.warning("Notification shutdown notice unavailable")
             self.ha_shutdown.set()
             self.ha_wakeup.set()
             try:

@@ -18,8 +18,10 @@ from notification_core import (NotificationQueue, NotificationError, QueueCapaci
 LOG = logging.getLogger(__name__)
 EVENT = "dh_notify"
 REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
-SYSTEM_DEFAULT = {"ha":False,"mqtt":False,"zigbee2mqtt":False,"system_ready":False}
-DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": [], "system_events":SYSTEM_DEFAULT}
+SYSTEM_DEFAULT = {"app":False,"ha":False,"mqtt":False,"zigbee2mqtt":False,"sync":False,"telemetry":False,"system_ready":False}
+SYSTEM_WINDOW = 5.0
+SYSTEM_STOP_WAIT = 2.0
+DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": [], "system_events":SYSTEM_DEFAULT,"system_aggregate":False}
 LEGACY_KEYS = {"enabled","home","include_time","internet_sensor","recipients"}
 RECIPIENT_KEYS = {"key","target","requires_internet","consolidate","max_length","enabled"}
 FORMAT_DEFAULT = {"layout":"multiline","include_time":True,"home":"","note":""}
@@ -42,9 +44,14 @@ def validate(config):
                                 for r in config["recipients"]]
         del config["home"],config["include_time"]
         config["system_events"] = deepcopy(SYSTEM_DEFAULT)
-    if set(config) != set(DEFAULT) or type(config["enabled"]) is not bool:
+    if set(config)==set(DEFAULT)-{"system_aggregate"}:
+        config["system_aggregate"]=False
+    if set(config) != set(DEFAULT) or type(config["enabled"]) is not bool or type(config["system_aggregate"]) is not bool:
         raise NotificationError("Invalid notification settings")
     flags=config["system_events"]
+    if isinstance(flags,dict) and set(flags)=={"ha","mqtt","zigbee2mqtt","system_ready"}:
+        flags={**SYSTEM_DEFAULT,**flags}
+        config["system_events"]=flags
     if not isinstance(flags,dict) or set(flags)!=set(SYSTEM_DEFAULT) or any(type(v) is not bool for v in flags.values()):
         raise NotificationError("Invalid system notification flags")
     sensor = config["internet_sensor"]
@@ -117,8 +124,13 @@ class Runtime:
         self.ha, self.config, self.report = ha, config, report
         self.timezone_name = timezone_name
         self.system_previous = {}
+        self.system_mqtt = None
+        self.system_deadline = None
+        self.system_language = None
+        self.system_lifecycle_title = None
         self.recipients = [Recipient(**r) for r in config["recipients"]]
         self.lock = threading.RLock()
+        self.system_delivery = threading.Condition(self.lock)
         self.stop_event = threading.Event()
         self.closing = threading.Event()
         self.dispatch_lock = threading.Lock()
@@ -184,58 +196,130 @@ class Runtime:
                 self.rejected += 1
                 self.report("notification_rejected")
 
+    @staticmethod
+    def system_label(category, identity, state, language, previous=None):
+        ru=language=="ru"
+        title={"app":"DH System Globals","ha":"Home Assistant","mqtt":"MQTT",
+               "zigbee2mqtt":"Zigbee2MQTT"+(" · "+identity if identity else ""),
+               "sync":"DH Sync","telemetry":"Telemetry",
+               "system_ready":"Система" if ru else "System"}[category]
+        unknown=("Неизвестно","Unknown")
+        if state is None or state=="unknown":
+            words=unknown;positive=None
+        elif category=="app":
+            words=("Приложение запущено","App started") if state else ("Приложение останавливается","App stopping")
+            positive=bool(state)
+        elif category=="ha":
+            words={
+                "RUNNING":("Запущен" if previous in ("STOPPED","NOT_RUNNING","STARTING") else "Доступен",
+                           "Started" if previous in ("STOPPED","NOT_RUNNING","STARTING") else "Available"),
+                "STOPPING":("Останавливается","Stopping"),"STOPPED":("Остановлен","Stopped"),
+                "NOT_RUNNING":("Остановлен","Stopped"),"UNAVAILABLE":("Связь потеряна","Connection lost"),
+                "STARTING":("Запускается","Starting")}.get(state,unknown)
+            positive=state=="RUNNING"
+        elif category=="telemetry":
+            words={"ok":("Отправка подтверждена","Delivery confirmed"),"warning":("Ошибка отправки","Delivery issue"),
+                   "disabled":("Выключена","Disabled")}.get(state,unknown)
+            positive=True if state=="ok" else False if state=="warning" else None
+        else:
+            positive=state is True
+            words={"mqtt":(("Подключён","Connected"),("Отключён","Disconnected")),
+                   "zigbee2mqtt":(("Online","Online"),("Offline","Offline")),
+                   "sync":(("Подтверждён","Confirmed"),("Не подтверждён","Not confirmed")),
+                   "system_ready":(("Готова","Ready"),("Не готова","Not ready"))}[category][0 if positive else 1]
+        return ("🟢 " if positive is True else "🔴 " if positive is False else "⚪ ")+title,words[0 if ru else 1],positive
+
+    def enqueue_system(self,title,message,positive):
+        try:
+            ident="system:"+uuid.uuid4().hex
+            if self.accept(ident,{"title":title,"message":message,"source":"dh_system_globals",
+                                  "severity":"warning" if positive is False else "info"},None,self.recipients):
+                self.accepted+=1
+                self.report("notification_accepted")
+                self.wake.set()
+                return ident
+        except QueueCapacityError:
+            self.rejected+=1;self.capacity_rejected+=1
+            self.report("notification_queue_full")
+        except (NotificationError,sqlite3.Error,OSError,TypeError):
+            self.rejected+=1
+            self.report("notification_rejected")
+        return None
+
+    def schedule_system(self,language):
+        self.system_language=language
+        if self.system_deadline is None:
+            self.system_deadline=time.monotonic()+SYSTEM_WINDOW
+            self.wake.set()
+
+    def flush_system(self):
+        # Caller owns runtime lock. Only existing worker performs timed flushes.
+        if self.system_deadline is None:return None
+        self.system_deadline=None
+        language=self.system_language
+        title=self.system_lifecycle_title or ("Состояние системы" if language=="ru" else "System status")
+        self.system_lifecycle_title=None
+        lines=[];bad=False
+        for category,enabled in self.config["system_events"].items():
+            if not enabled:continue
+            items=sorted((identity,state) for (c,identity),state in self.system_previous.items() if c==category)
+            if not items:items=[("",None)]
+            for identity,state in items:
+                if category=="zigbee2mqtt" and self.system_mqtt is False:state=None
+                label,word,positive=self.system_label(category,identity,state,language)
+                lines.append(label+" — "+word);bad=bad or positive is False
+        if not lines:return None
+        return self.enqueue_system("DH System Globals",title+"\n"+"\n".join(lines),not bad)
+
     def observe_system(self, states, language=None):
-        # Called only by the existing service owner loop. Initial snapshots and
-        # unknown bridge state are not transitions; absent MQTT cannot imply Z2M offline.
+        # Baseline is silent; only known transitions trigger a notification.
+        # Missing bridge state is never inferred from lost MQTT transport.
         with self.lock:
-            if self.closing.is_set() or self.last_error:
-                return
+            if self.closing.is_set() or self.last_error:return
+            if ("mqtt","") in states:self.system_mqtt=states[("mqtt","")]
             for (category,identity),state in states.items():
-                if not self.config["system_events"].get(category) or state is None:
-                    continue
+                if not self.config["system_events"].get(category) or state is None:continue
                 key=(category,identity)
                 previous=self.system_previous.get(key)
-                if state==previous:
-                    continue
+                if state==previous:continue
                 self.system_previous[key]=state
-                if previous is None:
-                    continue
-                ru=language=="ru"
-                title={"ha":"Home Assistant","mqtt":"MQTT","zigbee2mqtt":"Zigbee2MQTT · "+identity,
-                       "system_ready":"Система" if ru else "System"}[category]
-                if category=="ha":
-                    words={
-                      "RUNNING":("Запущен" if previous in ("STOPPED","NOT_RUNNING","STARTING") else "Доступен",
-                                 "Started" if previous in ("STOPPED","NOT_RUNNING","STARTING") else "Available"),
-                      "STOPPING":("Останавливается","Stopping"),
-                      "STOPPED":("Остановлен","Stopped"),
-                      "NOT_RUNNING":("Остановлен","Stopped"),
-                      "UNAVAILABLE":("Связь потеряна","Connection lost"),
-                      "STARTING":("Запускается","Starting")}
-                    if state not in words: continue
-                    if state in ("NOT_RUNNING","STOPPED") and previous in ("NOT_RUNNING","STOPPED"): continue
-                    message=words[state][0 if ru else 1]
-                    positive=state=="RUNNING"
+                if previous is None:continue
+                if category=="ha" and state in ("NOT_RUNNING","STOPPED") and previous in ("NOT_RUNNING","STOPPED"):continue
+                if self.config["system_aggregate"]:
+                    self.schedule_system(language)
                 else:
-                    positive=state is True
-                    words={"mqtt":(("Подключён","Connected"),("Отключён","Disconnected")),
-                           "zigbee2mqtt":(("Online","Online"),("Offline","Offline")),
-                           "system_ready":(("Готова","Ready"),("Не готова","Not ready"))}[category]
-                    message=words[0 if positive else 1][0 if ru else 1]
-                try:
-                    if self.accept("system:"+uuid.uuid4().hex,
-                        {"title":("🟢 " if positive else "🔴 ")+title,"message":message,
-                         "source":"dh_system_globals","severity":"info" if positive else "warning"},
-                        None,self.recipients):
-                        self.accepted+=1
-                        self.report("notification_accepted")
-                    self.wake.set()
-                except QueueCapacityError:
-                    self.rejected+=1; self.capacity_rejected+=1
-                    self.report("notification_queue_full")
-                except (NotificationError,sqlite3.Error,OSError,TypeError):
-                    self.rejected+=1
-                    self.report("notification_rejected")
+                    title,message,positive=self.system_label(category,identity,state,language,previous)
+                    self.enqueue_system(title,message,positive)
+
+    def lifecycle(self, started, language=None):
+        # Actual process lifecycle only, not settings save/reconfigure.
+        with self.lock:
+            if self.closing.is_set() or self.last_error or not self.config["system_events"]["app"]:return None
+            self.system_previous[("app","")]=started
+            title,message,positive=self.system_label("app","",started,language)
+            if not self.config["system_aggregate"]:
+                return self.enqueue_system(title,message,positive)
+            self.system_lifecycle_title=message
+            self.schedule_system(language)
+            if not started:return self.flush_system()
+            return None
+
+    def shutdown_notice(self,language=None):
+        # Persist stop notice first, use normal FIFO/recipient/internet gates.
+        # At most two seconds additional wait; never bypass or discard backlog.
+        ident=self.lifecycle(False,language)
+        if ident is None:
+            with self.lock:
+                if not self.closing.is_set() and not self.last_error:ident=self.flush_system()
+        if ident is None or not self.ha.ready:return
+        deadline=time.monotonic()+SYSTEM_STOP_WAIT
+        with self.system_delivery:
+            while not self.last_error:
+                rows=self.queue.message_status(ident)["deliveries"]
+                if not rows or all(r["state"] in ("sent","cancelled") for r in rows):break
+                remaining=deadline-time.monotonic()
+                if remaining<=0:break
+                self.system_delivery.wait(remaining)
 
     def test(self, key=None):
         with self.lock:
@@ -307,10 +391,16 @@ class Runtime:
         try:
             while not self.closing.is_set():
                 self.wake.clear()
+                with self.lock:
+                    if self.system_deadline is not None and time.monotonic()>=self.system_deadline:
+                        self.flush_system()
+                    system_deadline=self.system_deadline
                 if time.monotonic() >= self.next_cleanup:
                     self.queue.prune_history()
                     self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
                 deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
+                if system_deadline is not None:
+                    deadline=min(deadline,time.time()+max(0,system_deadline-time.monotonic()))
                 self.check_subscription()
                 if self.ha.ready:
                     try:
@@ -343,6 +433,8 @@ class Runtime:
                             else:
                                 self.queue.complete(batch)
                                 self.report("notification_sent")
+                            with self.system_delivery:
+                                self.system_delivery.notify_all()
                         reason = self.queue.waiting_reason(r, ha_ready=self.ha.ready, internet_online=online)
                         due = self.queue.next_due(r.key)
                         if due is not None and reason in ("ready","retry","unknown","rate_limit"):
@@ -414,6 +506,7 @@ class Notifications:
         self.path = self.directory / "notification-settings.json"
         self.lock = threading.RLock()
         self.runtime = None
+        self.app_running = None
         self.error = None
         try:
             self.config = validate(json.loads(self.path.read_text()))
@@ -463,10 +556,31 @@ class Notifications:
                 if not new <= available:
                     raise NotificationError("Recipient registry identity not confirmed")
             save_config(self.path, config)
+            previous={};previous_mqtt=None
+            if self.runtime is not None:
+                with self.runtime.lock:
+                    previous=dict(self.runtime.system_previous)
+                    previous_mqtt=self.runtime.system_mqtt
+                    if config["enabled"] and self.runtime.system_deadline is not None:self.runtime.flush_system()
             self.close()
             self.config = config
             self.error = None
             self.start()
+            if self.runtime is not None:
+                with self.runtime.lock:
+                    self.runtime.system_previous={k:v for k,v in previous.items() if config["system_events"].get(k[0])}
+                    self.runtime.system_mqtt=previous_mqtt
+                    if config["system_events"]["app"] and self.app_running is not None:
+                        self.runtime.system_previous[("app","")]=self.app_running
+
+    def lifecycle(self,started,language=None):
+        with self.lock:
+            self.app_running=started
+            if self.runtime is not None:self.runtime.lifecycle(started,language)
+
+    def shutdown_notice(self,language=None):
+        with self.lock:
+            if self.runtime is not None:self.runtime.shutdown_notice(language)
 
     def observe_system(self, states, language=None):
         with self.lock:

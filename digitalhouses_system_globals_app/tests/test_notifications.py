@@ -371,6 +371,76 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(any("z2" in r["title"] and r["message"]=="Offline" for r in rows))
         self.assertFalse(any("Остановлен"==r["message"] for r in rows))
 
+    def test_system_settings_migration_and_validation(self):
+        old=copy.deepcopy(self.cfg)
+        old.pop("system_aggregate")
+        old["system_events"]={"ha":True,"mqtt":False,"zigbee2mqtt":True,"system_ready":False}
+        migrated=validate(old)
+        self.assertEqual(migrated["system_events"],{**SYSTEM_DEFAULT,**old["system_events"]})
+        self.assertFalse(migrated["system_aggregate"])
+        self.assertEqual(migrated["recipients"],old["recipients"])
+        bad=copy.deepcopy(migrated)
+        bad["system_aggregate"]="true"
+        with self.assertRaises(NotificationError):validate(bad)
+
+    def test_aggregated_startup_and_transitions_are_one_durable_message(self):
+        self.cfg["system_events"]={k:True for k in SYSTEM_DEFAULT}
+        self.cfg["system_aggregate"]=True
+        self.ctrl.configure(self.cfg)
+        self.ha.ready=False
+        r=self.ctrl.runtime
+        self.ctrl.lifecycle(True,"ru")
+        self.ctrl.observe_system({("ha",""):"STARTING",("mqtt",""):False,("system_ready",""):False,("sync",""):"unknown"},"ru")
+        self.ctrl.observe_system({("ha",""):"RUNNING",("mqtt",""):True,("zigbee2mqtt","z1"):True,("system_ready",""):True,("telemetry",""):"ok"},"ru")
+        with r.lock:
+            self.assertEqual(r.accepted,0)
+            self.assertIsNotNone(r.system_deadline)
+            # Advance only this pending deadline, exercising the existing worker.
+            r.system_deadline=time.monotonic()-1
+            r.wake.set()
+        self.until(lambda:r.accepted==1)
+        rows=r.queue.db.execute("SELECT title,message FROM messages ORDER BY seq").fetchall()
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["title"],"DH System Globals")
+        for part in ("Приложение запущено","Home Assistant","MQTT","Zigbee2MQTT · z1","DH Sync — Неизвестно","Telemetry","Система — Готова"):
+            self.assertIn(part,rows[0]["message"])
+        self.ctrl.observe_system({("mqtt",""):False,("system_ready",""):False,("ha",""):"UNAVAILABLE"},"ru")
+        with r.lock:
+            r.system_deadline=time.monotonic()-1
+            r.wake.set()
+        self.until(lambda:r.accepted==2)
+        body=r.queue.db.execute("SELECT message FROM messages ORDER BY seq DESC LIMIT 1").fetchone()[0]
+        self.assertIn("Zigbee2MQTT · z1 — Неизвестно",body)
+        self.assertNotIn("Offline",body)
+        self.assertIn("Связь потеряна",body)
+        self.ctrl.observe_system({("mqtt",""):False,("system_ready",""):False},"ru")
+        self.assertIsNone(r.system_deadline)
+        self.ctrl.shutdown_notice("ru")
+        self.assertEqual(r.accepted,3)
+        self.assertIn("Приложение останавливается",r.queue.db.execute("SELECT message FROM messages ORDER BY seq DESC LIMIT 1").fetchone()[0])
+        self.assertEqual(sum(x["count"] for x in r.queue.pending()),6)
+
+    def test_actual_lifecycle_not_settings_restart(self):
+        self.cfg["system_events"]["app"]=True
+        self.ctrl.configure(self.cfg)
+        self.ha.ready=False
+        self.assertEqual(self.ctrl.runtime.accepted,0)
+        self.ctrl.lifecycle(True,"en")
+        self.assertEqual(self.ctrl.runtime.accepted,1)
+        self.ctrl.configure(self.cfg)
+        self.assertEqual(self.ctrl.runtime.accepted,0)
+        self.assertEqual(self.ctrl.runtime.queue.db.execute("SELECT count(*) FROM messages").fetchone()[0],1)
+        self.ctrl.shutdown_notice("en")
+        self.assertEqual(self.ctrl.runtime.queue.db.execute("SELECT message FROM messages ORDER BY seq DESC LIMIT 1").fetchone()[0],"App stopping")
+
+    def test_shutdown_notice_uses_normal_delivery(self):
+        self.cfg["system_events"]["app"]=True
+        self.cfg["recipients"]=[recipient(PERSISTENT,PERSISTENT)]
+        self.ctrl.configure(self.cfg)
+        self.ctrl.shutdown_notice("en")
+        self.assertTrue(any("App stopping" in c[2]["message"] for c in self.ha.calls))
+        self.assertFalse(self.ctrl.runtime.queue.pending())
+
     def test_v028_settings_migration_and_notes(self):
         import json
         legacy=copy.deepcopy(self.cfg)
