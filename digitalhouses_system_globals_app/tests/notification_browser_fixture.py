@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
     ha=HA()
     ctrl=Notifications(ha,root)
-    svc=Service(Engine(Store(root/"state.json")),"0.1.29",{"require_z2m":False,"ha_language":"ru"},
+    svc=Service(Engine(Store(root/"state.json")),"0.1.30",{"require_z2m":False,"ha_language":"ru"},
                 ha_api=ha, notifications=ctrl)
     # Only local Ingress commands; no MQTT, HA token or production destination.
     def submit(topic,payload):
