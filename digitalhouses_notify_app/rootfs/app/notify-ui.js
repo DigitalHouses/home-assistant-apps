@@ -106,7 +106,7 @@ async function initialize() {
   const notifyPanel=$("notification-settings");
   const notifyText={
     en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-      recipients:"Group and recipients",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",home:"House name (optional)",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+      recipients:"Group and recipients",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
       limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
@@ -117,7 +117,7 @@ async function initialize() {
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
       limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
     ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-      recipients:"Группа и получатели",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",home:"Название дома (необязательно)",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+      recipients:"Группа и получатели",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
       limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
@@ -344,10 +344,7 @@ async function initialize() {
     for(const [v,t] of [["single_line","single"],["multiline","multi"]])select.append(option(v,nt(t)));
     select.value=r.layout;select.onchange=()=>{r.layout=select.value;notifyChange()};
     const layoutLabel=notifyNode("label",nt("layout"),"notify-check");layoutLabel.append(select);
-    const home=notifyNode("input",undefined,"dh-lib-ui-input");home.value=r.home;home.maxLength=256;home.oninput=()=>{r.home=home.value;notifyChange()};
-    home.placeholder=nt("home");
-    const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);
-    fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v),homeLabel);row.append(fmt);
+    fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v));row.append(fmt);
     const noteLabel=notifyNode("label",nt("note"),"notify-note");
     const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
     note.rows=2;note.maxLength=1024;note.value=r.note||"";

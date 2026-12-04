@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Remove the house-name field and prefix from new notifications. Legacy recipient settings remain compatible; existing queue entries and message history are unchanged.
+
 ## 0.1.1
 
 - Open the shared read-only Message Viewer on launch and move notification configuration, app management, and toast settings to Settings.

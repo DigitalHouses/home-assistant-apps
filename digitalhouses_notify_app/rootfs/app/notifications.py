@@ -42,6 +42,10 @@ def validate(config):
             raise NotificationError("Invalid recipient")
         r = Recipient(**item)
         r.validate()
+        # Keep the legacy field for rollback compatibility, but never add a
+        # house-name prefix to newly accepted messages. Existing deliveries
+        # already contain immutable rendered text and are not rewritten.
+        item["home"] = ""
         if not r.requires_internet:
             item["consolidate"] = False
         if r.target != PERSISTENT and not REGISTRY_ID.fullmatch(r.key):
