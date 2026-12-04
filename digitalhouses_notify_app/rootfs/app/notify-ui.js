@@ -444,10 +444,10 @@ async function initialize() {
     note.rows=2;note.maxLength=1024;note.value=r.note||"";
     note.oninput=()=>{r.note=note.value;notifyChange()};
     form.append(
+      check(nt("enabled"),r.enabled,v=>r.enabled=v),
       check(nt("time"),r.include_time,v=>r.include_time=v),
       field(nt("layout"),select),
       field(nt("limit"),lim),
-      check(nt("enabled"),r.enabled,v=>r.enabled=v),
       check(nt("required"),r.requires_internet,v=>{
         r.requires_internet=v;
         if(!v)r.consolidate=false;

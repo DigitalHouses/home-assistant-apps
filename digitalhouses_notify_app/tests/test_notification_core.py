@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from notification_core import (
     NotificationQueue, NotificationError, Recipient, PERSISTENT, units,
-    RETRY_DELAYS, MIN_INTERVAL, HISTORY_RETENTION,
+    RETRY_DELAYS, MIN_INTERVAL, HISTORY_RETENTION, OFFLINE_MARKER,
 )
 
 
@@ -49,11 +49,54 @@ class QueueTests(unittest.TestCase):
         self.q.complete(local_batch)
         self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
         b=self.claim()
-        self.assertEqual(b.text,"Title\none\n\ntwo")
+        self.assertEqual(b.text,OFFLINE_MARKER+"Title\none\n\ntwo")
         self.q.complete(b)
         self.restart()
         self.assertEqual(self.q.pending(),[])
         self.assertIsNone(self.claim())
+
+    def test_offline_marker_survives_restart_and_separates_normal_messages(self):
+        self.enqueue("offline","old",internet_online=False)
+        self.restart()
+        self.enqueue("online","new",internet_online=True)
+        b=self.claim()
+        self.assertEqual(b.text,OFFLINE_MARKER+"old")
+        self.q.fail(b)
+        self.restart()
+        self.now+=RETRY_DELAYS[0]
+        retry=self.claim()
+        self.assertEqual(retry.text,b.text)
+        self.q.complete(retry)
+        self.now+=MIN_INTERVAL
+        self.assertEqual(self.claim().text,"new")
+        self.assertEqual(self.claim(self.local,online=False).text,"old")
+
+    def test_unknown_and_frozen_retry_never_acquire_false_marker(self):
+        self.enqueue("unknown","first",internet_online=None)
+        self.assertIsNone(self.claim(online=None))
+        frozen=self.claim()
+        self.assertEqual(frozen.text,"first")
+        self.q.fail(frozen)
+        self.assertIsNone(self.claim(online=False))
+        self.restart()
+        self.now+=RETRY_DELAYS[0]
+        self.assertEqual(self.claim().text,"first")
+
+    def test_offline_marker_respects_unicode_limit_and_offsets(self):
+        for limit in (2,7,12):
+            r=Recipient("chat"+str(limit),self.tg.target,requires_internet=True,max_length=limit)
+            original="😀abc漢字"
+            self.enqueue(str(limit),original,[r],internet_online=False)
+            fragments=[]
+            while True:
+                b=self.claim(r)
+                if not b:break
+                self.assertLessEqual(units(b.text),limit)
+                if limit>=7:self.assertTrue(b.text.startswith(OFFLINE_MARKER))
+                fragments.append(b.text.removeprefix(OFFLINE_MARKER))
+                self.q.complete(b)
+                self.now+=MIN_INTERVAL
+            self.assertEqual("".join(fragments),original)
 
     def test_unknown_and_retry_resume_exact_frozen_batch(self):
         self.enqueue("1","first")
@@ -390,9 +433,10 @@ os._exit(17)
         self.q.complete(self.claim(self.local))
         batch=self.claim()
         self.q.fail(batch,outcome="unknown")
+        self.q.db.execute("ALTER TABLE deliveries DROP COLUMN offline_wait")
         self.q.db.execute("PRAGMA user_version=1")
         self.restart()
-        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],2)
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],3)
         self.assertEqual(self.q.status("chat")["state"],"unknown")
         confirm=self.q.pending_confirmation()
         self.q.db.execute("""CREATE TRIGGER cancel_fail BEFORE DELETE ON batches

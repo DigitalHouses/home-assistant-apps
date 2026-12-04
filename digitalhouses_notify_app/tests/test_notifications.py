@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from dh_lib_ha import HAUnavailable, HACommandError
 from notifications import Notifications, DEFAULT, EVENT, FORMAT_DEFAULT, validate, catalog
-from notification_core import PERSISTENT, NotificationError
+from notification_core import PERSISTENT, NotificationError, OFFLINE_MARKER
 
 class HA:
     def __init__(self):
@@ -167,7 +167,7 @@ class RuntimeTest(unittest.TestCase):
         self.ha.sensor = "on"
         self.ha.change()
         self.until(lambda: len(self.ha.calls)>=1)
-        self.assertEqual(self.ha.calls[0][2]["message"], rows[0][0])
+        self.assertEqual(self.ha.calls[0][2]["message"], OFFLINE_MARKER+rows[0][0])
 
     def test_internet_and_recipient_failure_isolation(self):
         self.ha.sensor="off"
@@ -180,7 +180,7 @@ class RuntimeTest(unittest.TestCase):
         self.ha.change()
         self.until(lambda:any(c[0]=="notify" for c in self.ha.calls))
         self.until(lambda:self.ctrl.runtime.queue.status("a"*32) is not None and self.ctrl.runtime.queue.status("a"*32)["state"]=="unknown")
-        self.assertEqual([c[2]["message"] for c in self.ha.calls if c[0]=="notify"],["one\n\ntwo"])
+        self.assertEqual([c[2]["message"] for c in self.ha.calls if c[0]=="notify"],[OFFLINE_MARKER+"one\n\ntwo"])
         self.until(lambda:len([c for c in self.ha.calls if c[0]=="persistent_notification"])==2)
     def test_disable_closes_database_and_rejects_stale_callback(self):
         self.ha.sensor="off"
@@ -205,7 +205,7 @@ class RuntimeTest(unittest.TestCase):
         self.ha.sensor="on"
         self.ha.change()
         self.until(lambda:len(self.ha.calls)==2)
-        self.assertEqual(self.ha.calls[-1][2]["message"],"before")
+        self.assertEqual(self.ha.calls[-1][2]["message"],OFFLINE_MARKER+"before")
     def test_changed_registry_id_never_reroutes(self):
         self.ha.sensor="off"
         self.ctrl.configure(self.cfg)
