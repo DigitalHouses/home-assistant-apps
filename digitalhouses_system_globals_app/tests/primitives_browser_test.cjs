@@ -1,3 +1,8 @@
+async function until(page,predicate,timeout=30000){
+ const end=Date.now()+timeout;
+ while(Date.now()<end){if(await page.evaluate(predicate))return;await new Promise(r=>setTimeout(r,50))}
+ throw Error("Timed out: "+predicate.toString());
+}
 // Isolated Chromium acceptance for native Page Layout primitives and exact patches.
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
@@ -10,12 +15,12 @@ const path=require("node:path");
  let browser;
  try {
   const port=(await createInterface({input:child.stdout})[Symbol.asyncIterator]().next()).value;
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:["--no-sandbox"]}:{})});
   const page=await browser.newPage({viewport:{width:1280,height:720}}),sent=[],errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{if(r.method()==="POST"&&r.url().endsWith("/api/command"))sent.push(r.postDataJSON())});
   await page.goto("http://127.0.0.1:"+port+"/");
-  await page.waitForFunction(()=>document.querySelector("#mode").textContent==="День");
+  await until(page,()=>document.querySelector("#mode").textContent==="День");
   const day=page.locator("#dayForm"),night=page.locator("#nightForm"),config=page.locator("#config");
   const el=(form,name)=>form.locator('[name="'+name+'"]');
   assert.equal(await el(day,"brightness").inputValue(),"");
@@ -45,7 +50,7 @@ const path=require("node:path");
   assert.equal(await el(day,"brightness").inputValue(),"0");
   assert.equal(await el(night,"volume").inputValue(),"15");
   const prefix="DigitalHouses/digitalhouses_system_globals_app";
-  async function save(form,expected){const result=page.waitForResponse(r=>r.url().endsWith("/api/command")&&r.request().method()==="POST");await form.locator('button.dh-lib-ui-primary').click();assert.equal((await result).ok(),true);await page.waitForFunction(()=>!document.querySelector("#day").disabled);assert.equal(await page.locator("#result").textContent(),"");assert.equal(await page.locator("#feedback").isVisible(),false);assert.deepEqual(sent.at(-1),expected)}
+  async function save(form,expected){const result=page.waitForResponse(r=>r.url().endsWith("/api/command")&&r.request().method()==="POST");await form.locator('button.dh-lib-ui-primary').click();assert.equal((await result).ok(),true);await until(page,()=>!document.querySelector("#day").disabled);assert.equal(await page.locator("#result").textContent(),"");assert.equal(await page.locator("#feedback").isVisible(),false);assert.deepEqual(sent.at(-1),expected)}
   await save(config,{topic:prefix+"/config/set",payload:{auto_switch:false}});
   assert.equal(await el(day,"brightness").inputValue(),"0");
   await save(day,{topic:prefix+"/profiles/set",payload:{day:{brightness:0,voice_notifications_enabled:false,rgb_color:[0,0,0]}}});
@@ -96,7 +101,7 @@ const path=require("node:path");
   await page.route("**/api/command",route=>route.fulfill({status:400,contentType:"application/json",body:JSON.stringify({error:"TEST ERROR"})}));
   await el(day,"brightness").fill("23");
   await day.locator("button.dh-lib-ui-primary").click();
-  await page.waitForFunction(()=>document.querySelector("#result").textContent==="TEST ERROR");
+  await until(page,()=>document.querySelector("#result").textContent==="TEST ERROR");
   assert.equal(await page.locator("#feedback").isVisible(),true);
   assert.deepEqual(errors,[]);
   console.log("PASS: independent schedule/day/night saves; exact null/false/zero/black patches; retained drafts, modal locale, mobile RU/EN light/dark/auto");

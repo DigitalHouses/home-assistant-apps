@@ -110,6 +110,27 @@ class TestJournalIntegration(unittest.TestCase):
         with self.assertRaises(HTTPError):
             urlopen(base+"/dh_lib_ui/dh-lib-ui.js")
 
+    def test_removed_notification_routes_and_commands(self):
+        service=SimpleNamespace(journal=self.j,view=lambda:{"state":{}})
+        server=serve(service,host="127.0.0.1",port=0,allowed={"127.0.0.1"})
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base="http://127.0.0.1:"+str(server.server_address[1])
+        with urlopen(base+"/") as response:
+            self.assertNotIn(b"notification-settings",response.read())
+        with urlopen(base+"/api/state") as response:
+            self.assertNotIn("notifications",json.load(response))
+        for path in ("/messages","/api/messages","/api/messages/export","/dh-lib-journal-viewer.js"):
+            with self.subTest(path=path),self.assertRaises(HTTPError) as err:
+                urlopen(base+path)
+            self.assertEqual(err.exception.code,404)
+        for command in ("config","test","clear"):
+            with self.subTest(command=command),self.assertRaises(HTTPError) as err:
+                urlopen(Request(base+"/api/command",data=json.dumps({"topic":"internal/notifications/"+command,"payload":{}}).encode(),headers={"Content-Type":"application/json"}))
+            self.assertEqual(err.exception.code,400)
+        with urlopen(base+"/log") as response:
+            self.assertEqual(response.status,200)
+
     def test_initialization_pending_then_warning(self):
         t=[0]
         observer=GlobalsJournal(self.j,clock=lambda:t[0])

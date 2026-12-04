@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.33
+- Remove experimental Notification Manager, delivery queue, recipient configuration and message viewer routes. DH Notify is the independent delivery product; no configuration/data migration. Preserve global profiles, readiness, HA persistent WebSocket, LOG, Toast and all six current shared library pins.
+
 ## 0.1.32
 - Adopt all current stable DH library releases per Unified Development Standard v1.2: UI 0.8.6, Sync 1.1.0, Telemetry 1.1.0; retain Journal 2.2.0, HA 2.1.1 and Runtime 1.2.0. Shared Toast uses #BFDBFE background and #0F172A text in all themes. No changes to existing HAOS Sync and telemetry identities/contracts.
 

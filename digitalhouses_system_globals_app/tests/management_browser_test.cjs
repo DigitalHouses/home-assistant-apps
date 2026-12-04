@@ -1,3 +1,8 @@
+async function until(page,predicate,timeout=30000){
+ const end=Date.now()+timeout;
+ while(Date.now()<end){if(await page.evaluate(predicate))return;await new Promise(r=>setTimeout(r,50))}
+ throw Error("Timed out: "+predicate.toString());
+}
 // App integration of the shared management panel; all operations use an isolated fixture.
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
@@ -12,13 +17,13 @@ const path=require("node:path");
  try{
   const port=(await lines.next()).value;
   async function fixture(cmd){child.stdin.write(cmd+"\n");assert.equal((await lines.next()).value,"ok")}
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:["--no-sandbox"]}:{})});
   const page=await browser.newPage({viewport:{width:1280,height:720}}),sent=[],errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{if(r.method()==="POST"&&r.url().endsWith("/api/command"))sent.push(r.postDataJSON())});
   await page.addInitScript(()=>{if(!localStorage.getItem("dh-journal-toasts:digitalhouses_system_globals_app"))localStorage.setItem("dh-journal-toasts:digitalhouses_system_globals_app",JSON.stringify({enabled:true,minutes:2}))});
   await page.goto("http://127.0.0.1:"+port+"/");
-  await page.waitForFunction(()=>document.querySelector("#mode").textContent==="День");
+  await until(page,()=>document.querySelector("#mode").textContent==="День");
   await page.locator("input[name=night_start]").fill("21:30");
   await page.getByRole("button",{name:"Настройки",exact:true}).click();
   const panel=page.locator(".dh-lib-ui-app-management"),restart=panel.getByRole("button",{name:"Перезапустить"});
@@ -34,7 +39,7 @@ const path=require("node:path");
   await duration.fill("01:37");await duration.press("Tab");
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("dh-journal-toasts:digitalhouses_system_globals_app")).seconds),97);
   await fixture("offline");
-  await page.waitForFunction(()=>[...document.querySelectorAll(".dh-lib-ui-status-card")].some(n=>n.textContent.includes("MQTT")&&n.dataset.dhLibUiState==="error"));
+  await until(page,()=>[...document.querySelectorAll(".dh-lib-ui-status-card")].some(n=>n.textContent.includes("MQTT")&&n.dataset.dhLibUiState==="error"));
   assert.equal(await restart.isEnabled(),true);
   await restart.click();
   await page.getByRole("dialog").getByRole("button",{name:"Отмена",exact:true}).click();
@@ -61,7 +66,7 @@ const path=require("node:path");
   await restart.click();
   page.once("dialog",d=>d.accept());
   await page.getByRole("dialog").getByRole("button",{name:"Подтвердить",exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector(".dh-lib-ui-app-management").innerText.includes("Перезапуск запрошен"));
+  await until(page,()=>document.querySelector(".dh-lib-ui-app-management").innerText.includes("Перезапуск запрошен"));
   assert.equal(sent.length,1);
   assert.deepEqual(sent.at(-1),{topic:"internal/restart",payload:{confirm:true}});
   assert.equal(await restart.isDisabled(),true);
