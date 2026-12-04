@@ -71,7 +71,8 @@ for attempt in 1 2 3 4 5; do
 done
 test "$candidate_ready" = 1 || { echo 'BLOCKED: no current merge candidate' >&2; exit 1; }
 tree=$(git rev-parse "$merge^{tree}")
-base_product=$(git rev-parse "$base:$app" 2>/dev/null || true)
+base_product=""
+if git cat-file -e "$base:$app" 2>/dev/null; then base_product=$(git rev-parse "$base:$app"); fi
 test -z "$base_product" || { echo "This initial-release path is only for a new product" >&2; exit 1; }
 tested_product=$(git rev-parse "$merge:$app")
 # A product-only candidate can be revalidated against a newer unrelated main.
