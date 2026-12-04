@@ -266,7 +266,8 @@ class NotificationQueue:
                     body = " | ".join(filter(None,(flatten(title),flatten(message))))
                     rendered = " ".join(filter(None,(flatten(head),local_time if show_time else "",body)))
                 else:
-                    rendered = "\n".join(filter(None,(head,title,local_time if show_time else "",message)))
+                    body = (local_time + " " + message) if show_time else message
+                    rendered = "\n".join(filter(None,(head,title,body)))
                 return rendered, json.dumps([prefix,show_time,r.layout])
             seq = self.db.execute("""INSERT INTO messages
                 (id,fingerprint,title,message,event_at,accepted_at,source,severity)

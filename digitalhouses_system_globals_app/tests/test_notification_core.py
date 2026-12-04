@@ -217,7 +217,7 @@ class QueueTests(unittest.TestCase):
     def test_timestamp_and_unknown_schema(self):
         self.q.enqueue("1","message",[self.tg],title="Hello",home="HOME",
                        event_at="2026-12-02T06:00:00+05:00")
-        self.assertEqual(self.claim().text,"[HOME]\nHello\n02/12/26 01:00:00\nmessage")
+        self.assertEqual(self.claim().text,"[HOME]\nHello\n02/12/26 01:00:00 message")
         with self.assertRaises(NotificationError):
             self.q.enqueue("2","message",[self.tg],event_at="2026-12-02T06:00:00")
         self.q.db.execute("PRAGMA user_version=99")
@@ -238,6 +238,19 @@ class QueueTests(unittest.TestCase):
         self.restart()
         self.now+=5
         self.assertEqual(self.claim(single).text,b.text)
+
+    def test_multiline_timestamp_prefixes_message_not_separate_line(self):
+        from dataclasses import replace
+        multi=replace(self.local,layout="multiline",include_time=True)
+        self.q.enqueue("1","Body\nsecond",[multi],title="Title",
+                       event_at="2026-12-04T05:42:37+00:00",timezone_name="Asia/Almaty")
+        b=self.claim(multi)
+        self.assertEqual(b.text,"Title\n04/12/26 10:42:37 Body\nsecond")
+        self.q.complete(b)
+        self.now+=MIN_INTERVAL
+        self.q.enqueue("2","Body",[multi],title="",
+                       event_at="2026-12-04T05:42:37+00:00",timezone_name="Asia/Almaty")
+        self.assertEqual(self.claim(multi).text,"04/12/26 10:42:37 Body")
 
     def test_non_internet_never_consolidates_and_notes_not_delivered(self):
         from dataclasses import replace
