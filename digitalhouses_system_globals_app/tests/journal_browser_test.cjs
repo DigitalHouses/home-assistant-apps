@@ -84,6 +84,8 @@ async function main(){
   assert.equal(await home.locator("#gates").isVisible(),false);
   assert.equal(await home.locator("#lifecycle").count(),0);
   assert.equal(await home.locator("#feedback").isVisible(),false);
+  assert.equal(await home.locator("#notification-settings").count(),0);
+  assert.equal(await home.locator('a[href^="./messages"]').count(),0);
   const sent=[];
   home.on("request",r=>{if(r.method()==="POST"&&r.url().endsWith("/api/command"))sent.push(r.postDataJSON())});
   await home.locator("#night").click();

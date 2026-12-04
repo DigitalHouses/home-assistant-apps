@@ -17,14 +17,12 @@ from core import Engine, Store, Publication, GLOBAL, PRODUCT, ContractError
 from runtime import Session, TransportError, COMMANDS
 from discovery import (ID, PREFIX, AVAIL, LEASE, PROBE, LOOP, DISCOVERY, HA_STATUS, GATE_EVENT,
                        CTRL, FIELD, OPS, GATES, state_topic, discovery, retired_discovery, RETIRED_ENTITIES, sync, projections, translate, scalar)
-from gates import Gates, Z2MRegistry, ha_probe, bridge_topic
+from gates import Gates, Z2MRegistry, ha_probe
 from dh_lib_ha import HAClient, HAError, HATimezone, SupervisorAPI
 from dh_lib_runtime import Operations, AppLifecycle
 from ha_timezone import timezone_value
 from lifecycle import Lifecycle
 from ingress import serve
-from notifications import Notifications
-from notification_core import NotificationError
 from journal_events import GlobalsJournal, LOCALES, PRODUCT_NAME, VALUE_LOCALES, ICONS
 from dh_lib_journal import Journal
 
@@ -39,9 +37,8 @@ def utcnow():
 
 
 class Service:
-    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, journal=None, ha_timezone=None, ha_api=None, supervisor_api=None, notifications=None):
+    def __init__(self, engine, version, opts, *, clock=time.monotonic, ha_fn=ha_probe, journal=None, ha_timezone=None, ha_api=None, supervisor_api=None):
         self.journal=journal
-        self.notifications=notifications
         self.ha_timezone=ha_timezone
         self.ha_language=opts.get("ha_language")
         self.telemetry_client=None
@@ -59,7 +56,6 @@ class Service:
         self.ha_status_dirty=threading.Event()
         self.ha_status_dirty.set()
         self.ha_cache_epoch=None
-        self.notification_ha_state=None
         self.ha_unsubscribe=[]
         if supervisor_api is None:
             try:
@@ -124,11 +120,7 @@ class Service:
         try:
             cfg=self.ha_api.config()
         except HAError:
-            if not status.get("connected") and self.notification_ha_state is not None:
-                self.notification_ha_state="UNAVAILABLE"
             return
-        if cfg.get("state") in ("RUNNING","STOPPING","STOPPED","NOT_RUNNING","STARTING"):
-            self.notification_ha_state=cfg["state"]
         if self.ha_timezone is not None:
             self.ha_timezone.update(cfg.get("time_zone"))
         if isinstance(cfg.get("language"),str):
@@ -159,11 +151,6 @@ class Service:
                         "telemetry_status":self.telemetry_client.delivery_status if self.telemetry_client else ("unknown" if self.opts.get("telemetry_enabled") else "disabled"),
                         "journal_debug":bool(self.opts.get("journal_debug",False))}
             view=self._view if self.journal_observer else None
-        if self.notifications is not None and observe_journal:
-            states={("ha",""):self.notification_ha_state,
-                    ("mqtt",""):self.session is not None,
-                    ("system_ready",""):self._view["gates"]["system_ready"]}
-            self.notifications.observe_system(states,self.ha_language)
         if self.journal_observer and observe_journal:
             try:
                 self.journal_observer.observe(view)
@@ -172,10 +159,7 @@ class Service:
 
     def view(self):
         with self.view_lock:
-            result=deepcopy(self._view)
-        if self.notifications is not None:
-            result['notifications']=self.notifications.view()
-        return result
+            return deepcopy(self._view)
 
     def submit(self,topic,payload):
         future=Future()
@@ -210,25 +194,6 @@ class Service:
                 raise
 
     def command(self,topic,payload):
-        if topic in ("internal/notifications/config","internal/notifications/test","internal/notifications/clear"):
-            if self.notifications is None:
-                raise ContractError("Notifications unavailable")
-            try:
-                if topic.endswith("/config"):
-                    self.notifications.configure(payload)
-                elif topic.endswith("/clear"):
-                    if (not isinstance(payload,dict) or set(payload)!={"confirm","count","token"}
-                            or payload["confirm"] is not True or type(payload["count"]) is not int
-                            or not isinstance(payload["token"],str)):
-                        raise NotificationError("Explicit queue confirmation required")
-                    self.notifications.clear_pending(payload["count"],payload["token"])
-                else:
-                    if not isinstance(payload,dict) or set(payload)!={"key"} or (payload["key"] is not None and not isinstance(payload["key"],str)):
-                        raise NotificationError("Invalid test recipient")
-                    self.notifications.test(payload["key"])
-            except (NotificationError,OSError) as exc:
-                raise ContractError(str(exc) if isinstance(exc,NotificationError) else "Notification storage failure") from None
-            return
         if topic=="internal/restart":
             if payload != {"confirm":True} or type(payload.get("confirm")) is not bool:
                 raise ContractError("Explicit confirmation required")
@@ -356,16 +321,6 @@ class Service:
                 return
             if self.z.observe(topic,value,retained,self.clock()):
                 self.z.update_gate(self.gates,self.clock())
-                if self.notifications is not None:
-                    match=bridge_topic(topic)
-                    if match and match[1]=="state":
-                        try:
-                            raw_state=json.loads(value)
-                        except ValueError:
-                            raw_state=value
-                        state=raw_state.get("state") if isinstance(raw_state,dict) else raw_state
-                        if state in ("online","offline"):
-                            self.notifications.observe_system({("zigbee2mqtt",match[0]):state=="online"},self.ha_language)
                 return
             if retained:
                 raise ContractError("Retained command")
@@ -390,8 +345,6 @@ class Service:
                 if result.language:
                     self.ha_language=result.language
                 ev=self.life.observe(result,utcnow())
-                if result.reachable and result.state in ("RUNNING","STOPPING","STOPPED","NOT_RUNNING","STARTING"):
-                    self.notification_ha_state=result.state
                 if result.nonce_seen:
                     self.gates.prove("ha_ready",t)
                 else:
@@ -534,8 +487,6 @@ class Service:
     def run(self,host,port,user,password,stop):
         try:
             self._start_ha()
-            if self.notifications is not None:
-                self.notifications.start()
             while not stop():
                 try:
                     self.step()
@@ -561,8 +512,6 @@ class Service:
                 self.disconnect(graceful=True)
             finally:
                 try:
-                    if self.notifications is not None:
-                        self.notifications.close()
                     for unsubscribe in self.ha_unsubscribe:
                         unsubscribe()
                     if self.ha_api is not None:
@@ -594,8 +543,7 @@ def main():
     except Exception:
         LOG.warning("DH Journal initialization failed; application continues")
     ha_timezone=HATimezone("/data/ha_timezone")
-    svc=Service(engine,os.environ["APP_VERSION"],opts,journal=journal,ha_timezone=ha_timezone,ha_api=ha_api,
-                notifications=Notifications(ha_api,Path('/data'),journal,lambda:timezone_value(ha_timezone)))
+    svc=Service(engine,os.environ["APP_VERSION"],opts,journal=journal,ha_timezone=ha_timezone,ha_api=ha_api)
     stop=threading.Event()
     signal.signal(signal.SIGTERM,lambda *_:stop.set())
     signal.signal(signal.SIGINT,lambda *_:stop.set())

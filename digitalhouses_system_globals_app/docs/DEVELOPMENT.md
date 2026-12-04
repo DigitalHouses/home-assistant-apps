@@ -243,3 +243,31 @@ socket fixture. The native server is not bundled into the App. Actual HAOS
 Supervisor authentication, Core restart and lifecycle observations still need
 field acceptance. Cached Core config is not a guarantee that STOPPING/STOPPED
 transitions are observed before a disconnect; do not fabricate shutdown facts.
+
+## 0.1.33 — product-local gate and Notification Manager removal
+Owner decision: DH Notify is independent. Remove the product-specific notification
+runtime, queue, routes and UI. No migration, deletion of on-site files or data
+conversion; old files are unused. Preserve the immutable shared Journal bundle,
+including its optional viewer implementation, but do not mount or expose it.
+Archive of experimental recipient TreeTable/system summaries: branch
+feat/globals-recipient-tree-system-summary, commit 98db0f5. Existing global
+voice_notifications_enabled profile field is unchanged.
+
+Gate: `bash tests/gate.sh BASE_DIGEST` on DEV; canonical release from Ansible-DEV
+checkout: `bash scripts/release/ha-app-release.sh --release digitalhouses_system_globals_app PR_NUMBER`.
+Use --resume for interrupted publication. Unified Development Standard v1.4,
+Testing/Release Standard v1.0. Reconcile old Validate workflow checks:
+- compile/start, configuration and release metadata: Dockerfile compile,
+  launcher syntax, canonical repository validator and both-architecture smoke;
+- all surviving Python tests: isolated broker/native HA fixture, pytest with
+  two bounded workers, no skipped tests. Notification-specific tests retired
+  with the product functionality, replaced by negative Ingress route/command
+  assertions. Preserve independent readiness, profiles and lifecycle tests.
+- Chromium: journal_browser_test (LOG/Toast/themes/mobile/dirty state and no
+  notification UI), primitives_browser_test (exact patches), management_browser_test
+  (native HA lifecycle), theme_restart_browser_test (preference retention).
+  Each owns its own fixture process. Performance benchmark remains diagnostic
+  on rendering/performance changes; no new render path or polling here.
+- immutable shared library pins, published stable version check, real anonymous
+  full OCI readback, receipt and merge provenance: canonical Community runner.
+Actual HAOS field acceptance remains separate.

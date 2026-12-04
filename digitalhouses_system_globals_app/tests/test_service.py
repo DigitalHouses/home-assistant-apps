@@ -221,19 +221,12 @@ class HAWebSocketFixture:
                     with self.lock:
                         result()
                         ws.send(json.dumps({"type":"event","id":ident,"event":{"a":{self.entity:{
-                            "s":self.observed["nonce"] or "unknown","a":{},"c":"ctx","lc":1700000000},
-                            "notify.telegram":{"s":"unknown","a":{"friendly_name":"Telegram"},"c":"ctx","lc":1700000000},
-                            "binary_sensor.internet":{"s":"on","a":{},"c":"ctx","lc":1700000000}}}}))
+                            "s":self.observed["nonce"] or "unknown","a":{},"c":"ctx","lc":1700000000}}}}))
                         self.active[ws]=ident
                 elif kind=="subscribe_events":
                     with self.lock:
-                        if m["event_type"]=="dh_notify" and self.observed.get("reject_notify",0)>0:
-                            self.observed["reject_notify"]-=1
-                            ws.send(json.dumps({"type":"result","id":ident,"success":False,
-                                                "error":{"code":"unknown_error","message":"synthetic rejection"}}))
-                        else:
-                            self.event_subs[(ws,ident)]=m["event_type"]
-                            result()
+                        self.event_subs[(ws,ident)]=m["event_type"]
+                        result()
                 elif kind=="unsubscribe_events":
                     with self.lock:
                         self.event_subs.pop((ws,m["subscription"]),None)
@@ -243,9 +236,6 @@ class HAWebSocketFixture:
                     result({"context":{"id":"service-context"}})
                 elif kind=="get_config":
                     result({"state":"RUNNING","time_zone":"Asia/Almaty","language":"ru"})
-                elif kind=="config/entity_registry/list":
-                    result([{"id":"a"*32,"entity_id":"notify.telegram","platform":"telegram_bot"},
-                            {"id":"c"*32,"entity_id":"binary_sensor.internet","platform":"test"}])
                 elif kind.startswith("config/"):
                     result([])
                 elif kind=="ping":
@@ -261,14 +251,6 @@ class HAWebSocketFixture:
                 for key in list(self.event_subs):
                     if key[0] is ws:
                         self.event_subs.pop(key)
-
-    def fire_notify(self,text):
-        with self.lock:
-            for (ws,ident),event_type in list(self.event_subs.items()):
-                if event_type=="dh_notify":
-                    ws.send(json.dumps({"type":"event","id":ident,"event":{
-                        "event_type":event_type,"data":{"message":text},"origin":"LOCAL",
-                        "time_fired":"2026-12-02T04:00:00+00:00","context":{"id":"event-context"}}}))
 
     def update(self, nonce):
         with self.lock:

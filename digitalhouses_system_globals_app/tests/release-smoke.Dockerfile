@@ -1,0 +1,2 @@
+ARG DH_SMOKE_RUN
+RUN --network=none test -n "$DH_SMOKE_RUN" && test -x /run.sh && PYTHONPATH=/app python3 -B -c 'import sqlite3; from runtime import Session; from service import Service; from discovery import discovery; from pathlib import Path; assert sqlite3.sqlite_version and Session("127.0.0.1",1883,None,None) and discovery("0.1.33"); assert not any(Path("/app",f).exists() for f in ("notifications.py","notification_core.py","notification_viewer.py"))'
