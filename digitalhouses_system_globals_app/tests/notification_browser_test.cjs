@@ -3,6 +3,11 @@ const assert=require("node:assert/strict");
 const {spawn}=require("node:child_process");
 const {createInterface}=require("node:readline");
 const path=require("node:path");
+async function until(check,timeout=10000){
+ const end=Date.now()+timeout;
+ while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,50))}
+ throw Error("Timed out waiting for browser state");
+}
 (async()=>{
  const child=spawn("python3",[path.join(__dirname,"notification_browser_fixture.py")],
  {env:{...process.env,PYTHONPATH:path.join(__dirname,"../rootfs/app")},stdio:["pipe","pipe","inherit"]});
@@ -17,10 +22,14 @@ const path=require("node:path");
   await page.getByRole("button",{name:"Настройки",exact:true}).click();
   const panel=page.locator("#notification-settings"),toggle=panel.locator("#notifications-enabled");
   await panel.waitFor({state:"visible"});
-  assert.equal(await toggle.isChecked(),false);
-  assert.equal(await panel.getByRole("button").count(),0);
+  assert.equal(await toggle.textContent(),"Включить");
+  assert.equal(await toggle.isEnabled(),true);
+  assert.equal(await panel.getByRole("button").count(),1);
+  assert.equal(await panel.evaluate(e=>e.nextElementSibling.id),"app-settings");
+  assert.equal(await toggle.evaluate(e=>e.getBoundingClientRect().height>=36),true);
   await toggle.click();
   await panel.getByRole("button",{name:"Добавить получателя"}).waitFor();
+  assert.equal(await toggle.textContent(),"Выключить");
   await panel.getByRole("button",{name:"Добавить получателя"}).click();
   await page.locator('[data-dh-lib-ui-entity="notify.telegram"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
@@ -31,21 +40,35 @@ const path=require("node:path");
   assert.equal(await panel.locator(".notify-recipient").count(),2);
   assert.equal(await panel.getByRole("button",{name:"Тест всем"}).isDisabled(),true);
   await panel.locator("#notifications-save").click();
-  await page.waitForFunction(()=>!document.querySelector("#notification-settings [data-test]").disabled);
+  await until(()=>panel.locator("[data-test]").first().isEnabled());
   await panel.getByRole("button",{name:"Тест всем"}).click();
-  await page.waitForFunction(()=>document.querySelector("#notification-test-result").textContent.includes("notify.telegram — Отправлено")&&document.querySelector("#notification-test-result").textContent.includes("persistent_notification.create — Отправлено"));
+  await until(async()=>{const t=await panel.locator("#notification-test-result").textContent();return t.includes("notify.telegram — Отправлено")&&t.includes("persistent_notification.create — Отправлено")});
   // Unsaved input survives the existing 3 s polling cycle.
   const name=panel.locator(".notify-format input").first();
   await name.fill("Test HOME");
   await page.waitForTimeout(3300);
   assert.equal(await name.inputValue(),"Test HOME");
   await panel.locator("#notifications-save").click();
-  await page.waitForFunction(()=>document.querySelector("#notifications-save").disabled);
+  await until(()=>panel.locator("#notifications-save").isDisabled());
   await page.setViewportSize({width:390,height:844});
   assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+2),true);
   await toggle.click();
-  await page.waitForFunction(()=>document.querySelector("#notification-settings").textContent.includes("не запущен"));
+  await until(async()=>(await panel.textContent()).includes("не запущен"));
   assert.equal(await panel.locator(".notify-recipient").count(),0);
+  assert.equal(await toggle.textContent(),"Включить");
+  await page.reload();
+  await page.getByRole("button",{name:"Настройки",exact:true}).click();
+  await toggle.waitFor({state:"visible"});
+  assert.equal(await toggle.textContent(),"Включить");
+  assert.equal(await toggle.isEnabled(),true);
+  // Missing notification payload must not hide the card or expose a live command.
+  await page.route("**/api/state",async route=>{
+    const response=await route.fetch(), data=await response.json();
+    delete data.notifications;await route.fulfill({response,json:data});
+  });
+  await until(async()=>(await panel.textContent()).includes("Настройки уведомлений недоступны"));
+  assert.equal(await toggle.isVisible(),true);
+  assert.equal(await toggle.isDisabled(),true);
   assert.deepEqual(errors,[]);
   console.log("Notifications browser: disabled lifecycle, Entity Picker, save, test all, dirty state, mobile layout PASS");
  }finally{if(browser)await browser.close();child.stdin.write("\n");child.stdin.end()}

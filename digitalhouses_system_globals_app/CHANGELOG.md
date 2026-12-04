@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.27
+- Make Notification Manager prominent at the top of Ingress Settings with explicit Enable/Disable actions and a visible unavailable-state message. Version changed UI assets to avoid stale browser resources. No change to delivery, persisted settings or queue.
+
 ## 0.1.26
 - Experimental, owner-authorized HAOS field-acceptance release. Notification Manager is disabled by default; existing day/night, profiles, MQTT and admin notification flow remain independent.
 - Migrate to DH Lib HA 2.1.1: one persistent HA WebSocket and native event subscription. Add optional single client group, modern notify entities and HA Persistent Notification, durable SQLite queue, independent retry, bounded batches and explicit confirmed cancellation. Completed history retained 30 days; pending deliveries never expire automatically.

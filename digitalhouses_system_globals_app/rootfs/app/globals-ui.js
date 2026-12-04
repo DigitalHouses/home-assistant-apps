@@ -106,13 +106,10 @@ const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
   {id:"config",actions:[{id:"import",onClick:()=>$("file").click()},{id:"export",onClick:exportConfig}]},
   {id:"diagnostics",rows:[{id:"telemetry"},{id:"debug"}]}
 ]});
-// Notifications is an App-specific settings card; common settings sections remain unchanged.
-const notifyPanel=document.createElement("section");
-notifyPanel.id="notification-settings";
-notifyPanel.className="dh-lib-ui-panel";
-$("app-settings").querySelector(".dh-lib-ui-settings").append(notifyPanel);
+// Keep the static notification card independent of shared settings layout.
+const notifyPanel=$("notification-settings");
 const notifyText={
-  en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",inactive:"Notification Manager is not running.",
+  en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
     recipients:"Recipients",add:"Add recipient",persistent:"Add HA notification",home:"House name",time:"Add date and time",
     internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
     limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
@@ -122,7 +119,7 @@ const notifyText={
     unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
     queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
     limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
-  ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",inactive:"Notification Manager не запущен.",
+  ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
     recipients:"Получатели",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома",time:"Добавлять дату и время",
     internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
     limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
@@ -169,15 +166,14 @@ function buildNotifications(value){
   const d=notificationDraft;
   notifyPanel.replaceChildren();
   const header=notifyNode("div",undefined,"notify-header");
-  header.append(notifyNode("h2",nt("title"),"dh-lib-ui-settings-title"));
-  const toggle=notifyNode("input");toggle.type="checkbox";toggle.id="notifications-enabled";toggle.checked=d.enabled;
-  toggle.setAttribute("aria-label",nt("title"));toggle.setAttribute("role","switch");
-  toggle.onchange=async()=>{
-    const on=toggle.checked;toggle.checked=notificationDraft.enabled;
+  const heading=notifyNode("h2",nt("title"),"dh-lib-ui-settings-title");heading.id="notification-title";
+  const badge=notifyNode("span",nt(d.enabled?"enabled":"disabled"),"notify-state");
+  badge.dataset.tone=d.enabled?"ok":"off";
+  const toggle=notifyButton(nt(d.enabled?"disable":"enable"),async()=>{
     if(dirty.has("notifications")&&!confirm(nt("discard")))return;
-    await notifyCommand("internal/notifications/config",{...structuredClone(value.config),enabled:on});
-  };
-  const toggleLabel=notifyNode("label",undefined,"notify-check");toggleLabel.append(toggle,notifyNode("span",nt(d.enabled?"enabled":"disabled")));header.append(toggleLabel);notifyPanel.append(header);
+    await notifyCommand("internal/notifications/config",{...structuredClone(latest.notifications.config),enabled:!d.enabled});
+  },!d.enabled);toggle.id="notifications-enabled";
+  header.append(heading,badge,toggle);notifyPanel.append(header);
   const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
   if(!d.enabled){notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));notifyStatus(value);return}
   const recHeader=notifyNode("div",undefined,"notify-header");recHeader.append(notifyNode("h3",nt("recipients")));
@@ -241,7 +237,7 @@ function notifyStatus(value){
   for(const e of notifyPanel.querySelectorAll("input"))e.disabled=notificationBusy;
   const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=notificationBusy||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
   const save=$("notifications-save");if(save)save.disabled=notificationBusy||!isDirty;
-  const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy;
+  const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy||pending;
   const result=$("notification-test-result");
   if(result){
     if(isDirty)result.textContent=nt("dirty");
@@ -250,8 +246,16 @@ function notifyStatus(value){
   }
 }
 function renderNotifications(value){
-  if(!value){notifyPanel.hidden=true;return}
   notifyPanel.hidden=false;
+  if(!value?.config){
+    notificationBase=null;notificationDraft=null;
+    notifyPanel.replaceChildren();
+    const header=notifyNode("div",undefined,"notify-header");
+    const heading=notifyNode("h2",nt("title"),"dh-lib-ui-settings-title");heading.id="notification-title";
+    const button=notifyButton(nt("enable"),()=>{},true);button.id="notifications-enabled";button.disabled=true;
+    header.append(heading,button);notifyPanel.append(header,notifyNode("p",nt(latest?"missing":"loading"),"notify-muted"));
+    return;
+  }
   const key=JSON.stringify(value.config);
   if(!notificationDraft||(!dirty.has("notifications")&&notificationBase!==key)){
     notificationDraft=structuredClone(value.config);notificationBase=key;buildNotifications(value);
@@ -312,6 +316,7 @@ function setBusy(value){
   shell.setRefreshDisabled(value||operation||disconnected);
   settings.setDisabled("import",value);
   settings.setDisabled("export",!latest);
+  if(latest?.notifications?.config)notifyStatus(latest.notifications);
 }
 setBusy(false);
 document.querySelector(".dh-lib-ui-nav-log").addEventListener("click",e=>{
@@ -329,7 +334,8 @@ function relabel(){
   for(const mode of ["day","night"]){$(mode+"Form").colorStatus();$(mode+"Form").syncSliders()}
   $("config-timezone").setAttribute("aria-label",tr("Часовой пояс расписания"));
   if(!toast)toastTarget.textContent=tr("Журнал недоступен");
-  if(latest){renderChrome(latest);renderMode(latest.state.night_mode);renderNotifications(latest.notifications)}
+  if(latest){renderChrome(latest);renderMode(latest.state.night_mode)}
+  renderNotifications(latest?.notifications);
   const reverse=Object.fromEntries(Object.values(catalogs).flatMap(c=>Object.entries(c).map(([key,value])=>[value,key])));
   for(const id of ["result","card"]){const node=$(id);const ru=reverse[node.textContent]||node.textContent;if(Object.hasOwn(words,ru))node.textContent=tr(ru)}
 }
