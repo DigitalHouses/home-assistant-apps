@@ -3,7 +3,7 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-messages{display:flex;flex:1;min-height:0}
 .notify-messages[hidden]{display:none}
 .notify-messages iframe{display:block;width:100%;border:0}
-#workspace{--dh-lib-ui-page-width:1000px;--dh-lib-ui-gap:12px;--dh-lib-ui-control-height:30px}
+#workspace{--dh-lib-ui-page-width:100%;--dh-lib-ui-gap:12px;--dh-lib-ui-control-height:30px}
 #chrome{flex:none}
 #chrome .dh-lib-ui-header{padding:5px 14px;gap:6px}
 #chrome .dh-lib-ui-heading{gap:8px;flex-wrap:wrap}
@@ -16,8 +16,18 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-header,.notify-options{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .notify-header h2,.notify-header h3,.notify-name{flex:1;min-width:140px}
 .notify-name{display:grid;gap:2px;overflow-wrap:anywhere}
-.notify-tree{min-width:0;border:1px solid var(--dh-lib-ui-border);border-radius:8px}
-.notify-tree > .dh-lib-ui-tree-grid{height:auto;max-height:320px}
+.notify-recipient-workbench{height:clamp(420px,64vh,720px);min-width:0;border:1px solid var(--dh-lib-ui-border);overflow:hidden}
+.notify-tree{height:100%;min-height:0;min-width:0}
+.notify-tree > .dh-lib-ui-tree-grid{height:100%}
+.notify-recipient-workbench .dh-lib-ui-explorer-toolbar{padding:6px 8px}
+.notify-recipient-workbench .dh-lib-ui-editor-content{padding:12px}
+.notify-recipient-workbench .notify-recipient{border:0;border-radius:0;padding:0}
+.notify-recipient-workbench .dh-lib-ui-editor-actions{padding:8px}
+.notify-general{padding:8px 0;border-top:1px solid var(--dh-lib-ui-border);min-width:0}
+.notify-general summary{cursor:pointer;font-weight:600;margin-bottom:8px}
+.notify-general > .dh-lib-ui-button{margin:8px 0}
+@media(max-width:640px){.notify-recipient-workbench{height:clamp(620px,85vh,800px)}}
+
 .notify-check{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .notify-recipient{border:1px solid var(--dh-lib-ui-border);border-radius:8px;padding:10px;display:grid;gap:8px;min-width:0}
 .notify-muted,.notify-status{color:var(--dh-lib-ui-muted);overflow-wrap:anywhere;font-size:.9em}
