@@ -390,7 +390,7 @@ class LiveService(unittest.TestCase):
             time.sleep(.05)
         self.fail("Timed out waiting for expected live state")
 
-    def test_gates_and_ingress_with_real_mqtt(self):
+    def _live_scenario(self, scenario):
         import paho.mqtt.client as mqtt
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
@@ -404,7 +404,8 @@ class LiveService(unittest.TestCase):
                 except OSError:return False
             self.wait(broker_up,5)
             received=[]
-            observed={"nonce":None,"ha":True,"healthy":False,"accept_nonce":False}
+            initial_ready = scenario != "zigbee"
+            observed={"nonce":None,"ha":True,"healthy":initial_ready,"accept_nonce":initial_ready}
             ha_wire=HAWebSocketFixture(observed) if ws_serve else HASimulatedFixture(observed)
             self.addCleanup(ha_wire.close)
             connect=None
@@ -460,55 +461,60 @@ class LiveService(unittest.TestCase):
                 req=urllib.request.Request(f"http://127.0.0.1:{http.server_port}/api/command",data=json.dumps({"topic":topic,"payload":payload}).encode(),headers={"Content-Type":"application/json"})
                 with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
             self.wait(lambda:svc.view()["gates"]["mqtt_ready"])
-            self.assertFalse(svc.view()["gates"]["system_ready"])
-            self.assertFalse(svc.view()["gates"]["ha_ready"])
-            observed["healthy"]=True;observed["accept_nonce"]=True
+            if scenario == "zigbee":
+                self.assertFalse(svc.view()["gates"]["system_ready"])
+                self.assertFalse(svc.view()["gates"]["ha_ready"])
+                observed["healthy"]=True;observed["accept_nonce"]=True
             self.wait(lambda:svc.view()["gates"]["system_ready"])
             self.assertEqual(svc.view()["ha_language"],"ru")
             self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
             self.assertEqual(set(svc.view()["zigbee_bridges"]),{"zigbee2mqtt","floor/second/zigbee"})
             self.assertTrue(any(t==SYNC for t,v in received))
             self.assertTrue(any(t==DISCOVERY for t,v in received))
-            cmd(GLOBAL+"/set","on")
-            pub(GLOBAL+"/set","off")
-            self.wait(lambda:svc.view()["state"]["night_mode"]=="off")
-            pub("floor/second/zigbee/bridge/state",{"state":"offline"},True)
-            self.wait(lambda:not svc.view()["gates"]["zigbee_ready"])
-            self.assertFalse(svc.view()["gates"]["system_ready"])
-            cmd(GLOBAL+"/set","on")
-            self.assertEqual(svc.view()["state"]["night_mode"],"on")
-            pub("floor/second/zigbee/bridge/state",{"state":"online"},True)
-            pub("floor/second/zigbee/bridge/info",{"version":"2.8.0"},True)
-            pub("floor/second/zigbee/bridge/devices",[],True)
-            self.wait(lambda:svc.view()["gates"]["system_ready"])
-            observed["ha"]=False
-            ha_wire.disconnect()
-            # Invalidate via WebSocket even without HA MQTT will.
-            self.wait(lambda:not svc.view()["gates"]["ha_ready"])
-            pub("homeassistant/status","offline",True)
-            self.wait(lambda:not svc.view()["gates"]["ha_ready"])
-            self.assertFalse(svc.view()["gates"]["system_ready"])
-            self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
-            self.assertEqual(HATimezone(root/"ha_timezone").snapshot(),("Asia/Almaty",False))
-            observed["ha"]=True
-            pub("homeassistant/status","online",True)
-            self.wait(lambda:svc.view()["gates"]["system_ready"])
-            cmd(CTRL+"refresh","PRESS")
-            self.wait(lambda:svc.view()["card"]["state"]=="success",28)
-            with self.assertRaises(urllib.error.HTTPError) as old:
-                cmd("internal/check_version",{"confirm":True})
-            self.assertEqual(old.exception.code,400)
-            pub(CTRL+"check_updates","PRESS")
-            self.stop_proc(broker)
-            self.wait(lambda:not svc.view()["mqtt_connected"],10)
-            cmd("internal/restart",{"confirm":True})
-            self.wait(lambda:svc.view()["app_management"]["operation"]=="restart_requested",20)
-            supervisor.restart_self.assert_called_once()
-            supervisor.app_management_info.assert_not_called()
-            self.assertFalse(svc.view()["mqtt_connected"])
-            cmd(GLOBAL+"/set","off")
-            self.assertEqual(svc.view()["state"]["night_mode"],"off")
-            self.assertFalse(any(svc.view()["gates"].values()))
+            if scenario == "zigbee":
+                cmd(GLOBAL+"/set","on")
+                pub(GLOBAL+"/set","off")
+                self.wait(lambda:svc.view()["state"]["night_mode"]=="off")
+                pub("floor/second/zigbee/bridge/state",{"state":"offline"},True)
+                self.wait(lambda:not svc.view()["gates"]["zigbee_ready"])
+                self.assertFalse(svc.view()["gates"]["system_ready"])
+                cmd(GLOBAL+"/set","on")
+                self.assertEqual(svc.view()["state"]["night_mode"],"on")
+                pub("floor/second/zigbee/bridge/state",{"state":"online"},True)
+                pub("floor/second/zigbee/bridge/info",{"version":"2.8.0"},True)
+                pub("floor/second/zigbee/bridge/devices",[],True)
+                self.wait(lambda:svc.view()["gates"]["system_ready"])
+            elif scenario == "ha":
+                observed["ha"]=False
+                ha_wire.disconnect()
+                # Invalidate via WebSocket even without HA MQTT will.
+                self.wait(lambda:not svc.view()["gates"]["ha_ready"])
+                pub("homeassistant/status","offline",True)
+                self.wait(lambda:not svc.view()["gates"]["ha_ready"])
+                self.assertFalse(svc.view()["gates"]["system_ready"])
+                self.assertEqual(svc.view()["ha_timezone"],"Asia/Almaty")
+                self.assertEqual(HATimezone(root/"ha_timezone").snapshot(),("Asia/Almaty",False))
+                observed["ha"]=True
+                pub("homeassistant/status","online",True)
+                self.wait(lambda:svc.view()["gates"]["system_ready"])
+            elif scenario == "management":
+                cmd(GLOBAL+"/set","on")
+                cmd(CTRL+"refresh","PRESS")
+                self.wait(lambda:svc.view()["card"]["state"]=="success",28)
+                with self.assertRaises(urllib.error.HTTPError) as old:
+                    cmd("internal/check_version",{"confirm":True})
+                self.assertEqual(old.exception.code,400)
+                pub(CTRL+"check_updates","PRESS")
+                self.stop_proc(broker)
+                self.wait(lambda:not svc.view()["mqtt_connected"],10)
+                cmd("internal/restart",{"confirm":True})
+                self.wait(lambda:svc.view()["app_management"]["operation"]=="restart_requested",20)
+                supervisor.restart_self.assert_called_once()
+                supervisor.app_management_info.assert_not_called()
+                self.assertFalse(svc.view()["mqtt_connected"])
+                cmd(GLOBAL+"/set","off")
+                self.assertEqual(svc.view()["state"]["night_mode"],"off")
+                self.assertFalse(any(svc.view()["gates"].values()))
             stop_service()
             self.assertEqual(ha_wire.errors,[])
             self.assertNotIn("get_states",ha_wire.requests)
@@ -517,15 +523,28 @@ class LiveService(unittest.TestCase):
             codes=[r["code"] for r in rows]
             self.assertEqual(codes[0],"app_started")
             self.assertEqual(codes.count("mqtt_connected"),1)
-            self.assertIn("mqtt_disconnected",codes)
-            self.assertIn("night_mode_on",codes)
-            self.assertIn("night_mode_off",codes)
+            if scenario == "zigbee":
+                self.assertIn("night_mode_on",codes)
+                self.assertIn("night_mode_off",codes)
             self.assertTrue(any(r["code"]=="gate_ready" and r["params"]["gate"]=="System Ready" for r in rows))
             self.assertTrue(any(r["code"]=="gate_not_ready" and r["params"]["gate"]=="System Ready" for r in rows))
-            self.assertIn("operation_success",codes)
-            self.assertIn("restart_requested_by_user",codes)
-            self.assertIn("restart_accepted",codes)
+            if scenario == "management":
+                self.assertIn("mqtt_disconnected",codes)
+                self.assertIn("night_mode_on",codes)
+                self.assertIn("night_mode_off",codes)
+                self.assertIn("operation_success",codes)
+                self.assertIn("restart_requested_by_user",codes)
+                self.assertIn("restart_accepted",codes)
             actor.disconnect();actor.loop_stop()
+
+    def test_zigbee_readiness_and_commands(self):
+        self._live_scenario("zigbee")
+
+    def test_ha_disconnect_and_reconnect(self):
+        self._live_scenario("ha")
+
+    def test_refresh_restart_and_offline_commands(self):
+        self._live_scenario("management")
 
     @staticmethod
     def stop_proc(p):
