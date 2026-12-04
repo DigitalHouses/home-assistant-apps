@@ -200,12 +200,18 @@ class Service:
                 raise
 
     def command(self,topic,payload):
-        if topic in ("internal/notifications/config","internal/notifications/test"):
+        if topic in ("internal/notifications/config","internal/notifications/test","internal/notifications/clear"):
             if self.notifications is None:
                 raise ContractError("Notifications unavailable")
             try:
                 if topic.endswith("/config"):
                     self.notifications.configure(payload)
+                elif topic.endswith("/clear"):
+                    if (not isinstance(payload,dict) or set(payload)!={"confirm","count","token"}
+                            or payload["confirm"] is not True or type(payload["count"]) is not int
+                            or not isinstance(payload["token"],str)):
+                        raise NotificationError("Explicit queue confirmation required")
+                    self.notifications.clear_pending(payload["count"],payload["token"])
                 else:
                     if not isinstance(payload,dict) or set(payload)!={"key"} or (payload["key"] is not None and not isinstance(payload["key"],str)):
                         raise NotificationError("Invalid test recipient")

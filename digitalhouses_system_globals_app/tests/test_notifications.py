@@ -171,6 +171,42 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.ctrl.runtime.accepted,1)
         with self.assertRaises(NotificationError):
             self.ctrl.configure({**self.cfg,"recipients":[recipient("forged","notify.telegram")]})
+    def test_confirmed_clear_and_capacity_warning(self):
+        self.ha.sensor="off"
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        rt.queue.pending_limit=2
+        self.ha.event("old")
+        self.until(lambda:rt.queue.pending()==[{"recipient":"a"*32,"count":1}])
+        self.ha.event("second")
+        self.assertEqual(rt.capacity_rejected,1)
+        self.assertEqual(self.ctrl.view()["runtime"]["capacity_rejected"],1)
+        c=self.ctrl.view()["runtime"]["clear_confirmation"]
+        self.assertEqual(c["count"],1)
+        with self.assertRaises(NotificationError):
+            self.ctrl.clear_pending(c["count"],"invalid")
+        self.ctrl.clear_pending(**c)
+        self.assertEqual(rt.queue.pending(),[])
+        self.ha.sensor="on"
+        self.ha.change()
+        self.assertEqual(len(self.ha.calls),1)
+
+    def test_startup_history_cleanup_while_ha_unavailable(self):
+        from notification_core import NotificationQueue, Recipient, HISTORY_RETENTION
+        q=NotificationQueue(self.root/"notifications.sqlite3",clock=lambda:time.time()-HISTORY_RETENTION-100)
+        r=Recipient(PERSISTENT,PERSISTENT)
+        q.enqueue("old","done",[r])
+        q.complete(q.claim(r,ha_ready=True,internet_online=True))
+        q.enqueue("pending","keep",[r])
+        q.close()
+        self.ctrl.configure({**self.cfg,"enabled":False})
+        self.ha.ready=False
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        self.until(lambda:rt.next_cleanup>0)
+        self.assertEqual(rt.queue.message_status("old")["deliveries"],[])
+        self.assertEqual(rt.queue.pending(),[{"recipient":PERSISTENT,"count":1}])
+
     def test_subscription_health_diagnostics_without_reregistration(self):
         self.ctrl.configure(self.cfg)
         rt=self.ctrl.runtime

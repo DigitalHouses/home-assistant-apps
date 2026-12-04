@@ -120,6 +120,7 @@ const notifyText={
     rejected:"Rejected events",dropped:"Dropped events",none:"No recipients selected",ready:"Ready",offline:"Internet offline",
     unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
     unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
+    queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
     limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
   ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",inactive:"Notification Manager не запущен.",
     recipients:"Получатели",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома",time:"Добавлять дату и время",
@@ -129,6 +130,7 @@ const notifyText={
     rejected:"Отклонено событий",dropped:"Пропущено событий",none:"Получатели не выбраны",ready:"Готово",offline:"Интернет недоступен",
     unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
     unavailable:"HA недоступен",disabledRecipient:"Получатель отключён",rate:"Ограничение скорости",sending:"Отправляется",
+    queueFull:"Отклонено: очередь заполнена",clearQueue:"Отменить очередь",confirmQueue:"Отменить все неотправленные уведомления?",cancelled:"Отменено",
     limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?"}
 };
 let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
@@ -210,7 +212,13 @@ function buildNotifications(value){
   sensor.append(choose,notifyButton(nt("clear"),()=>{d.internet_sensor=null;notifyChange(true)}));form.append(sensor);notifyPanel.append(form);
   const footer=notifyNode("div",undefined,"notify-header");
   const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
-  const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(d)),true);save.id="notifications-save";footer.append(all,save);notifyPanel.append(footer);
+  const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(d)),true);save.id="notifications-save";footer.append(all,save);
+  const clearQueue=notifyButton(nt("clearQueue"),()=>{
+    const c=latest?.notifications?.runtime?.clear_confirmation;
+    if(c?.count&&confirm(nt("confirmQueue")+" ("+c.count+")")){
+      notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token});
+    }
+  });clearQueue.id="notifications-clear";footer.append(clearQueue);notifyPanel.append(footer);
   const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";notifyPanel.append(result);
   notifyStatus(value);
 }
@@ -221,7 +229,7 @@ function notifyStatus(value){
   if(box){const text=[];if(value.error||runtime?.error)text.push(nt("error")+" · "+(value.error||runtime.error));
     if(runtime)text.push(nt("subscription")+": "+(runtime.subscription?.state||"waiting"),nt("pending")+": "+runtime.pending.reduce((n,x)=>n+x.count,0),
       ...(runtime.orphaned?[nt("orphaned")+": "+runtime.orphaned]:[]),
-      nt("rejected")+": "+runtime.rejected,nt("dropped")+": "+(runtime.event_dispatch?.dropped||0),...(!runtime.catalog_fresh?[nt("fresh")]:[]));
+      nt("rejected")+": "+runtime.rejected,...(runtime.capacity_rejected?[nt("queueFull")+": "+runtime.capacity_rejected]:[]),nt("dropped")+": "+(runtime.event_dispatch?.dropped||0),...(!runtime.catalog_fresh?[nt("fresh")]:[]));
     box.textContent=text.join(" · ")}
   for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!runtime?.catalog_fresh;
   for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=notificationBusy||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
@@ -231,12 +239,13 @@ function notifyStatus(value){
     e.textContent=nt("pending")+": "+n+(st?.reason?" · "+notifyReason(st.reason):"")+(st?.batch?.duplicate_possible?" · ⚠":"");
   }
   for(const e of notifyPanel.querySelectorAll("input"))e.disabled=notificationBusy;
+  const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=notificationBusy||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
   const save=$("notifications-save");if(save)save.disabled=notificationBusy||!isDirty;
   const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy;
   const result=$("notification-test-result");
   if(result){
     if(isDirty)result.textContent=nt("dirty");
-    else if(runtime?.test)result.textContent=nt("testResult")+": "+runtime.test.deliveries.map(x=>(cfg.recipients.find(r=>r.key===x.recipient)?.target||x.recipient)+" — "+nt(x.state==="sent"?"sent":"pending")).join(" · ");
+    else if(runtime?.test)result.textContent=nt("testResult")+": "+runtime.test.deliveries.map(x=>(cfg.recipients.find(r=>r.key===x.recipient)?.target||x.recipient)+" — "+nt(x.state==="sent"?"sent":x.state==="cancelled"?"cancelled":"pending")).join(" · ");
     else result.textContent="";
   }
 }

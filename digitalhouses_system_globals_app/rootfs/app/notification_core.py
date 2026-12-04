@@ -21,9 +21,15 @@ class NotificationError(ValueError):
     """Sanitized local contract or queue error."""
 
 
+class QueueCapacityError(NotificationError):
+    """Pending delivery count limit exceeded."""
+
+
 RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
 SEPARATOR = "\n\n"
 MIN_INTERVAL = 1
+HISTORY_RETENTION = 30 * 86400
+HISTORY_CLEANUP_INTERVAL = 86400
 PERSISTENT = "persistent_notification.create"
 ENTITY = re.compile(r"notify\.[a-z0-9_]+\Z")
 
@@ -133,6 +139,7 @@ class NotificationQueue:
         path = Path(path)
         self.owner = path.with_name(path.name + ".lock").open("a")
         self.db = None
+        self._confirmation_cache = None
         try:
             try:
                 fcntl.flock(self.owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -154,8 +161,12 @@ class NotificationQueue:
                         raise NotificationError("Unrecognized queue schema")
                     for statement in _SCHEMA:
                         self.db.execute(statement)
-                    self.db.execute("PRAGMA user_version=1")
-                elif version != 1:
+                    self.db.execute("PRAGMA user_version=2")
+                elif version == 1:
+                    # v2 adds a terminal cancelled state (sent=2). Existing
+                    # pending and successful deliveries remain byte-for-byte.
+                    self.db.execute("PRAGMA user_version=2")
+                elif version != 2:
                     raise NotificationError("Unsupported queue schema")
                 # An external action might have succeeded before its commit.
                 self.db.execute("""UPDATE batches SET state='unknown',
@@ -228,7 +239,7 @@ class NotificationQueue:
             pending = self.db.execute(
                 "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
             if pending + len(selected) > self.pending_limit:
-                raise NotificationError("Pending queue capacity exceeded")
+                raise QueueCapacityError("Pending queue capacity exceeded")
             accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
             header = []
             if home:
@@ -262,8 +273,68 @@ class NotificationQueue:
             # A recipient batch may contain an older message; never label a
             # later test as sent until its own delivery is committed.
             return {"id":ident,"deliveries":[{"recipient":r["recipient"],
-                "state":"sent" if r["sent"] else "pending",
+                "state":{0:"pending",1:"sent",2:"cancelled"}[r["sent"]],
                 "duplicate_possible":bool(r["duplicate_possible"])} for r in rows]}
+
+    def _pending_token(self):
+        """Exact pending delivery identities/progress, without payload content."""
+        digest = hashlib.sha256()
+        count = 0
+        for row in self.db.execute("""SELECT d.seq,m.id,m.accepted_at,d.recipient,d.offset
+            FROM deliveries d JOIN messages m ON d.message_id=m.seq
+            WHERE d.sent=0 ORDER BY d.seq"""):
+            digest.update(json.dumps(tuple(row),ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+            digest.update(b"\n")
+            count += 1
+        for row in self.db.execute("SELECT id,state,attempts,duplicate_possible FROM batches ORDER BY id"):
+            digest.update(json.dumps(tuple(row),separators=(",",":")).encode("utf-8"))
+            digest.update(b"\n")
+        return count, digest.hexdigest()
+
+    def pending_confirmation(self):
+        with self.lock:
+            revision = self.db.total_changes
+            if self._confirmation_cache is None or self._confirmation_cache[0] != revision:
+                self._confirmation_cache = (revision,self._pending_token())
+            count, token = self._confirmation_cache[1]
+            return {"count":count,"token":token}
+
+    def clear_pending(self, *, count, token):
+        """Explicit cancellation, never deletion of an in-flight HA action."""
+        with self.transaction():
+            if type(count) is not int or count <= 0 or (count,token) != self._pending_token():
+                raise NotificationError("Queue changed; refresh and confirm again")
+            if self.db.execute("SELECT 1 FROM batches WHERE state='sending'").fetchone():
+                raise NotificationError("Delivery in progress; try again")
+            # Preserve evidence of possible external side effects in frozen
+            # unknown batches. Cancellation cannot retract delivered fragments.
+            for row in self.db.execute("SELECT parts FROM batches WHERE duplicate_possible=1"):
+                for seq,_,_ in json.loads(row["parts"]):
+                    self.db.execute("UPDATE deliveries SET duplicate_possible=1 WHERE seq=? AND sent=0",(seq,))
+            now = datetime.fromtimestamp(self.clock(),timezone.utc).isoformat()
+            self.db.execute("UPDATE deliveries SET sent=2,sent_at=? WHERE sent=0",(now,))
+            self.db.execute("DELETE FROM batches")
+            return count
+
+    def prune_history(self):
+        """Retain any message with unfinished delivery; expire terminal history
+        only after the last channel completed/cancelled 30 days ago."""
+        cutoff = datetime.fromtimestamp(self.clock()-HISTORY_RETENTION,timezone.utc).isoformat()
+        with self.transaction():
+            self.db.execute("""CREATE TEMP TABLE IF NOT EXISTS expired_messages
+                (seq INTEGER PRIMARY KEY)""")
+            self.db.execute("DELETE FROM expired_messages")
+            self.db.execute("""INSERT INTO expired_messages SELECT m.seq FROM messages m
+                WHERE EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq)
+                AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq
+                    AND (d.sent=0 OR d.sent_at IS NULL OR d.sent_at>?))""",(cutoff,))
+            self.db.execute("DELETE FROM deliveries WHERE message_id IN (SELECT seq FROM expired_messages)")
+            count = self.db.execute("DELETE FROM messages WHERE seq IN (SELECT seq FROM expired_messages)").rowcount
+            self.db.execute("DELETE FROM expired_messages")
+            self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
+                (SELECT 1 FROM deliveries d WHERE d.recipient=channel_progress.recipient AND d.sent=0)
+                AND next_at<=?""",(self.clock(),))
+            return count
 
     def status(self, recipient):
         with self.lock:

@@ -12,7 +12,8 @@ import time
 import uuid
 
 from dh_lib_ha import HAError, HAUnavailable
-from notification_core import NotificationQueue, NotificationError, Recipient, PERSISTENT, text_value
+from notification_core import (NotificationQueue, NotificationError, QueueCapacityError,
+                               Recipient, PERSISTENT, text_value, HISTORY_CLEANUP_INTERVAL)
 
 LOG = logging.getLogger(__name__)
 EVENT = "dh_notify"
@@ -101,7 +102,8 @@ class Runtime:
         self.worker = None
         self.last_test = None
         self.last_error = None
-        self.accepted = self.rejected = 0
+        self.accepted = self.rejected = self.capacity_rejected = 0
+        self.next_cleanup = 0
         try:
             self.event_unsub = ha.subscribe_event(EVENT, self.receive)
             self.unsub.append(ha.on_status(lambda _:self.wake.set()))
@@ -146,6 +148,10 @@ class Runtime:
                     self.accepted += 1
                     self.report("notification_accepted")
                 self.wake.set()
+            except QueueCapacityError:
+                self.rejected += 1
+                self.capacity_rejected += 1
+                self.report("notification_queue_full")
             except (NotificationError, sqlite3.Error, OSError, TypeError, AttributeError):
                 self.rejected += 1
                 self.report("notification_rejected")
@@ -220,7 +226,10 @@ class Runtime:
         try:
             while not self.closing.is_set():
                 self.wake.clear()
-                deadline = None
+                if time.monotonic() >= self.next_cleanup:
+                    self.queue.prune_history()
+                    self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
+                deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
                 self.check_subscription()
                 if self.ha.ready:
                     try:
@@ -263,6 +272,14 @@ class Runtime:
             self.last_error = "storage_or_queue_failure"
             self.report("notification_storage_failure")
 
+    def clear_pending(self, count, token):
+        with self.lock:
+            if self.closing.is_set() or self.last_error:
+                raise NotificationError("Notifications disabled or unavailable")
+            self.queue.clear_pending(count=count,token=token)
+            self.report("notification_queue_cancelled")
+            self.wake.set()
+
     def snapshot(self):
         with self.lock:
             pending = self.queue.pending()
@@ -279,9 +296,11 @@ class Runtime:
                     reason = "recipient_unavailable"
                 statuses[r.key] = {"reason":reason,"batch":self.queue.status(r.key)}
             configured = {r.key for r in self.recipients}
-            return {"pending":pending,"orphaned":sum(x["count"] for x in pending if x["recipient"] not in configured),
+            return {"pending":pending,"clear_confirmation":self.queue.pending_confirmation(),
+                    "orphaned":sum(x["count"] for x in pending if x["recipient"] not in configured),
                     "statuses":statuses,"catalog":items,"catalog_fresh":fresh,
                     "internet_online":online,"accepted":self.accepted,"rejected":self.rejected,
+                    "capacity_rejected":self.capacity_rejected,
                     "error":self.last_error,
                     "subscription":self.ha.status().get("events",{}).get(EVENT,{}),
                     "event_dispatch":self.ha.status().get("event_dispatch",{}),
@@ -326,11 +345,11 @@ class Notifications:
         if self.journal:
             try:
                 level = ("error" if code == "notification_storage_failure" else
-                         "warning" if code in ("notification_rejected","notification_retry","notification_subscription_failed") else "info")
+                         "warning" if code in ("notification_rejected","notification_retry","notification_subscription_failed","notification_queue_cancelled","notification_queue_full") else "info")
                 getattr(self.journal, level)(code)
             except Exception:
                 self.journal.report_failure()
-        if code in ("notification_rejected","notification_storage_failure"):
+        if code in ("notification_rejected","notification_storage_failure","notification_queue_full"):
             LOG.warning("%s", code)
 
     def start(self):
@@ -373,6 +392,15 @@ class Notifications:
                 raise NotificationError("Notifications disabled or unavailable")
             try:
                 self.runtime.test(key)
+            except (sqlite3.Error,OSError):
+                raise NotificationError("Notification storage failure") from None
+
+    def clear_pending(self, count, token):
+        with self.lock:
+            if self.runtime is None:
+                raise NotificationError("Notifications disabled or unavailable")
+            try:
+                self.runtime.clear_pending(count,token)
             except (sqlite3.Error,OSError):
                 raise NotificationError("Notification storage failure") from None
 

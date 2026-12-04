@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from notification_core import (
     NotificationQueue, NotificationError, Recipient, PERSISTENT, units,
-    RETRY_DELAYS, MIN_INTERVAL,
+    RETRY_DELAYS, MIN_INTERVAL, HISTORY_RETENTION,
 )
 
 
@@ -282,6 +282,82 @@ os._exit(17)
                 restored.close()
         self.assertEqual(self.q.status("chat")["state"],"sending")
         self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+
+    def test_retention_keeps_pending_and_mixed_until_last_terminal(self):
+        self.enqueue("old","complete",[self.local])
+        self.q.complete(self.claim(self.local))
+        self.now+=MIN_INTERVAL
+        self.enqueue("mixed","both")
+        self.q.complete(self.claim(self.local))
+        self.enqueue("pending","never expire",[self.tg])
+        self.now+=HISTORY_RETENTION-2
+        self.assertEqual(self.q.prune_history(),0)
+        self.now+=2
+        self.assertEqual(self.q.prune_history(),1)
+        self.assertEqual(self.q.message_status("old")["deliveries"],[])
+        self.assertFalse(self.enqueue("mixed","both"))
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
+        b=self.claim()
+        self.q.complete(b)
+        self.now+=HISTORY_RETENTION
+        self.assertEqual(self.q.prune_history(),2)
+        self.assertEqual(self.q.pending(),[])
+
+    def test_clear_rejects_stale_or_sending_and_preserves_dedup(self):
+        self.enqueue("first","one")
+        self.q.complete(self.claim(self.local))
+        stale=self.q.pending_confirmation()
+        self.enqueue("second","two",[self.tg])
+        with self.assertRaisesRegex(NotificationError,"Queue changed"):
+            self.q.clear_pending(**stale)
+        batch=self.claim()
+        with self.assertRaisesRegex(NotificationError,"in progress"):
+            self.q.clear_pending(**self.q.pending_confirmation())
+        self.q.fail(batch,outcome="unknown")
+        confirm=self.q.pending_confirmation()
+        self.assertEqual(confirm["count"],2)
+        self.assertEqual(self.q.clear_pending(**confirm),2)
+        self.assertEqual(self.q.pending(),[])
+        self.assertIsNone(self.q.status("chat"))
+        self.assertEqual(self.q.message_status("first")["deliveries"],[
+            {"recipient":"chat","state":"cancelled","duplicate_possible":True},
+            {"recipient":"ui","state":"sent","duplicate_possible":False}])
+        self.restart()
+        self.assertFalse(self.enqueue("first","one"))
+        self.assertIsNone(self.claim())
+        self.now+=HISTORY_RETENTION
+        self.assertEqual(self.q.prune_history(),2)
+
+    def test_clear_rolls_back_and_migrates_schema_one(self):
+        self.enqueue("original","abc")
+        self.q.complete(self.claim(self.local))
+        batch=self.claim()
+        self.q.fail(batch,outcome="unknown")
+        self.q.db.execute("PRAGMA user_version=1")
+        self.restart()
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],2)
+        self.assertEqual(self.q.status("chat")["state"],"unknown")
+        confirm=self.q.pending_confirmation()
+        self.q.db.execute("""CREATE TRIGGER cancel_fail BEFORE DELETE ON batches
+            BEGIN SELECT RAISE(ABORT,'injected failure'); END""")
+        with self.assertRaises(sqlite3.Error):
+            self.q.clear_pending(**confirm)
+        self.assertEqual(self.q.pending_confirmation(),confirm)
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":1}])
+        self.q.db.execute("DROP TRIGGER cancel_fail")
+        self.assertEqual(self.q.clear_pending(**confirm),1)
+
+    def test_prune_rolls_back_atomically(self):
+        self.enqueue("old","one",[self.local])
+        self.q.complete(self.claim(self.local))
+        self.now+=HISTORY_RETENTION
+        self.q.db.execute("""CREATE TRIGGER prune_fail BEFORE DELETE ON messages
+            BEGIN SELECT RAISE(ABORT,'injected failure'); END""")
+        with self.assertRaises(sqlite3.Error):
+            self.q.prune_history()
+        self.assertEqual(self.q.message_status("old")["deliveries"][0]["state"],"sent")
+        self.q.db.execute("DROP TRIGGER prune_fail")
+        self.assertEqual(self.q.prune_history(),1)
 
     def test_sqlite_full_rejects_new_message_without_losing_old(self):
         self.enqueue("old","durable",[self.tg])
