@@ -88,3 +88,11 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-options input[type=number]{max-width:85px}
 #notification-settings .notify-check input[type=text],#notification-settings .notify-format input:not([type]){max-width:220px}
 #notification-settings .notify-header .dh-lib-ui-primary{margin-inline-start:auto}
+
+/* Notification Manager is the first independent card in Settings. */
+#notification-settings{margin-bottom:12px}
+#notification-settings .notify-header h2{flex:1;min-width:0}
+#notification-settings #notifications-enabled{min-width:110px;min-height:36px}
+#notification-settings .notify-state{font-size:.875rem;font-weight:600;color:var(--dh-lib-ui-muted)}
+#notification-settings .notify-state[data-tone=ok]{color:var(--dh-lib-ui-success,var(--dh-lib-ui-text))}
+#notification-settings p{margin:0}

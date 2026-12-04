@@ -47,8 +47,8 @@ def serve(service,*,host,port,allowed):
                 return
             if self.path in ("/","/index.html"):
                 self.output(200,HTML.read_bytes(),"text/html")
-            elif self.path in UI_ASSETS:
-                path,mime=UI_ASSETS[self.path]
+            elif self.path.split("?",1)[0] in UI_ASSETS:
+                path,mime=UI_ASSETS[self.path.split("?",1)[0]]
                 self.output(200,(HTML.parent/path).read_bytes(),mime)
             elif self.path=="/api/state":
                 self.output(200,service.view())
