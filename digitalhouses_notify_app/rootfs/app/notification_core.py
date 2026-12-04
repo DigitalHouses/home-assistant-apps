@@ -1,0 +1,520 @@
+"""Local single-group notification queue. No HA, MQTT, UI or background threads.
+
+One instance per database. All mutations are serialized and committed before
+return. The caller owns scheduling, recipient authorization and transport.
+"""
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+import uuid
+
+
+class NotificationError(ValueError):
+    """Sanitized local contract or queue error."""
+
+
+class QueueCapacityError(NotificationError):
+    """Pending delivery count limit exceeded."""
+
+
+RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
+SEPARATOR = "\n\n"
+MIN_INTERVAL = 1
+HISTORY_RETENTION = 30 * 86400
+HISTORY_CLEANUP_INTERVAL = 86400
+PERSISTENT = "persistent_notification.create"
+ENTITY = re.compile(r"notify\.[a-z0-9_]+\Z")
+
+
+def units(text):
+    """Conservative UTF-16 code unit budget, without splitting code points."""
+    try:
+        return len(text.encode("utf-16-le")) // 2
+    except UnicodeError:
+        raise NotificationError("Invalid Unicode") from None
+
+
+def take(text, limit):
+    end = 0
+    used = 0
+    for char in text:
+        size = 2 if ord(char) > 0xFFFF else 1
+        if used + size > limit:
+            break
+        end += 1
+        used += size
+    return text[:end]
+
+
+def text_value(value, label, *, required=False, max_size=262144):
+    if not isinstance(value, str) or "\x00" in value or (required and not value.strip()):
+        raise NotificationError("Invalid " + label)
+    if units(value) > max_size:
+        raise NotificationError(label + " too long")
+    return value
+
+
+def timestamp(value):
+    if not isinstance(value, str):
+        raise NotificationError("Invalid event time")
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.utcoffset() is None:
+            raise ValueError
+    except (ValueError, OverflowError):
+        raise NotificationError("Event time requires UTC offset") from None
+    return parsed.isoformat()
+
+
+@dataclass(frozen=True)
+class Recipient:
+    key: str
+    target: str
+    requires_internet: bool = False
+    consolidate: bool = True
+    max_length: int = 4000
+    enabled: bool = True
+    layout: str = "multiline"
+    include_time: bool = True
+    home: str = ""
+    note: str = ""
+
+    def validate(self):
+        text_value(self.key, "recipient key", required=True, max_size=256)
+        if self.target != PERSISTENT and (
+                not isinstance(self.target, str) or not ENTITY.fullmatch(self.target)):
+            raise NotificationError("Unsupported recipient")
+        if any(type(v) is not bool for v in (
+                self.requires_internet, self.consolidate, self.enabled, self.include_time)):
+            raise NotificationError("Invalid recipient flags")
+        if type(self.max_length) is not int or not 2 <= self.max_length <= 4000:
+            raise NotificationError("Invalid length budget")
+        if self.layout not in ("single_line", "multiline"):
+            raise NotificationError("Invalid notification layout")
+        text_value(self.home, "home", max_size=256)
+        text_value(self.note, "note", max_size=1024)
+
+
+@dataclass(frozen=True)
+class Batch:
+    id: str
+    recipient: str
+    target: str
+    text: str
+    attempts: int
+    duplicate_possible: bool
+    requires_internet: bool = False
+
+
+_SCHEMA = (
+    """CREATE TABLE messages (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL,
+      title TEXT NOT NULL, message TEXT NOT NULL, event_at TEXT,
+      accepted_at TEXT NOT NULL, source TEXT, severity TEXT)""",
+    """CREATE TABLE deliveries (
+      seq INTEGER PRIMARY KEY, message_id INTEGER NOT NULL REFERENCES messages(seq),
+      recipient TEXT NOT NULL, target TEXT NOT NULL, requires_internet INTEGER NOT NULL,
+      consolidate INTEGER NOT NULL, max_length INTEGER NOT NULL, rendered TEXT NOT NULL,
+      format_key TEXT NOT NULL, offset INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
+      duplicate_possible INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
+      UNIQUE(message_id, recipient))""",
+    """CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq)""",
+    """CREATE TABLE batches (
+      id TEXT PRIMARY KEY, recipient TEXT NOT NULL UNIQUE, target TEXT NOT NULL,
+      payload TEXT NOT NULL, parts TEXT NOT NULL, state TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, next_at REAL NOT NULL DEFAULT 0,
+      duplicate_possible INTEGER NOT NULL DEFAULT 0, reason TEXT)""",
+    """CREATE TABLE channel_progress (
+      recipient TEXT PRIMARY KEY, next_at REAL NOT NULL DEFAULT 0)""",
+)
+
+
+class NotificationQueue:
+    def __init__(self, path, *, clock=time.time, pending_limit=10000):
+        if type(pending_limit) is not int or pending_limit < 1:
+            raise NotificationError("Invalid pending limit")
+        self.clock = clock
+        self.pending_limit = pending_limit
+        self.lock = threading.RLock()
+        path = Path(path)
+        self.owner = path.with_name(path.name + ".lock").open("a")
+        self.db = None
+        self._confirmation_cache = None
+        try:
+            try:
+                fcntl.flock(self.owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise NotificationError("Queue already has an owner") from None
+            self.db = sqlite3.connect(str(path), isolation_level=None,
+                                      check_same_thread=False, timeout=5)
+            self.db.row_factory = sqlite3.Row
+            self.db.execute("PRAGMA foreign_keys=ON")
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=FULL")
+            if (self.db.execute("PRAGMA quick_check").fetchone()[0] != "ok"
+                    or self.db.execute("PRAGMA foreign_key_check").fetchone()):
+                raise NotificationError("Queue integrity check failed")
+            with self.transaction():
+                version = self.db.execute("PRAGMA user_version").fetchone()[0]
+                if version == 0:
+                    if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
+                        raise NotificationError("Unrecognized queue schema")
+                    for statement in _SCHEMA:
+                        self.db.execute(statement)
+                    self.db.execute("PRAGMA user_version=2")
+                elif version == 1:
+                    # v2 adds a terminal cancelled state (sent=2). Existing
+                    # pending and successful deliveries remain byte-for-byte.
+                    self.db.execute("PRAGMA user_version=2")
+                elif version != 2:
+                    raise NotificationError("Unsupported queue schema")
+                # An external action might have succeeded before its commit.
+                self.db.execute("""UPDATE batches SET state='unknown',
+                    duplicate_possible=1, reason='interrupted', next_at=?
+                    WHERE state='sending'""", (self.clock() + RETRY_DELAYS[0],))
+        except BaseException:
+            self.close()
+            raise
+
+    @contextmanager
+    def transaction(self):
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                yield
+                self.db.execute("COMMIT")
+            except BaseException:
+                if self.db.in_transaction:
+                    self.db.execute("ROLLBACK")
+                raise
+
+    def close(self):
+        with self.lock:
+            try:
+                if self.db is not None:
+                    self.db.close()
+                    self.db = None
+            finally:
+                self.owner.close()
+
+    def enqueue(self, message_id, message, recipients, *, title="", group_id="default",
+                event_at=None, source=None, severity=None, timezone_name=None, home=None, include_time=None):
+        if group_id != "default":
+            raise NotificationError("Unsupported notification group")
+        text_value(message_id, "message ID", required=True, max_size=256)
+        text_value(message, "message", required=True)
+        text_value(title, "title")
+        if home is not None:
+            text_value(home, "home", max_size=256)
+        for label, value in (("source", source), ("severity", severity)):
+            if value is not None:
+                text_value(value, label, max_size=256)
+        if event_at is not None:
+            event_at = timestamp(event_at)
+        if include_time is not None and type(include_time) is not bool:
+            raise NotificationError("Invalid timestamp flag")
+        fingerprint = hashlib.sha256(json.dumps(
+            [title, message, event_at, source, severity], ensure_ascii=False,
+            separators=(",", ":")).encode("utf-8")).hexdigest()
+        with self.transaction():
+            old = self.db.execute("SELECT fingerprint FROM messages WHERE id=?",
+                                  (message_id,)).fetchone()
+            if old:
+                if old["fingerprint"] != fingerprint:
+                    raise NotificationError("Message ID conflict")
+                return False  # Identical retry: never fan out to new recipients.
+            selected = {}
+            targets = set()
+            for recipient in recipients:
+                if not isinstance(recipient, Recipient):
+                    raise NotificationError("Invalid recipient")
+                recipient.validate()
+                if not recipient.enabled:
+                    continue
+                if recipient.key in selected or recipient.target in targets:
+                    raise NotificationError("Duplicate recipient")
+                selected[recipient.key] = recipient
+                targets.add(recipient.target)
+            if not selected:
+                raise NotificationError("No enabled recipients")
+            pending = self.db.execute(
+                "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
+            if pending + len(selected) > self.pending_limit:
+                raise QueueCapacityError("Pending queue capacity exceeded")
+            accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
+            try:
+                zone = ZoneInfo(timezone_name) if timezone_name else timezone.utc
+            except (ZoneInfoNotFoundError, ValueError, TypeError):
+                zone = timezone.utc
+            local_time = datetime.fromisoformat(event_at or accepted).astimezone(zone).strftime("%d/%m/%y %H:%M:%S")
+            def render(r):
+                prefix = r.home if home is None else home
+                show_time = r.include_time if include_time is None else include_time
+                head = (("[" + prefix + "]") if prefix else "")
+                if r.layout == "single_line":
+                    # One logical record per line, including multiline producer input.
+                    flatten = lambda s: " ".join(s.splitlines()).strip()
+                    body = " | ".join(filter(None,(flatten(title),flatten(message))))
+                    rendered = " ".join(filter(None,(flatten(head),local_time if show_time else "",body)))
+                else:
+                    body = (local_time + " " + message) if show_time else message
+                    rendered = "\n".join(filter(None,(head,title,body)))
+                return rendered, json.dumps([prefix,show_time,r.layout])
+            seq = self.db.execute("""INSERT INTO messages
+                (id,fingerprint,title,message,event_at,accepted_at,source,severity)
+                VALUES (?,?,?,?,?,?,?,?)""",
+                (message_id,fingerprint,title,message,event_at,accepted,source,severity)).lastrowid
+            self.db.executemany("""INSERT INTO deliveries
+                (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key)
+                VALUES (?,?,?,?,?,?,?,?)""",
+                [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r))
+                 for r in selected.values()])
+        return True
+
+    def pending(self):
+        with self.lock:
+            return [dict(r) for r in self.db.execute("""SELECT recipient, count(*) AS count
+                FROM deliveries WHERE sent=0 GROUP BY recipient ORDER BY recipient""")]
+
+    def message_status(self, ident):
+        with self.lock:
+            rows=self.db.execute("""SELECT d.recipient,d.sent,d.duplicate_possible
+                FROM deliveries d JOIN messages m ON d.message_id=m.seq
+                WHERE m.id=? ORDER BY d.seq""",(ident,)).fetchall()
+            # A recipient batch may contain an older message; never label a
+            # later test as sent until its own delivery is committed.
+            return {"id":ident,"deliveries":[{"recipient":r["recipient"],
+                "state":{0:"pending",1:"sent",2:"cancelled"}[r["sent"]],
+                "duplicate_possible":bool(r["duplicate_possible"])} for r in rows]}
+
+    def _pending_token(self):
+        """Exact pending delivery identities/progress, without payload content."""
+        digest = hashlib.sha256()
+        count = 0
+        for row in self.db.execute("""SELECT d.seq,m.id,m.accepted_at,d.recipient,d.offset
+            FROM deliveries d JOIN messages m ON d.message_id=m.seq
+            WHERE d.sent=0 ORDER BY d.seq"""):
+            digest.update(json.dumps(tuple(row),ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+            digest.update(b"\n")
+            count += 1
+        for row in self.db.execute("SELECT id,state,attempts,duplicate_possible FROM batches ORDER BY id"):
+            digest.update(json.dumps(tuple(row),separators=(",",":")).encode("utf-8"))
+            digest.update(b"\n")
+        return count, digest.hexdigest()
+
+    def pending_confirmation(self):
+        with self.lock:
+            revision = self.db.total_changes
+            if self._confirmation_cache is None or self._confirmation_cache[0] != revision:
+                self._confirmation_cache = (revision,self._pending_token())
+            count, token = self._confirmation_cache[1]
+            return {"count":count,"token":token}
+
+    def clear_pending(self, *, count, token):
+        """Explicit cancellation, never deletion of an in-flight HA action."""
+        with self.transaction():
+            if type(count) is not int or count <= 0 or (count,token) != self._pending_token():
+                raise NotificationError("Queue changed; refresh and confirm again")
+            if self.db.execute("SELECT 1 FROM batches WHERE state='sending'").fetchone():
+                raise NotificationError("Delivery in progress; try again")
+            # Preserve evidence of possible external side effects in frozen
+            # unknown batches. Cancellation cannot retract delivered fragments.
+            for row in self.db.execute("SELECT parts FROM batches WHERE duplicate_possible=1"):
+                for seq,_,_ in json.loads(row["parts"]):
+                    self.db.execute("UPDATE deliveries SET duplicate_possible=1 WHERE seq=? AND sent=0",(seq,))
+            now = datetime.fromtimestamp(self.clock(),timezone.utc).isoformat()
+            self.db.execute("UPDATE deliveries SET sent=2,sent_at=? WHERE sent=0",(now,))
+            self.db.execute("DELETE FROM batches")
+            return count
+
+    def prune_history(self):
+        """Retain any message with unfinished delivery; expire terminal history
+        only after the last channel completed/cancelled 30 days ago."""
+        cutoff = datetime.fromtimestamp(self.clock()-HISTORY_RETENTION,timezone.utc).isoformat()
+        with self.transaction():
+            self.db.execute("""CREATE TEMP TABLE IF NOT EXISTS expired_messages
+                (seq INTEGER PRIMARY KEY)""")
+            self.db.execute("DELETE FROM expired_messages")
+            self.db.execute("""INSERT INTO expired_messages SELECT m.seq FROM messages m
+                WHERE EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq)
+                AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq
+                    AND (d.sent=0 OR d.sent_at IS NULL OR d.sent_at>?))""",(cutoff,))
+            self.db.execute("DELETE FROM deliveries WHERE message_id IN (SELECT seq FROM expired_messages)")
+            count = self.db.execute("DELETE FROM messages WHERE seq IN (SELECT seq FROM expired_messages)").rowcount
+            self.db.execute("DELETE FROM expired_messages")
+            self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
+                (SELECT 1 FROM deliveries d WHERE d.recipient=channel_progress.recipient AND d.sent=0)
+                AND next_at<=?""",(self.clock(),))
+            return count
+
+    def status(self, recipient):
+        with self.lock:
+            row = self.db.execute("""SELECT state,attempts,next_at,duplicate_possible,reason
+                FROM batches WHERE recipient=?""",(recipient,)).fetchone()
+            return dict(row) if row else None
+
+    def waiting_reason(self, recipient, *, ha_ready, internet_online):
+        """Explicit diagnostic projection; never includes content or target names."""
+        recipient.validate()
+        with self.lock:
+            head=self.db.execute("""SELECT target,requires_internet FROM deliveries
+                WHERE recipient=? AND sent=0 ORDER BY seq LIMIT 1""",(recipient.key,)).fetchone()
+            if not head:
+                return None
+            if not recipient.enabled:
+                return "recipient_disabled"
+            if head["target"] != recipient.target:
+                return "recipient_changed"
+            if ha_ready is not True:
+                return "ha_unavailable"
+            if (head["requires_internet"] or recipient.requires_internet) and internet_online is not True:
+                return "internet_offline" if internet_online is False else "internet_unknown"
+            batch=self.db.execute("SELECT state,payload,next_at FROM batches WHERE recipient=?",
+                                  (recipient.key,)).fetchone()
+            if batch:
+                if units(batch["payload"])>recipient.max_length:
+                    return "frozen_batch_exceeds_limit"
+                if batch["state"] in ("sending","blocked"):
+                    return batch["state"]
+                if batch["next_at"]>self.clock():
+                    return batch["state"]
+            due=self.next_due(recipient.key)
+            return "rate_limit" if due is not None and due>self.clock() else "ready"
+
+    def claim(self, recipient, *, ha_ready, internet_online):
+        """Durably claim at most one batch. Current recipient must match snapshot.
+
+        Unknown internet is fail-closed for internet-dependent channels only.
+        A recipient cannot be re-targeted by changing its configuration.
+        """
+        recipient.validate()
+        if ha_ready is not True or not recipient.enabled:
+            return None
+        now = self.clock()
+        with self.transaction():
+            head = self.db.execute("""SELECT * FROM deliveries WHERE recipient=?
+                AND sent=0 ORDER BY seq LIMIT 1""",(recipient.key,)).fetchone()
+            if not head or head["target"] != recipient.target:
+                return None
+            if (head["requires_internet"] or recipient.requires_internet) and internet_online is not True:
+                return None
+            batch = self.db.execute("SELECT * FROM batches WHERE recipient=?",
+                                    (recipient.key,)).fetchone()
+            if batch:
+                if (batch["state"] in ("sending","blocked") or batch["next_at"] > now
+                        or batch["target"] != recipient.target):
+                    return None
+                # A previously frozen payload must never bypass a lowered limit.
+                if units(batch["payload"]) > recipient.max_length:
+                    return None
+                self.db.execute("""UPDATE batches SET state='sending',attempts=attempts+1
+                    WHERE id=?""",(batch["id"],))
+                return Batch(batch["id"],recipient.key,batch["target"],batch["payload"],
+                             batch["attempts"]+1,bool(batch["duplicate_possible"]),
+                             bool(head["requires_internet"] or recipient.requires_internet))
+            progress = self.db.execute("SELECT next_at FROM channel_progress WHERE recipient=?",
+                                       (recipient.key,)).fetchone()
+            if progress and progress["next_at"] > now:
+                return None
+            limit = min(head["max_length"], recipient.max_length)
+            pieces, parts, used = [], [], 0
+            rows = self.db.execute("""SELECT * FROM deliveries WHERE recipient=? AND sent=0
+                ORDER BY seq""",(recipient.key,))
+            for row in rows:
+                if (row["target"],row["requires_internet"],row["consolidate"],row["max_length"],row["format_key"]) != (
+                        head["target"],head["requires_internet"],head["consolidate"],head["max_length"],head["format_key"]):
+                    break
+                remaining = row["rendered"][row["offset"]:]
+                # Existing v2 frozen/queued payloads and old format keys are immutable.
+                separator = ("\n" if json.loads(head["format_key"])[-1]=="single_line" else SEPARATOR) if pieces else ""
+                room = limit-used-units(separator)
+                if pieces and (not head["requires_internet"] or not recipient.requires_internet
+                               or not head["consolidate"] or not recipient.consolidate
+                               or units(remaining)>room or row["offset"]):
+                    break
+                piece = take(remaining, room)
+                if not piece:
+                    break
+                pieces.append(separator+piece)
+                used += units(separator+piece)
+                end = row["offset"]+len(piece)
+                parts.append([row["seq"],row["offset"],end])
+                if end < len(row["rendered"]):
+                    break
+            if not parts:
+                raise NotificationError("Unable to form bounded batch")
+            payload="".join(pieces)
+            ident=uuid.uuid4().hex
+            self.db.execute("""INSERT INTO batches
+                (id,recipient,target,payload,parts,state,attempts)
+                VALUES (?,?,?,?,?,'sending',1)""",
+                (ident,recipient.key,recipient.target,payload,json.dumps(parts)))
+            return Batch(ident,recipient.key,recipient.target,payload,1,False,
+                         bool(head["requires_internet"] or recipient.requires_internet))
+
+    def _inflight(self, batch):
+        row = self.db.execute("SELECT * FROM batches WHERE id=?", (batch.id,)).fetchone()
+        if (not row or row["state"] != "sending" or row["attempts"] != batch.attempts
+                or row["recipient"] != batch.recipient or row["target"] != batch.target
+                or row["payload"] != batch.text):
+            raise NotificationError("Stale batch completion")
+        return row
+
+    def complete(self, batch):
+        with self.transaction():
+            row=self._inflight(batch)
+            for seq,start,end in json.loads(row["parts"]):
+                changed=self.db.execute("""UPDATE deliveries SET offset=?,
+                    sent=(?=length(rendered)),
+                    sent_at=CASE WHEN ?=length(rendered) THEN ? ELSE NULL END,
+                    duplicate_possible=(duplicate_possible OR ?)
+                    WHERE seq=? AND offset=? AND sent=0""",
+                    (end,end,end,datetime.fromtimestamp(self.clock(),timezone.utc).isoformat(),
+                     row["duplicate_possible"],seq,start)).rowcount
+                if changed!=1:
+                    raise NotificationError("Inconsistent batch progress")
+            self.db.execute("""INSERT INTO channel_progress(recipient,next_at) VALUES (?,?)
+                ON CONFLICT(recipient) DO UPDATE SET next_at=excluded.next_at""",
+                (row["recipient"],self.clock()+MIN_INTERVAL))
+            self.db.execute("DELETE FROM batches WHERE id=?",(batch.id,))
+
+    def fail(self, batch, *, outcome="retry"):
+        """No raw transport errors or notification content in diagnostic reason."""
+        if outcome not in ("retry","unknown","blocked"):
+            raise NotificationError("Invalid outcome")
+        with self.transaction():
+            row=self._inflight(batch)
+            delay=RETRY_DELAYS[min(row["attempts"]-1,len(RETRY_DELAYS)-1)]
+            self.db.execute("""UPDATE batches SET state=?,next_at=?,reason=?,
+                duplicate_possible=(duplicate_possible OR ?) WHERE id=?""",
+                (outcome,self.clock()+delay,outcome,int(outcome=="unknown"),batch.id))
+
+    def next_due(self, recipient):
+        """Earliest timer deadline; caller must also check external dependencies."""
+        with self.lock:
+            head=self.db.execute("SELECT 1 FROM deliveries WHERE recipient=? AND sent=0",
+                                 (recipient,)).fetchone()
+            if not head:
+                return None
+            batch=self.db.execute("SELECT state,next_at FROM batches WHERE recipient=?",
+                                  (recipient,)).fetchone()
+            if batch:
+                return None if batch["state"] in ("sending","blocked") else batch["next_at"]
+            row=self.db.execute("SELECT next_at FROM channel_progress WHERE recipient=?",
+                                (recipient,)).fetchone()
+            return row["next_at"] if row else 0
+
+    def retry_blocked(self, recipient):
+        with self.transaction():
+            return bool(self.db.execute("""UPDATE batches SET state='retry',next_at=?,
+                reason='manual_retry' WHERE recipient=? AND state='blocked'""",
+                (self.clock(),recipient)).rowcount)

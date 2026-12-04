@@ -1,0 +1,7 @@
+configuration:
+  telemetry_enabled:
+    name: Accept telemetry terms
+    description: "Policy 3.0: DigitalHouses receives product, version, reproducible pseudonymous installation ID and previous ID when present, plus protocol metadata. The HAOS Machine ID stays local. Country is derived by the server. Reporting is daily and on startup. Read and accept the policy before enabling: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
+  journal_debug:
+    name: Debug journal
+    description: Include additional safe diagnostic events in the local LOG.

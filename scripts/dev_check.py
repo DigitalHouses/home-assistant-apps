@@ -147,6 +147,9 @@ def stats_checks(root, env, scratch):
 
 
 def product_checks(root, env, job, scratch):
+    if job == "notify-app":
+        run(root, env, "bash", str(root / PRODUCT_DIRS[job] / "tests" / "gate.sh"))
+        return
     if job == "stats-server":
         stats_checks(root, env, scratch)
         return

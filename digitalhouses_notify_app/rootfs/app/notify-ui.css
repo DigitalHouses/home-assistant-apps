@@ -1,0 +1,40 @@
+body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
+#workspace{--dh-lib-ui-page-width:1000px;--dh-lib-ui-gap:12px;--dh-lib-ui-control-height:30px}
+#chrome .dh-lib-ui-header{padding:5px 14px;gap:6px}
+#chrome .dh-lib-ui-heading{gap:8px;flex-wrap:wrap}
+#chrome .dh-lib-ui-title{font-size:1rem}
+#chrome .dh-lib-ui-nav{gap:6px;margin-inline-start:auto}
+#chrome .dh-lib-ui-theme-picker,#chrome .dh-lib-ui-language-picker{border-color:transparent}
+#notification-settings{grid-column:1/-1;min-width:0;padding:14px;display:grid;gap:10px}
+#notification-settings[hidden]{display:none}
+#notification-settings h2,#notification-settings h3{margin:0;font-size:1rem}
+.notify-header,.notify-options{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notify-header h2,.notify-header h3,.notify-name{flex:1;min-width:140px}
+.notify-name{display:grid;gap:2px;overflow-wrap:anywhere}
+.notify-check{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.notify-recipient{border:1px solid var(--dh-lib-ui-border);border-radius:8px;padding:10px;display:grid;gap:8px;min-width:0}
+.notify-muted,.notify-status{color:var(--dh-lib-ui-muted);overflow-wrap:anywhere;font-size:.9em}
+.notify-format{display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--dh-lib-ui-border)}
+.notify-options input[type=number]{max-width:85px}
+#notification-settings .notify-check input[type=text],#notification-settings .notify-format input:not([type]){max-width:220px}
+#notification-settings .notify-header .dh-lib-ui-primary{margin-inline-start:auto}
+
+/* Notification Manager is the first independent card in Settings. */
+#notification-settings{margin-bottom:12px}
+#notification-settings .notify-header h2{flex:1;min-width:0}
+#notification-settings #notifications-enabled{min-width:110px;min-height:36px}
+#notification-settings .notify-state{font-size:.875rem;font-weight:600;color:var(--dh-lib-ui-muted)}
+#notification-settings .notify-state[data-tone=ok]{color:var(--dh-lib-ui-success,var(--dh-lib-ui-text))}
+#notification-settings p{margin:0}
+
+.notify-recipient-format{border-top:1px solid var(--dh-lib-ui-border);padding-top:8px}
+.notify-yaml{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;margin:0;padding:10px;border:1px solid var(--dh-lib-ui-border);border-radius:6px;color:var(--dh-lib-ui-text);font-size:.85rem}
+#notification-settings .notify-check input[type=checkbox]{accent-color:var(--dh-lib-ui-primary)}
+#notification-settings .notify-check select{max-width:100%}
+
+#notification-settings .notify-check[hidden]{display:none}
+.notify-note{display:grid;gap:4px;min-width:0}
+.notify-note textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:48px}
+
+
+#result:empty{display:none}
