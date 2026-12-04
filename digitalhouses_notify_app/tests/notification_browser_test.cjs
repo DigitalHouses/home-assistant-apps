@@ -1,4 +1,4 @@
-const {chromium}=require("playwright");
+const {chromium}=require(process.env.CHROMIUM_PATH ? "playwright-core" : "playwright");
 const assert=require("node:assert/strict");
 const {spawn}=require("node:child_process");
 const {createInterface}=require("node:readline");
@@ -15,13 +15,39 @@ async function until(check,timeout=10000){
  let browser;
  try{
   const port=(await lines.next()).value;
+  assert.match(port??"",/^\d+$/,"Browser fixture did not start");
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:["--no-sandbox"]}:{})});
   const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];
   page.on("pageerror",e=>errors.push(e.message));
-  await page.goto("http://127.0.0.1:"+port+"/");
+  const appUrl="http://127.0.0.1:"+port+"/";
+  await page.goto(appUrl);
+  const messages=page.getByRole("button",{name:"СООБЩЕНИЯ",exact:true});
+  const settings=page.getByRole("button",{name:"Настройки",exact:true});
+  const frameElement=page.locator("#messages-workspace iframe");
+  const viewer=page.frameLocator("#messages-workspace iframe");
+  await viewer.getByText("Нет записей").waitFor();
+  assert.equal(await messages.getAttribute("aria-current"),"page");
+  assert.equal(await page.locator("#workspace-settings").isVisible(),false);
+  assert.equal(await viewer.locator("#back").isVisible(),false);
+  assert.equal(await viewer.locator("#dh-lib-journal-close").isVisible(),false);
+  assert.equal(await viewer.locator("#heading").isVisible(),false);
+  assert.equal(await viewer.locator("#search").evaluate(e=>getComputedStyle(e).fontFamily),"system-ui, sans-serif");
+  const messageFrame=await (await frameElement.elementHandle()).contentFrame();
+  await page.getByRole("button",{name:/^Статус/}).click();
+  assert.equal(await messageFrame.isDetached(),true);
+  assert.equal(await page.locator("#service-status").isVisible(),true);
+  assert.equal(await frameElement.count(),0);
+  await settings.click();
+  assert.equal(await frameElement.count(),0);
+  await page.locator("#toast-settings").waitFor({state:"visible"});
+  await page.locator("#app-management").waitFor({state:"visible"});
   const panel=page.locator("#notification-settings"),toggle=panel.locator("#notifications-enabled");
-  await panel.waitFor({state:"visible"});
+  await toggle.waitFor({state:"visible"});
   assert.equal(await toggle.textContent(),"Включить");
+  assert.deepEqual(await panel.evaluate(e=>{
+    const style=getComputedStyle(e);
+    return [!!e.closest(".dh-lib-ui"),style.fontFamily,style.fontSize,style.lineHeight];
+  }),[true,"system-ui, sans-serif","14px","20.3px"]);
   assert.equal(await toggle.isEnabled(),true);
   assert.equal(await panel.getByRole("button").count(),1);
   assert.equal(await toggle.evaluate(e=>e.getBoundingClientRect().height>=36),true);
@@ -29,34 +55,71 @@ async function until(check,timeout=10000){
   await toggle.click();
   await panel.getByRole("button",{name:"Добавить получателя"}).waitFor();
   assert.equal(await toggle.textContent(),"Выключить");
+  const tree=panel.getByRole("treegrid");
+  assert.equal(await tree.evaluate(e=>e.classList.contains("dh-lib-ui-tree-grid")),true);
+  const group=tree.locator('[aria-level="1"]');
+  await group.waitFor();
+  assert.equal(await group.count(),1);
+  assert.match(await group.textContent(),/default/);
+  assert.equal(await panel.locator("table,[role=tree],[role=grid]").count(),0);
+  assert.equal(await panel.locator(".notify-recipient").count(),0);
   await panel.getByRole("button",{name:"Добавить получателя"}).click();
   await page.locator('[data-dh-lib-ui-entity="notify.telegram"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
-  await panel.getByRole("button",{name:"Добавить уведомление HA"}).click();
+  const editor=panel.locator(".notify-recipient");
+  await editor.getByLabel("Заметка (необязательно)").fill("Telegram for owners");
+  await panel.getByRole("button",{name:"Добавить постоянное уведомление HA"}).click();
   await panel.getByRole("button",{name:"Выбрать",exact:true}).click();
   await page.locator('[data-dh-lib-ui-entity="binary_sensor.internet"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
-  assert.equal(await panel.locator(".notify-recipient").count(),2);
-  const tg=panel.locator(".notify-recipient").first(), local=panel.locator(".notify-recipient").last();
-  assert.match(await tg.textContent(),/notify.telegram[\s\S]*Telegram/);
-  assert.match(await local.textContent(),/persistent_notification.create[\s\S]*Home Assistant/);
-  const internet=tg.getByLabel("Требуется интернет",{exact:true});
-  const consolidate=tg.getByLabel("Консолидировать очередь",{exact:true});
+  const tg=tree.locator('[aria-level="2"]').filter({hasText:"notify.telegram"});
+  const local=tree.locator('[aria-level="2"]').filter({hasText:"persistent_notification.create"});
+  assert.equal(await tree.locator('[aria-level="2"]').count(),2);
+  const identities=await tree.locator('[aria-level="2"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId));
+  assert.equal(new Set(identities).size,2);
+  assert.equal(await tree.getByRole("columnheader",{name:"Статус"}).count(),1);
+  assert.equal(await tree.getByRole("columnheader",{name:"В очереди"}).count(),1);
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
+  assert.equal(await editor.count(),1);
+  assert.match(await editor.textContent(),/notify.telegram[\s\S]*Telegram/);
+  const internet=editor.getByLabel("Требуется интернет",{exact:true});
+  const consolidate=editor.getByLabel("Консолидировать очередь",{exact:true});
   assert.equal(await consolidate.isVisible(),true);
-  assert.equal(await local.getByLabel("Консолидировать очередь",{exact:true}).isVisible(),false);
   await internet.uncheck();
   assert.equal(await consolidate.isVisible(),false);
   await internet.check();
   assert.equal(await consolidate.isVisible(),true);
   assert.equal(await consolidate.isChecked(),false);
   await consolidate.check();
-  await tg.getByLabel("Заметка (необязательно)").fill("Telegram for owners");
-  await local.getByLabel("Заметка (необязательно)").fill("Local log");
+  assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),"Telegram for owners");
+  assert.equal(await tg.locator(".dh-lib-ui-tree-label").textContent(),"Telegram for owners");
+  await local.click();
+  assert.equal(await editor.count(),1);
+  assert.match(await editor.textContent(),/persistent_notification.create[\s\S]*Home Assistant/);
+  assert.equal(await editor.getByLabel("Консолидировать очередь",{exact:true}).isVisible(),false);
+  await editor.getByLabel("Заметка (необязательно)").fill("Local log");
+  await tg.click();
+  assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),"Telegram for owners");
   assert.equal(await panel.getByRole("button",{name:"Тест всем"}).isDisabled(),true);
   await panel.locator("#notifications-save").click();
   await until(()=>panel.locator("[data-test]").first().isEnabled());
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
   await panel.getByRole("button",{name:"Тест всем"}).click();
   await until(async()=>{const t=await panel.locator("#notification-test-result").textContent();return t.includes("notify.telegram — Отправлено")&&t.includes("persistent_notification.create — Отправлено")});
+  await messages.click();
+  const liveRows=viewer.locator("#rows .entry");
+  await liveRows.first().waitFor();
+  const count=await liveRows.count();
+  const accepted=await page.evaluate(async()=>{
+    const response=await fetch("./api/command",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({topic:"internal/notifications/test",payload:{key:null}})
+    });
+    return response.ok;
+  });
+  assert.equal(accepted,true);
+  await until(async()=>await liveRows.count()>count);
+  await settings.click();
   // Unsaved input survives the existing 3 s polling cycle.
   const name=panel.locator(".notify-recipient-format input.dh-lib-ui-input").first();
   await panel.getByRole("combobox",{name:"Формат сообщения"}).first().selectOption("single_line");
@@ -65,10 +128,23 @@ async function until(check,timeout=10000){
   assert.match(await panel.locator(".notify-yaml").first().textContent(),/event: dh_notify[\s\S]*group_id: default/);
   assert.equal(await panel.getByRole("button",{name:"Скопировать YAML",exact:true}).count(),2);
   await name.fill("Test HOME");
+  const activeInput=await name.elementHandle();
   await page.waitForResponse(response => response.url().endsWith("/api/state") && response.ok());
-  assert.equal(await name.inputValue(),"Test HOME");
+  assert.equal(await activeInput.evaluate(e=>e===document.activeElement&&e.value==="Test HOME"),true);
+  await group.locator(".dh-lib-ui-tree-toggle").click();
+  assert.equal(await group.getAttribute("aria-expanded"),"false");
+  await Promise.all([
+    page.waitForResponse(response=>response.url().endsWith("/api/state")&&response.ok()),
+    page.getByRole("button",{name:"Обновить данные"}).click()
+  ]);
+  assert.equal(await group.getAttribute("aria-expanded"),"false");
   await panel.locator("#notifications-save").click();
-  await until(()=>panel.locator("#notifications-save").isDisabled());
+  await until(()=>panel.getByRole("button",{name:"Тест всем"}).isEnabled());
+  assert.equal(await group.getAttribute("aria-expanded"),"false");
+  assert.equal(await activeInput.evaluate(e=>e.isConnected&&e.value==="Test HOME"),true);
+  await group.locator(".dh-lib-ui-tree-toggle").click();
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
+  assert.deepEqual(await tree.locator('[aria-level="2"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId)),identities);
   const persisted=await page.evaluate(async()=>(await (await fetch("./api/state")).json()).notifications.config);
   assert.equal(persisted.recipients[0].layout,"single_line");
   assert.equal(persisted.recipients[0].include_time,false);
@@ -77,13 +153,48 @@ async function until(check,timeout=10000){
   assert.equal(persisted.recipients[0].note,"Telegram for owners");
   assert.equal(persisted.recipients[1].note,"Local log");
   assert.equal(persisted.recipients[1].consolidate,false);
+  const language=page.locator(".dh-lib-ui-language");
+  await language.selectOption("en");
+  assert.match(await group.textContent(),/Default group/);
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
+  assert.equal(await editor.getByLabel("House name (optional)").inputValue(),"Test HOME");
+  const theme=page.locator(".dh-lib-ui-theme-select");
+  await page.emulateMedia({colorScheme:"dark"});
+  for(const mode of ["light","dark","auto"]){
+    await theme.selectOption(mode);
+    assert.deepEqual(await tree.evaluate(e=>[
+      document.documentElement.dataset.dhLibUiTheme,getComputedStyle(e).colorScheme
+    ]),[mode,mode==="light"?"light":"dark"]);
+  }
+  await language.selectOption("ru");
   await page.setViewportSize({width:390,height:844});
   assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+2),true);
+  const scroll=await tree.evaluate(e=>{e.scrollLeft=80;return e.scrollLeft});
+  assert.ok(scroll>0);
+  await Promise.all([
+    page.waitForResponse(response=>response.url().endsWith("/api/state")&&response.ok()),
+    page.getByRole("button",{name:"Обновить данные"}).click()
+  ]);
+  assert.equal(await tree.evaluate(e=>e.scrollLeft),scroll);
+  await local.click();
+  await editor.getByRole("button",{name:"Удалить",exact:true}).click();
+  assert.equal(await local.count(),0);
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
+  await panel.getByRole("button",{name:"Добавить постоянное уведомление HA"}).click();
+  assert.equal(await local.count(),1);
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
+  await panel.locator("#notifications-save").click();
+  await until(()=>panel.getByRole("button",{name:"Тест всем"}).isEnabled());
   await toggle.click();
   await until(async()=>(await panel.textContent()).includes("не запущен"));
   assert.equal(await panel.locator(".notify-recipient").count(),0);
   assert.equal(await toggle.textContent(),"Включить");
   await page.reload();
+  const row=viewer.locator("#rows .entry").first();
+  await row.waitFor({state:"visible"});
+  assert.equal(await messages.getAttribute("aria-current"),"page");
+  assert.match(await row.textContent(),/Notification delivery test/);
+  await settings.click();
   await toggle.waitFor({state:"visible"});
   assert.equal(await toggle.textContent(),"Включить");
   assert.equal(await toggle.isEnabled(),true);
@@ -96,25 +207,46 @@ async function until(check,timeout=10000){
   assert.equal(await toggle.isVisible(),true);
   assert.equal(await toggle.isDisabled(),true);
   await page.unroute("**/api/state");
-  const messages=page.getByRole("link",{name:"СООБЩЕНИЯ",exact:true});
-  assert.match(await messages.getAttribute("href"),/messages\?ui=1&lang=ru&theme=/);
   await messages.click();
-  await page.waitForURL("**/messages?*");
-  const row=page.locator("#rows .entry").first();
   await row.waitFor({state:"visible"});
   assert.match(await row.textContent(),/Notification delivery test/);
   assert.match(await row.textContent(),/notify.telegram — Отправлено/);
   assert.match(await row.textContent(),/persistent_notification.create — Отправлено/);
-  assert.equal(await page.locator("#clear").count(),0);
+  assert.equal(await viewer.locator("#clear").count(),0);
   await row.locator("summary").click();
   await until(async()=>(await row.locator("pre").textContent()).includes("Notification delivery test"));
-  await page.getByRole("searchbox").fill("never-existing-notification");
-  await until(async()=>await page.locator("#rows .entry").count()===0);
-  await page.getByRole("searchbox").fill("");
+  await viewer.getByRole("searchbox").fill("never-existing-notification");
+  await until(async()=>await viewer.locator("#rows .entry").count()===0);
+  await theme.selectOption("light");
+  assert.equal(await viewer.locator("html").getAttribute("data-dh-lib-ui-theme"),"light");
+  assert.equal(await viewer.getByRole("searchbox").inputValue(),"never-existing-notification");
+  await language.selectOption("en");
+  await viewer.getByRole("searchbox",{name:"Search",exact:true}).waitFor();
+  assert.equal(await viewer.locator("html").getAttribute("lang"),"en");
+  await viewer.getByRole("searchbox").fill("");
   await row.waitFor({state:"visible"});
+  assert.equal(await viewer.locator("#export").isEnabled(),true);
+  const delivery=viewer.getByRole("combobox",{name:"Delivery",exact:true});
+  await delivery.selectOption("cancelled");
+  await viewer.getByText(/No matches on this page/).waitFor();
+  await delivery.selectOption("sent");
+  await row.waitFor({state:"visible"});
+  await language.selectOption("ru");
+  await viewer.getByRole("searchbox",{name:"Поиск",exact:true}).waitFor();
+
+  const log=page.getByRole("link",{name:"LOG",exact:true});
+  assert.match(await log.getAttribute("href"),/log\?lang=ru&theme=light&ui=1/);
+  await log.click();
+  await page.waitForURL("**/log?*");
   await page.locator("#dh-lib-journal-close").click();
-  await page.getByRole("link",{name:"СООБЩЕНИЯ",exact:true}).waitFor();
+  await row.waitFor({state:"visible"});
+
+  await page.goto(new URL("messages?lang=ru&theme=light",appUrl).href);
+  await page.locator("#dh-lib-journal-close").waitFor({state:"visible"});
+  assert.equal(await page.locator("#heading").isVisible(),true);
+  await page.locator("#dh-lib-journal-close").click();
+  await row.waitFor({state:"visible"});
   assert.deepEqual(errors,[]);
-  console.log("Notifications browser: disabled lifecycle, Entity Picker, save, test all, dirty state, mobile layout, read-only message viewer and return PASS");
- }finally{if(browser)await browser.close();child.stdin.write("\n");child.stdin.end()}
+  console.log("Notifications browser: Messages landing, Settings TreeTable and save, Status, LOG, locale, theme and mobile PASS");
+ }finally{if(browser)await browser.close();child.stdin.end()}
 })().catch(e=>{console.error(e);process.exitCode=1});
