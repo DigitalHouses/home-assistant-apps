@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Move all settings into the Parameters tree. Discover DH Internet App through its canonical MQTT entity registry identity; recommend the app or a manually selected binary sensor, without changing existing choices automatically.
+
 ## 0.1.3
 
 - Use library Explorer, TreeTable, resizable split view and Editor Area for recipient settings. Separate common parameters and keep selection, tree state and existing recipient configuration.
