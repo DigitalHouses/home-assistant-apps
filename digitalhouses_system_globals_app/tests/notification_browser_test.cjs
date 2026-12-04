@@ -99,7 +99,26 @@ async function until(check,timeout=10000){
   await until(async()=>(await panel.textContent()).includes("Настройки уведомлений недоступны"));
   assert.equal(await toggle.isVisible(),true);
   assert.equal(await toggle.isDisabled(),true);
+  await page.unroute("**/api/state");
+  const messages=page.getByRole("link",{name:"СООБЩЕНИЯ",exact:true});
+  assert.match(await messages.getAttribute("href"),/messages\?ui=1&lang=ru&theme=/);
+  await messages.click();
+  await page.waitForURL("**/messages?*");
+  const row=page.locator("#rows .entry").first();
+  await row.waitFor({state:"visible"});
+  assert.match(await row.textContent(),/Notification delivery test/);
+  assert.match(await row.textContent(),/notify.telegram — Отправлено/);
+  assert.match(await row.textContent(),/persistent_notification.create — Отправлено/);
+  assert.equal(await page.locator("#clear").count(),0);
+  await row.locator("summary").click();
+  await until(async()=>(await row.locator("pre").textContent()).includes("Notification delivery test"));
+  await page.getByRole("searchbox").fill("never-existing-notification");
+  await until(async()=>await page.locator("#rows .entry").count()===0);
+  await page.getByRole("searchbox").fill("");
+  await row.waitFor({state:"visible"});
+  await page.locator("#dh-lib-journal-close").click();
+  await page.getByRole("link",{name:"СООБЩЕНИЯ",exact:true}).waitFor();
   assert.deepEqual(errors,[]);
-  console.log("Notifications browser: disabled lifecycle, Entity Picker, save, test all, dirty state, mobile layout PASS");
+  console.log("Notifications browser: disabled lifecycle, Entity Picker, save, test all, dirty state, mobile layout, read-only message viewer and return PASS");
  }finally{if(browser)await browser.close();child.stdin.write("\n");child.stdin.end()}
 })().catch(e=>{console.error(e);process.exitCode=1});

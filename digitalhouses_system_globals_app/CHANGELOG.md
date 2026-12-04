@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.31
+- Integrate DH Lib Journal 2.2.0 read-only MESSAGES viewer. Browse notification history, exact per-recipient delivery states, search, filters, copy and export from the existing SQLite queue; no duplicate history or worker. Existing history can be read when the manager is disabled.
+
+## 0.1.30
+- Multiline notifications put the local date/time and message on the same line, below the title. Previously accepted payloads and frozen batches stay unchanged. No library upgrades.
+
 ## 0.1.29
 - Show registry integration for each recipient and add optional local recipient notes. Notes are settings only, never sent.
 - Show and apply consolidation only for internet-dependent recipients. Existing frozen batches remain immutable; existing settings migrate with empty notes and ineffective local consolidation disabled.

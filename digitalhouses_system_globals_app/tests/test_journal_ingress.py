@@ -95,7 +95,7 @@ class TestJournalIntegration(unittest.TestCase):
         for name,digest in lock["files"].items():
             self.assertEqual(hashlib.sha256((app/"rootfs/app/dh_lib_ui"/name).read_bytes()).hexdigest(),digest)
         journal_lock=json.loads((app/"dh-lib-journal.lock.json").read_text())
-        self.assertEqual(journal_lock["version"],"2.1.0")
+        self.assertEqual(journal_lock["version"],"2.2.0")
         for name,digest in journal_lock["files"].items():
             self.assertEqual(hashlib.sha256((app/"rootfs/app/dh_lib_journal"/name).read_bytes()).hexdigest(),digest)
         server=serve(SimpleNamespace(journal=None),host="127.0.0.1",port=0,allowed={"127.0.0.1"})
