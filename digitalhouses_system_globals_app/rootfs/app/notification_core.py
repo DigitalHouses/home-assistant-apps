@@ -6,6 +6,7 @@ return. The caller owns scheduling, recipient authorization and transport.
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import fcntl
 import hashlib
 import json
@@ -82,6 +83,9 @@ class Recipient:
     consolidate: bool = True
     max_length: int = 4000
     enabled: bool = True
+    layout: str = "multiline"
+    include_time: bool = True
+    home: str = ""
 
     def validate(self):
         text_value(self.key, "recipient key", required=True, max_size=256)
@@ -89,10 +93,13 @@ class Recipient:
                 not isinstance(self.target, str) or not ENTITY.fullmatch(self.target)):
             raise NotificationError("Unsupported recipient")
         if any(type(v) is not bool for v in (
-                self.requires_internet, self.consolidate, self.enabled)):
+                self.requires_internet, self.consolidate, self.enabled, self.include_time)):
             raise NotificationError("Invalid recipient flags")
         if type(self.max_length) is not int or not 2 <= self.max_length <= 4000:
             raise NotificationError("Invalid length budget")
+        if self.layout not in ("single_line", "multiline"):
+            raise NotificationError("Invalid notification layout")
+        text_value(self.home, "home", max_size=256)
 
 
 @dataclass(frozen=True)
@@ -197,20 +204,21 @@ class NotificationQueue:
             finally:
                 self.owner.close()
 
-    def enqueue(self, message_id, message, recipients, *, title="", route="client",
-                event_at=None, source=None, severity=None, home="", include_time=True):
-        if route != "client":
-            raise NotificationError("Unsupported notification route")
+    def enqueue(self, message_id, message, recipients, *, title="", group_id="default",
+                event_at=None, source=None, severity=None, timezone_name=None, home=None, include_time=None):
+        if group_id != "default":
+            raise NotificationError("Unsupported notification group")
         text_value(message_id, "message ID", required=True, max_size=256)
         text_value(message, "message", required=True)
         text_value(title, "title")
-        text_value(home, "home", max_size=256)
+        if home is not None:
+            text_value(home, "home", max_size=256)
         for label, value in (("source", source), ("severity", severity)):
             if value is not None:
                 text_value(value, label, max_size=256)
         if event_at is not None:
             event_at = timestamp(event_at)
-        if type(include_time) is not bool:
+        if include_time is not None and type(include_time) is not bool:
             raise NotificationError("Invalid timestamp flag")
         fingerprint = hashlib.sha256(json.dumps(
             [title, message, event_at, source, severity], ensure_ascii=False,
@@ -241,14 +249,23 @@ class NotificationQueue:
             if pending + len(selected) > self.pending_limit:
                 raise QueueCapacityError("Pending queue capacity exceeded")
             accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
-            header = []
-            if home:
-                header.append("[" + home + "]")
-            if include_time:
-                header.append(event_at if event_at else "Accepted: " + accepted)
-            if title:
-                header.append(title)
-            rendered = "\n".join(header + [message])
+            try:
+                zone = ZoneInfo(timezone_name) if timezone_name else timezone.utc
+            except (ZoneInfoNotFoundError, ValueError, TypeError):
+                zone = timezone.utc
+            local_time = datetime.fromisoformat(event_at or accepted).astimezone(zone).strftime("%d/%m/%y %H:%M:%S")
+            def render(r):
+                prefix = r.home if home is None else home
+                show_time = r.include_time if include_time is None else include_time
+                head = (("[" + prefix + "]") if prefix else "")
+                if r.layout == "single_line":
+                    # One logical record per line, including multiline producer input.
+                    flatten = lambda s: " ".join(s.splitlines()).strip()
+                    body = " | ".join(filter(None,(flatten(title),flatten(message))))
+                    rendered = " ".join(filter(None,(flatten(head),local_time if show_time else "",body)))
+                else:
+                    rendered = "\n".join(filter(None,(head,title,local_time if show_time else "",message)))
+                return rendered, json.dumps([prefix,show_time,r.layout])
             seq = self.db.execute("""INSERT INTO messages
                 (id,fingerprint,title,message,event_at,accepted_at,source,severity)
                 VALUES (?,?,?,?,?,?,?,?)""",
@@ -256,7 +273,7 @@ class NotificationQueue:
             self.db.executemany("""INSERT INTO deliveries
                 (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key)
                 VALUES (?,?,?,?,?,?,?,?)""",
-                [(seq,r.key,r.target,r.requires_internet,r.consolidate,r.max_length,rendered, json.dumps([home,include_time]))
+                [(seq,r.key,r.target,r.requires_internet,r.consolidate,r.max_length,*render(r))
                  for r in selected.values()])
         return True
 
@@ -414,7 +431,8 @@ class NotificationQueue:
                         head["target"],head["requires_internet"],head["consolidate"],head["max_length"],head["format_key"]):
                     break
                 remaining = row["rendered"][row["offset"]:]
-                separator = SEPARATOR if pieces else ""
+                # Existing v2 frozen/queued payloads and old format keys are immutable.
+                separator = ("\n" if json.loads(head["format_key"])[-1]=="single_line" else SEPARATOR) if pieces else ""
                 room = limit-used-units(separator)
                 if pieces and (not head["consolidate"] or not recipient.consolidate
                                or units(remaining)>room or row["offset"]):

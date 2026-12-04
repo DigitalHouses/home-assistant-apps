@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from dh_lib_ha import HAUnavailable, HACommandError
-from notifications import Notifications, DEFAULT, EVENT
+from notifications import Notifications, DEFAULT, EVENT, FORMAT_DEFAULT, SYSTEM_DEFAULT, validate
 from notification_core import PERSISTENT, NotificationError
 
 class HA:
@@ -75,7 +75,7 @@ class HA:
             callback(self.status())
 
 def recipient(key,target,internet=False):
-    return dict(key=key,target=target,requires_internet=internet,consolidate=True,max_length=4000,enabled=True)
+    return dict(key=key,target=target,requires_internet=internet,consolidate=True,max_length=4000,enabled=True,**{**FORMAT_DEFAULT,"include_time":False})
 
 class RuntimeTest(unittest.TestCase):
     def setUp(self):
@@ -86,7 +86,7 @@ class RuntimeTest(unittest.TestCase):
         self.ctrl=Notifications(self.ha,self.root)
         self.addCleanup(self.ctrl.close)
         self.cfg=copy.deepcopy(DEFAULT)
-        self.cfg.update(enabled=True,include_time=False,internet_sensor="binary_sensor.internet",
+        self.cfg.update(enabled=True,internet_sensor="binary_sensor.internet",
                         recipients=[recipient("a"*32,"notify.telegram",True),recipient(PERSISTENT,PERSISTENT)])
     def until(self,condition,seconds=3):
         end=time.monotonic()+seconds
@@ -330,6 +330,46 @@ class RuntimeTest(unittest.TestCase):
         self.assertFalse(fixture.errors)
         self.assertEqual(fixture.requests.count("subscribe_entities"),1)
         self.assertEqual(fixture.requests.count("subscribe_events"),6) # 4 internal + rejected + accepted
+
+    def test_legacy_settings_migration_preserves_recipients_and_queue(self):
+        import json
+        legacy={"enabled":True,"home":"Old HOME","include_time":False,"internet_sensor":"binary_sensor.internet",
+                "recipients":[{k:v for k,v in r.items() if k not in FORMAT_DEFAULT} for r in self.cfg["recipients"]]}
+        (self.root/"notification-settings.json").write_text(json.dumps(legacy))
+        ctrl=Notifications(self.ha,self.root)
+        self.addCleanup(ctrl.close)
+        self.assertEqual(ctrl.config,self.cfg)
+        self.assertEqual(ctrl.config["recipients"][0]["home"],"")
+        self.assertEqual(ctrl.config["system_events"],SYSTEM_DEFAULT)
+        ctrl.start()
+        self.ha.event("legacy")
+        self.until(lambda:len(self.ha.calls)==2)
+        self.assertTrue(all(c[2]["message"]=="legacy" for c in self.ha.calls))
+
+    def test_default_group_and_local_system_transitions(self):
+        self.cfg["system_events"]={k:True for k in SYSTEM_DEFAULT}
+        self.ctrl.configure(self.cfg)
+        self.ha.ready=False
+        self.ha.event("private",group_id="admins")
+        self.ha.event("bad",group_id=None)
+        self.ha.event("allowed",group_id="default")
+        self.ha.event("implicit")
+        self.assertEqual(self.ctrl.runtime.rejected,2)
+        baseline={("ha",""):"RUNNING",("mqtt",""):True,("zigbee2mqtt","z1"):True,
+                  ("zigbee2mqtt","z2"):True,("system_ready",""):True}
+        self.ctrl.observe_system(baseline,"ru")
+        self.assertEqual(self.ctrl.runtime.accepted,2)
+        self.ctrl.observe_system({**baseline,("ha",""):"UNAVAILABLE",("mqtt",""):False,("system_ready",""):False},"ru")
+        self.assertEqual(self.ctrl.runtime.accepted,5)
+        self.ctrl.observe_system({("ha",""):"UNAVAILABLE",("mqtt",""):False,("system_ready",""):False},"ru")
+        self.assertEqual(self.ctrl.runtime.accepted,5)
+        self.ctrl.observe_system({**baseline,("zigbee2mqtt","z2"):False,("system_ready",""):False},"ru")
+        self.assertEqual(self.ctrl.runtime.accepted,8)
+        self.assertEqual(sum(x["count"] for x in self.ctrl.runtime.queue.pending()),16)
+        rows=self.ctrl.runtime.queue.db.execute("SELECT title,message FROM messages ORDER BY seq").fetchall()
+        self.assertTrue(any("Связь потеряна"==r["message"] for r in rows))
+        self.assertTrue(any("z2" in r["title"] and r["message"]=="Offline" for r in rows))
+        self.assertFalse(any("Остановлен"==r["message"] for r in rows))
 
     def test_config_restart_and_corruption(self):
         self.ctrl.configure(self.cfg)

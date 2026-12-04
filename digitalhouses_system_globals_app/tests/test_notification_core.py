@@ -145,7 +145,7 @@ class QueueTests(unittest.TestCase):
     def test_invalid_and_atomic_capacity(self):
         for route in ("admins","unknown",None):
             with self.assertRaises(NotificationError):
-                self.enqueue("bad","x",route=route)
+                self.enqueue("bad","x",group_id=route)
         for bad in ("","  ","\x00","\ud800"):
             with self.assertRaises(NotificationError):
                 self.enqueue("bad",bad)
@@ -213,13 +213,27 @@ class QueueTests(unittest.TestCase):
     def test_timestamp_and_unknown_schema(self):
         self.q.enqueue("1","message",[self.tg],title="Hello",home="HOME",
                        event_at="2026-12-02T06:00:00+05:00")
-        self.assertEqual(self.claim().text,"[HOME]\n2026-12-02T06:00:00+05:00\nHello\nmessage")
+        self.assertEqual(self.claim().text,"[HOME]\nHello\n02/12/26 01:00:00\nmessage")
         with self.assertRaises(NotificationError):
             self.q.enqueue("2","message",[self.tg],event_at="2026-12-02T06:00:00")
         self.q.db.execute("PRAGMA user_version=99")
         self.q.close()
         with self.assertRaisesRegex(NotificationError,"Unsupported"):
             NotificationQueue(self.path)
+
+    def test_per_recipient_format_local_time_and_batch(self):
+        from dataclasses import replace
+        single=replace(self.tg,layout="single_line",include_time=True)
+        multi=replace(self.local,layout="multiline",include_time=False,home="My home")
+        for i in range(2):
+            self.q.enqueue(str(i),"Body\nsecond",[single,multi],title="Title",
+                           event_at="2026-12-04T04:31:05+00:00",timezone_name="Asia/Almaty")
+        b=self.claim(single)
+        self.assertEqual(b.text,("04/12/26 09:31:05 Title | Body second\n"*2).rstrip())
+        self.assertEqual(self.claim(multi).text,"[My home]\nTitle\nBody\nsecond\n\n[My home]\nTitle\nBody\nsecond")
+        self.restart()
+        self.now+=5
+        self.assertEqual(self.claim(single).text,b.text)
 
     def test_actual_process_exit_after_claim(self):
         self.q.close()

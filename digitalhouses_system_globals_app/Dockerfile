@@ -7,7 +7,7 @@ RUN apk add --no-cache python3 py3-pip tzdata ca-certificates \
     && rm /tmp/system-globals-requirements.txt
 COPY rootfs/ /
 RUN chmod a+x /run.sh && python3 -c "import sqlite3; assert sqlite3.sqlite_version" && python3 -m compileall -q /app
-ARG BUILD_VERSION="0.1.27"
+ARG BUILD_VERSION="0.1.28"
 ARG BUILD_ARCH
 ENV APP_VERSION="${BUILD_VERSION}"
 LABEL io.hass.version="${BUILD_VERSION}" \
