@@ -28,6 +28,7 @@ class QueueCapacityError(NotificationError):
 
 RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
 SEPARATOR = "\n\n"
+OFFLINE_MARKER = "🛜🚫 "
 MIN_INTERVAL = 1
 HISTORY_RETENTION = 30 * 86400
 HISTORY_CLEANUP_INTERVAL = 86400
@@ -126,6 +127,7 @@ _SCHEMA = (
       consolidate INTEGER NOT NULL, max_length INTEGER NOT NULL, rendered TEXT NOT NULL,
       format_key TEXT NOT NULL, offset INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
       duplicate_possible INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
+      offline_wait INTEGER NOT NULL DEFAULT 0,
       UNIQUE(message_id, recipient))""",
     """CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq)""",
     """CREATE TABLE batches (
@@ -170,12 +172,13 @@ class NotificationQueue:
                         raise NotificationError("Unrecognized queue schema")
                     for statement in _SCHEMA:
                         self.db.execute(statement)
-                    self.db.execute("PRAGMA user_version=2")
-                elif version == 1:
-                    # v2 adds a terminal cancelled state (sent=2). Existing
-                    # pending and successful deliveries remain byte-for-byte.
-                    self.db.execute("PRAGMA user_version=2")
-                elif version != 2:
+                    self.db.execute("PRAGMA user_version=3")
+                elif version in (1,2):
+                    # v1 -> v2 added cancelled state; v3 adds a delivery-local
+                    # observed-outage flag. Never infer old outage history.
+                    self.db.execute("ALTER TABLE deliveries ADD COLUMN offline_wait INTEGER NOT NULL DEFAULT 0")
+                    self.db.execute("PRAGMA user_version=3")
+                elif version != 3:
                     raise NotificationError("Unsupported queue schema")
                 # An external action might have succeeded before its commit.
                 self.db.execute("""UPDATE batches SET state='unknown',
@@ -207,7 +210,8 @@ class NotificationQueue:
                 self.owner.close()
 
     def enqueue(self, message_id, message, recipients, *, title="", group_id="default",
-                event_at=None, source=None, severity=None, timezone_name=None, home=None, include_time=None):
+                event_at=None, source=None, severity=None, timezone_name=None, home=None, include_time=None,
+                internet_online=None):
         if group_id != "default":
             raise NotificationError("Unsupported notification group")
         text_value(message_id, "message ID", required=True, max_size=256)
@@ -274,11 +278,25 @@ class NotificationQueue:
                 VALUES (?,?,?,?,?,?,?,?)""",
                 (message_id,fingerprint,title,message,event_at,accepted,source,severity)).lastrowid
             self.db.executemany("""INSERT INTO deliveries
-                (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key)
-                VALUES (?,?,?,?,?,?,?,?)""",
-                [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r))
+                (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key,offline_wait)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
+                [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r),
+                  int(r.requires_internet and internet_online is False))
                  for r in selected.values()])
         return True
+
+    def _note_offline(self, recipient):
+        # One idempotent update; no rendered text or frozen payload changes.
+        self.db.execute("""UPDATE deliveries SET offline_wait=1
+            WHERE recipient=? AND target=? AND sent=0 AND offline_wait=0
+            AND (requires_internet=1 OR ?=1)""",
+            (recipient.key, recipient.target, int(recipient.requires_internet)))
+
+    def note_internet_offline(self, recipient):
+        """Persist an observed OFF state for unfinished internet deliveries."""
+        if recipient.enabled:
+            with self.lock:
+                self._note_offline(recipient)
 
     def pending(self):
         with self.lock:
@@ -406,6 +424,8 @@ class NotificationQueue:
             if not head or head["target"] != recipient.target:
                 return None
             if (head["requires_internet"] or recipient.requires_internet) and internet_online is not True:
+                if internet_online is False:
+                    self._note_offline(recipient)
                 return None
             batch = self.db.execute("SELECT * FROM batches WHERE recipient=?",
                                     (recipient.key,)).fetchone()
@@ -426,12 +446,17 @@ class NotificationQueue:
             if progress and progress["next_at"] > now:
                 return None
             limit = min(head["max_length"], recipient.max_length)
-            pieces, parts, used = [], [], 0
+            # Marker belongs to the outgoing batch, not the original event.
+            # A deliberately tiny length limit may leave no room for it.
+            marker = OFFLINE_MARKER if (
+                head["offline_wait"] and take(head["rendered"][head["offset"]:], limit-units(OFFLINE_MARKER))
+            ) else ""
+            pieces, parts, used = [], [], units(marker)
             rows = self.db.execute("""SELECT * FROM deliveries WHERE recipient=? AND sent=0
                 ORDER BY seq""",(recipient.key,))
             for row in rows:
-                if (row["target"],row["requires_internet"],row["consolidate"],row["max_length"],row["format_key"]) != (
-                        head["target"],head["requires_internet"],head["consolidate"],head["max_length"],head["format_key"]):
+                if (row["target"],row["requires_internet"],row["consolidate"],row["max_length"],row["format_key"],row["offline_wait"]) != (
+                        head["target"],head["requires_internet"],head["consolidate"],head["max_length"],head["format_key"],head["offline_wait"]):
                     break
                 remaining = row["rendered"][row["offset"]:]
                 # Existing v2 frozen/queued payloads and old format keys are immutable.
@@ -452,7 +477,7 @@ class NotificationQueue:
                     break
             if not parts:
                 raise NotificationError("Unable to form bounded batch")
-            payload="".join(pieces)
+            payload=marker+"".join(pieces)
             ident=uuid.uuid4().hex
             self.db.execute("""INSERT INTO batches
                 (id,recipient,target,payload,parts,state,attempts)

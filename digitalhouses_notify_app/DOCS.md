@@ -11,3 +11,7 @@ The [canonical Ansible-DEV Release Standard](https://github.com/DigitalHouses/An
 `bash digitalhouses_notify_app/tests/gate.sh` prepares isolated BuildKit dependencies and runs Python and browser tests. Default two workers; Chromium runs independently of the Python lane. Dependency layers precede source COPY. The gate must report DH_PRODUCT_GATE_PASS only after all required checks pass.
 
 Use a committed accepted Ansible-DEV checkout, set DH_ANSIBLE_DEV_CHECKOUT to that checkout, then run `bash digitalhouses_notify_app/release.sh PR_NUMBER` for rehearsal, `--release PR_NUMBER` for publication, or `--resume PR_NUMBER` for the same prepared receipt. See [shared release contract](https://github.com/DigitalHouses/Ansible-DEV/blob/main/scripts/release/README.md). Do not run a copied product-specific release engine. HAOS acceptance is separate.
+
+## Offline delivery marker
+
+A batch whose delivery waited during an observed Internet sensor OFF state is prefixed with 🛜🚫 when sent after recovery. Unknown or unconfigured connectivity does not prove an outage; ordinary retries and non-internet recipients do not receive the marker. The original event and rendered history are unchanged. Already frozen retry batches retain their exact payload; tiny configured length limits may omit the marker rather than lose message content. Schema v3 adds one delivery flag transactionally when upgrading from v1/v2. Older releases cannot open v3 for delivery; take a cold app backup before downgrading and restore the matching backup if rollback is needed.

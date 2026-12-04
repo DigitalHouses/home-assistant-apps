@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- Prefix internet-delayed outgoing batches with 🛜🚫 after a confirmed outage; persist the delay marker across restarts, respecting delivery length and frozen retries. Move Enabled to the first recipient setting.
+
 ## 0.1.5
 
 - Add the dh_notify_app root to the settings tree and align recipient fields in a single vertical label/control grid, with date and time first.

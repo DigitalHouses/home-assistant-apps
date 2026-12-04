@@ -135,13 +135,15 @@ async function until(check,timeout=10000){
       const fields=[...form.querySelectorAll(".notify-field:not([hidden])")];
       const a=fields.map(x=>({label:x.firstElementChild.getBoundingClientRect(),control:x.lastElementChild.getBoundingClientRect(),row:x.getBoundingClientRect()}));
       return fields[0].querySelector('input[type=checkbox]')!==null
-        &&fields[1].querySelector("select")!==null
+        &&fields[1].querySelector('input[type=checkbox]')!==null
+        &&fields[2].querySelector("select")!==null
         &&a.every(x=>Math.abs(x.label.left-a[0].label.left)<1&&Math.abs(x.control.left-a[0].control.left)<1)
         &&a.every((x,i)=>i===0||x.row.top>=a[i-1].row.bottom);
     });
   }
   assert.equal(await aligned(),true);
-  assert.equal(await editor.locator(".notify-field").first().textContent(),"Добавлять дату и время");
+  assert.equal(await editor.locator(".notify-field").first().textContent(),"Включено");
+  assert.equal(await editor.locator(".notify-field").nth(1).textContent(),"Добавлять дату и время");
   await internet.uncheck();
   assert.equal(await consolidate.isVisible(),false);
   await internet.check();
@@ -217,7 +219,8 @@ async function until(check,timeout=10000){
   await language.selectOption("en");
   assert.match(await group.textContent(),/Recipients/);
   assert.equal(await aligned(),true);
-  assert.equal(await editor.locator(".notify-field").first().textContent(),"Add date and time");
+  assert.equal(await editor.locator(".notify-field").first().textContent(),"Enabled");
+  assert.equal(await editor.locator(".notify-field").nth(1).textContent(),"Add date and time");
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   assert.equal(await editor.getByLabel("House name (optional)").count(),0);
   assert.equal(await editor.getByLabel("Note (optional)").inputValue(),"Telegram updated");

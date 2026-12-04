@@ -60,7 +60,7 @@ class NotificationViewer:
             db.row_factory=sqlite3.Row
             db.execute("PRAGMA query_only=ON")
             db.execute("BEGIN")
-            if db.execute("PRAGMA user_version").fetchone()[0] not in (1,2):
+            if db.execute("PRAGMA user_version").fetchone()[0] not in (1,2,3):
                 raise ViewerUnavailable()
             db.create_function("fold",1,lambda s:s.casefold() if s else "",deterministic=True)
             yield db
