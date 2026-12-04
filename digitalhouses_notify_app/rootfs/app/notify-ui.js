@@ -106,7 +106,7 @@ async function initialize() {
   const notifyPanel=$("notification-settings");
   const notifyText={
     en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-      recipients:"Group and recipients",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+      recipients:"Group and recipients",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
       limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
@@ -117,7 +117,7 @@ async function initialize() {
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
       limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
     ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-      recipients:"Группа и получатели",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+      recipients:"Группа и получатели",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
       limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
@@ -134,6 +134,17 @@ async function initialize() {
   const groupId="default";
   let recipientTree, treeState, treeModel, selectedKey=null, groupExpanded=true;
   let editorTarget, editedRecipient, sensorValue;
+  let recipientSplit, recipientExplorer, recipientEditor, recipientBreadcrumbs;
+  let generalOpen=false, splitWidth=520;
+  try {
+    const stored=Number(localStorage.getItem(PRODUCT+":recipient-split-width"));
+    if(stored>=160&&stored<=1200)splitWidth=stored;
+  }catch{}
+  function disposeRecipientLayout(){
+    if(recipientTree){treeState=recipientTree.getState();recipientTree.destroy();recipientTree=null}
+    if(recipientSplit){splitWidth=recipientSplit.getState().width;recipientBreadcrumbs?.destroy();recipientExplorer?.destroy();recipientEditor?.destroy();recipientSplit.destroy()}
+    recipientSplit=recipientExplorer=recipientEditor=recipientBreadcrumbs=null;
+  }
   const recipientId=key=>"recipient:"+key;
   function notifyNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
   function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy&&latest?.notifications?.config)fn()};return b}
@@ -200,11 +211,7 @@ async function initialize() {
   function buildNotifications(value){
     if(!value||!notificationDraft)return;
     notificationLanguage=locale.language;
-    if(recipientTree){
-      treeState=recipientTree.getState();
-      recipientTree.destroy();
-      recipientTree=null;
-    }
+    disposeRecipientLayout();
     editorTarget=editedRecipient=sensorValue=null;
     const d=notificationDraft;
     notifyPanel.replaceChildren();
@@ -222,20 +229,31 @@ async function initialize() {
     header.append(heading,badge,toggle);notifyPanel.append(header);
     const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
     if(!d.enabled){notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));notifyStatus(value);return}
-    const toolbar=notifyNode("div",undefined,"dh-lib-ui-toolbar");
-    toolbar.setAttribute("role","group");
-    toolbar.setAttribute("aria-label",nt("recipients"));
-    const add=notifyButton(nt("add"),()=>picker("notify",items=>{
+    const splitHost=notifyNode("div",undefined,"notify-recipient-workbench");
+    notifyPanel.append(splitHost);
+    recipientSplit=DHLibUI.mountSplitView({target:splitHost,width:splitWidth,locale,onChange:state=>{
+      splitWidth=state.width;
+      try{localStorage.setItem(PRODUCT+":recipient-split-width",String(splitWidth))}catch{}
+    }});
+    recipientExplorer=DHLibUI.mountExplorer({target:recipientSplit.left});
+    recipientEditor=DHLibUI.mountEditorArea({target:recipientSplit.right});
+    const addNotify=()=>picker("notify",items=>{
       const added=items.filter(item=>!notificationDraft.recipients.some(r=>r.key===item.key||r.target===item.entity_id));
       addRecipients(added.map(item=>newRecipient(item.key,item.entity_id,item.integration==="telegram_bot")));
-    }));
-    add.dataset.catalog="true";
-    const persistent=notifyButton(nt("persistent"),()=>addRecipients([newRecipient(np,np,false)]));
-    persistent.id="notifications-add-persistent";
-    toolbar.append(add,persistent);
+    });
+    const addPersistent=()=>addRecipients([newRecipient(np,np,false)]);
+    const groupActions=()=>[
+      {id:"add",label:nt("add"),disabled:notificationBusy||!latest?.notifications?.runtime?.catalog_fresh,run:addNotify},
+      {id:"persistent",label:nt("persistent"),disabled:notificationBusy||!latest?.notifications?.config||notificationDraft.recipients.some(r=>r.key===np),run:addPersistent}
+    ];
     const treeTarget=notifyNode("div",undefined,"notify-tree");
-    editorTarget=notifyNode("div");
-    notifyPanel.append(toolbar,treeTarget,editorTarget);
+    editorTarget=recipientEditor.content;
+    recipientExplorer.content.append(treeTarget);
+    recipientExplorer.setHeader({title:()=>nt("recipients"),locale,items:[
+      {id:"new",label:()=>nt("add"),iconName:"plus",onClick:()=>recipientTree.openActions(null,recipientExplorer.root.querySelector(".dh-lib-ui-explorer-tools button"))},
+      {id:"collapse",label:()=>nt("collapse"),iconName:"collapse",onClick:()=>recipientTree.setExpandedIds([])}
+    ]});
+    recipientBreadcrumbs=DHLibUI.mountBreadcrumbs({target:recipientEditor.breadcrumbs,locale,items:[{id:groupId,label:()=>nt("defaultGroup")}]});
     const nodes=recipientNodes(value.runtime);
     recipientTree=DHLibUI.mountTreeTable({
       ...treeState, target:treeTarget, locale, nodes,
@@ -245,6 +263,9 @@ async function initialize() {
         if(notificationDraft.recipients.length)groupExpanded=state.expandedIds.includes(groupId);
       },
       hierarchyLabel:()=>nt("recipients"), statusLabel:()=>nt("status"),
+      columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
+      getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
+      renderIcon:node=>DHLibUI.createIcon(node.id===groupId?"newFolder":node.id===recipientId(np)?"dashboard":"network",{size:16}),
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -257,12 +278,16 @@ async function initialize() {
       }
     });
     treeModel=undefined;
+    const common=notifyNode("details",undefined,"notify-general");
+    common.open=generalOpen;
+    common.addEventListener("toggle",()=>{if(common.isConnected)generalOpen=common.open});
+    common.append(notifyNode("summary",nt("general")));
     const form=notifyNode("div",undefined,"notify-format");
     const sensor=notifyNode("div",undefined,"notify-header");
     sensorValue=notifyNode("small");
     sensor.append(notifyNode("span",nt("internet")),sensorValue);
     const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){notificationDraft.internet_sensor=items[0].entity_id;notifyChange()}}));choose.dataset.catalog="true";
-    sensor.append(choose,notifyButton(nt("clear"),()=>{notificationDraft.internet_sensor=null;notifyChange()}));form.append(sensor);notifyPanel.append(form);
+    sensor.append(choose,notifyButton(nt("clear"),()=>{notificationDraft.internet_sensor=null;notifyChange()}));form.append(sensor);common.append(form);
     const footer=notifyNode("div",undefined,"notify-header");
     const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
     const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(notificationDraft)),true);save.id="notifications-save";footer.append(all,save);
@@ -271,9 +296,9 @@ async function initialize() {
       if(c?.count&&confirm(nt("confirmQueue")+" ("+c.count+")")){
         notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token});
       }
-    });clearQueue.id="notifications-clear";footer.append(clearQueue);notifyPanel.append(footer);
+    });clearQueue.id="notifications-clear";common.append(clearQueue);recipientEditor.actions.append(footer);
     const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";notifyPanel.append(result);
-    notifyPanel.append(eventHelp());
+    common.append(eventHelp());notifyPanel.append(common);
     updateNotifications(value);
   }
   function addRecipients(recipients){
@@ -363,8 +388,14 @@ async function initialize() {
       }
       const selected=notificationDraft.recipients.find(r=>r.key===selectedKey);
       if(selected!==editedRecipient){
-        editorTarget.replaceChildren(...(selected?[buildRecipientEditor(selected)]:[]));
+        editorTarget.replaceChildren(selected?buildRecipientEditor(selected):notifyNode("p",nt("selectRecipient"),"notify-muted"));
         editedRecipient=selected;
+      }
+      const crumbItems=[{id:groupId,label:()=>nt("defaultGroup")}];
+      if(selected)crumbItems.push({id:recipientId(selected.key),label:recipientTitle(selected,value?.runtime?.catalog)});
+      const crumbSignature=JSON.stringify(crumbItems.map(x=>[x.id,typeof x.label==="function"?x.label():x.label]));
+      if(recipientEditor.breadcrumbs.dataset.signature!==crumbSignature){
+        recipientBreadcrumbs.update(crumbItems);recipientEditor.breadcrumbs.dataset.signature=crumbSignature;
       }
       if(selected){
         editorTarget.querySelector("[data-recipient-title]").textContent=recipientTitle(selected,value?.runtime?.catalog);
@@ -385,8 +416,6 @@ async function initialize() {
       box.textContent=text.join(" · ")}
     for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!runtime?.catalog_fresh;
     for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=unavailable||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
-    const persistent=$("notifications-add-persistent");
-    if(persistent)persistent.disabled=unavailable||notificationDraft.recipients.some(r=>r.key===np);
     for(const input of notifyPanel.querySelectorAll("input,select,textarea"))input.disabled=notificationBusy;
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
@@ -405,6 +434,7 @@ async function initialize() {
     if(!value?.config){
       if(notificationDraft?.enabled){notifyStatus(value);return}
       notificationBase=null;notificationDraft=null;
+      disposeRecipientLayout();editorTarget=editedRecipient=sensorValue=null;
       notifyPanel.replaceChildren();
       const header=notifyNode("div",undefined,"notify-header");
       const heading=notifyNode("h2",nt("title"),"dh-lib-ui-settings-title");heading.id="notification-title";

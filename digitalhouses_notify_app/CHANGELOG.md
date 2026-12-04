@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Use library Explorer, TreeTable, resizable split view and Editor Area for recipient settings. Separate common parameters and keep selection, tree state and existing recipient configuration.
+
 ## 0.1.2
 
 - Remove the house-name field and prefix from new notifications. Legacy recipient settings remain compatible; existing queue entries and message history are unchanged.

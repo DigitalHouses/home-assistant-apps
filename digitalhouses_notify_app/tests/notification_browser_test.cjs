@@ -53,7 +53,7 @@ async function until(check,timeout=10000){
   assert.equal(await toggle.evaluate(e=>e.getBoundingClientRect().height>=36),true);
   page.once("dialog",dialog=>dialog.accept());
   await toggle.click();
-  await panel.getByRole("button",{name:"Добавить получателя"}).waitFor();
+  await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).waitFor();
   assert.equal(await toggle.textContent(),"Выключить");
   const tree=panel.getByRole("treegrid");
   assert.equal(await tree.evaluate(e=>e.classList.contains("dh-lib-ui-tree-grid")),true);
@@ -63,12 +63,27 @@ async function until(check,timeout=10000){
   assert.match(await group.textContent(),/default/);
   assert.equal(await panel.locator("table,[role=tree],[role=grid]").count(),0);
   assert.equal(await panel.locator(".notify-recipient").count(),0);
-  await panel.getByRole("button",{name:"Добавить получателя"}).click();
+  assert.equal(await panel.locator(".dh-lib-ui-split-view").count(),1);
+  assert.equal(await panel.locator(".dh-lib-ui-explorer").count(),1);
+  assert.equal(await panel.locator(".dh-lib-ui-editor-area").count(),1);
+  const split=panel.locator(".dh-lib-ui-split-view");
+  const sep=split.locator(".dh-lib-ui-split-separator");
+  assert.equal(await split.evaluate(e=>{
+    const l=e.querySelector(".dh-lib-ui-split-left").getBoundingClientRect(),r=e.querySelector(".dh-lib-ui-split-right").getBoundingClientRect();
+    return l.right<r.left&&Math.abs(l.top-r.top)<2&&l.width+r.width>1000;
+  }),true);
+  const widthBefore=Number(await sep.getAttribute("aria-valuenow"));
+  await sep.focus();await sep.press("ArrowRight");
+  assert.equal(Number(await sep.getAttribute("aria-valuenow")),widthBefore+10);
+  await group.click({button:"right"});
+  await page.getByRole("menuitem",{name:"Добавить получателя",exact:true}).click();
   await page.locator('[data-dh-lib-ui-entity="notify.telegram"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
   const editor=panel.locator(".notify-recipient");
   await editor.getByLabel("Заметка (необязательно)").fill("Telegram for owners");
-  await panel.getByRole("button",{name:"Добавить постоянное уведомление HA"}).click();
+  await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Добавить постоянное уведомление HA",exact:true}).click();
+  await panel.locator(".notify-general summary").click();
   await panel.getByRole("button",{name:"Выбрать",exact:true}).click();
   await page.locator('[data-dh-lib-ui-entity="binary_sensor.internet"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
@@ -81,6 +96,9 @@ async function until(check,timeout=10000){
   assert.equal(await tree.getByRole("columnheader",{name:"В очереди"}).count(),1);
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   assert.equal(await editor.count(),1);
+  assert.equal(await editor.evaluate(e=>!!e.closest(".dh-lib-ui-editor-area")),true);
+  assert.equal(await tree.evaluate(e=>!!e.closest(".dh-lib-ui-explorer")),true);
+  assert.equal(await panel.locator(".notify-general").evaluate(e=>!e.closest(".dh-lib-ui-editor-area")),true);
   assert.match(await editor.textContent(),/notify.telegram[\s\S]*Telegram/);
   const internet=editor.getByLabel("Требуется интернет",{exact:true});
   const consolidate=editor.getByLabel("Консолидировать очередь",{exact:true});
@@ -170,6 +188,10 @@ async function until(check,timeout=10000){
   }
   await language.selectOption("ru");
   await page.setViewportSize({width:390,height:844});
+  assert.equal(await split.evaluate(e=>{
+    const l=e.querySelector(".dh-lib-ui-split-left").getBoundingClientRect(),r=e.querySelector(".dh-lib-ui-split-right").getBoundingClientRect();
+    return l.bottom<=r.top+2&&Math.abs(l.left-r.left)<2;
+  }),true);
   assert.equal(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+2),true);
   const scroll=await tree.evaluate(e=>{e.scrollLeft=80;return e.scrollLeft});
   assert.ok(scroll>0);
@@ -182,7 +204,8 @@ async function until(check,timeout=10000){
   await editor.getByRole("button",{name:"Удалить",exact:true}).click();
   assert.equal(await local.count(),0);
   assert.equal(await tg.getAttribute("aria-selected"),"true");
-  await panel.getByRole("button",{name:"Добавить постоянное уведомление HA"}).click();
+  await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Добавить постоянное уведомление HA",exact:true}).click();
   assert.equal(await local.count(),1);
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   await panel.locator("#notifications-save").click();
