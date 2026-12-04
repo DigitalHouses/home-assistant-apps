@@ -25,7 +25,7 @@ class TelemetryTests(unittest.TestCase):
             state_file=self.path, machine_id=lambda:self.machine, transport=self.transport), **kwargs))
 
     def test_pinned_protocol_and_existing_state(self):
-        self.assertEqual(VERSION,"1.0.0")
+        self.assertEqual(VERSION,"1.1.0")
         c=self.client()
         self.assertTrue(c.tick())
         generated, token=derive_identity(self.machine, PRODUCT)

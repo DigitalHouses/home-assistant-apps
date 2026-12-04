@@ -4,8 +4,8 @@
   --dh-lib-ui-text:#182638;--dh-lib-ui-muted:#516174;--dh-lib-ui-border:#c9d3df;
   --dh-lib-ui-primary:#245bb7;--dh-lib-ui-primary-text:#fff;--dh-lib-ui-focus:#2563eb;
   --dh-lib-ui-success:#167548;--dh-lib-ui-warning:#925e00;--dh-lib-ui-error:#b42330;
-  --dh-toast-bg:var(--dh-lib-ui-surface);--dh-toast-text:var(--dh-lib-ui-text);--dh-toast-border:var(--dh-lib-ui-border);
-  --dh-lib-journal-toast-bg:var(--dh-lib-ui-surface);--dh-lib-journal-toast-text:var(--dh-lib-ui-text);--dh-lib-journal-toast-border:var(--dh-lib-ui-border);
+  --dh-toast-bg:#BFDBFE;--dh-toast-text:#0F172A;--dh-toast-border:var(--dh-lib-ui-border);
+  --dh-lib-journal-toast-bg:#BFDBFE;--dh-lib-journal-toast-text:#0F172A;--dh-lib-journal-toast-border:var(--dh-lib-ui-border);
 }
 :root[data-dh-lib-ui-theme="light"]{color-scheme:light}
 :root[data-dh-lib-ui-theme="dark"]{color-scheme:dark;--dh-lib-ui-bg:#111b29;--dh-lib-ui-surface:#202b39;--dh-lib-ui-text:#e9f0f7;--dh-lib-ui-muted:#b4c4d7;--dh-lib-ui-border:#52647a;--dh-lib-ui-primary:#8dc4ff;--dh-lib-ui-primary-text:#10294d;--dh-lib-ui-focus:#8dc4ff;--dh-lib-ui-success:#82efc7;--dh-lib-ui-warning:#ffd094;--dh-lib-ui-error:#ff9494}
@@ -178,7 +178,6 @@
 
 /* Compact hierarchy: guides live in the indented first column only. */
 .dh-lib-ui-tree-row{min-height:28px;gap:4px;padding:1px 4px;padding-inline-start:calc(4px + min(var(--dh-tree-indent,0px),32%));border-radius:0}
-.dh-lib-ui-tree-row::before,.dh-lib-ui-tree-grid-row .dh-lib-ui-tree-grid-hierarchy::before{content:"";position:absolute;inset-block:0;inset-inline-start:10px;width:var(--dh-tree-indent,0px);max-width:32%;pointer-events:none;background:repeating-linear-gradient(to right,var(--dh-lib-ui-guide) 0 1px,transparent 1px 14px)}
 .dh-lib-ui-tree-grid-row::before{display:none}
 .dh-lib-ui-tree-row[aria-selected=true]{background:var(--dh-lib-ui-selected);box-shadow:none}
 .dh-lib-ui-tree-row[data-highlight=true]{background:color-mix(in srgb,var(--dh-lib-ui-success) 16%,var(--dh-lib-ui-surface))}
@@ -282,8 +281,6 @@
 .dh-lib-ui-tree-grid-column>.dh-lib-ui-tree-grid-title{border:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dh-lib-ui-tree-grid-hierarchy::before{max-width:32%}
 .dh-lib-ui-tree-toggle{display:inline-grid;place-items:center}
-.dh-lib-ui-tree-toggle::before{content:"";width:6px;height:6px;border-block-start:1.5px solid currentColor;border-inline-end:1.5px solid currentColor;transform:rotate(45deg)}
-.dh-lib-ui-tree-toggle.dh-lib-ui-tree-expanded::before{transform:rotate(135deg)}
 
 /* Native App management: shared static rows, no runtime requests. */
 .dh-lib-ui-app-management{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -296,3 +293,49 @@
 .dh-lib-ui-app-management-actions>a{display:inline-flex;align-items:center;text-decoration:none;box-sizing:border-box;cursor:pointer}
 .dh-lib-ui-app-management-actions>a[aria-disabled=true]{opacity:.5;pointer-events:none;cursor:not-allowed}
 .dh-lib-ui-app-management-native-link{font-size:.85em;color:var(--dh-lib-ui-primary);align-self:flex-end}
+
+/* Explorer geometry: native implementation, VS Code UX reference (22px rows,
+   8px depth step). No Monaco runtime, icon font or per-guide DOM elements. */
+.dh-lib-ui-tree{--dh-tree-row-height:22px;--dh-tree-toggle-width:22px;--dh-tree-guide-idle:color-mix(in srgb,var(--dh-lib-ui-muted) 28%,transparent);--dh-tree-guide-active:color-mix(in srgb,var(--dh-lib-ui-muted) 72%,transparent);font-size:13px;line-height:1.3}
+.dh-lib-ui-tree-row{height:var(--dh-tree-row-height);min-height:var(--dh-tree-row-height);gap:3px;padding:0 4px 0 0;padding-inline-start:min(var(--dh-tree-indent,0px),32%);border-radius:0}
+.dh-lib-ui-tree-grid-hierarchy{gap:3px;padding:0 4px 0 0;padding-inline-start:min(var(--dh-tree-indent,0px),32%)}
+.dh-lib-ui-tree-row:not(.dh-lib-ui-tree-grid-row)::before,.dh-lib-ui-tree-grid-row .dh-lib-ui-tree-grid-hierarchy::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--dh-tree-toggle-width)/2);width:var(--dh-tree-indent,0px);max-width:32%;pointer-events:none;background-image:linear-gradient(var(--dh-tree-guide-active),var(--dh-tree-guide-active)),var(--dh-tree-guides,linear-gradient(transparent,transparent));background-size:1px 100%,100% 100%;background-position:var(--dh-tree-active-guide,-1px) 0,0 0;background-repeat:no-repeat;opacity:1}
+.dh-lib-ui-tree-toggle{flex:0 0 var(--dh-tree-toggle-width);min-height:var(--dh-tree-row-height);height:var(--dh-tree-row-height);padding:0;border:0}
+.dh-lib-ui-tree-toggle::before{content:"";width:10px;height:10px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 5.5 8 10 12.5 5.5' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-90deg)}
+.dh-lib-ui-tree-toggle.dh-lib-ui-tree-expanded::before{transform:rotate(0)}
+.dh-lib-ui-tree-icon{flex-basis:16px;max-width:16px;font-size:16px}
+.dh-lib-ui-tree-icon svg,.dh-lib-ui-tree-icon img{max-height:16px}
+.dh-lib-ui-tree-more{flex-basis:20px;min-height:var(--dh-tree-row-height);height:var(--dh-tree-row-height);font-size:14px}
+.dh-lib-ui-tree-menu{font:13px/1.3 system-ui,sans-serif;padding:4px;min-width:min(180px,calc(100vw - 8px));border-radius:5px}
+.dh-lib-ui-tree-action{padding:4px 12px;min-height:24px}
+.dh-lib-ui-tree-action:hover,.dh-lib-ui-tree-action:focus-visible{background:var(--dh-lib-ui-selected)}
+@media(max-width:520px){.dh-lib-ui-tree{--dh-tree-row-height:36px;--dh-tree-toggle-width:24px}.dh-lib-ui-tree-toggle{flex-basis:var(--dh-tree-toggle-width)}.dh-lib-ui-tree-more{flex-basis:26px}}
+
+.dh-lib-ui-tree-grid-row{padding:0;gap:0}
+.dh-lib-ui-tree-grid-cell{padding-block:0}
+
+.dh-lib-ui-tree-menu-host{position:fixed;inset:0;z-index:10000;pointer-events:none}.dh-lib-ui-tree-menu-host .dh-lib-ui-tree-menu{pointer-events:auto}.dh-lib-ui-tree-action{display:flex;align-items:center;justify-content:space-between;gap:12px}.dh-lib-ui-tree-action-label{min-width:0;overflow-wrap:anywhere}.dh-lib-ui-tree-submenu-arrow{width:7px;height:7px;border-block-start:1px solid currentColor;border-inline-end:1px solid currentColor;transform:rotate(45deg);margin-inline-end:2px;flex:none}
+.dh-lib-ui-explorer-header{display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;height:32px;gap:4px;padding:0 6px 0 12px;min-width:0}
+.dh-lib-ui-explorer-header[hidden]{display:none}
+.dh-lib-ui-explorer-title{font-size:11px;line-height:1.2;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.dh-lib-ui-explorer-tools{flex:none}
+.dh-lib-ui-explorer-tools .dh-lib-ui-toolbar{gap:1px;flex-wrap:nowrap}
+.dh-lib-ui-explorer-tools .dh-lib-ui-button{width:22px;height:22px;min-height:22px;padding:3px;border:0;border-radius:4px;background:transparent;justify-content:center}
+.dh-lib-ui-explorer-tools .dh-lib-ui-button:hover:not(:disabled){background:var(--dh-lib-ui-selected)}
+
+/* Shared compact table presentation: hierarchy remains the native Tree engine. */
+.dh-lib-ui-tree-grid{--dh-grid-divider:color-mix(in srgb,var(--dh-lib-ui-border) 45%,transparent);--dh-grid-cell-padding:8px}
+.dh-lib-ui-tree-grid-header,.dh-lib-ui-tree-grid-row{box-sizing:border-box}
+.dh-lib-ui-tree-grid-header{min-height:26px;font-weight:500}
+.dh-lib-ui-tree-grid-row{border-bottom:0}
+.dh-lib-ui-tree-grid-column,.dh-lib-ui-tree-grid-cell,.dh-lib-ui-tree-grid-hierarchy{border-inline-end:1px solid var(--dh-grid-divider)}
+.dh-lib-ui-tree-grid-title,.dh-lib-ui-tree-grid-sort,.dh-lib-ui-tree-grid-cell{padding-inline:var(--dh-grid-cell-padding)}
+.dh-lib-ui-tree-grid-sort{padding-block:0;align-self:stretch;min-height:25px}
+.dh-lib-ui-tree-grid-sort:not(:disabled):hover{background:var(--dh-lib-ui-selected)}
+.dh-lib-ui-tree-grid-sort:disabled{opacity:1}
+.dh-lib-ui-tree-grid-title{padding-block:0}
+.dh-lib-ui-tree-grid-status-title{justify-content:flex-end;overflow:hidden;border:0}
+.dh-lib-ui-tree-grid-cell{padding-block:0}
+.dh-lib-ui-tree-grid-tail{padding-block:0;min-width:0}
+.dh-lib-ui-tree-grid-tail .dh-lib-ui-tree-value{flex:0 1 auto;min-width:0}
+@media(max-width:520px){.dh-lib-ui-tree-grid-header{min-height:36px}.dh-lib-ui-tree-grid-sort{min-height:35px}}
