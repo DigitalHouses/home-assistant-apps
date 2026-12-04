@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DH Notify</title>
+<link rel="stylesheet" href="./dh-lib-ui.css">
+<link rel="stylesheet" href="./dh-lib-journal-toast.css">
+<link rel="stylesheet" href="./notify-ui.css">
+</head><body>
+<div id="chrome"></div>
+<main id="workspace" class="dh-lib-ui-page">
+  <div id="service-status" hidden></div>
+  <div id="workspace-home">
+  <p id="result" role="status"></p>
+  <section id="notification-settings" class="dh-lib-ui-panel" aria-labelledby="notification-title">
+    <h2 id="notification-title">Notifications</h2>
+    <p role="status">Connecting to DH Notify…</p>
+  </section>
+  <div id="app-management"></div>
+  <section id="toast-settings" hidden></section>
+  </div>
+</main>
+<script src="./dh-lib-ui.js"></script>
+<script src="./dh-lib-journal-toast.js"></script>
+<script src="./notify-ui.js"></script>
+</body></html>

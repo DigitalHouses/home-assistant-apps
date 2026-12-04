@@ -20,6 +20,7 @@ Install these apps through Home Assistant Supervisor. Select a product to read i
 | [Presence App](digitalhouses_presence_app/README.md) | Experimental | Resident presence using GPS and registered Wi-Fi device trackers from Home Assistant router integrations, with conservative hybrid presence logic. |
 | [Actions App](digitalhouses_actions_app/README.md) | Experimental | Configurable Zigbee2MQTT device actions, logical key bindings, Mode Keeper and verified device control. |
 | [System Globals App](digitalhouses_system_globals_app/README.md) | Experimental | Shared day/night modes, profiles and system-readiness gates for other applications. |
+| [DH Notify](digitalhouses_notify_app/README.md) | Experimental | Local Home Assistant notification delivery and history. |
 | [Zigbee Monitor App](digitalhouses_zigbee_monitor_app/README.md) | Experimental | Automatic Zigbee2MQTT discovery, read-only device inventory, availability and MQTT activity monitoring. |
 | [Sync App](digitalhouses_sync_app/README.md) | Experimental | Discovers DigitalHouses products through retained MQTT announcements and synchronizes Home Assistant dashboards and YAML packages from GitHub. |
 

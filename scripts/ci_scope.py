@@ -19,6 +19,7 @@ PRODUCT_JOBS = {
     "digitalhouses_pve_agent": "pve-agent",
     "digitalhouses_sync_app": "sync-app",
     "digitalhouses_system_globals_app": "system-globals-app",
+    "digitalhouses_notify_app": "notify-app",
     "digitalhouses-stats": "stats-server",
 }
 ALL_JOBS = frozenset(PRODUCT_JOBS.values())

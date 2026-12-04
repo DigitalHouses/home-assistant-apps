@@ -199,6 +199,20 @@
       "haos_slug": "digitalhouses_sync_app"
     },
     {
+      "id": "digitalhouses_notify_app",
+      "type": "app",
+      "entity_prefix": "dh_notify_app",
+      "display_name": "Notify App",
+      "telemetry_allowed": true,
+      "release": {
+        "title": "DigitalHouses Notify App",
+        "version_source": "haos_config",
+        "policy_baseline": "0.0.0"
+      },
+      "repository_directory": "digitalhouses_notify_app",
+      "haos_slug": "digitalhouses_notify_app"
+    },
+    {
       "id": "digitalhouses_system_globals_app",
       "type": "app",
       "entity_prefix": "dh_system_globals_app",

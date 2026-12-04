@@ -18,6 +18,7 @@ from validators.products.actions_app import validate_actions
 from validators.products.backblaze_app import validate_backblaze
 from validators.products.internet_app import validate_internet
 from validators.products.network_app import validate_network
+from validators.products.notify_app import validate_notify
 from validators.products.presence_app import validate_presence
 from validators.products.plex_agent import validate_plex_agent
 from validators.products.pbs_agent import validate_pbs_agent
@@ -47,6 +48,7 @@ PRODUCT_VALIDATORS = {
     "digitalhouses_backblaze_app": validate_backblaze,
     "digitalhouses_internet_app": validate_internet,
     "digitalhouses_network_app": validate_network,
+    "digitalhouses_notify_app": validate_notify,
     "digitalhouses_presence_app": validate_presence,
     "digitalhouses_plex_agent": validate_plex_agent,
     "digitalhouses_pbs_agent": validate_pbs_agent,
