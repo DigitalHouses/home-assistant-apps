@@ -106,7 +106,7 @@ async function initialize() {
   const notifyPanel=$("notification-settings");
   const notifyText={
     en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-      recipients:"Group and recipients",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+      recipients:"Group and recipients",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Recipients",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
       limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
@@ -117,7 +117,7 @@ async function initialize() {
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
       limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
     ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-      recipients:"Группа и получатели",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+      recipients:"Группа и получатели",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Получатели",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
       limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
@@ -135,12 +135,33 @@ async function initialize() {
   let recipientTree, treeState, treeModel, selectedKey=null, groupExpanded=true;
   let editorTarget, editedRecipient, sensorValue;
   let recipientSplit, recipientExplorer, recipientEditor, recipientBreadcrumbs;
-  let generalOpen=false, splitWidth=520;
+  let selectedParameter=null, editedParameter=null, paramsExpanded=true, splitWidth=520;
+  const paramsId="parameters";
+  const parameterIds=["internet","integration","application","toast","queue"];
+  const parameterId=k=>"parameter:"+k;
+  const catalogState=value=>value?.runtime??value??{};
+  const dhSource=value=>{
+    const c=catalogState(value);
+    const matches=(c.catalog??[]).filter(x=>x.dh_internet);
+    return c.catalog_fresh&&matches.length===1?matches[0]:null;
+  };
+  const sensorStatus=value=>{
+    const c=catalogState(value), id=notificationDraft?.internet_sensor;
+    if(!id)return "unconfigured";
+    const state=c.catalog_fresh?c.catalog?.find(x=>x.entity_id===id)?.state:null;
+    return state==="on"?"online":state==="off"?"offline":"unknown";
+  };
+  const paramText={
+    en:{parameters:"Parameters",internet:"Internet",integration:"HA integration",application:"Application",toast:"Toast",queue:"Queue",unconfigured:"Not configured",online:"Online",detected:"Detected",notDetected:"Not detected",ambiguous:"Multiple matching sensors",install:"Install DH Internet App to monitor connectivity and recover the connection, or select an existing binary sensor.",use:"Use DH Internet App sensor",select:"Select a parameter or recipient in Explorer",warning:"Internet-dependent notifications are waiting for a configured, available internet source.",draft:"Unsaved source",saved:"Saved source",explorer:"Settings"},
+    ru:{parameters:"Параметры",internet:"Интернет",integration:"Интеграция HA",application:"Приложение",toast:"Toast",queue:"Очередь",unconfigured:"Не настроено",online:"Доступен",detected:"Обнаружено",notDetected:"Не обнаружено",ambiguous:"Несколько подходящих датчиков",install:"Установите DH Internet App для мониторинга интернета и восстановления соединения или выберите существующий бинарный сенсор.",use:"Использовать датчик DH Internet App",select:"Выберите параметр или получателя в проводнике",warning:"Уведомления, требующие интернет, ожидают настроенного и доступного источника.",draft:"Несохранённый источник",saved:"Сохранённый источник",explorer:"Настройки"}
+  };
+  const pt=k=>paramText[locale.language]?.[k]??paramText.en[k]??nt(k);
   try {
     const stored=Number(localStorage.getItem(PRODUCT+":recipient-split-width"));
     if(stored>=160&&stored<=1200)splitWidth=stored;
   }catch{}
   function disposeRecipientLayout(){
+    $("settings-library-parking").append($("app-management"),$("toast-settings"));
     if(recipientTree){treeState=recipientTree.getState();recipientTree.destroy();recipientTree=null}
     if(recipientSplit){splitWidth=recipientSplit.getState().width;recipientBreadcrumbs?.destroy();recipientExplorer?.destroy();recipientEditor?.destroy();recipientSplit.destroy()}
     recipientSplit=recipientExplorer=recipientEditor=recipientBreadcrumbs=null;
@@ -172,7 +193,7 @@ async function initialize() {
     }
   }
   function picker(domain,onConfirm){
-    const state=latest?.notifications?.runtime;
+    const state=catalogState(latest?.notifications);
     if(!state?.catalog_fresh)return;
     const items=state.catalog.filter(x=>x.entity_id.startsWith(domain+"."));
     DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
@@ -212,7 +233,7 @@ async function initialize() {
     if(!value||!notificationDraft)return;
     notificationLanguage=locale.language;
     disposeRecipientLayout();
-    editorTarget=editedRecipient=sensorValue=null;
+    editorTarget=editedRecipient=sensorValue=editedParameter=null;
     const d=notificationDraft;
     notifyPanel.replaceChildren();
     const header=notifyNode("div",undefined,"notify-header");
@@ -228,7 +249,7 @@ async function initialize() {
     },!d.enabled);toggle.id="notifications-enabled";
     header.append(heading,badge,toggle);notifyPanel.append(header);
     const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
-    if(!d.enabled){notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));notifyStatus(value);return}
+    if(!d.enabled)notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));
     const splitHost=notifyNode("div",undefined,"notify-recipient-workbench");
     notifyPanel.append(splitHost);
     recipientSplit=DHLibUI.mountSplitView({target:splitHost,width:splitWidth,locale,onChange:state=>{
@@ -243,80 +264,69 @@ async function initialize() {
     });
     const addPersistent=()=>addRecipients([newRecipient(np,np,false)]);
     const groupActions=()=>[
-      {id:"add",label:nt("add"),disabled:notificationBusy||!latest?.notifications?.runtime?.catalog_fresh,run:addNotify},
-      {id:"persistent",label:nt("persistent"),disabled:notificationBusy||!latest?.notifications?.config||notificationDraft.recipients.some(r=>r.key===np),run:addPersistent}
+      {id:"add",label:nt("add"),disabled:notificationBusy||!notificationDraft.enabled||!catalogState(latest?.notifications).catalog_fresh,run:addNotify},
+      {id:"persistent",label:nt("persistent"),disabled:notificationBusy||!notificationDraft.enabled||!latest?.notifications?.config||notificationDraft.recipients.some(r=>r.key===np),run:addPersistent}
     ];
     const treeTarget=notifyNode("div",undefined,"notify-tree");
     editorTarget=recipientEditor.content;
     recipientExplorer.content.append(treeTarget);
-    recipientExplorer.setHeader({title:()=>nt("recipients"),locale,items:[
+    recipientExplorer.setHeader({title:()=>pt("explorer"),locale,items:[
       {id:"new",label:()=>nt("add"),iconName:"plus",onClick:()=>recipientTree.openActions(null,recipientExplorer.root.querySelector(".dh-lib-ui-explorer-tools button"))},
       {id:"collapse",label:()=>nt("collapse"),iconName:"collapse",onClick:()=>recipientTree.setExpandedIds([])}
     ]});
     recipientBreadcrumbs=DHLibUI.mountBreadcrumbs({target:recipientEditor.breadcrumbs,locale,items:[{id:groupId,label:()=>nt("defaultGroup")}]});
-    const nodes=recipientNodes(value.runtime);
+    const nodes=recipientNodes(value);
     recipientTree=DHLibUI.mountTreeTable({
       ...treeState, target:treeTarget, locale, nodes,
-      selectedId:selectedKey===null?null:recipientId(selectedKey),
-      expandedIds:groupExpanded?[groupId]:[],
+      selectedId:selectedParameter?parameterId(selectedParameter):selectedKey===null?null:recipientId(selectedKey),
+      expandedIds:[...(groupExpanded?[groupId]:[]),...(paramsExpanded?[paramsId]:[])],
       onStateChange(state){
         if(notificationDraft.recipients.length)groupExpanded=state.expandedIds.includes(groupId);
+        paramsExpanded=state.expandedIds.includes(paramsId);
       },
-      hierarchyLabel:()=>nt("recipients"), statusLabel:()=>nt("status"),
+      hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===groupId?"newFolder":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:node=>DHLibUI.createIcon(node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("application")?"dashboard":node.id===parameterId("toast")?"changes":node.id===parameterId("queue")?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
       ],
       onSelect(id){
+        if(notificationBusy)return;
+        const param=parameterIds.find(k=>parameterId(k)===id);
         const key=notificationDraft.recipients.find(r=>recipientId(r.key)===id)?.key;
-        if(key===undefined||selectedKey===key||notificationBusy)return;
-        selectedKey=key;
+        if(!param&&(key===undefined||!notificationDraft.enabled))return;
+        selectedParameter=param??null;
+        selectedKey=key??null;
         updateNotifications(latest?.notifications);
       }
     });
     treeModel=undefined;
-    const common=notifyNode("details",undefined,"notify-general");
-    common.open=generalOpen;
-    common.addEventListener("toggle",()=>{if(common.isConnected)generalOpen=common.open});
-    common.append(notifyNode("summary",nt("general")));
-    const form=notifyNode("div",undefined,"notify-format");
-    const sensor=notifyNode("div",undefined,"notify-header");
-    sensorValue=notifyNode("small");
-    sensor.append(notifyNode("span",nt("internet")),sensorValue);
-    const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){notificationDraft.internet_sensor=items[0].entity_id;notifyChange()}}));choose.dataset.catalog="true";
-    sensor.append(choose,notifyButton(nt("clear"),()=>{notificationDraft.internet_sensor=null;notifyChange()}));form.append(sensor);common.append(form);
     const footer=notifyNode("div",undefined,"notify-header");
     const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
     const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(notificationDraft)),true);save.id="notifications-save";footer.append(all,save);
-    const clearQueue=notifyButton(nt("clearQueue"),()=>{
-      const c=latest?.notifications?.runtime?.clear_confirmation;
-      if(c?.count&&confirm(nt("confirmQueue")+" ("+c.count+")")){
-        notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token});
-      }
-    });clearQueue.id="notifications-clear";common.append(clearQueue);recipientEditor.actions.append(footer);
-    const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";notifyPanel.append(result);
-    common.append(eventHelp());notifyPanel.append(common);
+    recipientEditor.actions.append(footer);
+    const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";recipientEditor.actions.append(result);
     updateNotifications(value);
   }
   function addRecipients(recipients){
     if(!recipients.length)return;
     const wasEmpty=!notificationDraft.recipients.length;
     notificationDraft.recipients.push(...recipients);
-    selectedKey??=recipients[0].key;
+    selectedParameter=null;selectedKey??=recipients[0].key;
     notifyChange();
     if(wasEmpty&&groupExpanded)recipientTree.reveal(recipientId(selectedKey));
   }
   function recipientTitle(recipient,catalog){
     return recipient.note?.trim()||catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.name||recipient.target;
   }
-  function recipientNodes(runtime){
+  function recipientNodes(value){
+    const runtime=value?.runtime;
     const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
     return [{
       id:groupId,label:nt("defaultGroup"),description:groupId,selectable:false,
-      children:notificationDraft.recipients.map(r=>{
+      children:(notificationDraft.enabled?notificationDraft.recipients:[]).map(r=>{
         const status=runtime?.statuses?.[r.key];
         const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
         return {
@@ -325,7 +335,61 @@ async function initialize() {
           value:reason+(status?.batch?.duplicate_possible?" · ⚠":"")
         };
       })
-    }];
+    },{id:paramsId,label:pt("parameters"),selectable:false,children:parameterIds.map(k=>{
+      const item={id:parameterId(k),label:pt(k)};
+      if(k==="internet"){
+        const status=sensorStatus(value);
+        item.value=pt(status);
+        item.status={tone:status==="online"?"ok":status==="offline"?"error":"warning",label:pt(status)};
+      }
+      return item;
+    })}];
+  }
+  function buildParameterEditor(k){
+    const box=notifyNode("div",undefined,"notify-parameter");
+    box.append(notifyNode("h3",pt(k)));
+    if(k==="application"||k==="toast"){
+      box.append($(k==="application"?"app-management":"toast-settings"));
+    }else if(k==="integration")box.append(eventHelp());
+    else if(k==="queue"){
+      const clear=notifyButton(nt("clearQueue"),()=>{
+        const c=latest?.notifications?.runtime?.clear_confirmation;
+        if(c?.count&&confirm(nt("confirmQueue")+" ("+c.count+")"))
+          notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token});
+      });clear.id="notifications-clear";box.append(clear);
+    }else{
+      const line=notifyNode("div",undefined,"notify-header");
+      const link=notifyNode("a","DH Internet App");
+      link.href="https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_internet_app";
+      link.target="_blank";link.rel="noopener noreferrer";
+      const detected=notifyNode("span");detected.id="internet-discovery";
+      line.append(link,detected);box.append(line);
+      const help=notifyNode("p",pt("install"),"notify-muted");help.id="internet-install";box.append(help);
+      const use=notifyButton(pt("use"),()=>{const candidate=dhSource(latest?.notifications);if(candidate){notificationDraft.internet_sensor=candidate.entity_id;notifyChange()}});
+      use.id="internet-use-dh";box.append(use);
+      const sensor=notifyNode("div",undefined,"notify-header");
+      sensorValue=notifyNode("small");sensorValue.id="internet-source";
+      sensor.append(notifyNode("span",nt("internet")),sensorValue);
+      const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){notificationDraft.internet_sensor=items[0].entity_id;notifyChange()}}));choose.dataset.catalog="true";
+      sensor.append(choose,notifyButton(nt("clear"),()=>{notificationDraft.internet_sensor=null;notifyChange()}));box.append(sensor);
+      const state=notifyNode("p");state.id="internet-state";box.append(state);
+      const warning=notifyNode("p",pt("warning"),"notify-muted");warning.id="internet-warning";box.append(warning);
+    }
+    return box;
+  }
+  function updateInternet(value){
+    if(selectedParameter!=="internet"||!$("internet-discovery"))return;
+    const c=catalogState(value), candidate=dhSource(value), status=sensorStatus(value);
+    const matches=(c.catalog??[]).filter(x=>x.dh_internet);
+    $("internet-discovery").textContent=!c.catalog_fresh?nt("fresh"):candidate?pt("detected"):matches.length>1?pt("ambiguous"):pt("notDetected");
+    $("internet-discovery").dataset.tone=candidate?"ok":"warning";
+    $("internet-install").hidden=!!candidate;
+    const use=$("internet-use-dh");use.hidden=!candidate;use.disabled=notificationBusy||!candidate||notificationDraft.internet_sensor===candidate.entity_id;
+    if(candidate)use.title=candidate.entity_id;
+    sensorValue.textContent=notificationDraft.internet_sensor||"—";
+    $("internet-state").textContent=pt(status)+" · "+pt(notificationDraft.internet_sensor===value?.config?.internet_sensor?"saved":"draft");
+    $("internet-state").dataset.tone=status==="online"?"ok":status==="offline"?"error":"warning";
+    $("internet-warning").hidden=!(status!=="online"&&notificationDraft.recipients.some(r=>r.enabled&&r.requires_internet));
   }
   function buildRecipientEditor(r){
     const row=notifyNode("div",undefined,"notify-recipient");
@@ -379,19 +443,20 @@ async function initialize() {
   }
   function updateNotifications(value){
     if(recipientTree){
-      const nodes=recipientNodes(value?.runtime);
-      const selectedId=selectedKey===null?null:recipientId(selectedKey);
+      const nodes=recipientNodes(value);
+      const selectedId=selectedParameter?parameterId(selectedParameter):selectedKey===null?null:recipientId(selectedKey);
       const model=JSON.stringify([nodes,selectedId]);
       if(treeModel!==model){
         recipientTree.update({nodes,selectedId});
         treeModel=model;
       }
-      const selected=notificationDraft.recipients.find(r=>r.key===selectedKey);
-      if(selected!==editedRecipient){
-        editorTarget.replaceChildren(selected?buildRecipientEditor(selected):notifyNode("p",nt("selectRecipient"),"notify-muted"));
-        editedRecipient=selected;
+      const selected=notificationDraft.enabled?notificationDraft.recipients.find(r=>r.key===selectedKey):undefined;
+      if(selected!==editedRecipient||selectedParameter!==editedParameter){
+        $("settings-library-parking").append($("app-management"),$("toast-settings"));
+        editorTarget.replaceChildren(selectedParameter?buildParameterEditor(selectedParameter):selected?buildRecipientEditor(selected):notifyNode("p",pt("select"),"notify-muted"));
+        editedRecipient=selected;editedParameter=selectedParameter;
       }
-      const crumbItems=[{id:groupId,label:()=>nt("defaultGroup")}];
+      const crumbItems=selectedParameter?[{id:paramsId,label:()=>pt("parameters")},{id:parameterId(selectedParameter),label:()=>pt(selectedParameter)}]:[{id:groupId,label:()=>nt("defaultGroup")}];
       if(selected)crumbItems.push({id:recipientId(selected.key),label:recipientTitle(selected,value?.runtime?.catalog)});
       const crumbSignature=JSON.stringify(crumbItems.map(x=>[x.id,typeof x.label==="function"?x.label():x.label]));
       if(recipientEditor.breadcrumbs.dataset.signature!==crumbSignature){
@@ -401,7 +466,7 @@ async function initialize() {
         editorTarget.querySelector("[data-recipient-title]").textContent=recipientTitle(selected,value?.runtime?.catalog);
         editorTarget.querySelector("[data-recipient-integration]").textContent=integrationLabel(selected,value?.runtime?.catalog);
       }
-      sensorValue.textContent=notificationDraft.internet_sensor||"—";
+      updateInternet(value);
     }
     notifyStatus(value);
   }
@@ -414,9 +479,9 @@ async function initialize() {
         ...(runtime.orphaned?[nt("orphaned")+": "+runtime.orphaned]:[]),
         nt("rejected")+": "+runtime.rejected,...(runtime.capacity_rejected?[nt("queueFull")+": "+runtime.capacity_rejected]:[]),nt("dropped")+": "+(runtime.event_dispatch?.dropped||0),...(!runtime.catalog_fresh?[nt("fresh")]:[]));
       box.textContent=text.join(" · ")}
-    for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!runtime?.catalog_fresh;
+    for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!catalogState(value).catalog_fresh;
     for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=unavailable||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
-    for(const input of notifyPanel.querySelectorAll("input,select,textarea"))input.disabled=notificationBusy;
+    for(const input of notifyPanel.querySelectorAll(".notify-recipient input,.notify-recipient select,.notify-recipient textarea"))input.disabled=notificationBusy;
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
     const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
@@ -434,7 +499,7 @@ async function initialize() {
     if(!value?.config){
       if(notificationDraft?.enabled){notifyStatus(value);return}
       notificationBase=null;notificationDraft=null;
-      disposeRecipientLayout();editorTarget=editedRecipient=sensorValue=null;
+      disposeRecipientLayout();editorTarget=editedRecipient=sensorValue=editedParameter=null;
       notifyPanel.replaceChildren();
       const header=notifyNode("div",undefined,"notify-header");
       const heading=notifyNode("h2",nt("title"),"dh-lib-ui-settings-title");heading.id="notification-title";
@@ -454,7 +519,7 @@ async function initialize() {
       });
       notificationDraft=draft;
       notificationBase=key;
-      if(!draft.recipients.some(r=>r.key===selectedKey))selectedKey=null;
+      if(!draft.enabled||!draft.recipients.some(r=>r.key===selectedKey))selectedKey=null;
       if(previous?.enabled!==draft.enabled||notificationLanguage!==locale.language)buildNotifications(value);
       else updateNotifications(value);
     }else if(notificationLanguage!==locale.language)buildNotifications(value);

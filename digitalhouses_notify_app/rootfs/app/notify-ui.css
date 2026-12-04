@@ -23,9 +23,6 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-recipient-workbench .dh-lib-ui-editor-content{padding:12px}
 .notify-recipient-workbench .notify-recipient{border:0;border-radius:0;padding:0}
 .notify-recipient-workbench .dh-lib-ui-editor-actions{padding:8px}
-.notify-general{padding:8px 0;border-top:1px solid var(--dh-lib-ui-border);min-width:0}
-.notify-general summary{cursor:pointer;font-weight:600;margin-bottom:8px}
-.notify-general > .dh-lib-ui-button{margin:8px 0}
 @media(max-width:640px){.notify-recipient-workbench{height:clamp(620px,85vh,800px)}}
 
 .notify-check{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -55,3 +52,10 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 
 
 #result:empty{display:none}
+
+.notify-parameter{display:grid;gap:12px;min-width:0}
+.notify-parameter > button{justify-self:start}
+.notify-parameter [hidden]{display:none!important}
+.notify-parameter [data-tone=ok]{color:var(--dh-lib-ui-success)}
+.notify-parameter [data-tone=warning]{color:var(--dh-lib-ui-warning)}
+.notify-parameter [data-tone=error]{color:var(--dh-lib-ui-error)}

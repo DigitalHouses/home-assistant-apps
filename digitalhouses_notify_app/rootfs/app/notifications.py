@@ -91,7 +91,8 @@ def catalog(ha):
             continue
         items.append({"entity_id":entity, "key":key,
                       "name": e.get("name") or state.get("attributes",{}).get("friendly_name") or e.get("original_name") or entity,
-                      "integration": e.get("platform"), "state":state.get("state")})
+                      "integration": e.get("platform"), "state":state.get("state"),
+                      "dh_internet": entity.startswith("binary_sensor.") and e.get("platform") == "mqtt" and e.get("unique_id") == "dh_internet_app_internet"})
     return items
 
 
@@ -421,7 +422,13 @@ class Notifications:
                 snapshot = self.runtime.snapshot() if self.runtime else None
             except (sqlite3.Error, OSError, NotificationError):
                 return {"config":deepcopy(self.config), "error":"storage_or_queue_failure", "runtime":None}
-            return {"config":deepcopy(self.config), "error":self.error, "runtime":snapshot}
+            result = {"config":deepcopy(self.config), "error":self.error, "runtime":snapshot}
+            if snapshot is None:
+                try:
+                    result.update(catalog=catalog(self.ha) if self.ha else [], catalog_fresh=self.ha is not None)
+                except HAError:
+                    result.update(catalog=[], catalog_fresh=False)
+            return result
 
     def close(self):
         with self.lock:

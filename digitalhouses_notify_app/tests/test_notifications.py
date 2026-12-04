@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from dh_lib_ha import HAUnavailable, HACommandError
-from notifications import Notifications, DEFAULT, EVENT, FORMAT_DEFAULT, validate
+from notifications import Notifications, DEFAULT, EVENT, FORMAT_DEFAULT, validate, catalog
 from notification_core import PERSISTENT, NotificationError
 
 class HA:
@@ -101,6 +101,30 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.ha.listeners,[])
         with self.assertRaises(NotificationError):
             self.ctrl.test()
+    def test_internet_discovery_uses_mqtt_unique_id_and_preserves_config(self):
+        original = self.ha.catalog
+        def discovered():
+            data = original()
+            for entity, key, platform, uid in [
+                ("binary_sensor.renamed_internet", "d"*32, "mqtt", "dh_internet_app_internet"),
+                ("binary_sensor.dh_internet_app_internet", "e"*32, "template", "dh_internet_app_internet"),
+                ("binary_sensor.internet_status", "f"*32, "mqtt", "dh_internet_app_legacy_internet_status"),
+            ]:
+                data["states"].append({"entity_id":entity,"state":"unavailable","attributes":{}})
+                data["entities"].append({"entity_id":entity,"id":key,"platform":platform,"unique_id":uid})
+            return data
+        self.ha.catalog = discovered
+        self.assertEqual([x["entity_id"] for x in catalog(self.ha) if x["dh_internet"]],["binary_sensor.renamed_internet"])
+        disabled=self.ctrl.view()
+        self.assertTrue(disabled["catalog_fresh"])
+        self.assertIsNone(disabled["config"]["internet_sensor"])
+        self.assertIsNone(disabled["runtime"])
+        self.assertFalse((self.root/"notifications.sqlite3").exists())
+        self.ctrl.configure(self.cfg)
+        self.assertEqual(self.ctrl.view()["config"]["internet_sensor"],"binary_sensor.internet")
+        self.ha.ready=False
+        self.assertFalse(self.ctrl.view()["runtime"]["catalog_fresh"])
+
     def test_event_and_same_ha_delivery_without_mqtt(self):
         self.ctrl.configure(self.cfg)
         self.ha.event("hello",title="test")
