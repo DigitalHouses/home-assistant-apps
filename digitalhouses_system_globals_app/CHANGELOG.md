@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.26
+- Experimental, owner-authorized HAOS field-acceptance release. Notification Manager is disabled by default; existing day/night, profiles, MQTT and admin notification flow remain independent.
+- Migrate to DH Lib HA 2.1.1: one persistent HA WebSocket and native event subscription. Add optional single client group, modern notify entities and HA Persistent Notification, durable SQLite queue, independent retry, bounded batches and explicit confirmed cancellation. Completed history retained 30 days; pending deliveries never expire automatically.
+- Real HAOS/Telegram delivery, native backup/restore and legacy backlog cutover remain field-acceptance items. Do not switch existing notification automations or import their queue automatically. Take a native backup before enabling or changing notification settings.
+
 ## 0.1.25
 - Native Home Assistant owns update discovery and installation. Use AppLifecycle (Runtime 1.2.0), restart-only UI 0.7.0, retire legacy version-check MQTT discovery and retained state; preserve native Dashboard update action. Pin Journal 2.1.0 with Toast MM:SS and legacy preference migration.
 
