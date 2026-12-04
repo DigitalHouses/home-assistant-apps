@@ -91,7 +91,7 @@ class TestJournalIntegration(unittest.TestCase):
         import subprocess,sys
         subprocess.run([sys.executable,str(app/"build-ui-locales.py"),"--check"],check=True)
         lock=json.loads((app/"dh-lib-ui.lock.json").read_text())
-        self.assertEqual(lock["version"],"0.7.0")
+        self.assertEqual(lock["version"],"0.8.6")
         for name,digest in lock["files"].items():
             self.assertEqual(hashlib.sha256((app/"rootfs/app/dh_lib_ui"/name).read_bytes()).hexdigest(),digest)
         journal_lock=json.loads((app/"dh-lib-journal.lock.json").read_text())

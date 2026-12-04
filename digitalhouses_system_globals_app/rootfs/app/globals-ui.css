@@ -105,3 +105,5 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 #notification-settings .notify-check[hidden]{display:none}
 .notify-note{display:grid;gap:4px;min-width:0}
 .notify-note textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:48px}
+
+@media(max-width:700px){#chrome .dh-lib-ui-header[data-layout=workbench] .dh-lib-ui-nav{flex:1 1 100%;min-width:0;max-width:100%;margin:0}}

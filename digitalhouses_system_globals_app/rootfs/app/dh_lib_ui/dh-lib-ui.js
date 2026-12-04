@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const VERSION = "0.7.0";
+  const VERSION = "0.8.6";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
   const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
@@ -555,10 +555,11 @@
     return Object.freeze({close});
   }
   // Presentation only. Stable occurrence IDs, not product object identity.
+  const treeMenuOwners=new WeakMap();
   function mountTree({target,nodes,locale,language="en",selectedId=null,expandedIds=[],
-      onSelect,getActions,renderIcon, onStateChange,scrollTop=0,scrollLeft=0}={}, grid=null) {
+      onSelect,getActions,getRootActions,renderIcon, onStateChange,scrollTop=0,scrollLeft=0}={}, grid=null) {
     if(!target||typeof target.replaceChildren!=="function"||
-       [onSelect,getActions,renderIcon,onStateChange].some(fn=>fn!==undefined&&typeof fn!=="function"))
+       [onSelect,getActions,getRootActions,renderIcon,onStateChange].some(fn=>fn!==undefined&&typeof fn!=="function"))
       throw new TypeError("Invalid Tree options");
     const t=translator(locale,language), doc=target.ownerDocument;
     const make=(tag,cls)=>{const el=doc.createElement(tag);el.className="dh-lib-ui-tree"+(cls?"-"+cls:"");return el};
@@ -630,6 +631,7 @@
       for(const c of [hierarchyColumn,...columns]){
         const head=make("div","grid-column"),b=make(c.id==="$hierarchy"?"span":"button",c.id==="$hierarchy"?"grid-title":"grid-sort"),handle=make("span","grid-resize");
         head.setAttribute("role","columnheader");
+        if(c.id!=="$hierarchy")b.style.textAlign=c.align??"start";
         if(c.id!=="$hierarchy"){b.type="button";b.disabled=c.sortable===false;b.addEventListener("click",()=>setSort({id:c.id,direction:sort?.id===c.id&&sort.direction==="asc"?"desc":"asc"}))}
         b.textContent=displayLabel(c.label);
         handle.setAttribute("role","separator");handle.setAttribute("aria-orientation","vertical");handle.tabIndex=0;
@@ -644,11 +646,11 @@
         handle.addEventListener("pointerup",stop);handle.addEventListener("pointercancel",stop);handle.addEventListener("lostpointercapture",stop);
         head.append(b,handle);header.append(head);headers.set(c.id,{head,b,handle});
       }
-      const last=make("span","grid-title");last.setAttribute("role","columnheader");header.append(last);
+      const last=make("span","grid-title");last.classList.add("dh-lib-ui-tree-grid-status-title");last.setAttribute("role","columnheader");header.append(last);
       root.append(header,rowsHost);root.setAttribute("aria-colcount",String(columns.length+2));
     }
     root.dataset.hasActions=String(!!getActions);root.tabIndex=-1;
-    const records=new Map();let visible=[],menu=null,destroyed=false;
+    const records=new Map();let visible=[],visibleSet=new Set(),menu=null,destroyed=false,activeGuide=null;
     const relabel=()=>{
       root.setAttribute("aria-label",grid?t(grid.flat?"tableLabel":"treeTableLabel"):t("treeLabel"));
       if(grid){
@@ -672,66 +674,114 @@
     function setWidth(id,w,emit=true){ensureLive();const c=id==="$hierarchy"?hierarchyColumn:columns.find(x=>x.id===id);if(!c||!Number.isFinite(w))throw new TypeError("Invalid column width");widths.set(id,clamp(c,w));applyWidths();if(emit)notify()}
     function setSort(v){ensureLive();if(!sortValid(v))throw new TypeError("Invalid table sort");const old=sort;sort=v?{...v}:null;try{model=readNodes(source)}catch(e){sort=old;throw e}applySort();render();notify()}
     function actionsFor(id){
-      const actions=getActions?.(id)??[];
-      if(!Array.isArray(actions)||actions.some(a=>!a||(!a.separator&&
-          (typeof a.label!=="string"||typeof a.run!=="function"))))
-        throw new TypeError("Invalid Tree actions");
-      return actions;
+      const actions=(id===null?getRootActions?.():getActions?.(id))??[];
+      function validate(items,depth=0){
+        if(depth>8||!Array.isArray(items))throw new TypeError("Invalid Tree actions");
+        for(const a of items){
+          if(!a||typeof a!=="object")throw new TypeError("Invalid Tree action");
+          if(a.separator)continue;
+          if(typeof a.label!=="string"||!a.label.trim()||(a.id!==undefined&&!idValid(a.id))||
+            (a.children!==undefined?(a.run!==undefined||!Array.isArray(a.children)):typeof a.run!=="function"))
+            throw new TypeError("Invalid Tree action");
+          if(a.children!==undefined)validate(a.children,depth+1);
+        }
+      }
+      validate(actions);return actions;
     }
     function focus(id){
-      if(!visible.includes(id))return false;
-      focusId=id;
-      for(const key of visible)records.get(key).row.tabIndex=key===id?0:-1;
-      records.get(id).row.focus({preventScroll:true});
-      return true;
+      if(id===null){root.focus({preventScroll:true});return true}
+      if(!visibleSet.has(id))return false;
+      setFocusId(id);records.get(id).row.focus({preventScroll:true});return true;
     }
     function closeMenu(restore=true){
       if(!menu)return;
       const old=menu;menu=null;old.el.remove();
       doc.removeEventListener("pointerdown",old.outside,true);
       doc.defaultView.removeEventListener("resize",old.resize);
-      if(restore)focus(old.id);
+      doc.removeEventListener("scroll",old.scroll,true);
+      if(treeMenuOwners.get(doc)===closeMenu)treeMenuOwners.delete(doc);
+      if(restore){if(old.anchor?.isConnected)old.anchor.focus({preventScroll:true});else focus(old.id)}
     }
-    function openMenu(id,event){
+    function openMenu(id,event,anchor){
       const actions=actionsFor(id);
-      if(!actions.some(a=>!a.separator))return;
-      closeMenu(false);
-      const el=make("div","menu");el.setAttribute("role","menu");el.setAttribute("aria-label",t("treeActions"));
-      const buttons=[];
-      actions.forEach((a,index)=>{
-        if(a.separator){const sep=make("div","separator");sep.setAttribute("role","separator");el.append(sep);return}
-        const b=make("button","action");b.type="button";b.setAttribute("role","menuitem");b.tabIndex=-1;
-        put(b,a.label);b.disabled=!!a.disabled;
-        if(a.destructive)b.setAttribute("data-destructive","true");
-        b.addEventListener("click",()=>{
-          // Re-evaluate current App permissions/actions; do not run stale closures.
-          const current=actionsFor(id)[index];closeMenu();
-          if(current&&!current.separator&&!current.disabled&&current.label===a.label&&model.map.has(id))current.run();
-        });
-        buttons.push(b);el.append(b);
-      });
-      const enabled=buttons.filter(b=>!b.disabled);
-      el.addEventListener("keydown",e=>{
-        const i=enabled.indexOf(doc.activeElement);
-        if(e.key==="Escape"||e.key==="Tab"){closeMenu();if(e.key==="Escape")e.preventDefault();return}
-        let next;
-        if(e.key==="ArrowDown")next=enabled[(i+1)%enabled.length];
-        if(e.key==="ArrowUp")next=enabled[(i-1+enabled.length)%enabled.length];
-        if(e.key==="Home")next=enabled[0];
-        if(e.key==="End")next=enabled.at(-1);
-        if(next){e.preventDefault();next.focus()}
-      });
+      if(!actions.some(a=>!a.separator))return false;
+      treeMenuOwners.get(doc)?.(false);closeMenu(false);
+      const el=make("div","menu-host"),win=doc.defaultView,panels=[];
       doc.body.append(el);
-      const rect=records.get(id).row.getBoundingClientRect(), win=doc.defaultView;
-      const x=event?.type==="contextmenu"&&event.clientX?event.clientX:rect.right;
-      const y=event?.type==="contextmenu"&&event.clientY?event.clientY:rect.bottom;
-      el.style.left=Math.max(4,Math.min(x,win.innerWidth-el.offsetWidth-4))+"px";
-      el.style.top=Math.max(4,Math.min(y,win.innerHeight-el.offsetHeight-4))+"px";
       const outside=e=>{if(!el.contains(e.target))closeMenu(false)};
-      const resize=()=>closeMenu();
-      menu={el,id,outside,resize};
+      const resize=()=>closeMenu(),scroll=e=>{if(!el.contains(e.target))closeMenu(false)};
+      menu={el,id,outside,resize,scroll,anchor};
+      treeMenuOwners.set(doc,closeMenu);
       doc.addEventListener("pointerdown",outside,true);win.addEventListener("resize",resize);
-      if(enabled.length)enabled[0].focus();else{el.tabIndex=-1;el.focus()}
+      doc.addEventListener("scroll",scroll,true);
+      function trim(level){
+        while(panels.length>level){const p=panels.pop();p.parent?.setAttribute("aria-expanded","false");p.el.remove()}
+      }
+      function resolve(path){
+        if(id!==null&&!model.map.has(id))return null;
+        let list=actionsFor(id),current;
+        for(const part of path){
+          current=list[part.index];
+          if(!current||current.separator||current.disabled||current.label!==part.label||current.id!==part.id)return null;
+          list=current.children??[];
+        }
+        return current;
+      }
+      function panel(items,path,parent,x,y,focusFirst=true){
+        const level=path.length;trim(level);
+        const surface=make("div","menu");surface.setAttribute("role","menu");
+        surface.setAttribute("aria-label",path.at(-1)?.label??t("treeActions"));
+        const buttons=[];
+        for(const [index,a] of items.entries()){
+          if(a.separator){const sep=make("div","separator");sep.setAttribute("role","separator");surface.append(sep);continue}
+          const b=make("button","action"),label=make("span","action-label");
+          b.type="button";b.setAttribute("role","menuitem");b.tabIndex=-1;put(label,a.label);b.append(label);
+          b.disabled=!!a.disabled||(a.children!==undefined&&!a.children.some(x=>!x.separator));
+          if(a.destructive)b.setAttribute("data-destructive","true");
+          const nextPath=[...path,{index,label:a.label,id:a.id}];
+          const submenu=()=>{const current=resolve(nextPath);if(!current?.children?.some(x=>!x.separator)){closeMenu();return}
+            const rect=b.getBoundingClientRect();panel(current.children,nextPath,b,rect.right-2,rect.top);};
+          if(a.children!==undefined){
+            b.setAttribute("aria-haspopup","menu");b.setAttribute("aria-expanded","false");
+            const arrow=make("span","submenu-arrow");arrow.setAttribute("aria-hidden","true");b.append(arrow);
+            b.addEventListener("click",submenu);
+            b.addEventListener("pointerenter",e=>{if(e.pointerType==="mouse"&&!b.disabled){
+              if(panels[level+1]?.parent===b)return;
+              submenu();
+            }});
+          }else{
+            b.addEventListener("pointerenter",()=>trim(level+1));
+            b.addEventListener("click",()=>{const current=resolve(nextPath);closeMenu();if(current&&typeof current.run==="function"&&!current.children)current.run()});
+          }
+          buttons.push(b);surface.append(b);
+        }
+        const enabled=buttons.filter(b=>!b.disabled);
+        surface.addEventListener("keydown",e=>{
+          const i=enabled.indexOf(doc.activeElement);let next;
+          switch(e.key){
+            case "Escape":case "ArrowLeft":
+              if(level){trim(level);parent.focus()}else closeMenu();
+              e.preventDefault();return;
+            case "Tab":closeMenu();return;
+            case "ArrowRight":if(enabled[i]?.getAttribute("aria-haspopup")==="menu")enabled[i].click();e.preventDefault();return;
+            case "ArrowDown":next=enabled[(i+1)%enabled.length];break;
+            case "ArrowUp":next=enabled[(i-1+enabled.length)%enabled.length];break;
+            case "Home":next=enabled[0];break;
+            case "End":next=enabled.at(-1);break;
+            default:return;
+          }
+          if(next){trim(level+1);e.preventDefault();next.focus()}
+        });
+        el.append(surface);panels.push({el:surface,parent});parent?.setAttribute("aria-expanded","true");
+        if(parent&&x+surface.offsetWidth>win.innerWidth-4)x=parent.getBoundingClientRect().left-surface.offsetWidth+2;
+        surface.style.left=Math.max(4,Math.min(x,win.innerWidth-surface.offsetWidth-4))+"px";
+        surface.style.top=Math.max(4,Math.min(y,win.innerHeight-surface.offsetHeight-4))+"px";
+        if(focusFirst){if(enabled.length)enabled[0].focus({preventScroll:true});else{surface.tabIndex=-1;surface.focus({preventScroll:true})}}
+      }
+      const rect=(anchor??records.get(id)?.row??root).getBoundingClientRect();
+      const pointer=event?.type==="contextmenu"&&(event.clientX!==0||event.clientY!==0);
+      panel(actions,[],null,pointer?event.clientX:rect.left,pointer?event.clientY:rect.bottom);
+      return true;
     }
     function toggle(id){
       if(!model.map.get(id)?.children.length)return;
@@ -758,32 +808,70 @@
         const tail=make("div","grid-tail");tail.setAttribute("role","gridcell");tail.append(value,status,more);row.append(tail);
       }else row.append(disclosure,icon,info,value,status,more);
       row.classList.toggle("dh-lib-ui-tree-grid-row",!!grid);
-      row.addEventListener("focus",()=>{focusId=id;for(const key of visible)records.get(key).row.tabIndex=key===id?0:-1});
-      row.addEventListener("click",e=>{if(e.target===disclosure||e.target===more)return;focus(id);select(id)});
-      disclosure.addEventListener("click",e=>{e.stopPropagation();focus(id);toggle(id)});
-      more.addEventListener("click",e=>{e.stopPropagation();focus(id);openMenu(id,e)});
-      row.addEventListener("contextmenu",e=>{if(!actionsFor(id).some(a=>!a.separator))return;e.preventDefault();focus(id);openMenu(id,e)});
-      row.addEventListener("keydown",e=>{
-        if(e.target!==row)return;
-        const i=visible.indexOf(id), n=model.map.get(id);let next;
-        switch(e.key){
-          case "ArrowDown":next=visible[i+1];break;
-          case "ArrowUp":next=visible[i-1];break;
-          case "Home":next=visible[0];break;
-          case "End":next=visible.at(-1);break;
-          case "ArrowRight":
-            if(n.children.length&&!expanded.has(id))toggle(id);else next=n.children[0];break;
-          case "ArrowLeft":
-            if(n.children.length&&expanded.has(id))toggle(id);else next=n.parent;break;
-          case "Enter":case " ":select(id);break;
-          case "ContextMenu":openMenu(id,e);break;
-          case "F10":if(!e.shiftKey)return;openMenu(id,e);break;
-          default:return;
-        }
-        e.preventDefault();if(next&&focus(next))records.get(next).row.scrollIntoView({block:"nearest",inline:"nearest"});
-      });
       return {row,disclosure,icon,info,label,description,value,status,more,hierarchy,cells};
     }
+    // Shared delegated listeners, independent of the number of rows.
+    const rowFor=e=>{const row=e.target.closest?.("[data-dh-lib-ui-tree-id]");return row&&rowsHost.contains(row)?row.getAttribute("data-dh-lib-ui-tree-id"):null};
+    // One lightweight gradient per row, with a stripe only for an ancestor
+    // that has multiple children. The 12-bit mask follows existing depth cap.
+    function guideBackground(mask){
+      if(!mask)return "linear-gradient(transparent,transparent)";
+      const stops=[];
+      for(let level=0;level<12;level++)if(mask&(1<<level)){
+        const x=level*8;
+        stops.push("transparent "+x+"px","var(--dh-tree-guide-idle) "+x+"px "+(x+1)+"px","transparent "+(x+1)+"px");
+      }
+      return "linear-gradient(to right,"+stops.join(",")+",transparent 100%)";
+    }
+    function setActiveGuide(id,force=false){
+      const n=model.map.get(id),branch=n?(n.children.length&&expanded.has(id)?id:n.parent):null;
+      if(!force&&activeGuide===branch)return;
+      activeGuide=branch;
+      const depth=model.map.get(branch)?.depth;
+      for(const [key,r] of records){
+        let parent=model.map.get(key)?.parent,found=false;
+        while(parent!=null){if(parent===branch){found=true;break}parent=model.map.get(parent)?.parent}
+        if(found&&depth<=12&&(r.guideMask&(1<<(depth-1))))r.hierarchy.style.setProperty("--dh-tree-active-guide",((depth-1)*8)+"px");
+        else r.hierarchy.style.removeProperty("--dh-tree-active-guide");
+      }
+    }
+    function setFocusId(id){
+      if(focusId!==id){const prev=records.get(focusId);if(prev)prev.row.tabIndex=-1;focusId=id}
+      const r=records.get(id);if(r)r.row.tabIndex=0;
+      setActiveGuide(id);
+    }
+    function onTreeFocus(e){const id=rowFor(e);if(id!==null&&e.target===records.get(id)?.row)setFocusId(id)}
+    function onTreeClick(e){
+      const id=rowFor(e);if(id===null)return;
+      const r=records.get(id);focus(id);
+      if(r.disclosure.contains(e.target)){toggle(id);return}
+      if(r.more.contains(e.target)){openMenu(id,e);return}
+      select(id);
+    }
+    function onTreeContext(e){const id=rowFor(e);if(!actionsFor(id).some(a=>!a.separator))return;e.preventDefault();focus(id);openMenu(id,e)}
+    function onTreeKey(e){
+      const id=rowFor(e);if(id===null||e.target!==records.get(id)?.row)return;
+      const i=visible.indexOf(id),n=model.map.get(id);let next;
+      switch(e.key){
+        case "ArrowDown":next=visible[i+1];break;
+        case "ArrowUp":next=visible[i-1];break;
+        case "Home":next=visible[0];break;
+        case "End":next=visible.at(-1);break;
+        case "ArrowRight":if(n.children.length&&!expanded.has(id))toggle(id);else next=n.children[0];break;
+        case "ArrowLeft":if(n.children.length&&expanded.has(id))toggle(id);else next=n.parent;break;
+        case "Enter":case " ":select(id);break;
+        case "ContextMenu":openMenu(id,e);break;
+        case "F10":if(!e.shiftKey)return;openMenu(id,e);break;
+        default:return;
+      }
+      e.preventDefault();if(next&&focus(next))records.get(next).row.scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+    const rowEvents={focusin:onTreeFocus,click:onTreeClick,contextmenu:onTreeContext,keydown:onTreeKey};
+    for(const [event,handler] of Object.entries(rowEvents))rowsHost.addEventListener(event,handler);
+    const onBlankContext=e=>{if(!root.contains(e.target)&&e.target===target&&getRootActions)onTreeContext(e)};
+    target.addEventListener("contextmenu",onBlankContext);
+    const onRootKey=e=>{if(e.target!==root||!getRootActions||!(e.key==="ContextMenu"||e.key==="F10"&&e.shiftKey))return;if(openMenu(null,e))e.preventDefault()};
+    root.addEventListener("keydown",onRootKey);
     function render(){
       const before=doc.activeElement, hadFocus=root.contains(before);
       const menuHadFocus=!!menu&&menu.el.contains(before);
@@ -791,13 +879,13 @@
       // Keep visible surviving rows by occurrence ID; collapsed branches own no row DOM.
       expanded=new Set([...expanded].filter(id=>model.map.get(id)?.children.length));
       if(!model.map.has(selected))selected=null;
-      if(menu&&(!model.map.has(menu.id)))closeMenu(false);
-      const shown=new Set();visible=[];
+      if(menu&&menu.id!==null&&!model.map.has(menu.id))closeMenu(false);
+      const shown=new Set();visibleSet=shown;visible=[];
       for(const id of model.order){
         const n=model.map.get(id), isVisible=n.parent===null||(shown.has(n.parent)&&expanded.has(n.parent));
         if(isVisible){shown.add(id);visible.push(id)}
       }
-      if(menu&&!shown.has(menu.id))closeMenu(false);
+      if(menu&&menu.id!==null&&!shown.has(menu.id))closeMenu(false);
       for(const [id,r] of records)if(!shown.has(id)){r.row.remove();records.delete(id)}
       let cursor=rowsHost.firstChild;
       if(grid)root.setAttribute("aria-rowcount",String(visible.length+1));
@@ -805,7 +893,16 @@
         const n=model.map.get(id), x=n.node;
         let r=records.get(id);if(!r){r=createRow(id);records.set(id,r)}
         if(r.row!==cursor)rowsHost.insertBefore(r.row,cursor);else cursor=cursor.nextSibling;
-        r.hierarchy.style.setProperty("--dh-tree-indent",Math.min(n.depth-1,12)*14+"px");
+        const indent=Math.min(n.depth-1,12)*8;
+        // Visible rows are processed parent-first. Preserve qualifying ancestor
+        // guides through nested singleton branches, without drawing their own.
+        const parent=model.map.get(n.parent);
+        const guideMask=parent?((records.get(n.parent)?.guideMask??0)|(parent.depth<=12&&parent.children.length>1?1<<(parent.depth-1):0)):0;
+        if(r.guideMask!==guideMask){
+          r.guideMask=guideMask;
+          r.hierarchy.style.setProperty("--dh-tree-guides",guideBackground(guideMask));
+        }
+        r.hierarchy.style.setProperty("--dh-tree-indent",indent+"px");
         if(grid)r.row.setAttribute("aria-rowindex",String(visibleIndex+2));
         if(grid)columns.forEach((c,i)=>{const v=cellValue(x,c),formatted=v===null?"":c.format?c.format(v,x):String(v);put(r.cells[i],String(formatted??""));r.cells[i].title=String(formatted??"")});
         if(!grid?.flat){r.row.setAttribute("aria-level",String(n.depth));r.row.setAttribute("aria-posinset",String(n.pos));r.row.setAttribute("aria-setsize",String(n.size))}
@@ -845,6 +942,7 @@
       }
       root.tabIndex=visible.length?-1:0;
       if(focusId!==null)records.get(focusId).row.tabIndex=0;
+      setActiveGuide(focusId??selected,true);
       if((hadFocus||(menuHadFocus&&!menu))&&(!root.contains(doc.activeElement)||!shown.has(oldFocus))){if(focusId!==null)focus(focusId);else root.focus({preventScroll:true})}
     }
     function ensureLive(){if(destroyed)throw new Error("Tree is destroyed")}
@@ -859,6 +957,7 @@
         if(selection!==null&&!idValid(selection))throw new TypeError("Invalid Tree selection");
         source=nextSource;model=next;selected=selection;render();
       },
+      openActions(id=null,anchor){ensureLive();if(id!==null&&!visibleSet.has(id))return false;if(anchor!==undefined&&(!anchor?.isConnected||anchor.ownerDocument!==doc||typeof anchor.getBoundingClientRect!=="function"))throw new TypeError("Invalid menu anchor");return openMenu(id,null,anchor)},
       getExpandedIds(){ensureLive();return [...expanded]},
       setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render();notify()},
       getState(){ensureLive();return getState()},
@@ -868,7 +967,7 @@
         for(let parent=model.map.get(id).parent;parent!==null;parent=model.map.get(parent).parent)expanded.add(parent);
         render();notify();return true;
       },
-      destroy(){if(destroyed)return;destroyed=true;closeMenu(false);unsubscribe?.();root.remove();rowsHost.replaceChildren();if(grid)header.replaceChildren();root.replaceChildren();records.clear();headers.clear();source=[];model={map:new Map(),order:[]};visible=[];expanded.clear()}
+      destroy(){if(destroyed)return;destroyed=true;closeMenu(false);unsubscribe?.();target.removeEventListener("contextmenu",onBlankContext);root.removeEventListener("keydown",onRootKey);for(const [event,handler] of Object.entries(rowEvents))rowsHost.removeEventListener(event,handler);root.remove();rowsHost.replaceChildren();if(grid)header.replaceChildren();root.replaceChildren();records.clear();headers.clear();source=[];model={map:new Map(),order:[]};visible=[];visibleSet.clear();expanded.clear()}
     });
   }
 
@@ -926,7 +1025,7 @@
     plus:"M12 5v14M5 12h14",search:"M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6",
     collapse:"M4 4h16v16H4ZM8 12h8",close:"M6 6l12 12M18 6 6 18",
     copy:"M8 8h12v12H8ZM16 8V4H4v12h4",download:"M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
-    chevronRight:"M9 5l7 7-7 7",chevronDown:"M5 9l7 7 7-7"
+    newFile:"M5 3h10l4 4v14H5ZM14 3v5h5M8 14h8m-4-4v8",newFolder:"M3 6h7l2 2h9v13H3ZM8 14h8m-4-4v8",more:"M5 12h1m5 0h2m5 0h1",chevronRight:"M9 5l7 7-7 7",chevronDown:"M5 9l7 7 7-7"
   });
   function createIcon(name,{document:doc=globalThis.document,size=20}={}){
     if(!Object.hasOwn(iconPaths,name)||!Number.isFinite(size)||size<8||size>128)throw new TypeError("Unknown or invalid UI icon");
@@ -993,8 +1092,22 @@
   }
   function mountExplorer({target}={}){
     const doc=layoutTarget(target),root=layoutNode(doc,"section","explorer"),toolbar=layoutNode(doc,"div","explorer-toolbar"),content=layoutNode(doc,"div","explorer-content");
-    root.append(toolbar,content);target.replaceChildren(root);
-    return Object.freeze({root,toolbar,content,destroy(){root.remove()}});
+    const header=layoutNode(doc,"div","explorer-header"),heading=layoutNode(doc,"span","explorer-title"),tools=layoutNode(doc,"div","explorer-tools");
+    header.hidden=true;header.append(heading,tools);
+    root.append(header,toolbar,content);target.replaceChildren(root);
+    let actions=null,unsub=null,destroyed=false;
+    function setHeader({title,items=[],locale,language="en"}={}){
+      if(destroyed)throw new Error("Explorer is destroyed");
+      if(!displayLabel(title))throw new TypeError("Explorer title required");
+      checkItems(items,"Explorer");
+      if(items.some(x=>typeof x.onClick!=="function"||!x.iconName))throw new TypeError("Explorer action requires an icon and callback");
+      actions?.destroy();unsub?.();header.hidden=false;
+      const relabel=()=>{heading.textContent=displayLabel(title);heading.title=heading.textContent};
+      relabel();unsub=locale?.subscribe(relabel);
+      actions=mountToolbar({target:tools,items:items.map(x=>({...x,iconOnly:true})),locale,language,label:title});
+      return actions;
+    }
+    return Object.freeze({root,toolbar,content,setHeader,destroy(){if(destroyed)return;destroyed=true;actions?.destroy();unsub?.();root.remove()}});
   }
   function mountEditorArea({target}={}){
     const doc=layoutTarget(target),root=layoutNode(doc,"section","editor-area"),breadcrumbs=layoutNode(doc,"div","editor-context"),content=layoutNode(doc,"div","editor-content"),actions=layoutNode(doc,"div","editor-actions");

@@ -25,9 +25,9 @@ class SyncContract(unittest.TestCase):
     def test_pinned_library_and_wire(self):
         app = Path(__file__).resolve().parents[1]
         lock = json.loads((app / "dh-lib-sync.lock.json").read_text())
-        self.assertEqual(lock["tag"], "dh-lib-sync-v1.0.0")
-        self.assertEqual(lock["commit"], "e1f351da2b266c62241b33dca2bc95c43578b095")
-        self.assertEqual(lock["version"], "1.0.0")
+        self.assertEqual(lock["tag"], "dh-lib-sync-v1.1.0")
+        self.assertEqual(lock["commit"], "b6d4f32c9e71f32b07d596de93f1c128760ae370")
+        self.assertEqual(lock["version"], "1.1.0")
         for name, digest in lock["files"].items():
             self.assertEqual(hashlib.sha256((app / "rootfs/app/dh_lib_sync" / name).read_bytes()).hexdigest(), digest)
         msg = sync(VERSION)

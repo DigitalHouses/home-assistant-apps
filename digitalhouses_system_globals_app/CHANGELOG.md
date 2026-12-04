@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.32
+- Adopt all current stable DH library releases per Unified Development Standard v1.2: UI 0.8.6, Sync 1.1.0, Telemetry 1.1.0; retain Journal 2.2.0, HA 2.1.1 and Runtime 1.2.0. Shared Toast uses #BFDBFE background and #0F172A text in all themes. No changes to existing HAOS Sync and telemetry identities/contracts.
+
 ## 0.1.31
 - Integrate DH Lib Journal 2.2.0 read-only MESSAGES viewer. Browse notification history, exact per-recipient delivery states, search, filters, copy and export from the existing SQLite queue; no duplicate history or worker. Existing history can be read when the manager is disabled.
 

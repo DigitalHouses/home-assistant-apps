@@ -7,6 +7,11 @@ const {createInterface}=require("node:readline");
 const path=require("node:path");
 const fs=require("node:fs/promises");
 const dir=__dirname;
+async function until(page,predicate,timeout=30000){
+ const end=Date.now()+timeout;
+ while(Date.now()<end){if(await page.evaluate(predicate))return;await new Promise(r=>setTimeout(r,50))}
+ throw Error("Timed out: "+predicate.toString());
+}
 async function main(){
  const child=spawn("python3",[path.join(dir,"journal_browser_fixture.py")],{
   env:{...process.env,PYTHONPATH:path.join(dir,"../rootfs/app")},stdio:["pipe","pipe","inherit"]
@@ -16,7 +21,7 @@ async function main(){
  let browser;
  try{
   const port=(await lines.next()).value;assert.match(port,/^\d+$/);
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:["--no-sandbox"]}:{})});
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
   const closePage=await browser.newPage({viewport:{width:390,height:844}});
@@ -25,14 +30,14 @@ async function main(){
   await close.waitFor({state:"visible"});
   assert.equal(await close.getAttribute("aria-label"),"Закрыть журнал");
   await closePage.locator("#language").selectOption("en");
-  await closePage.waitForFunction(()=>document.querySelector("#dh-lib-journal-close").getAttribute("aria-label")==="Close journal");
+  await until(closePage,()=>document.querySelector("#dh-lib-journal-close").getAttribute("aria-label")==="Close journal");
   await close.click();
   await closePage.waitForURL("http://127.0.0.1:"+port+"/");
   await closePage.close();
   console.log("PASS: LOG close link RU/EN and return to app on narrow viewport");
   const start=Date.now();
   await page.goto("http://127.0.0.1:"+port+"/log");
-  await page.waitForFunction(()=>document.querySelectorAll(".entry").length===3000);
+  await until(page,()=>document.querySelectorAll(".entry").length===3000);
   console.log("Initial 3000 rows, large detail payloads:",Date.now()-start,"ms");
   assert.match(await page.locator(".entry").first().innerText(),/v0\.1\.9/);
   assert.match(await page.locator(".entry").last().innerText(),/TEST-2999/);
@@ -42,13 +47,13 @@ async function main(){
   await page.locator("#search").fill("TEST-0001");
   assert.equal(await page.locator(".entry:visible").count(),1);
   await page.locator(".entry:visible summary").click();
-  await page.waitForFunction(()=>document.querySelector(".entry:not([hidden]) pre").textContent.includes("detail_0"));
+  await until(page,()=>document.querySelector(".entry:not([hidden]) pre").textContent.includes("detail_0"));
   await page.locator("#search").fill("");
   await page.locator("#level").selectOption("warning");
   assert.equal(await page.locator(".entry:visible").count(),299);
   await page.locator("#level").selectOption("");
   await page.locator("#language").selectOption("en");
-  await page.waitForFunction(()=>document.querySelectorAll(".entry").length===3000&&document.querySelector(".entry").textContent.includes("APPLICATION START"));
+  await until(page,()=>document.querySelectorAll(".entry").length===3000&&document.querySelector(".entry").textContent.includes("APPLICATION START"));
   assert.match(await page.locator(".entry").last().innerText(),/awaiting probe/);
   const dl=page.waitForEvent("download");
   await page.locator("#export").click();
@@ -58,15 +63,15 @@ async function main(){
   assert.equal(text.trimEnd().split("\n").length,3000);
   assert.match(text,/TEST-2999/);
   await command("append");
-  await page.waitForFunction(()=>document.querySelector(".entry:last-child").textContent.includes("NEW-ROW"));
+  await until(page,()=>document.querySelector(".entry:last-child").textContent.includes("NEW-ROW"));
   assert.equal(await page.locator(".entry").count(),3000);
   assert.match(await page.locator(".entry").first().innerText(),/TEST-0001/);
   await page.locator("#language").selectOption("ru");
-  await page.waitForFunction(()=>document.querySelectorAll(".entry").length===3000&&document.querySelector(".entry").textContent.includes("ожидание проверки"));
+  await until(page,()=>document.querySelectorAll(".entry").length===3000&&document.querySelector(".entry").textContent.includes("ожидание проверки"));
   const migration=await browser.newPage();
   await migration.addInitScript(()=>{if(!localStorage.getItem("dh-lib-ui-theme:digitalhouses_system_globals_app"))localStorage.setItem("dh-system-globals-ui-theme","light")});
   await migration.goto("http://127.0.0.1:"+port+"/");
-  await migration.waitForFunction(()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="light");
+  await until(migration,()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="light");
   assert.equal(await migration.evaluate(()=>localStorage.getItem("dh-lib-ui-theme:digitalhouses_system_globals_app")),"light");
   assert.equal(await migration.evaluate(()=>localStorage.getItem("dh-system-globals-ui-theme")),null);
   await migration.close();
@@ -74,7 +79,7 @@ async function main(){
   const home=await homeContext.newPage();
   const homeErrors=[];home.on("pageerror",e=>homeErrors.push(e.message));
   await home.goto("http://127.0.0.1:"+port+"/");
-  await home.waitForFunction(()=>document.querySelector("#mode").textContent==="День");
+  await until(home,()=>document.querySelector("#mode").textContent==="День");
   assert.equal(await home.locator("#day").getAttribute("aria-pressed"),"true");
   assert.equal(await home.locator("#gates").isVisible(),false);
   assert.equal(await home.locator("#lifecycle").count(),0);
@@ -95,13 +100,13 @@ async function main(){
   assert.equal(sent.length,0);
   await home.locator("#night").click();
   await dialog.getByRole("button",{name:"Подтвердить",exact:true}).click();
-  await home.waitForFunction(()=>document.querySelector("#night").getAttribute("aria-pressed")==="true");
+  await until(home,()=>document.querySelector("#night").getAttribute("aria-pressed")==="true");
   assert.deepEqual(sent,[{topic:"DigitalHouses/Global/night_mode/set",payload:"on"}]);
   await home.getByLabel("Язык",{exact:true}).selectOption("en");
   await home.locator("#day").click();
   assert.match(await dialog.innerText(),/Switch the system to Day mode/);
   await dialog.getByRole("button",{name:"Confirm",exact:true}).click();
-  await home.waitForFunction(()=>document.querySelector("#day").getAttribute("aria-pressed")==="true");
+  await until(home,()=>document.querySelector("#day").getAttribute("aria-pressed")==="true");
   assert.deepEqual(sent,[{topic:"DigitalHouses/Global/night_mode/set",payload:"on"},{topic:"DigitalHouses/Global/night_mode/set",payload:"off"}]);
   await home.getByLabel("Language",{exact:true}).selectOption("ru");
   await home.locator('input[name="night_start"]').fill("21:30");
@@ -141,7 +146,7 @@ async function main(){
       await home.emulateMedia({colorScheme});
       await logPage.emulateMedia({colorScheme});
       await logPage.goto(url.href);
-      await logPage.waitForFunction(()=>document.querySelectorAll(".entry").length>0);
+      await until(logPage,()=>document.querySelectorAll(".entry").length>0);
       assert.equal(await logPage.locator("#language").isVisible(),false);
       assert.equal(await logPage.locator("html").getAttribute("lang"),"ru");
       assert.equal(await logPage.locator("html").getAttribute("data-dh-lib-ui-theme"),mode);
@@ -151,13 +156,13 @@ async function main(){
   await home.locator(".dh-lib-ui-theme-select").selectOption("dark");
   await home.getByLabel("Язык",{exact:true}).selectOption("en");
   await logPage.goto(new URL(await logLink.getAttribute("href"),home.url()).href);
-  await logPage.waitForFunction(()=>document.querySelector("html").lang==="en");
+  await until(logPage,()=>document.querySelector("html").lang==="en");
   assert.equal(await logPage.locator("#language").isVisible(),false);
   await logPage.locator("#dh-lib-journal-close").click();
-  await logPage.waitForFunction(()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="dark");
+  await until(logPage,()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="dark");
   assert.equal(await logPage.locator("html").getAttribute("lang"),"en");
   await logPage.reload();
-  await logPage.waitForFunction(()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="dark");
+  await until(logPage,()=>document.querySelector(".dh-lib-ui-theme-select")?.value==="dark");
   assert.equal(await logPage.locator("html").getAttribute("lang"),"en");
   await logPage.close();
   await home.getByLabel("Language",{exact:true}).selectOption("ru");
@@ -169,32 +174,30 @@ async function main(){
   assert.equal(await home.locator(".mode-grid").evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(" ").length),2);
   await home.setViewportSize({width:390,height:844});
   assert.equal(await home.locator(".mode-grid").evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(" ").length),1);
+  if(!await home.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))console.log("Overflow:",await home.evaluate(()=>[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1&&e.getBoundingClientRect().width>0).slice(0,8).map(e=>({tag:e.tagName,cls:e.className,right:e.getBoundingClientRect().right}))));
   assert.equal(await home.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await home.setViewportSize({width:1440,height:900});
 
   // Wait until the initial notification baseline has been established.
   await home.waitForTimeout(500);
   await command("mode");
-  await home.waitForFunction(()=>document.querySelector(".dh-toast-stack").textContent.includes("Ночной режим включён"));
-  await home.waitForFunction(()=>document.querySelector("#mode").textContent==="Ночь");
+  await until(home,()=>document.querySelector(".dh-toast-stack").textContent.includes("Ночной режим включён"));
+  await until(home,()=>document.querySelector("#mode").textContent==="Ночь");
   await home.waitForTimeout(3500);
   assert.equal(await home.locator('input[name="night_start"]').inputValue(),"21:30");
   assert.match(await home.locator(".dh-toast-stack").innerText(),/Ночной режим включён/);
   const toastNode=await home.locator(".dh-toast-stack").evaluate(e=>{window.originalNotification=e.firstElementChild;return !!window.originalNotification});
   assert.equal(toastNode,true);
   const notification=home.locator(".dh-lib-journal-toast").first();
-  const toastLight=await notification.evaluate(e=>getComputedStyle(e).backgroundColor);
-  await home.locator(".dh-lib-ui-theme-select").selectOption("dark");
-  const toastDark=await notification.evaluate(e=>getComputedStyle(e).backgroundColor);
-  assert.notEqual(toastLight,toastDark);
-  assert.equal(await notification.evaluate(e=>e===window.originalNotification),true);
-  assert.equal(toastDark,await home.locator("#overview section").first().evaluate(e=>getComputedStyle(e).backgroundColor));
-  await home.locator(".dh-lib-ui-theme-select").selectOption("auto");
-  await home.emulateMedia({colorScheme:"light"});
-  assert.equal(await notification.evaluate(e=>getComputedStyle(e).backgroundColor),toastLight);
-  await home.emulateMedia({colorScheme:"dark"});
-  assert.equal(await notification.evaluate(e=>getComputedStyle(e).backgroundColor),toastDark);
-  assert.equal(await notification.evaluate(e=>e===window.originalNotification),true);
+  for(const mode of ["light","dark","auto"]){
+    await home.locator(".dh-lib-ui-theme-select").selectOption(mode);
+    for(const colorScheme of ["light","dark"]){
+      await home.emulateMedia({colorScheme});
+      const colors=await notification.evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color}));
+      assert.deepEqual(colors,{bg:"rgb(191, 219, 254)",fg:"rgb(15, 23, 42)"});
+      assert.equal(await notification.evaluate(e=>e===window.originalNotification),true);
+    }
+  }
 
   await home.getByLabel("Язык",{exact:true}).selectOption("en");
   assert.equal(await home.locator(".dh-toast-stack").evaluate(e=>e.firstElementChild===window.originalNotification),true);
@@ -202,7 +205,7 @@ async function main(){
   await home.getByLabel("Language",{exact:true}).selectOption("ru");
 
   await command("offline");
-  await home.waitForFunction(()=>[...document.querySelectorAll(".dh-lib-ui-status-card")].some(n=>n.textContent.includes("MQTT")&&n.dataset.dhLibUiState==="error"));
+  await until(home,()=>[...document.querySelectorAll(".dh-lib-ui-status-card")].some(n=>n.textContent.includes("MQTT")&&n.dataset.dhLibUiState==="error"));
   assert.equal(await home.evaluate(()=>window.originalShell===document.querySelector("#chrome header")&&window.originalForm===document.querySelector("#config")&&window.originalToast===document.querySelector("#toast-settings")),true);
   assert.equal(await home.locator('input[name="night_start"]').inputValue(),"21:30");
   await home.getByRole("button",{name:"Настройки",exact:true}).click();
@@ -215,7 +218,7 @@ async function main(){
   await home.close();
   console.log("PASS: toast survives live refresh; dirty form retained");
   await command("fail");
-  await page.waitForFunction(()=>document.querySelector("#clear").disabled&&document.querySelector("#export").disabled&&document.querySelectorAll(".entry").length===0);
+  await until(page,()=>document.querySelector("#clear").disabled&&document.querySelector("#export").disabled&&document.querySelectorAll(".entry").length===0);
   assert.equal(await page.locator(".entry").count(),0);
   assert.match(await page.locator("#status").innerText(),/SQLite недоступна/);
   assert.deepEqual(errors,[]);
