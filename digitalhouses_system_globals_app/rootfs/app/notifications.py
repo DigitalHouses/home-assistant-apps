@@ -22,7 +22,7 @@ SYSTEM_DEFAULT = {"ha":False,"mqtt":False,"zigbee2mqtt":False,"system_ready":Fal
 DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": [], "system_events":SYSTEM_DEFAULT}
 LEGACY_KEYS = {"enabled","home","include_time","internet_sensor","recipients"}
 RECIPIENT_KEYS = {"key","target","requires_internet","consolidate","max_length","enabled"}
-FORMAT_DEFAULT = {"layout":"multiline","include_time":True,"home":""}
+FORMAT_DEFAULT = {"layout":"multiline","include_time":True,"home":"","note":""}
 
 
 def validate(config):
@@ -54,10 +54,17 @@ def validate(config):
         raise NotificationError("Invalid recipients")
     keys, targets = set(), set()
     for item in config["recipients"]:
-        if not isinstance(item, dict) or set(item) != RECIPIENT_KEYS | set(FORMAT_DEFAULT):
+        if not isinstance(item, dict):
+            raise NotificationError("Invalid recipient")
+        # 0.1.28 recipient settings remain readable. Notes are UI metadata only.
+        if set(item) == (RECIPIENT_KEYS | set(FORMAT_DEFAULT)) - {"note"}:
+            item["note"] = ""
+        if set(item) != RECIPIENT_KEYS | set(FORMAT_DEFAULT):
             raise NotificationError("Invalid recipient")
         r = Recipient(**item)
         r.validate()
+        if not r.requires_internet:
+            item["consolidate"] = False
         if r.target != PERSISTENT and not REGISTRY_ID.fullmatch(r.key):
             raise NotificationError("Invalid recipient registry ID")
         if r.key in keys or r.target in targets or (r.key == PERSISTENT) != (r.target == PERSISTENT):

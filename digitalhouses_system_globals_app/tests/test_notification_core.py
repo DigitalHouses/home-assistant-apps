@@ -41,8 +41,12 @@ class QueueTests(unittest.TestCase):
         self.assertIsNone(self.claim(online=None))
         self.assertIsNone(self.claim(ready=False))
         b=self.claim(self.local,online=False)
-        self.assertEqual(b.text,"Title\none\n\ntwo")
+        self.assertEqual(b.text,"Title\none")
         self.q.complete(b)
+        self.now+=MIN_INTERVAL
+        local_batch=self.claim(self.local,online=False)
+        self.assertEqual(local_batch.text,"two")
+        self.q.complete(local_batch)
         self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
         b=self.claim()
         self.assertEqual(b.text,"Title\none\n\ntwo")
@@ -191,7 +195,7 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.q.pending(),[])
 
     def test_no_grouping_and_changed_format(self):
-        r=Recipient("chat",self.tg.target,consolidate=False)
+        r=Recipient("chat",self.tg.target,requires_internet=True,consolidate=False)
         self.enqueue("1","one",[r])
         self.enqueue("2","two",[r])
         b=self.claim(r)
@@ -224,7 +228,7 @@ class QueueTests(unittest.TestCase):
     def test_per_recipient_format_local_time_and_batch(self):
         from dataclasses import replace
         single=replace(self.tg,layout="single_line",include_time=True)
-        multi=replace(self.local,layout="multiline",include_time=False,home="My home")
+        multi=replace(self.local,layout="multiline",include_time=False,home="My home",requires_internet=True)
         for i in range(2):
             self.q.enqueue(str(i),"Body\nsecond",[single,multi],title="Title",
                            event_at="2026-12-04T04:31:05+00:00",timezone_name="Asia/Almaty")
@@ -234,6 +238,32 @@ class QueueTests(unittest.TestCase):
         self.restart()
         self.now+=5
         self.assertEqual(self.claim(single).text,b.text)
+
+    def test_non_internet_never_consolidates_and_notes_not_delivered(self):
+        from dataclasses import replace
+        local=replace(self.local,consolidate=True,note="Private recipient note")
+        for i in range(2):
+            self.enqueue(str(i),"body",[local],title="Title")
+        b=self.claim(local,online=False)
+        self.assertEqual(b.text,"Title\nbody")
+        self.q.complete(b)
+        self.now+=MIN_INTERVAL
+        self.assertEqual(self.claim(local,online=False).text,"Title\nbody")
+        rows=self.q.db.execute("SELECT rendered,format_key,consolidate FROM deliveries").fetchall()
+        self.assertTrue(all("Private recipient note" not in str(tuple(r)) and r["consolidate"]==0 for r in rows))
+
+    def test_preexisting_frozen_batch_unchanged_when_internet_disabled(self):
+        from dataclasses import replace
+        self.enqueue("1","one",[self.tg])
+        self.enqueue("2","two",[self.tg])
+        b=self.claim()
+        self.q.fail(b,outcome="unknown")
+        self.restart()
+        self.now+=5
+        offline=replace(self.tg,requires_internet=False,consolidate=False)
+        retry=self.claim(offline,online=True)
+        self.assertEqual((retry.id,retry.text),(b.id,"one\n\ntwo"))
+        self.q.complete(retry)
 
     def test_actual_process_exit_after_claim(self):
         self.q.close()

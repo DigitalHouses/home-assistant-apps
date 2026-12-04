@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.29
+- Show registry integration for each recipient and add optional local recipient notes. Notes are settings only, never sent.
+- Show and apply consolidation only for internet-dependent recipients. Existing frozen batches remain immutable; existing settings migrate with empty notes and ineffective local consolidation disabled.
+
 ## 0.1.28
 - Per-recipient single-line or multiline formatting, optional home prefix and local HA date/time (dd/mm/yy hh:mm:ss). New messages only; accepted/frozen payloads remain immutable. Migrate old recipient settings and timestamp flag, reset old global home prefix to empty.
 - Community group default (omitted group_id defaults to default); reject other groups. Add copyable HA automation/event YAML.

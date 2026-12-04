@@ -110,7 +110,7 @@ const settings=DHLibUI.mountSettings({target:$("app-settings"),locale,sections:[
 const notifyPanel=$("notification-settings");
 const notifyText={
   en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-    recipients:"Recipients",add:"Add recipient",persistent:"Add HA notification",home:"House name (optional)",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+    recipients:"Recipients",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA notification",home:"House name (optional)",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
     system:"System notifications",ha:"Home Assistant",mqtt:"MQTT",zigbee2mqtt:"Zigbee2MQTT (all bridges)",system_ready:"System readiness",
     eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
     internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
@@ -122,7 +122,7 @@ const notifyText={
     queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
     limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?"},
   ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-    recipients:"Получатели",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома (необязательно)",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+    recipients:"Получатели",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить уведомление HA",home:"Название дома (необязательно)",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
     system:"Системные уведомления",ha:"Home Assistant",mqtt:"MQTT",zigbee2mqtt:"Zigbee2MQTT (все bridges)",system_ready:"Готовность системы",
     eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
     internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
@@ -163,7 +163,15 @@ function picker(domain,onConfirm){
   DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
     locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
 }
-function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:true,max_length:4000,enabled:true,layout:"multiline",include_time:true,home:""}}
+function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
+function integrationLabel(recipient,catalog){
+  if(recipient.target===np)return "Home Assistant";
+  const platform=catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+  if(!platform)return nt("integrationUnknown");
+  const names={telegram_bot:"Telegram",file:"File",mobile_app:"Mobile App",smtp:"SMTP",notify:"Notify",rest:"REST",mqtt:"MQTT"};
+  const name=Object.hasOwn(names,platform)?names[platform]:platform;
+  return name+" ("+nt("integrationSuffix")+")";
+}
 function eventHelp(){
   const box=notifyNode("div",undefined,"notify-format");
   const body='group_id: default\ntitle: "DH"\nmessage: "Test notification"';
@@ -214,13 +222,23 @@ function buildNotifications(value){
     const row=notifyNode("div",undefined,"notify-recipient");
     const name=value.runtime?.catalog?.find(x=>x.key===r.key&&x.entity_id===r.target)?.name||r.target;
     const title=notifyNode("div",undefined,"notify-header");
-    const info=notifyNode("div",undefined,"notify-name");info.append(notifyNode("strong",name),notifyNode("small",r.target,"notify-muted"));
+    const info=notifyNode("div",undefined,"notify-name");
+    const integration=notifyNode("small",integrationLabel(r,value.runtime?.catalog),"notify-muted");
+    integration.dataset.recipientIntegration=r.key;
+    info.append(notifyNode("strong",name),notifyNode("small",r.target,"notify-muted"),integration);
     title.append(info,notifyCheck(nt("enabled"),r.enabled,v=>r.enabled=v));
     const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));
     test.dataset.test="true";test.dataset.key=r.key;title.append(test,notifyButton(nt("remove"),()=>{d.recipients=d.recipients.filter(x=>x.key!==r.key);notifyChange(true)}));
     row.append(title);
     const opts=notifyNode("div",undefined,"notify-options");
-    opts.append(notifyCheck(nt("required"),r.requires_internet,v=>r.requires_internet=v),notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v));
+    const consolidation=notifyCheck(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
+    consolidation.hidden=!r.requires_internet;
+    opts.append(notifyCheck(nt("required"),r.requires_internet,v=>{
+      r.requires_internet=v;
+      if(!v)r.consolidate=false;
+      consolidation.querySelector("input").checked=r.consolidate;
+      consolidation.hidden=!v;
+    }),consolidation);
     const lim=notifyNode("input",undefined,"dh-lib-ui-input");lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
     const limit=notifyNode("label",nt("limit"),"notify-check");limit.append(lim);opts.append(limit);row.append(opts);
     const fmt=notifyNode("div",undefined,"notify-options notify-recipient-format");
@@ -232,6 +250,11 @@ function buildNotifications(value){
     home.placeholder=nt("home");
     const homeLabel=notifyNode("label",nt("home"),"notify-check");homeLabel.append(home);
     fmt.append(layoutLabel,notifyCheck(nt("time"),r.include_time,v=>r.include_time=v),homeLabel);row.append(fmt);
+    const noteLabel=notifyNode("label",nt("note"),"notify-note");
+    const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
+    note.rows=2;note.maxLength=1024;note.value=r.note||"";
+    note.oninput=()=>{r.note=note.value;notifyChange()};
+    noteLabel.append(note);row.append(noteLabel);
     const rs=notifyNode("small",undefined,"notify-muted");rs.dataset.recipientStatus=r.key;row.append(rs);notifyPanel.append(row);
   }
   const form=notifyNode("div",undefined,"notify-format");
@@ -272,7 +295,11 @@ function notifyStatus(value){
     const n=runtime?.pending?.find(x=>x.recipient===key)?.count||0;
     e.textContent=nt("pending")+": "+n+(st?.reason?" · "+notifyReason(st.reason):"")+(st?.batch?.duplicate_possible?" · ⚠":"");
   }
-  for(const e of notifyPanel.querySelectorAll("input,select"))e.disabled=notificationBusy;
+  for(const e of notifyPanel.querySelectorAll("[data-recipient-integration]")){
+    const r=notificationDraft?.recipients.find(x=>x.key===e.dataset.recipientIntegration);
+    if(r)e.textContent=integrationLabel(r,runtime?.catalog);
+  }
+  for(const e of notifyPanel.querySelectorAll("input,select,textarea"))e.disabled=notificationBusy;
   const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=notificationBusy||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
   const save=$("notifications-save");if(save)save.disabled=notificationBusy||!isDirty;
   const toggle=$("notifications-enabled");if(toggle)toggle.disabled=notificationBusy||pending;

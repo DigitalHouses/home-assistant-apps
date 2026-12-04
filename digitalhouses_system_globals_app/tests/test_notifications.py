@@ -75,7 +75,7 @@ class HA:
             callback(self.status())
 
 def recipient(key,target,internet=False):
-    return dict(key=key,target=target,requires_internet=internet,consolidate=True,max_length=4000,enabled=True,**{**FORMAT_DEFAULT,"include_time":False})
+    return dict(key=key,target=target,requires_internet=internet,consolidate=internet,max_length=4000,enabled=True,**{**FORMAT_DEFAULT,"include_time":False})
 
 class RuntimeTest(unittest.TestCase):
     def setUp(self):
@@ -370,6 +370,32 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(any("Связь потеряна"==r["message"] for r in rows))
         self.assertTrue(any("z2" in r["title"] and r["message"]=="Offline" for r in rows))
         self.assertFalse(any("Остановлен"==r["message"] for r in rows))
+
+    def test_v028_settings_migration_and_notes(self):
+        import json
+        legacy=copy.deepcopy(self.cfg)
+        for r in legacy["recipients"]:
+            r.pop("note")
+        legacy["recipients"][1]["consolidate"]=True
+        (self.root/"notification-settings.json").write_text(json.dumps(legacy))
+        ctrl=Notifications(self.ha,self.root)
+        self.addCleanup(ctrl.close)
+        self.assertEqual(ctrl.config,self.cfg)
+        cfg=copy.deepcopy(ctrl.config)
+        cfg["recipients"][0]["note"]="Private note — not a message"
+        ctrl.configure(cfg)
+        ctrl.close()
+        restored=Notifications(self.ha,self.root)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.config,cfg)
+        restored.start()
+        restored.test()
+        self.until(lambda:len(self.ha.calls)==2)
+        self.assertTrue(all("Private note" not in c[2]["message"] for c in self.ha.calls))
+        bad=copy.deepcopy(cfg)
+        bad["recipients"][0]["note"]="x"*1025
+        with self.assertRaises(NotificationError):
+            restored.configure(bad)
 
     def test_config_restart_and_corruption(self):
         self.ctrl.configure(self.cfg)
