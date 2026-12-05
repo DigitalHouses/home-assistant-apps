@@ -31,8 +31,8 @@ class QueueTests(unittest.TestCase):
         return self.q.enqueue(ident,text,[self.tg,self.local] if recipients is None else recipients,
                               include_time=False,**kw)
 
-    def claim(self, recipient=None, online=True, ready=True):
-        return self.q.claim(recipient or self.tg,ha_ready=ready,internet_online=online)
+    def claim(self, recipient=None, online=True, ready=True, language="en"):
+        return self.q.claim(recipient or self.tg,ha_ready=ready,internet_online=online,language=language)
 
     def test_per_recipient_rate_limit_attempts_restart_and_unlimited(self):
         from dataclasses import replace
@@ -69,11 +69,25 @@ class QueueTests(unittest.TestCase):
         self.q.complete(local_batch)
         self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
         b=self.claim()
-        self.assertEqual(b.text,OFFLINE_MARKER+"Title\none\n\ntwo")
+        self.assertEqual(b.text,OFFLINE_MARKER+"Consolidated message\n\nTitle\none\n\ntwo")
         self.q.complete(b)
         self.restart()
         self.assertEqual(self.q.pending(),[])
         self.assertIsNone(self.claim())
+
+    def test_localized_consolidated_heading_and_frozen_retry(self):
+        self.enqueue("1","one",[self.tg],internet_online=False)
+        self.enqueue("2","two",[self.tg],internet_online=False)
+        b=self.claim(language="ru")
+        self.assertEqual(b.text,OFFLINE_MARKER+"Консолидированное сообщение\n\none\n\ntwo")
+        self.q.fail(b)
+        self.restart()
+        self.now+=RETRY_DELAYS[0]
+        self.assertEqual(self.claim(language="en").text,b.text)
+
+    def test_history_requires_at_least_one_limit(self):
+        with self.assertRaises(NotificationError):self.q.prune_history(0,0)
+        self.assertEqual(self.q.prune_history(0,90),0)
 
     def test_offline_marker_survives_restart_and_separates_normal_messages(self):
         self.enqueue("offline","old",internet_online=False)
@@ -193,11 +207,10 @@ class QueueTests(unittest.TestCase):
         self.enqueue("2","b"*1999,[self.tg])
         self.enqueue("3","c",[self.tg])
         b=self.claim()
-        self.assertEqual(units(b.text),4000)
-        self.assertEqual(b.text,"a"*1999+"\n\n"+"b"*1999)
+        self.assertEqual(b.text,"a"*1999)
         self.q.complete(b)
         self.now+=1
-        self.assertEqual(self.claim().text,"c")
+        self.assertEqual(self.claim().text,"Consolidated message\n\n"+"b"*1999+"\n\nc")
 
     def test_duplicate_id_and_destination_snapshot(self):
         self.assertTrue(self.enqueue("1","one"))
@@ -253,7 +266,7 @@ class QueueTests(unittest.TestCase):
         self.restart()
         self.now+=5
         again=self.claim()
-        self.assertEqual(again.text,"one\n\ntwo")
+        self.assertEqual(again.text,"Consolidated message\n\none\n\ntwo")
         self.q.complete(again)
         self.assertEqual(self.q.pending(),[])
 
@@ -296,8 +309,8 @@ class QueueTests(unittest.TestCase):
             self.q.enqueue(str(i),"Body\nsecond",[single,multi],title="Title",
                            event_at="2026-12-04T04:31:05+00:00",timezone_name="Asia/Almaty")
         b=self.claim(single)
-        self.assertEqual(b.text,("04/12/26 09:31:05 Title | Body second\n"*2).rstrip())
-        self.assertEqual(self.claim(multi).text,"[My home]\nTitle\nBody\nsecond\n\n[My home]\nTitle\nBody\nsecond")
+        self.assertEqual(b.text,"Consolidated message\n"+("04/12/26 09:31:05 Title | Body second\n"*2).rstrip())
+        self.assertEqual(self.claim(multi).text,"Consolidated message\n\n[My home]\nTitle\nBody\nsecond\n\n[My home]\nTitle\nBody\nsecond")
         self.restart()
         self.now+=5
         self.assertEqual(self.claim(single).text,b.text)
@@ -338,7 +351,7 @@ class QueueTests(unittest.TestCase):
         self.now+=5
         offline=replace(self.tg,requires_internet=False,consolidate=False)
         retry=self.claim(offline,online=True)
-        self.assertEqual((retry.id,retry.text),(b.id,"one\n\ntwo"))
+        self.assertEqual((retry.id,retry.text),(b.id,"Consolidated message\n\none\n\ntwo"))
         self.q.complete(retry)
 
     def test_actual_process_exit_after_claim(self):

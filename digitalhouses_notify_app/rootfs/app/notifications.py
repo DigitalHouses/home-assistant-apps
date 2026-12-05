@@ -33,10 +33,12 @@ def validate(config):
     config.setdefault("history_retention_days",DEFAULT_HISTORY_DAYS)
     if set(config) != set(DEFAULT) or type(config["enabled"]) is not bool:
         raise NotificationError("Invalid notification settings")
-    if type(config["history_max_records"]) is not int or not 1<=config["history_max_records"]<=MAX_HISTORY_RECORDS:
+    if type(config["history_max_records"]) is not int or not 0<=config["history_max_records"]<=MAX_HISTORY_RECORDS:
         raise NotificationError("Invalid history record limit")
     if type(config["history_retention_days"]) is not int or not 0<=config["history_retention_days"]<=MAX_HISTORY_DAYS:
         raise NotificationError("Invalid history retention days")
+    if not config["history_max_records"] and not config["history_retention_days"]:
+        raise NotificationError("At least one history limit must be enabled")
     sensor = config["internet_sensor"]
     if sensor is not None and (not isinstance(sensor, str) or not re.fullmatch(r"binary_sensor\.[a-z0-9_]+", sensor)):
         raise NotificationError("Invalid internet sensor")
@@ -106,9 +108,10 @@ def catalog(ha):
 
 
 class Runtime:
-    def __init__(self, ha, config, path, report, timezone_name=lambda:None):
+    def __init__(self, ha, config, path, report, timezone_name=lambda:None, language=lambda:"en"):
         self.ha, self.config, self.report = ha, config, report
         self.timezone_name = timezone_name
+        self.language = language
         self.recipients = [Recipient(**r) for r in config["recipients"]]
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
@@ -255,7 +258,7 @@ class Runtime:
                     self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
                 if self.history_dirty.is_set():
                     self.history_dirty.clear()
-                    if self.queue.record_count>self.config["history_max_records"]:
+                    if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
                         self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
                 deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
                 self.check_subscription()
@@ -279,7 +282,7 @@ class Runtime:
                         with self.lock:
                             if self.closing.is_set():
                                 break
-                            batch = self.queue.claim(r, ha_ready=self.ha.ready, internet_online=online)
+                            batch = self.queue.claim(r, ha_ready=self.ha.ready, internet_online=online,language=self.language())
                         if batch:
                             try:
                                 self.dispatch(r,batch)
@@ -293,7 +296,7 @@ class Runtime:
                                 self.report("notification_retry")
                             else:
                                 self.queue.complete(batch)
-                                if self.queue.record_count>self.config["history_max_records"]:
+                                if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
                                     self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
                                 self.report("notification_sent")
                         reason = self.queue.waiting_reason(r, ha_ready=self.ha.ready, internet_online=online)
@@ -366,6 +369,14 @@ class Notifications:
         self.timezone_name = timezone_name
         self.directory = Path(directory)
         self.path = self.directory / "notification-settings.json"
+        self.language_path=self.directory/"notification-language.json"
+        self.ui_language=None
+        self.ha_language=None
+        try:
+            language=json.loads(self.language_path.read_text()).get("language")
+            if language in ("en","ru"):self.ui_language=language
+        except (OSError,ValueError,TypeError,AttributeError):
+            pass
         self.lock = threading.RLock()
         self.runtime = None
         self.error = None
@@ -376,6 +387,17 @@ class Notifications:
         except (ValueError,OSError,TypeError):
             self.config = deepcopy(DEFAULT)
             self.error = "invalid_settings"
+
+    def message_language(self):
+        return self.ui_language or ("ru" if (self.ha_language or "").lower().split("-")[0]=="ru" else "en")
+
+    def set_language(self, language):
+        if language not in ("en","ru"):
+            raise NotificationError("Unsupported notification language")
+        with self.lock:
+            if self.ui_language!=language:
+                save_config(self.language_path,{"language":language})
+                self.ui_language=language
 
     def report(self, code):
         if self.journal:
@@ -396,7 +418,7 @@ class Notifications:
                 self.error = "ha_unavailable"
                 return
             try:
-                self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name)
+                self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name,self.message_language)
                 self.error = None
             except (NotificationError,sqlite3.Error,OSError,HAError):
                 self.error = "runtime_start_failed"

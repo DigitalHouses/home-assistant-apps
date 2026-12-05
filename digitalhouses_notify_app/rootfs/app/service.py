@@ -27,6 +27,7 @@ class Service:
         self.journal = journal
         self.telemetry = telemetry
         self.language = language
+        self.notifications.ha_language=language
         self.stopping = False
 
     def update_ha_config(self, _status):
@@ -37,12 +38,14 @@ class Service:
         self.ha_timezone.update(config.get("time_zone"))
         if isinstance(config.get("language"), str):
             self.language = config["language"]
+            self.notifications.ha_language=self.language
 
     def view(self):
         ha = self.notifications.ha
         return {
             "version": self.version,
             "ha_language": self.language,
+            "notification_language": self.notifications.ui_language,
             "ha_timezone": timezone_value(self.ha_timezone),
             "ha_ready": bool(ha and ha.ready),
             "telemetry_status": self.telemetry.client.delivery_status if self.telemetry else "unknown",
@@ -57,6 +60,10 @@ class Service:
             try:
                 if topic == "internal/notifications/config":
                     self.notifications.configure(payload)
+                elif topic == "internal/notifications/language":
+                    if not isinstance(payload,dict) or set(payload)!={"language"} or not isinstance(payload["language"],str):
+                        raise NotificationError("Invalid notification language")
+                    self.notifications.set_language(payload["language"])
                 elif topic == "internal/notifications/clear":
                     if (not isinstance(payload, dict) or set(payload) != {"confirm", "count", "token"}
                             or payload["confirm"] is not True or type(payload["count"]) is not int

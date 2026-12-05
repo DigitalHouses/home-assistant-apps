@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12
+
+- Positive limit checkboxes; require at least one history limit, retain the 100,000-record system ceiling.
+- Localized consolidated batch heading; preserve retry payload and length budget.
+
 ## 0.1.11
 
 - Configurable history record count and retention days, manual VACUUM with statistics and confirmation.
