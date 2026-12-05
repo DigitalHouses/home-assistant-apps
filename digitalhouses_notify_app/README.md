@@ -71,8 +71,6 @@ https://github.com/DigitalHouses/home-assistant-apps
 3. Start the app and open its web interface.
 4. In Settings, enable the dispatcher, add your recipients, save and send a test notification. The dispatcher is initially disabled.
 
-If you previously used the experimental Notification Manager in DH System Globals, read [Upgrading from System Globals](#upgrading-from-system-globals) before enabling DH Notify.
-
 ## Quick start
 
 Replace the notification action in an existing Home Assistant automation with:
@@ -94,6 +92,58 @@ message: "Test from Home Assistant"
 Check **MESSAGES** to see the notification and delivery results. Recipient changes are handled in DH Notify, without changing this automation again.
 
 `message` is required. `title` is optional. The optional `group_id: default` refers to the single supported group.
+
+## Already using a notification script?
+
+This is how I use DH Notify in my own Home Assistant installation. All my automations call a common script, `script.write2log`. Instead of modifying every automation, I only changed that script to fire the `dh_notify` event.
+
+```mermaid
+flowchart LR
+    A[Existing automations] --> B[script.write2log]
+    B -->|dh_notify| C[DH Notify]
+    C --> D[Configured recipients]
+```
+
+Here is a reusable Home Assistant package example based on my configuration:
+
+```yaml
+write2log_package:
+  script:
+    write2log:
+      alias: Write2Log
+      icon: mdi:math-log
+      mode: queued
+      max: 200
+      fields:
+        title: {}
+        message:
+          required: true
+        source: {}
+        severity: {}
+      sequence:
+        - event: dh_notify
+          event_data:
+            group_id: default
+            title: "{{ title | default('', true) | string }}"
+            message: "{{ message | string }}"
+            source: "{{ source | default(none, true) }}"
+            severity: "{{ severity | default(none, true) }}"
+```
+
+The example shows a named entry under `homeassistant.packages`. If you use `!include_dir_named` for packages, save the contents starting with `script:` in `write2log.yaml` instead.
+
+Your automations can continue calling the script:
+
+```yaml
+- action: script.write2log
+  data:
+    title: "Home"
+    message: "The laundry is done."
+```
+
+If you already have a notification script, keep its entity ID and compatible input fields, and replace only the delivery action. The example sends to the default group; it does not implement custom routing. Keep other existing routes and behavior separate if needed. Test the change before switching your notifications.
+
+The queued script mode controls script execution; durable message storage and delivery retries are handled by DH Notify after SQLite acceptance. This approach is optional — firing the event directly also works.
 
 ## Supported delivery destinations
 
@@ -130,14 +180,6 @@ DH Notify is an experimental, as-is application, not a guaranteed emergency noti
 - Pending and uncertain deliveries are protected from normal history cleanup; permanent errors and resource limits may require operator intervention. Pending messages can be explicitly cancelled.
 - For ordinary delivery, MQTT, DH Sync and DH System Globals are not required.
 
-## Upgrading from System Globals
-
-DH Notify is a separate application with its own storage. System Globals 0.1.33 removed the experimental Notification Manager; older Globals versions can still contain it.
-
-Do not enable both dispatchers for the same `dh_notify` event. Before upgrading or switching from an older Globals installation, take a backup and review any queued messages and settings. Automatic transfer of the old queue, configuration, administrative routes or system-transition notification rules is not provided. Do not copy a live SQLite database or WAL between applications.
-
-For a clean DH Notify installation, no System Globals configuration is needed.
-
 ## Privacy and telemetry
 
 Message content, recipient destinations, notification settings and message history remain in the app's local storage, except for delivery to your chosen notification services and any exports you initiate. They are not included in DigitalHouses product telemetry.
@@ -159,7 +201,7 @@ I decided to share the solution rather than maintain another collection of priva
 | Is it free? | Yes. This app is provided free of charge under the MIT license. |
 | Do I need another DigitalHouses app? | No. DH Internet is optional. |
 | Do I need MQTT? | No, not for ordinary notification delivery. |
-| Must I rewrite my automations? | No. Change the delivery action to fire `dh_notify`. |
+| Must I rewrite my automations? | If you already use a common notification script, change only that script. Otherwise change the delivery action to fire `dh_notify`. |
 | Can I send to multiple recipients? | Yes, within the single default group. |
 | Can I use Telegram? | Yes, through compatible Home Assistant notification entities. |
 | Can I send without HA Core? | No. This edition uses Home Assistant for delivery. |
@@ -169,9 +211,14 @@ I decided to share the solution rather than maintain another collection of priva
 
 - [Report an issue or suggest an improvement](https://github.com/DigitalHouses/home-assistant-apps/issues)
 - [Changelog](CHANGELOG.md) · [Technical documentation](DOCS.md) · [MIT License](../LICENSE)
-- [Support independent development on Ko-fi](https://ko-fi.com/digitalhouses) (optional)
 
 Include the DH Notify version, expected and actual behavior, and relevant redacted logs. Do not share private messages, recipient identifiers or credentials.
+
+## Support independent development
+
+DH Notify is free. If it saves you time or helps you manage your home, you can support its independent development on Ko-fi. Donations are voluntary and do not unlock features.
+
+[![Support DigitalHouses on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/digitalhouses)
 
 ---
 
@@ -212,6 +259,23 @@ Include the DH Notify version, expected and actual behavior, and relevant redact
 
 Смотрите результат в разделе «СООБЩЕНИЯ». При изменении получателя не нужно переписывать автоматизацию.
 
+### Уже используете общий скрипт уведомлений?
+
+В своём Home Assistant я использую общий скрипт `script.write2log`. Все автоматизации обращаются к нему, поэтому для перехода на DH Notify достаточно изменить конечное действие отправки в одном скрипте, сохранив его имя и совместимые параметры.
+
+[Пример пакета Write2Log](#already-using-a-notification-script) приведён в английской части README.
+
+Вызов из автоматизации остаётся прежним:
+
+```yaml
+- action: script.write2log
+  data:
+    title: "Дом"
+    message: "Стирка завершена."
+```
+
+Пример направляет сообщения в группу `default`. Если ваш прежний скрипт поддерживает другие маршруты, сохраните их отдельную обработку. Проверьте тестовую доставку перед переключением. Такой скрипт не обязателен: событие можно вызывать напрямую.
+
 ### Рекомендуем DH Internet
 
 [DH Internet App](../digitalhouses_internet_app/README.md) контролирует доступность интернета и историю отключений. DH Notify обнаруживает совместимый источник состояния интернета и предлагает его в настройках. Если у вас уже есть подходящий `binary_sensor` (on означает доступный интернет), используйте его. DH Internet не является обязательной зависимостью.
@@ -219,8 +283,6 @@ Include the DH Notify version, expected and actual behavior, and relevant redact
 ### Важно знать
 
 Приложение экспериментальное, предоставляется как есть. Для обычной доставки нужны HA Core и настроенные каналы; DH Sync, MQTT и System Globals не требуются. Устойчивость сообщения начинается только после записи в SQLite. Отключённое приложение или разрыв HA Event Bus могут привести к пропуску ещё не принятых событий. Успех HA action не означает прочтение сообщения; при неопределённом результате повтор может дать дубликат.
-
-Если вы использовали Notification Manager в System Globals до 0.1.33, сделайте резервную копию и проверьте очередь перед переходом. Не запускайте два диспетчера одновременно. Автоматического переноса старой очереди, настроек и системных уведомлений нет.
 
 История по умолчанию — 10 000 сообщений и 90 дней после завершения доставки; хотя бы один настраиваемый лимит должен быть включён. Максимум — 100 000 записей и 365 дней для соответствующих включённых лимитов. Защита ожидающих и неопределённых доставок может временно увеличить число записей сверх лимита. VACUUM требует подтверждения и может временно приостановить работу очереди.
 
@@ -231,3 +293,9 @@ Include the DH Notify version, expected and actual behavior, and relevant redact
 Я столкнулся с потерей уведомлений при отключении интернета и растущей сложностью скриптов отправки в собственном умном доме. Такие же проблемы обсуждают другие пользователи Home Assistant — [пропущенные уведомления](https://community.home-assistant.io/t/how-would-i-log-actions-that-occur-during-an-internet-outage-and-send-notifications-to-my-mobile-once-internet-is-back-up/70755), [ограничения Telegram](https://community.home-assistant.io/t/automation-using-telegram-how-to-prevent-connection-pool-is-full-and-why-queued-script-is-not-actually-queued/445831), [история уведомлений](https://community.home-assistant.io/t/wth-notification-centre-what-was-that-message-again/1033530). Поэтому я решил поделиться своим решением.
 
 [Все приложения DigitalHouses](../README.md) · [Сообщить об ошибке](https://github.com/DigitalHouses/home-assistant-apps/issues) · [История изменений](CHANGELOG.md) · [Лицензия MIT](../LICENSE)
+
+### Поддержать разработку
+
+DH Notify распространяется бесплатно. Если приложение оказалось полезным, вы можете добровольно поддержать развитие проекта на Ko-fi. Пожертвования не являются условием доступа к функционалу.
+
+[![Поддержать DigitalHouses на Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/digitalhouses)
