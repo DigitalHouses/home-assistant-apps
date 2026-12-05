@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE) · [Releases](https://github.com/DigitalHouses/home-assistant-apps/releases) · [Русский](README.ru.md)
 
-**Proxmox health monitoring and autonomous UPS protection for Home Assistant.**
+**Proxmox health monitoring, ready-to-use alerts and autonomous UPS protection for Home Assistant.**
 
 Detect hardware problems, monitor backups and prepare for power outages. A native Linux agent runs on the Proxmox VE host and creates entities through MQTT Discovery. Local diagnostics and correctly commissioned NUT protection continue even when Home Assistant or MQTT is unavailable.
 
@@ -25,7 +25,8 @@ Free · Open source · Local-first · English and Russian Views
 | VM / LXC | Status, resources, hardware assignment tree |
 | Backups | Native PVE backup results, per-guest duration, configured job coverage |
 | UPS | NUT, power history, battery tests, shutdown readiness and dynamic shutdown budget |
-| Operations | Local CLI, problem sensors, ready-to-use Views and notification packages, automatic updates |
+| Alerts | Ready-to-use notifications for 57 event types, including problem and recovery events |
+| Operations | Local CLI, problem sensors, ready-to-use Views, automatic updates |
 
 ## Quick start
 
@@ -82,7 +83,16 @@ See native vzdump outcomes, per-guest duration and configured job coverage. Moni
 
 ## Events & notifications
 
-Problem sensors and semantic MQTT events let HA automations react to problems without rebuilding hardware diagnostics in templates. The canonical package handles 57 event types plus an hourly replace-battery reminder.
+**Install the agent and the supplied notification package — no need to build your own hardware-monitoring automations or notification templates for the supported events.**
+
+The agent detects problems on the Proxmox host and publishes native MQTT Events with event-time context, including measured values, thresholds and changes where applicable. The supplied Home Assistant package turns them into human-readable notifications. Problem and recovery transitions use configurable debounce for applicable PVE problems to avoid alerts on brief fluctuations.
+
+| Ready-to-use alert coverage | Event types | Examples |
+| --- | ---: | --- |
+| PVE diagnostics | 24 | CPU/disk/GPU temperature, throttling, SMART failure/recovery, wear increases, unsafe shutdowns, OOM, memory pressure, storage and NFS |
+| UPS diagnostics | 32 | Power loss/restoration, battery levels, overload, alarms and shutdown commitment |
+| Backup monitoring | 1 | Backup job failure |
+| **Total** | **57** | Plus an hourly replace-battery reminder |
 
 Illustrative English notifications:
 
@@ -94,7 +104,7 @@ NVMe · 78 °C · threshold 75 °C
 12 → 13 (+1)
 ```
 
-The canonical package uses Russian HA persistent notifications; manual English examples are available. Selected event categories have persistent delivery queues. MQTT acknowledgement is not proof of HA receipt. [Event catalog and limitations](docs/EVENTS.md).
+The canonical package uses Russian HA persistent notifications; a manual English package is available. Use the supplied package as described in [Events & notifications](docs/EVENTS.md), or adapt its delivery actions to your preferred notification service. [DH Notify](../digitalhouses_notify_app/README.md) is an optional separate app for centralized delivery, retries and notification history; routing to it requires configuration. Selected agent event categories have persistent delivery queues. MQTT acknowledgement is not proof of HA receipt.
 
 ## Architecture & performance
 
