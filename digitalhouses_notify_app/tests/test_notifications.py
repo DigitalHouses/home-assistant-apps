@@ -220,6 +220,16 @@ class RuntimeTest(unittest.TestCase):
         self.ha.identity="a"*32
         self.ha.change()
         self.until(lambda:len(self.ha.calls)==2)
+    def test_test_title_single_and_all(self):
+        self.ctrl.configure(self.cfg)
+        self.ctrl.test(PERSISTENT)
+        self.until(lambda:len(self.ha.calls)==1)
+        self.assertEqual(self.ha.calls[0][2]["message"],"DH Notify\nNotification delivery test")
+        self.ctrl.test()
+        self.until(lambda:len(self.ha.calls)==3)
+        for domain,_,data,_ in self.ha.calls:
+            self.assertEqual(data["message"],"DH Notify\nNotification delivery test")
+
     def test_test_message_and_validation(self):
         self.ctrl.configure(self.cfg)
         self.ctrl.test(PERSISTENT)

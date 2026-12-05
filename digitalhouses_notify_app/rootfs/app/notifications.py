@@ -176,7 +176,7 @@ class Runtime:
             if not recipients:
                 raise NotificationError("No enabled recipients")
             ident = "test:" + uuid.uuid4().hex
-            self.accept(ident, {"title":"DH System Globals","message":"Notification delivery test"},
+            self.accept(ident, {"title":"DH Notify","message":"Notification delivery test"},
                         None, recipients)
             self.last_test = ident
             self.report("notification_test_accepted")
