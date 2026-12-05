@@ -189,7 +189,7 @@ class RuntimeTest(unittest.TestCase):
         self.ha.change()
         self.until(lambda:any(c[0]=="notify" for c in self.ha.calls))
         self.until(lambda:self.ctrl.runtime.queue.status("a"*32) is not None and self.ctrl.runtime.queue.status("a"*32)["state"]=="unknown")
-        self.assertEqual([c[2]["message"] for c in self.ha.calls if c[0]=="notify"],[OFFLINE_MARKER+"one\n\ntwo"])
+        self.assertEqual([c[2]["message"] for c in self.ha.calls if c[0]=="notify"],[OFFLINE_MARKER+"Consolidated message\n\none\n\ntwo"])
         self.until(lambda:len([c for c in self.ha.calls if c[0]=="persistent_notification"])==2)
     def test_disable_closes_database_and_rejects_stale_callback(self):
         self.ha.sensor="off"
@@ -277,7 +277,17 @@ class RuntimeTest(unittest.TestCase):
         legacy.pop("history_max_records");legacy.pop("history_retention_days")
         self.assertEqual(validate(legacy)["history_max_records"],10000)
         self.assertEqual(validate(legacy)["history_retention_days"],90)
-        for key,value in (("history_max_records",100001),("history_max_records",0),("history_retention_days",366),("history_retention_days",True)):
+        self.assertEqual(validate({**legacy,"history_max_records":0})["history_max_records"],0)
+        with self.assertRaises(NotificationError):
+            validate({**legacy,"history_max_records":0,"history_retention_days":0})
+        self.ctrl.set_language("ru")
+        self.assertEqual(self.ctrl.message_language(),"ru")
+        restored=Notifications(self.ha,self.root)
+        self.assertEqual(restored.message_language(),"ru")
+        restored.set_language("en")
+        self.ctrl.set_language("en")
+        with self.assertRaises(NotificationError):self.ctrl.set_language("de")
+        for key,value in (("history_max_records",100001),("history_retention_days",366),("history_retention_days",True)):
             with self.assertRaises(NotificationError):validate({**legacy,key:value})
         self.assertEqual(self.ctrl.history()["records"],0)
         with self.assertRaises(NotificationError):self.ctrl.vacuum()

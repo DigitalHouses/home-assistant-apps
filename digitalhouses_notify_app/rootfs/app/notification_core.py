@@ -30,6 +30,7 @@ class QueueCapacityError(NotificationError):
 RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
 SEPARATOR = "\n\n"
 OFFLINE_MARKER = "🛜🚫 "
+CONSOLIDATED = {"en":"Consolidated message","ru":"Консолидированное сообщение"}
 MIN_INTERVAL = 1
 DEFAULT_MESSAGES_PER_MINUTE = 60
 MAX_MESSAGES_PER_MINUTE = 3600
@@ -383,10 +384,13 @@ class NotificationQueue:
 
     def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True):
         """Bound terminal history; pending, sending and uncertain deliveries survive."""
-        if type(max_records) is not int or not 1<=max_records<=MAX_HISTORY_RECORDS:
+        if type(max_records) is not int or not 0<=max_records<=MAX_HISTORY_RECORDS:
             raise NotificationError("Invalid history record limit")
         if type(retention_days) is not int or not 0<=retention_days<=MAX_HISTORY_DAYS:
             raise NotificationError("Invalid history retention")
+        if not max_records and not retention_days:
+            raise NotificationError("At least one history limit must be enabled")
+        max_records=max_records or MAX_HISTORY_RECORDS
         cutoff=datetime.fromtimestamp(self.clock()-retention_days*86400,timezone.utc).isoformat()
         count=0
         # Each batch commits independently to bound lock time and WAL growth.
@@ -482,7 +486,7 @@ class NotificationQueue:
             ON CONFLICT(recipient) DO UPDATE SET next_at=excluded.next_at""",
             (recipient.key,now+interval))
 
-    def claim(self, recipient, *, ha_ready, internet_online):
+    def claim(self, recipient, *, ha_ready, internet_online, language="en"):
         """Durably claim at most one batch. Current recipient must match snapshot.
 
         Unknown internet is fail-closed for internet-dependent channels only.
@@ -526,6 +530,9 @@ class NotificationQueue:
             marker = OFFLINE_MARKER if (
                 head["offline_wait"] and take(head["rendered"][head["offset"]:], limit-units(OFFLINE_MARKER))
             ) else ""
+            heading=CONSOLIDATED.get(language,CONSOLIDATED["en"])+("\n" if json.loads(head["format_key"])[-1]=="single_line" else SEPARATOR)
+            # A consolidated header must fit together with every included original.
+            # If it cannot, fall back to individual batches without losing content.
             pieces, parts, used = [], [], units(marker)
             rows = self.db.execute("""SELECT * FROM deliveries WHERE recipient=? AND sent=0
                 ORDER BY seq""",(recipient.key,))
@@ -536,7 +543,7 @@ class NotificationQueue:
                 remaining = row["rendered"][row["offset"]:]
                 # Existing v2 frozen/queued payloads and old format keys are immutable.
                 separator = ("\n" if json.loads(head["format_key"])[-1]=="single_line" else SEPARATOR) if pieces else ""
-                room = limit-used-units(separator)
+                room = limit-used-units(separator)-(units(heading) if len(pieces)==1 else 0)
                 if pieces and (not head["requires_internet"] or not recipient.requires_internet
                                or not head["consolidate"] or not recipient.consolidate
                                or units(remaining)>room or row["offset"]):
@@ -544,6 +551,8 @@ class NotificationQueue:
                 piece = take(remaining, room)
                 if not piece:
                     break
+                if len(pieces)==1:
+                    used+=units(heading)
                 pieces.append(separator+piece)
                 used += units(separator+piece)
                 end = row["offset"]+len(piece)
@@ -552,7 +561,7 @@ class NotificationQueue:
                     break
             if not parts:
                 raise NotificationError("Unable to form bounded batch")
-            payload=marker+"".join(pieces)
+            payload=marker+(heading if len(parts)>1 else "")+"".join(pieces)
             ident=uuid.uuid4().hex
             self.db.execute("""INSERT INTO batches
                 (id,recipient,target,payload,parts,state,attempts)

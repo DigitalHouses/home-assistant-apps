@@ -10,7 +10,7 @@ async function initialize() {
     const response = await fetch("./api/state", {cache: "no-store"});
     if (response.ok) initial = await response.json();
   } catch {}
-  const locale = DHLibUI.createLocale({product: PRODUCT, haLanguage: initial?.ha_language, languages: ["en", "ru"]});
+  const locale = DHLibUI.createLocale({product: PRODUCT, haLanguage: initial?.notification_language??initial?.ha_language, languages: ["en", "ru"]});
   const theme = DHLibUI.createTheme({product: PRODUCT});
   const messagesTarget = $("messages-workspace");
   const messagesLabel = () => locale.language === "ru" ? "СООБЩЕНИЯ" : "MESSAGES";
@@ -109,7 +109,7 @@ async function initialize() {
       recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
-      limit:"Maximum length",perMinute:"Messages per minute",unlimitedRate:"Do not limit messages per minute",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
+      limit:"Maximum length",perMinute:"Messages per minute",limitRate:"Limit messages per minute",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
       orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
       rejected:"Rejected events",dropped:"Dropped events",ready:"Ready",offline:"Internet offline",
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
@@ -120,7 +120,7 @@ async function initialize() {
       recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
-      limit:"Максимальная длина",perMinute:"Сообщений в минуту",unlimitedRate:"Не ограничивать количество сообщений в минуту",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
+      limit:"Максимальная длина",perMinute:"Сообщений в минуту",limitRate:"Ограничивать количество сообщений в минуту",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
       orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
       rejected:"Отклонено событий",dropped:"Пропущено событий",ready:"Готово",offline:"Интернет недоступен",
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
@@ -129,6 +129,7 @@ async function initialize() {
       limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableWarning:"Убедитесь, что диспетчер уведомлений DH System Globals выключен."}
   };
   const lastLimitedRate=new WeakMap();
+  let lastHistoryRecords=10000,lastHistoryDays=90;
   let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
   const np="persistent_notification.create";
@@ -154,8 +155,8 @@ async function initialize() {
     return state==="on"?"online":state==="off"?"offline":"unknown";
   };
   const paramText={
-    en:{parameters:"Parameters",internet:"Internet",integration:"HA integration",application:"Application",toast:"Toast",queue:"Queue",history:"History",maxRecords:"Maximum records",unlimitedDays:"Do not limit retention days",days:"Retention days",records:"Records in database",depth:"Actual history depth",dbSize:"Database size",reclaimable:"Reclaimable space",vacuum:"VACUUM",vacuumHelp:"Reclaims unused database space and reduces its file size. Does not delete retained messages.",vacuumConfirm:"Compact the notification database? Delivery may pause briefly.",vacuumDisabled:"Enable Notification Manager to run VACUUM.",historyRefresh:"Refresh history statistics",historyUnavailable:"History statistics unavailable",historyLimit:"Unfinished messages are never removed automatically. Limits apply to completed history.",dayUnit:"days",before:"Before",after:"After",checkpointBusy:"WAL is busy; physical space may be reclaimed later.",unconfigured:"Not configured",online:"Online",detected:"Detected",notDetected:"Not detected",ambiguous:"Multiple matching sensors",install:"Install DH Internet App to monitor connectivity and recover the connection, or select an existing binary sensor.",use:"Use DH Internet App sensor",select:"Select a parameter or recipient in Explorer",warning:"Internet-dependent notifications are waiting for a configured, available internet source.",draft:"Unsaved source",saved:"Saved source",explorer:"Settings"},
-    ru:{parameters:"Параметры",internet:"Интернет",integration:"Интеграция HA",application:"Приложение",toast:"Toast",queue:"Очередь",history:"История",maxRecords:"Максимум записей",unlimitedDays:"Не ограничивать глубину хранения",days:"Глубина хранения (дней)",records:"Записей в БД",depth:"Фактическая глубина истории",dbSize:"Размер БД",reclaimable:"Освобождаемое место",vacuum:"VACUUM",vacuumHelp:"Освобождает неиспользуемое место в базе данных и уменьшает размер её файла. Не удаляет сохранённые сообщения.",vacuumConfirm:"Уплотнить базу уведомлений? Отправка может временно приостановиться.",vacuumDisabled:"Для VACUUM включите Notification Manager.",historyRefresh:"Обновить статистику истории",historyUnavailable:"Статистика истории недоступна",historyLimit:"Неотправленные сообщения не удаляются автоматически. Ограничения применяются к завершённой истории.",dayUnit:"дн.",before:"До",after:"После",checkpointBusy:"WAL занят; физическое место может освободиться позже.",unconfigured:"Не настроено",online:"Доступен",detected:"Обнаружено",notDetected:"Не обнаружено",ambiguous:"Несколько подходящих датчиков",install:"Установите DH Internet App для мониторинга интернета и восстановления соединения или выберите существующий бинарный сенсор.",use:"Использовать датчик DH Internet App",select:"Выберите параметр или получателя в проводнике",warning:"Уведомления, требующие интернет, ожидают настроенного и доступного источника.",draft:"Несохранённый источник",saved:"Сохранённый источник",explorer:"Настройки"}
+    en:{parameters:"Parameters",internet:"Internet",integration:"HA integration",application:"Application",toast:"Toast",queue:"Queue",history:"History",maxRecords:"Maximum records",limitRecords:"Limit number of records",limitDays:"Limit retention days",oneLimit:"At least one retention limit must be enabled. System ceiling: 100,000 records (unfinished messages are protected).",days:"Retention days",records:"Records in database",depth:"Actual history depth",dbSize:"Database size",reclaimable:"Reclaimable space",vacuum:"VACUUM",vacuumHelp:"Reclaims unused database space and reduces its file size. Does not delete retained messages.",vacuumConfirm:"Compact the notification database? Delivery may pause briefly.",vacuumDisabled:"Enable Notification Manager to run VACUUM.",historyRefresh:"Refresh history statistics",historyUnavailable:"History statistics unavailable",historyLimit:"Unfinished messages are never removed automatically. Limits apply to completed history.",dayUnit:"days",before:"Before",after:"After",checkpointBusy:"WAL is busy; physical space may be reclaimed later.",unconfigured:"Not configured",online:"Online",detected:"Detected",notDetected:"Not detected",ambiguous:"Multiple matching sensors",install:"Install DH Internet App to monitor connectivity and recover the connection, or select an existing binary sensor.",use:"Use DH Internet App sensor",select:"Select a parameter or recipient in Explorer",warning:"Internet-dependent notifications are waiting for a configured, available internet source.",draft:"Unsaved source",saved:"Saved source",explorer:"Settings"},
+    ru:{parameters:"Параметры",internet:"Интернет",integration:"Интеграция HA",application:"Приложение",toast:"Toast",queue:"Очередь",history:"История",maxRecords:"Максимум записей",limitRecords:"Ограничивать количество записей",limitDays:"Ограничивать глубину хранения",oneLimit:"Необходимо включить хотя бы одно ограничение. Системный максимум: 100 000 записей (неотправленные сообщения защищены).",days:"Глубина хранения (дней)",records:"Записей в БД",depth:"Фактическая глубина истории",dbSize:"Размер БД",reclaimable:"Освобождаемое место",vacuum:"VACUUM",vacuumHelp:"Освобождает неиспользуемое место в базе данных и уменьшает размер её файла. Не удаляет сохранённые сообщения.",vacuumConfirm:"Уплотнить базу уведомлений? Отправка может временно приостановиться.",vacuumDisabled:"Для VACUUM включите Notification Manager.",historyRefresh:"Обновить статистику истории",historyUnavailable:"Статистика истории недоступна",historyLimit:"Неотправленные сообщения не удаляются автоматически. Ограничения применяются к завершённой истории.",dayUnit:"дн.",before:"До",after:"После",checkpointBusy:"WAL занят; физическое место может освободиться позже.",unconfigured:"Не настроено",online:"Доступен",detected:"Обнаружено",notDetected:"Не обнаружено",ambiguous:"Несколько подходящих датчиков",install:"Установите DH Internet App для мониторинга интернета и восстановления соединения или выберите существующий бинарный сенсор.",use:"Использовать датчик DH Internet App",select:"Выберите параметр или получателя в проводнике",warning:"Уведомления, требующие интернет, ожидают настроенного и доступного источника.",draft:"Несохранённый источник",saved:"Сохранённый источник",explorer:"Настройки"}
   };
   const pt=k=>paramText[locale.language]?.[k]??paramText.en[k]??nt(k);
   try {
@@ -407,21 +408,39 @@ async function initialize() {
       input.oninput=()=>{change(input.validity.valid&&input.value!==""?Number(input.value):null);notifyChange()};
       return input;
     };
-    const max=number(notificationDraft.history_max_records,100000,v=>notificationDraft.history_max_records=v);
-    let lastDays=notificationDraft.history_retention_days||90;
-    const days=number(notificationDraft.history_retention_days===0?lastDays:notificationDraft.history_retention_days,365,v=>{
-      notificationDraft.history_retention_days=v;if(v)lastDays=v;
+    if(notificationDraft.history_max_records>0)lastHistoryRecords=notificationDraft.history_max_records;
+    if(notificationDraft.history_retention_days>0)lastHistoryDays=notificationDraft.history_retention_days;
+    const max=number(notificationDraft.history_max_records||lastHistoryRecords,100000,v=>{
+      notificationDraft.history_max_records=v;if(v)lastHistoryRecords=v;
     });
-    const daysField=field(pt("days"),days);
-    daysField.hidden=notificationDraft.history_retention_days===0;
-    const unlimited=notifyNode("input");unlimited.type="checkbox";unlimited.checked=daysField.hidden;
-    unlimited.onchange=()=>{
-      notificationDraft.history_retention_days=unlimited.checked?0:lastDays;
-      if(!unlimited.checked)days.value=lastDays;
-      daysField.hidden=unlimited.checked;notifyChange();
+    const days=number(notificationDraft.history_retention_days||lastHistoryDays,365,v=>{
+      notificationDraft.history_retention_days=v;if(v)lastHistoryDays=v;
+    });
+    const maxField=field(pt("maxRecords"),max),daysField=field(pt("days"),days);
+    const limitCount=notifyNode("input"),limitDays=notifyNode("input");
+    limitCount.type=limitDays.type="checkbox";
+    limitCount.checked=notificationDraft.history_max_records!==0;
+    limitDays.checked=notificationDraft.history_retention_days!==0;
+    limitCount.id="history-limit-count";limitDays.id="history-limit-days";
+    max.id="history-max-records";days.id="history-retention-days";
+    function visibility(){
+      maxField.hidden=!limitCount.checked;daysField.hidden=!limitDays.checked;
+      limitCount.disabled=notificationBusy||!limitDays.checked;
+      limitDays.disabled=notificationBusy||!limitCount.checked;
+    }
+    limitCount.onchange=()=>{
+      notificationDraft.history_max_records=limitCount.checked?lastHistoryRecords:0;
+      if(limitCount.checked)max.value=lastHistoryRecords;
+      visibility();notifyChange();
     };
-    form.append(field(pt("maxRecords"),max),field(pt("unlimitedDays"),unlimited),daysField);
-    box.append(form,notifyNode("p",pt("historyLimit"),"notify-muted"));
+    limitDays.onchange=()=>{
+      notificationDraft.history_retention_days=limitDays.checked?lastHistoryDays:0;
+      if(limitDays.checked)days.value=lastHistoryDays;
+      visibility();notifyChange();
+    };
+    visibility();
+    form.append(field(pt("limitRecords"),limitCount),maxField,field(pt("limitDays"),limitDays),daysField);
+    box.append(form,notifyNode("p",pt("oneLimit"),"notify-muted"),notifyNode("p",pt("historyLimit"),"notify-muted"));
     const stats=notifyNode("div",undefined,"notify-recipient-fields");
     const values={};
     for(const k of ["records","depth","dbSize","reclaimable"]){
@@ -529,15 +548,15 @@ async function initialize() {
       if(validRate(r.messages_per_minute))lastLimitedRate.set(r,r.messages_per_minute);
       notifyChange();
     };
-    const unlimited=check(nt("unlimitedRate"),r.messages_per_minute===0,v=>{
-      if(v){
+    const limited=check(nt("limitRate"),r.messages_per_minute!==0,v=>{
+      if(!v){
         if(validRate(r.messages_per_minute))lastLimitedRate.set(r,r.messages_per_minute);
         r.messages_per_minute=0;
       }else{
         r.messages_per_minute=lastLimitedRate.get(r)??60;
         rpm.value=r.messages_per_minute;
       }
-      rateField.hidden=v;
+      rateField.hidden=!v;
     });
     const consolidation=check(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
     consolidation.hidden=!r.requires_internet;
@@ -549,7 +568,7 @@ async function initialize() {
       check(nt("time"),r.include_time,v=>r.include_time=v),
       field(nt("layout"),select),
       field(nt("limit"),lim),
-      unlimited,
+      limited,
       rateField,
       check(nt("required"),r.requires_internet,v=>{
         r.requires_internet=v;
@@ -608,7 +627,9 @@ async function initialize() {
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
     const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
-    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<1||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
+    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<0||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||(!notificationDraft.history_max_records&&!notificationDraft.history_retention_days)||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
+    const countLimit=$("history-limit-count"),daysLimit=$("history-limit-days");
+    if(countLimit&&daysLimit){countLimit.disabled=notificationBusy||!daysLimit.checked;daysLimit.disabled=notificationBusy||!countLimit.checked;$("history-max-records").disabled=notificationBusy;$("history-retention-days").disabled=notificationBusy;}
     const vacuum=$("history-vacuum");if(vacuum)vacuum.disabled=unavailable||isDirty||vacuum.dataset.available!=="1"||!runtime||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
     const toggle=$("notifications-enabled");if(toggle)toggle.disabled=unavailable||pending;
     const result=$("notification-test-result");
@@ -664,11 +685,23 @@ async function initialize() {
     product: PRODUCT, language: () => locale.language, settingsTarget: toastTarget, onEvents: poll
   });
   toastTarget.hidden = !toast;
+  let languageWrite=Promise.resolve();
+  let savedLanguage=initial?.notification_language;
+  function syncLanguage(language){
+    languageWrite=languageWrite.catch(()=>{}).then(async()=>{
+      if(savedLanguage===language)return;
+      const response=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:"internal/notifications/language",payload:{language}})});
+      if(!response.ok)throw Error("Language save failed");
+      savedLanguage=language;
+    }).catch(()=>{$("result").textContent=locale.language==="ru"?"Не удалось сохранить язык уведомлений":"Could not save notification language"});
+  }
   locale.subscribe(language => {
+    syncLanguage(language);
     if (activePage === "messages") mountMessages();
     renderNotifications(latest?.notifications);
     toast?.setLanguage(language);
   });
+  syncLanguage(locale.language);
   if (initial) render(initial);
   else poll();
   setInterval(poll, 3000);
