@@ -94,6 +94,15 @@ class RuntimeTest(unittest.TestCase):
             if time.monotonic()>end:
                 self.fail("Condition timed out")
             time.sleep(.01)
+    def test_legacy_rate_default_and_validation(self):
+        old=copy.deepcopy(self.cfg)
+        for item in old["recipients"]:item.pop("messages_per_minute",None)
+        self.assertTrue(all(r["messages_per_minute"]==60 for r in validate(old)["recipients"]))
+        old["recipients"][0]["messages_per_minute"]=0
+        self.assertEqual(validate(old)["recipients"][0]["messages_per_minute"],0)
+        old["recipients"][0]["messages_per_minute"]=-1
+        with self.assertRaises(NotificationError):validate(old)
+
     def test_default_disabled_no_resources(self):
         self.ctrl.start()
         self.assertIsNone(self.ctrl.runtime)

@@ -109,7 +109,7 @@ async function initialize() {
       recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
-      limit:"Maximum length",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
+      limit:"Maximum length",perMinute:"Messages per minute",rateHint:"0 = unlimited",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
       orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
       rejected:"Rejected events",dropped:"Dropped events",ready:"Ready",offline:"Internet offline",
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
@@ -120,7 +120,7 @@ async function initialize() {
       recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
-      limit:"Максимальная длина",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
+      limit:"Максимальная длина",perMinute:"Сообщений в минуту",rateHint:"0 = без ограничений",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
       orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
       rejected:"Отклонено событий",dropped:"Пропущено событий",ready:"Готово",offline:"Интернет недоступен",
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
@@ -204,7 +204,7 @@ async function initialize() {
     DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
       locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
   }
-  function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
+  function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:60,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
   function integrationLabel(recipient,catalog){
     if(recipient.target===np)return "Home Assistant";
     const platform=catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
@@ -445,6 +445,10 @@ async function initialize() {
     const lim=notifyNode("input",undefined,"dh-lib-ui-input");
     lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;
     lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
+    const rpm=notifyNode("input",undefined,"dh-lib-ui-input");
+    rpm.type="number";rpm.min=0;rpm.max=3600;rpm.step=1;rpm.value=r.messages_per_minute??60;
+    rpm.title=nt("rateHint");
+    rpm.oninput=()=>{r.messages_per_minute=rpm.value===""?null:Number(rpm.value);notifyChange()};
     const consolidation=check(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
     consolidation.hidden=!r.requires_internet;
     const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
@@ -455,6 +459,7 @@ async function initialize() {
       check(nt("time"),r.include_time,v=>r.include_time=v),
       field(nt("layout"),select),
       field(nt("limit"),lim),
+      field(nt("perMinute"),rpm),
       check(nt("required"),r.requires_internet,v=>{
         r.requires_internet=v;
         if(!v)r.consolidate=false;

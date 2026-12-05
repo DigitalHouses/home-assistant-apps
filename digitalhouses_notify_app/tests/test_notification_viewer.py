@@ -43,6 +43,21 @@ class ViewerTests(unittest.TestCase):
         r=self.request(path)
         self.assertEqual(r.status,200,r.body)
         return json.loads(r.body)
+    def test_rate_limit_status_is_visible_and_refreshes(self):
+        self.ctrl.config["enabled"]=True
+        self.adapter.clock=lambda:self.clock
+        self.a=replace(self.a,messages_per_minute=2)
+        q=self.open_queue();self.add("one");self.add("two")
+        q.complete(q.claim(self.a,ha_ready=True,internet_online=True))
+        row=self.page()["rows"][-1]
+        self.assertEqual(row["fields"]["summary"],"Rate limit · 1")
+        self.assertIn("rate limit",row["fields"]["delivery"])
+        self.assertEqual(self.page()["config"]["layout"],"compact")
+        self.clock+=30
+        new=self.page()["rows"][-1]
+        self.assertNotEqual(new["revision"],row["revision"])
+        self.assertNotIn("rate limit",new["fields"]["delivery"])
+
     def test_absent_disabled_and_existing_wal_read_only(self):
         self.assertEqual(self.request("/api/messages").status,503)
         self.assertEqual(list(self.root.iterdir()),[])

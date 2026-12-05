@@ -34,6 +34,26 @@ class QueueTests(unittest.TestCase):
     def claim(self, recipient=None, online=True, ready=True):
         return self.q.claim(recipient or self.tg,ha_ready=ready,internet_online=online)
 
+    def test_per_recipient_rate_limit_attempts_restart_and_unlimited(self):
+        from dataclasses import replace
+        r=replace(self.tg,messages_per_minute=2,consolidate=False)
+        local=replace(self.local,messages_per_minute=0)
+        self.enqueue("a","one",[r,local]);self.enqueue("b","two",[r,local])
+        first=self.claim(r);self.q.fail(first)
+        self.q.complete(self.claim(local));self.q.complete(self.claim(local))
+        self.restart()
+        self.now+=5
+        self.assertIsNone(self.claim(r))
+        self.assertEqual(self.q.waiting_reason(r,ha_ready=True,internet_online=True),"rate_limit")
+        self.assertEqual(self.q.next_due(r.key),self.now+25)
+        self.now+=25
+        retry=self.claim(r);self.assertEqual(retry.text,first.text);self.q.complete(retry)
+        self.assertIsNone(self.claim(r))
+        self.now+=30
+        self.assertEqual(self.claim(r).text,"two")
+        for invalid in (-1,3601,True,1.5,None):
+            with self.assertRaises(NotificationError):replace(r,messages_per_minute=invalid).validate()
+
     def test_independent_fifo_and_internet_recovery_batch(self):
         self.enqueue("1","one",title="Title")
         self.enqueue("2","two")

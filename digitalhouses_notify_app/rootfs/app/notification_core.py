@@ -30,6 +30,8 @@ RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
 SEPARATOR = "\n\n"
 OFFLINE_MARKER = "🛜🚫 "
 MIN_INTERVAL = 1
+DEFAULT_MESSAGES_PER_MINUTE = 60
+MAX_MESSAGES_PER_MINUTE = 3600
 HISTORY_RETENTION = 30 * 86400
 HISTORY_CLEANUP_INTERVAL = 86400
 PERSISTENT = "persistent_notification.create"
@@ -88,6 +90,7 @@ class Recipient:
     include_time: bool = True
     home: str = ""
     note: str = ""
+    messages_per_minute: int = DEFAULT_MESSAGES_PER_MINUTE
 
     def validate(self):
         text_value(self.key, "recipient key", required=True, max_size=256)
@@ -99,6 +102,8 @@ class Recipient:
             raise NotificationError("Invalid recipient flags")
         if type(self.max_length) is not int or not 2 <= self.max_length <= 4000:
             raise NotificationError("Invalid length budget")
+        if type(self.messages_per_minute) is not int or not 0 <= self.messages_per_minute <= MAX_MESSAGES_PER_MINUTE:
+            raise NotificationError("Invalid messages per minute")
         if self.layout not in ("single_line", "multiline"):
             raise NotificationError("Invalid notification layout")
         text_value(self.home, "home", max_size=256)
@@ -408,6 +413,14 @@ class NotificationQueue:
             due=self.next_due(recipient.key)
             return "rate_limit" if due is not None and due>self.clock() else "ready"
 
+    def _reserve_interval(self, recipient, now):
+        # Count each outbound attempt, including retries and split fragments.
+        # Reserve atomically with the batch claim, including across restarts.
+        interval = 60 / recipient.messages_per_minute if recipient.messages_per_minute else 0
+        self.db.execute("""INSERT INTO channel_progress(recipient,next_at) VALUES (?,?)
+            ON CONFLICT(recipient) DO UPDATE SET next_at=excluded.next_at""",
+            (recipient.key,now+interval))
+
     def claim(self, recipient, *, ha_ready, internet_online):
         """Durably claim at most one batch. Current recipient must match snapshot.
 
@@ -427,6 +440,10 @@ class NotificationQueue:
                 if internet_online is False:
                     self._note_offline(recipient)
                 return None
+            progress = self.db.execute("SELECT next_at FROM channel_progress WHERE recipient=?",
+                                       (recipient.key,)).fetchone()
+            if progress and progress["next_at"] > now:
+                return None
             batch = self.db.execute("SELECT * FROM batches WHERE recipient=?",
                                     (recipient.key,)).fetchone()
             if batch:
@@ -438,13 +455,10 @@ class NotificationQueue:
                     return None
                 self.db.execute("""UPDATE batches SET state='sending',attempts=attempts+1
                     WHERE id=?""",(batch["id"],))
+                self._reserve_interval(recipient,now)
                 return Batch(batch["id"],recipient.key,batch["target"],batch["payload"],
                              batch["attempts"]+1,bool(batch["duplicate_possible"]),
                              bool(head["requires_internet"] or recipient.requires_internet))
-            progress = self.db.execute("SELECT next_at FROM channel_progress WHERE recipient=?",
-                                       (recipient.key,)).fetchone()
-            if progress and progress["next_at"] > now:
-                return None
             limit = min(head["max_length"], recipient.max_length)
             # Marker belongs to the outgoing batch, not the original event.
             # A deliberately tiny length limit may leave no room for it.
@@ -483,6 +497,7 @@ class NotificationQueue:
                 (id,recipient,target,payload,parts,state,attempts)
                 VALUES (?,?,?,?,?,'sending',1)""",
                 (ident,recipient.key,recipient.target,payload,json.dumps(parts)))
+            self._reserve_interval(recipient,now)
             return Batch(ident,recipient.key,recipient.target,payload,1,False,
                          bool(head["requires_internet"] or recipient.requires_internet))
 
@@ -507,9 +522,6 @@ class NotificationQueue:
                      row["duplicate_possible"],seq,start)).rowcount
                 if changed!=1:
                     raise NotificationError("Inconsistent batch progress")
-            self.db.execute("""INSERT INTO channel_progress(recipient,next_at) VALUES (?,?)
-                ON CONFLICT(recipient) DO UPDATE SET next_at=excluded.next_at""",
-                (row["recipient"],self.clock()+MIN_INTERVAL))
             self.db.execute("DELETE FROM batches WHERE id=?",(batch.id,))
 
     def fail(self, batch, *, outcome="retry"):
@@ -532,11 +544,11 @@ class NotificationQueue:
                 return None
             batch=self.db.execute("SELECT state,next_at FROM batches WHERE recipient=?",
                                   (recipient,)).fetchone()
-            if batch:
-                return None if batch["state"] in ("sending","blocked") else batch["next_at"]
+            if batch and batch["state"] in ("sending","blocked"):
+                return None
             row=self.db.execute("SELECT next_at FROM channel_progress WHERE recipient=?",
                                 (recipient,)).fetchone()
-            return row["next_at"] if row else 0
+            return max(row["next_at"] if row else 0, batch["next_at"] if batch else 0)
 
     def retry_blocked(self, recipient):
         with self.transaction():
