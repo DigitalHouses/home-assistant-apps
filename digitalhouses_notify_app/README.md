@@ -152,6 +152,41 @@ The queued script mode controls script execution; durable message storage and de
 
 DH Notify calls the native Home Assistant actions `notify.send_message` and `persistent_notification.create`. Legacy notify services, arbitrary HA actions and direct provider APIs are not supported in this edition. Check that your intended destination is available as a compatible entity and use the recipient test before relying on it.
 
+## Keep a local notification log
+
+I also keep a plain-text notification journal in my own Home Assistant installation. Telegram is useful for immediate alerts, while a local file makes it easy to review events later, search with any text editor or keep a separate archive.
+
+DH Notify can deliver the same message to both destinations independently. A File recipient does not need internet access: it can continue writing while an internet-dependent Telegram recipient waits, provided Home Assistant Core and the file storage remain available.
+
+### Set up file logging
+
+1. Configure the native [Home Assistant File integration](https://www.home-assistant.io/integrations/file/) as a notification destination. Use an existing, permitted directory, for example `/config/notifications/`, and a file named `home-events.log`. Follow the integration documentation for `allowlist_external_dirs`.
+2. Add the resulting `notify.*` entity as a recipient in DH Notify.
+3. Choose single-line formatting and enable DH Notify's date/time prefix. Disable the File integration's own timestamp if you want to avoid two timestamps.
+4. Leave **Requires Internet** unchecked for this local recipient. Send a test and inspect the file.
+
+Example of a human-readable journal (illustrative data, not an actual household log):
+
+```text
+Home Assistant notifications
+------------------------------------------------------------
+01/12/26 07:30:12 🟢 Home Assistant | Available
+01/12/26 07:30:18 🟢 MQTT | Connected
+01/12/26 07:30:24 🟢 System | Ready
+01/12/26 08:15:32 🏠🚪 Alex left home | Home is empty
+01/12/26 09:42:16 🌡️⚠️ PVE CPU | 86°C, threshold 80°C
+01/12/26 09:48:23 🌡️✅ PVE CPU | Temperature normal: 65°C
+01/12/26 11:20:04 🌐⚠️ Internet | Connection lost
+01/12/26 11:37:42 🌐✅ Internet | Restored after 17m 38s
+01/12/26 14:05:21 💾⚠️ Storage | Usage 85%, threshold 80%
+01/12/26 18:25:41 🏠✅ Alex arrived home | Home is occupied
+01/12/26 18:26:03 📶✅ Wi-Fi | Phone connected
+```
+
+The heading is illustrative; the File integration controls the file itself. Actual output depends on your notification texts, formatting and timestamp settings. The listed events are examples of messages produced by your automations or connected systems, not additional monitoring functions of DH Notify.
+
+The file is an optional archive, separate from the app's SQLite delivery history. Manage its size, retention, backups and access permissions independently; DH Notify's history limits and VACUUM do not manage this file. No separate logging script or direct file-write implementation is required.
+
 ## Works especially well with DH Internet
 
 [**DH Internet App**](../digitalhouses_internet_app/README.md) monitors internet availability and outage history. DH Notify can discover its supported internet-status entity and recommend it when configuring an internet-dependent recipient.
@@ -275,6 +310,14 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
 ```
 
 Пример направляет сообщения в группу `default`. Если ваш прежний скрипт поддерживает другие маршруты, сохраните их отдельную обработку. Проверьте тестовую доставку перед переключением. Такой скрипт не обязателен: событие можно вызывать напрямую.
+
+### Локальный журнал уведомлений в файле
+
+В своём Home Assistant я также веду обычный текстовый журнал уведомлений. Telegram удобен для оперативных сообщений, а файл — для анализа событий и отдельного архива.
+
+Подключите штатную интеграцию [File](https://www.home-assistant.io/integrations/file/) как получателя уведомлений, выберите разрешённый путь к файлу и добавьте созданную сущность `notify.*` в DH Notify. Для такого получателя выберите однострочный формат, включите дату и время в DH Notify (отключите дублирующую отметку времени в File) и оставьте Requires Internet выключенным. Проверьте тестовую запись.
+
+[Пример текстового журнала](#keep-a-local-notification-log) приведён выше; все данные в нём вымышлены. Запись в локальный файл может продолжаться при отключении интернета, если HA Core и файловое хранилище доступны. Telegram при этом обслуживается независимо. Размер, глубина хранения и резервное копирование файла управляются отдельно от SQLite-истории DH Notify.
 
 ### Рекомендуем DH Internet
 
