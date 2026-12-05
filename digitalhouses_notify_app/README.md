@@ -1,6 +1,6 @@
 # DH Notify
 
-DH Notify is an experimental Home Assistant OS App for delivering Home Assistant events to modern `notify.*` entities and Home Assistant Persistent Notifications. It uses a local SQLite queue and gives each recipient an independent FIFO, retry and delivery history. It requires access to HA Core. Ordinary delivery needs no MQTT broker, DH Sync, or DH System Globals.
+DH Notify is a stable Home Assistant OS App for delivering Home Assistant events to modern `notify.*` entities and Home Assistant Persistent Notifications. It uses a local SQLite queue and gives each recipient an independent FIFO, retry and delivery history. It requires access to HA Core. Ordinary delivery needs no MQTT broker, DH Sync, or DH System Globals.
 
 ## Why I created DH Notify
 
@@ -92,7 +92,7 @@ DH Notify берёт на себя управление получателями
 
 ### Установка и использование
 
-DH Notify — экспериментальное приложение Home Assistant OS. Через событие HA `dh_notify` оно ставит сообщения в локальную очередь SQLite и доставляет их в `notify.*` и постоянные уведомления Home Assistant. Для обычной доставки достаточно HA Core.
+DH Notify — стабильное приложение Home Assistant OS. Через событие HA `dh_notify` оно ставит сообщения в локальную очередь SQLite и доставляет их в `notify.*` и постоянные уведомления Home Assistant. Для обычной доставки достаточно HA Core.
 
 Установите приложение с нуля, примите условия телеметрии в Supervisor и запустите приложение. Панель приложения открывает историю сообщений. Диспетчер по умолчанию выключен. Сначала выключите диспетчер уведомлений DH System Globals, затем откройте «Настройки» и включите диспетчер DH Notify, выберите получателей, сохраните настройки и отправьте тест. Одновременная работа двух диспетчеров может привести к дубликатам.
 

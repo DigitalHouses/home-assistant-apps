@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.16
+
+- Promote the Home Assistant catalog stage from Experimental to Stable; no runtime or storage changes.
+
 ## 0.1.15
 
 - Settings TreeTable workbench fills the available viewport, keeping the resizable editor and internal scrolling.
