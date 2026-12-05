@@ -123,6 +123,22 @@ async function until(check,timeout=10000){
     const l=e.querySelector(".dh-lib-ui-split-left").getBoundingClientRect(),r=e.querySelector(".dh-lib-ui-split-right").getBoundingClientRect();
     return l.right<r.left&&Math.abs(l.top-r.top)<2&&l.width+r.width>1000;
   }),true);
+  async function fullWorkspace(){
+    return split.evaluate(e=>{
+      const r=e.getBoundingClientRect(),panel=document.getElementById("notification-settings").getBoundingClientRect();
+      const chrome=document.getElementById("chrome").getBoundingClientRect();
+      const ok=Math.abs(panel.top-chrome.bottom)<3&&panel.width>=innerWidth-2&&
+        Math.abs(panel.bottom-innerHeight)<3&&Math.abs(r.bottom-panel.bottom)<12&&
+        r.width>=innerWidth-24&&r.height>innerHeight-(innerWidth<=640?300:200)&&document.documentElement.scrollHeight<=innerHeight+2;
+      return {ok,r:r.toJSON(),panel:panel.toJSON(),chrome:chrome.toJSON(),viewport:[innerWidth,innerHeight],scrollHeight:document.documentElement.scrollHeight};
+    });
+  }
+  {const g=await fullWorkspace();assert.equal(g.ok,true,JSON.stringify(g));}
+  await page.setViewportSize({width:1600,height:1200});
+  {const g=await fullWorkspace();assert.equal(g.ok,true,JSON.stringify(g));}
+  assert.ok(await split.evaluate(e=>e.getBoundingClientRect().height>900));
+  await page.setViewportSize({width:1280,height:800});
+  {const g=await fullWorkspace();assert.equal(g.ok,true,JSON.stringify(g));}
   const widthBefore=Number(await sep.getAttribute("aria-valuenow"));
   await sep.focus();await sep.press("ArrowRight");
   assert.equal(Number(await sep.getAttribute("aria-valuenow")),widthBefore+10);
@@ -317,6 +333,7 @@ async function until(check,timeout=10000){
   }
   await language.selectOption("ru");
   await page.setViewportSize({width:390,height:844});
+  {const g=await fullWorkspace();assert.equal(g.ok,true,JSON.stringify(g));}
   assert.equal(await split.evaluate(e=>{
     const l=e.querySelector(".dh-lib-ui-split-left").getBoundingClientRect(),r=e.querySelector(".dh-lib-ui-split-right").getBoundingClientRect();
     return l.bottom<=r.top+2&&Math.abs(l.left-r.left)<2;

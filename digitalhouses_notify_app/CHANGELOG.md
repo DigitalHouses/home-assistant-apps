@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15
+
+- Settings TreeTable workbench fills the available viewport, keeping the resizable editor and internal scrolling.
+
 ## 0.1.14
 
 - Four-column message journal with HA-local timestamp and status emoji.
