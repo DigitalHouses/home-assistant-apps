@@ -8,6 +8,8 @@ System and motherboard identification, CPU topology (sockets, physical cores, lo
 
 CPU frequency is collected from available Linux cpufreq policies: current average, observed minimum/maximum and policy limits, driver and governor where available. Thermal throttling is detected from hardware counter changes, not inferred from temperature alone.
 
+CPU Package Power (W), introduced in 0.7.0, uses Linux powercap RAPL package energy deltas over monotonic intervals; only physical package domains are summed. Unsupported, invalid or ambiguous samples remain unavailable. It is not whole-server power consumption.
+
 The host CPU shares are User (including nice, excluding guest), System, Guest (KVM, including guest_nice), IOWait, IRQ + SoftIRQ, and Idle. Steal is included in the denominator but not shown as a separate share. The canonical Recorder includes all six; the stacked and individual 24-hour graphs deliberately omit Idle so active work is easier to inspect. Agent CPU measures the service cgroup including subprocesses: 100% is one logical CPU, not the whole host. Overload is asserted above 80% for 300 s and cleared below 40% for 120 s.
 
 ## Physical disk diagnostics
@@ -21,7 +23,7 @@ The UI distinguishes HDD, SATA SSD and NVMe; type determines the temperature pol
 | NVMe temperature | 75 °C | 85 °C |
 | Wear used | 70% | 90% |
 
-SMART failures and nonzero NVMe critical warnings are critical. Media errors, reallocated/pending/uncorrectable sectors and other supported error counters contribute to health; increases in concerning error counters are critical. An increase in unsafe shutdowns is a warning and has a separate event. Wear changes are recorded, but dedicated wear-increase and wear-threshold notifications are not currently implemented. Missing attributes are unknown, not zero. The overall SMART failure notification is based on actual SMART pass/fail, not every health classification.
+SMART failures and nonzero NVMe critical warnings are critical. Media errors, reallocated/pending/uncorrectable sectors and other supported error counters contribute to health; increases in concerning error counters are critical. An increase in unsafe shutdowns is a warning and has a separate event. Verified wear increases generate events, including crossed 70/90 percent thresholds; the first valid observation establishes a baseline without an event. See [Events](EVENTS.md) for supported sources and limitations. Missing attributes are unknown, not zero. The overall SMART failure notification is based on actual SMART pass/fail, not every health classification.
 
 ## CPU temperature and physical GPU inventory
 
@@ -67,7 +69,7 @@ See `hardware/beelink/README.md` for the standalone install/repair command, read
 
 Passive, read-only memory diagnostics sample the host and running LXC guests every 10 minutes by default. Set `number.dh_pve_agent_memory_check_interval` in Home Assistant to 10, 20, 30, 40, 50 or 60 minutes. Kernel OOM messages and LXC cgroup-v2 OOM counters are always recorded without a threshold. PSI `full total` becomes a Home Assistant incident only when the increase reaches at least 5% of the actual elapsed observation window (30 seconds per 10 minutes, 180 seconds per hour); consecutive nonzero intervals are merged into one episode once the threshold is reached. Events seen only inside a VM's guest OS cannot be detected by the PVE host.
 
-The agent retains 30 days of events **and every PSI interval delta, including zero and small delays**, at `/var/lib/digitalhouses_pve_agent/memory_diagnostics.json`. Raw PSI samples are local-only and never published to Home Assistant. Pressure events recorded before 0.5.57 remain in local 30-day history but are excluded from the new HA incident table because their severity was not verified against an elapsed observation window. `sensor.dh_pve_agent_memory_history` publishes the newest 60 events, the full count and a truncation indicator to avoid oversized Home Assistant attributes; an unreadable source is marked unknown rather than treated as healthy. Example dashboard card: [Memory events](../examples/dh_pve_agent_memory_diagnostics_card.yaml). No guest commands, memory tuning, alerts or restart actions are performed.
+The agent retains 30 days of events **and every PSI interval delta, including zero and small delays**, at `/var/lib/digitalhouses_pve_agent/memory_diagnostics.json`. Raw PSI samples are local-only and never published to Home Assistant. Pressure events recorded before 0.5.57 remain in local 30-day history but are excluded from the new HA incident table because their severity was not verified against an elapsed observation window. `sensor.dh_pve_agent_memory_history` publishes the newest 60 events, the full count and a truncation indicator to avoid oversized Home Assistant attributes; an unreadable source is marked unknown rather than treated as healthy. Example dashboard card: [Memory events](../examples/dh_pve_agent_memory_diagnostics_card.yaml). No guest commands, memory tuning or restart actions are performed by this collector. OOM and PSI start/recovery events are documented in [Events](EVENTS.md).
 
 ## Fixed collection cadence
 

@@ -6,7 +6,7 @@ UPS is optional. The canonical Electricity View provides live status, load, batt
 
 ## Guest shutdown configuration
 
-In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Configure order and shutdown timeout; startup delay is a separate setting. See the [README example](../README.md#where-to-configure-guest-shutdown-in-proxmox) and the dynamic budget example.
+In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Configure order and shutdown timeout; startup delay is a separate setting. See the [practical example](EXAMPLES.md#where-to-configure-guest-shutdown-in-proxmox) and the dynamic budget example.
 
 ![Proxmox guest shutdown configuration](../images/guest_shutdown_order.png)
 
