@@ -367,7 +367,11 @@ async function until(check,timeout=10000){
   await messages.click();
   await row.waitFor({state:"visible"});
   assert.match(await row.textContent(),/Notification delivery test/);
-  assert.equal(await row.evaluate(e=>e.children.length),2);
+  assert.equal(await row.evaluate(e=>e.children.length),4);
+  assert.match(await row.locator(".viewer-time").textContent(),/^[0-9]{2}\/[0-9]{2}\/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/);
+  assert.equal(await row.locator(".viewer-state").textContent(),"✅");
+  assert.equal(await viewer.locator("#column-time").isVisible(),true);
+  assert.equal(await viewer.locator("#column-state").isVisible(),true);
   assert.equal(await viewer.locator("#rows").getAttribute("data-wrap-messages"),"true");
   assert.equal(await row.locator("details").getAttribute("open"),null);
   assert.equal(await viewer.locator("#column-details").textContent(),"Подробности");

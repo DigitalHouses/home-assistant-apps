@@ -85,6 +85,96 @@ class QueueTests(unittest.TestCase):
         self.now+=RETRY_DELAYS[0]
         self.assertEqual(self.claim(language="en").text,b.text)
 
+    def test_outage_recovery_durable_and_confirmed_counts(self):
+        import json
+        sensor="binary_sensor.internet"
+        def events():
+            return [(r[0],json.loads(r[1])) for r in self.q.db.execute(
+                "SELECT title,message FROM messages WHERE source='dh_notify_system' ORDER BY seq")]
+        self.q.observe_internet(sensor,True,[self.tg])
+        self.assertEqual(events(),[])
+        self.q.observe_internet(sensor,False,[self.tg])
+        self.q.observe_internet(sensor,False,[self.tg])
+        self.q.observe_internet(sensor,None,[self.tg])
+        self.enqueue("one","one",[self.tg],internet_online=False)
+        self.enqueue("two","two",[self.tg],internet_online=False)
+        self.restart()
+        self.now+=30
+        self.q.observe_internet(sensor,True,[self.tg])
+        self.assertEqual([r[0] for r in events()],["internet_disconnected","internet_restored"])
+        self.assertEqual(events()[1][1]["messages"],2)
+        self.assertEqual(events()[1][1]["seconds"],30)
+        batch=self.claim()
+        self.q.fail(batch,outcome="unknown")
+        self.assertEqual(len(events()),2)
+        self.restart()
+        self.now+=RETRY_DELAYS[0]
+        retry=self.claim()
+        self.assertEqual(retry.text,batch.text)
+        self.q.complete(retry)
+        code,stats=events()[-1]
+        self.assertEqual(code,"backlog_completed")
+        self.assertEqual((stats["confirmed"],stats["consolidated"],stats["batches"]),(2,1,1))
+        self.assertEqual(stats["recipients"][self.tg.target]["confirmed"],2)
+        self.assertEqual(stats["uncertain_batches"],1)
+        self.assertEqual(self.q.pending(),[])
+        self.restart()
+        self.q.observe_internet(sensor,True,[self.tg])
+        self.assertEqual(len(events()),3)
+        self.assertEqual(self.q.record_count,5)
+        self.now+=HISTORY_RETENTION+1
+        self.assertEqual(self.q.prune_history(),5)
+        self.assertEqual(self.q.record_count,0)
+
+    def test_outage_two_recipients_distinct_originals_and_migration_v3(self):
+        import json
+        from dataclasses import replace
+        other=replace(self.tg,key="other",target="notify.other")
+        # Recreate the previous schema without touching existing delivery data.
+        self.enqueue("legacy","older",[self.tg])
+        self.q.db.execute("DROP INDEX offline_pending")
+        self.q.db.execute("DROP TABLE internet_recovery")
+        self.q.db.execute("PRAGMA user_version=3")
+        self.restart()
+        self.assertEqual(self.q.record_count,1)
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],4)
+        self.q.complete(self.claim())
+        self.now+=MIN_INTERVAL
+        sensor="binary_sensor.internet"
+        self.q.observe_internet(sensor,False,[self.tg,other])
+        for i in range(2):
+            self.enqueue(str(i),"message",[self.tg,other],internet_online=False)
+        self.q.observe_internet(sensor,True,[self.tg,other])
+        def events():
+            return [(r[0],json.loads(r[1])) for r in self.q.db.execute(
+                "SELECT title,message FROM messages WHERE source='dh_notify_system' ORDER BY seq")]
+        self.assertEqual(events()[-1][1]["messages"],2)
+        self.assertEqual(events()[-1][1]["deliveries"],4)
+        self.q.complete(self.claim())
+        self.assertEqual(len(events()),2)
+        self.q.complete(self.claim(other))
+        self.assertEqual(events()[-1][0],"backlog_completed")
+        self.assertEqual(events()[-1][1]["confirmed"],4)
+        self.assertEqual(events()[-1][1]["consolidated"],2)
+        self.assertEqual(len(events()[-1][1]["recipients"]),2)
+
+    def test_repeated_outage_and_cancellation_never_false_success(self):
+        import json
+        sensor="binary_sensor.internet"
+        self.q.observe_internet(sensor,False,[self.tg])
+        self.enqueue("one","one",[self.tg],internet_online=False)
+        self.q.observe_internet(sensor,True,[self.tg])
+        batch=self.claim()
+        self.q.fail(batch)
+        self.q.observe_internet(sensor,False,[self.tg])
+        self.enqueue("two","two",[self.tg],internet_online=False)
+        self.q.observe_internet(sensor,True,[self.tg])
+        self.q.clear_pending(**self.q.pending_confirmation())
+        rows=self.q.db.execute("SELECT title,message FROM messages WHERE source='dh_notify_system' ORDER BY seq").fetchall()
+        self.assertEqual([r["title"] for r in rows],["internet_disconnected","internet_restored","internet_disconnected","internet_restored","backlog_cancelled"])
+        self.assertEqual(json.loads(rows[-1]["message"])["confirmed"],0)
+        self.assertEqual(self.q.pending(),[])
+
     def test_history_requires_at_least_one_limit(self):
         with self.assertRaises(NotificationError):self.q.prune_history(0,0)
         self.assertEqual(self.q.prune_history(0,90),0)
@@ -495,10 +585,12 @@ os._exit(17)
         self.q.complete(self.claim(self.local))
         batch=self.claim()
         self.q.fail(batch,outcome="unknown")
+        self.q.db.execute("DROP INDEX offline_pending")
+        self.q.db.execute("DROP TABLE internet_recovery")
         self.q.db.execute("ALTER TABLE deliveries DROP COLUMN offline_wait")
         self.q.db.execute("PRAGMA user_version=1")
         self.restart()
-        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],3)
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],4)
         self.assertEqual(self.q.status("chat")["state"],"unknown")
         confirm=self.q.pending_confirmation()
         self.q.db.execute("""CREATE TRIGGER cancel_fail BEFORE DELETE ON batches
