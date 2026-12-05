@@ -14,6 +14,10 @@ DH Notify gives Home Assistant a dedicated notification manager. It stores accep
 
 **Your automation decides what to report. DH Notify takes care of sending it.**
 
+![DH Notify Message Viewer with example notifications from DigitalHouses products](docs/screenshots/messages.webp)
+
+*Illustrative Message Viewer based on v0.1.14, with fictional messages and values. These are examples of notifications submitted by configured automations, not built-in monitoring features.*
+
 ## Key features
 
 | Feature | What it means for you |
@@ -152,6 +156,10 @@ The queued script mode controls script execution; durable message storage and de
 
 DH Notify calls the native Home Assistant actions `notify.send_message` and `persistent_notification.create`. Legacy notify services, arbitrary HA actions and direct provider APIs are not supported in this edition. Check that your intended destination is available as a compatible entity and use the recipient test before relying on it.
 
+![Recipient settings for Telegram, local file logging and other destinations](docs/screenshots/recipients.webp)
+
+*Example recipient settings: formatting, rate limits, internet dependency and backlog consolidation.*
+
 ## Keep a local notification log
 
 I also keep a plain-text notification journal in my own Home Assistant installation. Telegram is useful for immediate alerts, while a local file makes it easy to review events later, search with any text editor or keep a separate archive.
@@ -191,6 +199,10 @@ The file is an optional archive, separate from the app's SQLite delivery history
 
 [**DH Internet App**](../digitalhouses_internet_app/README.md) monitors internet availability and outage history. DH Notify can discover its supported internet-status entity and recommend it when configuring an internet-dependent recipient.
 
+![DH Internet App discovery and internet status sensor selection](docs/screenshots/internet.webp)
+
+*Example Internet settings showing DH Internet App detection.*
+
 Already have a suitable Home Assistant binary sensor? Use that instead. Select a sensor whose `on` state means the internet is available. DH Internet is recommended, not required, and DH Notify never silently replaces your existing sensor choice.
 
 This combination helps DH Notify distinguish a detected internet outage from a temporary delivery-service error.
@@ -198,6 +210,10 @@ This combination helps DH Notify distinguish a detected internet outage from a t
 [Explore all DigitalHouses Apps and Agents](../README.md)
 
 ## Your notifications, in one place
+
+![History retention and database maintenance settings](docs/screenshots/history.webp)
+
+*Example history settings, with retention limits and SQLite statistics.*
 
 The application opens directly into **MESSAGES**. Search the history, inspect the delivery status for each recipient and copy or export records. **LOG** provides operational diagnostics.
 
