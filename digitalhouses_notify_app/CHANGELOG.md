@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- Correct the test notification title to DH Notify.
+
 ## 0.1.7
 
 - Use library dialogs for confirmation and discarding drafts; label the default notification group consistently and move Application management to Status.
