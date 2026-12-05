@@ -1,16 +1,22 @@
-# DH Notify — reliable notifications for Home Assistant
+# DH Notify
+
+Reliable notifications for Home Assistant
 
 ![DH Notify](logo.png)
 
 **Keep important notifications queued, retry failed deliveries and see what happened — all in one place.**
 
-Free · Local-first · Home Assistant OS · Experimental
+Free · Local-first · Home Assistant OS · Stable
 
 [Installation](#installation) · [Quick start](#quick-start) · [Features](#key-features) · [Русский](#русский)
 
 Have you ever missed a Telegram notification because your internet connection was down? Received a flood of messages when it came back? Or spent time digging through logs to find out whether a notification was actually sent?
 
 DH Notify gives Home Assistant a dedicated notification manager. It stores accepted messages locally, retries temporary delivery failures and provides a searchable history with the result for each recipient.
+
+**One command. Multiple destinations. One notification history.**
+
+Send the same message to Telegram, email, Home Assistant Persistent Notifications and a local text file with a single `dh_notify` event (or a single call to your existing notification script). Configure and enable all four recipients once in DH Notify. Each receives its own copy with its own formatting, queue, retry policy and delivery status. You can add, remove or change recipients without editing your automations.
 
 **Your automation decides what to report. DH Notify takes care of sending it.**
 
@@ -27,6 +33,7 @@ DH Notify gives Home Assistant a dedicated notification manager. It stores accep
 | Internet outage recovery | Internet-dependent recipients wait until connectivity returns. Local recipients can continue receiving messages when their dependencies are available. |
 | Message consolidation | Combine accumulated messages instead of receiving a flood after an outage. Original messages remain in history. |
 | Rate limiting | Set an optional messages-per-minute limit for each recipient. |
+| One event, multiple destinations | Send to all enabled recipients in the default group, including Telegram, email, Persistent Notifications and local file logging, without separate automation actions. |
 | Centralized recipients | Change destinations in one place instead of editing every automation. |
 | Delivery history | See pending, confirmed, blocked, uncertain and other delivery states for individual recipients. |
 | Search, filters and export | Find past notifications and inspect delivery details, even when the dispatcher is disabled. |
@@ -50,8 +57,10 @@ flowchart TD
     A[Home Assistant automation] -->|dh_notify event| B[DH Notify]
     B --> C[(Local SQLite queue and history)]
     C --> D[Independent delivery per recipient]
-    D --> E[Existing HA notify entities]
+    D --> E[Telegram via HA]
+    D --> H[Email via HA SMTP]
     D --> F[HA Persistent Notification]
+    D --> I[Local file via HA File]
     C --> G[Message Viewer]
     D -->|Temporary failure| C
 ```
@@ -93,7 +102,7 @@ title: "Home"
 message: "Test from Home Assistant"
 ```
 
-Check **MESSAGES** to see the notification and delivery results. Recipient changes are handled in DH Notify, without changing this automation again.
+This single event queues delivery to every enabled recipient in the default group; you do not need a separate action for Telegram, email, Persistent Notifications or File. Check **MESSAGES** to see the notification and delivery results. Recipient changes are handled in DH Notify, without changing this automation again.
 
 `message` is required. `title` is optional. The optional `group_id: default` refers to the single supported group.
 
@@ -105,7 +114,10 @@ This is how I use DH Notify in my own Home Assistant installation. All my automa
 flowchart LR
     A[Existing automations] --> B[script.write2log]
     B -->|dh_notify| C[DH Notify]
-    C --> D[Configured recipients]
+    C --> D[Telegram]
+    C --> E[Email]
+    C --> F[HA Persistent Notification]
+    C --> G[Local file]
 ```
 
 Here is a reusable Home Assistant package example based on my configuration:
@@ -122,16 +134,12 @@ write2log_package:
         title: {}
         message:
           required: true
-        source: {}
-        severity: {}
       sequence:
         - event: dh_notify
           event_data:
             group_id: default
             title: "{{ title | default('', true) | string }}"
             message: "{{ message | string }}"
-            source: "{{ source | default(none, true) }}"
-            severity: "{{ severity | default(none, true) }}"
 ```
 
 The example shows a named entry under `homeassistant.packages`. If you use `!include_dir_named` for packages, save the contents starting with `script:` in `write2log.yaml` instead.
@@ -151,14 +159,34 @@ The queued script mode controls script execution; durable message storage and de
 
 ## Supported delivery destinations
 
-- Modern Home Assistant `notify.*` entities, including compatible Telegram and File notification entities when configured in Home Assistant.
-- Home Assistant Persistent Notifications.
+| Destination | Home Assistant setup | Suggested formatting |
+| --- | --- | --- |
+| Telegram | [Telegram bot](https://www.home-assistant.io/integrations/telegram_bot/) compatible `notify.*` entity | Multiline; requires internet |
+| Email | [SMTP integration](https://www.home-assistant.io/integrations/smtp/) `notify.*` entity | Multiline; requires internet when using an external SMTP server |
+| Home Assistant Persistent Notifications | Built-in persistent notifications | Multiline; no internet required |
+| Local text file | [File integration](https://www.home-assistant.io/integrations/file/) `notify.*` entity | Single line with date and time; no internet required for local storage |
+
+Add all desired destinations to the same default group. The same event is distributed to all enabled recipients independently; a temporary failure in one channel does not prevent the other available channels from being processed.
 
 DH Notify calls the native Home Assistant actions `notify.send_message` and `persistent_notification.create`. Legacy notify services, arbitrary HA actions and direct provider APIs are not supported in this edition. Check that your intended destination is available as a compatible entity and use the recipient test before relying on it.
 
 ![Recipient settings for Telegram, local file logging and other destinations](docs/screenshots/recipients.webp)
 
-*Example recipient settings: formatting, rate limits, internet dependency and backlog consolidation.*
+*Example recipient settings: formatting, rate limits, internet dependency and backlog consolidation. The 60/min value in this illustrative screenshot is not the recommended setting for a Telegram group.*
+
+### Recommended Telegram settings
+
+| Setting | Recommendation |
+| --- | --- |
+| Limit messages per minute | Enabled |
+| Messages per minute | 20 or fewer for a group; up to 60 for a private chat |
+| Maximum length | 4000 characters |
+| Requires internet | Enabled (configure an internet status sensor) |
+| Consolidate backlog | Enabled if you prefer fewer messages after an outage |
+
+Telegram advises spacing messages in a single chat by at least one second, limits groups to 20 messages per minute and applies an aggregate free broadcast rate of approximately 30 messages per second per bot. Plain text sent through `sendMessage` is limited to 4096 characters after entity parsing. See the official [Bot FAQ](https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this) and [sendMessage reference](https://core.telegram.org/bots/api#sendmessage).
+
+DH Notify paces outgoing attempts separately for each recipient, including retries and split message fragments. A consolidated batch counts as one attempt. Use a lower rate if the same bot or chat also receives messages from other automations or multiple recipients. This setting does not enforce a global bot quota or eliminate provider-side rate limits.
 
 ## Keep a local notification log
 
@@ -219,11 +247,13 @@ The application opens directly into **MESSAGES**. Search the history, inspect th
 
 In **Parameters → History**, configure the maximum number of records and/or retention days. At least one history limit must be active. Defaults are 10,000 messages and 90 days after final delivery; configurable limits are 1–100,000 records and 1–365 days, with either individual limit optionally disabled. A 100,000-record system ceiling remains, subject to protection of pending and uncertain deliveries. The total can temporarily exceed limits while such messages are protected.
 
+Message history also includes internal internet outage and recovery records: observed outage duration, queued messages and delivery progress, including confirmed consolidated batches. These diagnostic records are not forwarded to recipients.
+
 Manual VACUUM can reclaim unused SQLite space without deleting retained messages; it requires confirmation and can temporarily pause queue processing.
 
 ## Reliability and limitations
 
-DH Notify is an experimental, as-is application, not a guaranteed emergency notification service.
+DH Notify is a stable application provided as is, not a guaranteed emergency notification service.
 
 - Persistence begins when a message is committed to SQLite. Home Assistant's event bus does not provide durable acceptance; events fired while the app is stopped, disabled or disconnected can be missed.
 - Delivery requires a working HA Core and the dependencies of the chosen recipient. The app cannot independently send notifications through Telegram while HA Core is down.
@@ -253,8 +283,8 @@ I decided to share the solution rather than maintain another collection of priva
 | Do I need another DigitalHouses app? | No. DH Internet is optional. |
 | Do I need MQTT? | No, not for ordinary notification delivery. |
 | Must I rewrite my automations? | If you already use a common notification script, change only that script. Otherwise change the delivery action to fire `dh_notify`. |
-| Can I send to multiple recipients? | Yes, within the single default group. |
-| Can I use Telegram? | Yes, through compatible Home Assistant notification entities. |
+| Can I send to multiple recipients with one command? | Yes. One event is delivered independently to every enabled recipient in the default group, including Telegram, email, Persistent Notifications and File. |
+| Can I use Telegram and email? | Yes, through compatible Home Assistant Telegram and SMTP notification entities. |
 | Can I send without HA Core? | No. This edition uses Home Assistant for delivery. |
 | Is delivery to the final device guaranteed? | No. See the reliability limitations above. |
 
@@ -279,7 +309,11 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
 
 **Автоматизация определяет, о чём сообщить. DH Notify отвечает за отправку.**
 
-Бесплатное локальное приложение для Home Assistant OS с постоянной очередью, автоматическими повторными попытками и единой историей доставки.
+Бесплатное стабильное локальное приложение для Home Assistant OS с постоянной очередью, автоматическими повторными попытками и единой историей доставки.
+
+**Одна команда — несколько каналов доставки — единая история уведомлений.**
+
+Один вызов события `dh_notify` или общего скрипта позволяет отправить одно и то же сообщение в Telegram, на электронную почту, в постоянные уведомления Home Assistant и в локальный текстовый файл. Достаточно один раз настроить и включить всех нужных получателей в DH Notify. У каждого — свой формат, очередь, повторные попытки и статус доставки. При смене получателей не нужно переделывать автоматизации.
 
 При временном отключении интернета принятые в SQLite сообщения для интернет-зависимых получателей сохраняются в очереди. После восстановления соединения приложение повторяет отправку; накопленные уведомления можно объединять. Доступные локальные получатели продолжают обслуживаться независимо.
 
@@ -290,7 +324,7 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
 - Одна группа с несколькими получателями; управление назначениями без изменения всех автоматизаций.
 - Единая история сообщений, статусы по каждому получателю, поиск, фильтрация, копирование, экспорт и просмотр деталей.
 - Настраиваемая история: по количеству записей и/или дням, с сохранением ожидающих и неопределённых доставок; ручной VACUUM.
-- Современные сущности HA `notify.*`, включая совместимые Telegram и File, и постоянные уведомления HA.
+- Современные сущности HA `notify.*`, включая совместимые Telegram, SMTP (email) и File, и постоянные уведомления HA.
 - Русский и английский интерфейс, светлая, тёмная и автоматическая темы.
 
 ### Установка и первый запуск
@@ -308,7 +342,7 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
     message: "Стирка завершена."
 ```
 
-Смотрите результат в разделе «СООБЩЕНИЯ». При изменении получателя не нужно переписывать автоматизацию.
+Одно событие ставит сообщение в очередь для всех включённых получателей группы по умолчанию. Не нужно создавать отдельные действия для Telegram, почты, постоянных уведомлений и файла. Смотрите результаты каждого получателя в разделе «СООБЩЕНИЯ». При изменении получателя не нужно переписывать автоматизацию.
 
 ### Уже используете общий скрипт уведомлений?
 
@@ -327,6 +361,23 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
 
 Пример направляет сообщения в группу `default`. Если ваш прежний скрипт поддерживает другие маршруты, сохраните их отдельную обработку. Проверьте тестовую доставку перед переключением. Такой скрипт не обязателен: событие можно вызывать напрямую.
 
+### Каналы доставки и рекомендуемые настройки
+
+| Канал | Настройка в Home Assistant | Формат |
+| --- | --- | --- |
+| Telegram | Совместимая сущность `notify.*` интеграции [Telegram bot](https://www.home-assistant.io/integrations/telegram_bot/) | Многострочный; требуется интернет |
+| Электронная почта | Сущность `notify.*` интеграции [SMTP](https://www.home-assistant.io/integrations/smtp/) | Многострочный; для внешнего SMTP нужен интернет |
+| Постоянные уведомления HA | Штатный механизм HA | Многострочный; интернет не требуется |
+| Локальный файл | Сущность `notify.*` интеграции [File](https://www.home-assistant.io/integrations/file/) | Однострочный с датой и временем; для локального файла интернет не требуется |
+
+Добавьте все нужные каналы в одну группу по умолчанию. Ошибка одного канала не останавливает обработку остальных доступных получателей.
+
+**Telegram:** включите ограничение частоты отправки и установите 20 сообщений в минуту или меньше для группы; для личного чата — до 60 в минуту. Максимальная длина сообщения — 4000 символов. Включите «Требуется интернет», выберите датчик доступности интернета и при необходимости включите консолидацию очереди. Значение 60/мин на демонстрационном скриншоте не является рекомендацией для группы.
+
+Telegram рекомендует интервал не менее секунды в одном чате, ограничивает группы 20 сообщениями в минуту и бесплатную массовую рассылку одного бота примерно 30 сообщениями в секунду. Лимит текста `sendMessage` — 4096 символов после обработки разметки. [Официальный FAQ Telegram](https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this) · [Bot API: sendMessage](https://core.telegram.org/bots/api#sendmessage).
+
+DH Notify ограничивает частоту попыток отдельно по каждому получателю, включая повторы и фрагменты. Консолидированный пакет считается одной попыткой. Если тот же бот или чат используется другими автоматизациями или несколькими получателями, установите меньшую частоту. Настройка не заменяет общий лимит Telegram для бота.
+
 ### Локальный журнал уведомлений в файле
 
 В своём Home Assistant я также веду обычный текстовый журнал уведомлений. Telegram удобен для оперативных сообщений, а файл — для анализа событий и отдельного архива.
@@ -341,7 +392,9 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
 
 ### Важно знать
 
-Приложение экспериментальное, предоставляется как есть. Для обычной доставки нужны HA Core и настроенные каналы; DH Sync, MQTT и System Globals не требуются. Устойчивость сообщения начинается только после записи в SQLite. Отключённое приложение или разрыв HA Event Bus могут привести к пропуску ещё не принятых событий. Успех HA action не означает прочтение сообщения; при неопределённом результате повтор может дать дубликат.
+Приложение имеет статус Stable и предоставляется как есть. Оно не гарантирует доставку экстренных уведомлений. Для обычной доставки нужны HA Core и настроенные каналы; DH Sync, MQTT и System Globals не требуются. Устойчивость сообщения начинается только после записи в SQLite. Отключённое приложение или разрыв HA Event Bus могут привести к пропуску ещё не принятых событий. Успех HA action не означает прочтение сообщения; при неопределённом результате повтор может дать дубликат.
+
+В истории также отображаются внутренние записи об отключении и восстановлении интернета, наблюдаемой длительности сбоя, накопленных сообщениях и ходе доставки. Эти диагностические записи не отправляются получателям.
 
 История по умолчанию — 10 000 сообщений и 90 дней после завершения доставки; хотя бы один настраиваемый лимит должен быть включён. Максимум — 100 000 записей и 365 дней для соответствующих включённых лимитов. Защита ожидающих и неопределённых доставок может временно увеличить число записей сверх лимита. VACUUM требует подтверждения и может временно приостановить работу очереди.
 
