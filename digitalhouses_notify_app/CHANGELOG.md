@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11
+
+- Configurable history record count and retention days, manual VACUUM with statistics and confirmation.
+- Adopt DH Lib Journal 2.4.0 natural multiline message preview.
+
 ## 0.1.10
 
 - Add explicit per-recipient unlimited message-rate checkbox and show the numeric limit only when limiting is enabled. Preserve existing rate settings.

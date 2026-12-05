@@ -23,7 +23,7 @@ LABELS = {
 }
 IDENT = re.compile(r"([1-9][0-9]{0,18})\.([0-9a-f]{64})\Z")
 FIELDS = "seq,id,fingerprint,accepted_at,event_at"
-PREVIEW = "substr(title,1,512) AS title,substr(message,1,1024) AS message,length(title) AS title_len,length(message) AS message_len"
+PREVIEW = "substr(title,1,8192) AS title,substr(message,1,8192) AS message,length(title) AS title_len,length(message) AS message_len"
 MAX_DELIVERIES = 10000
 
 def digest(value):
@@ -85,7 +85,7 @@ class NotificationViewer:
                     recipients.setdefault(r["recipient"],r["target"])
         except ViewerUnavailable:
             pass
-        return {"title":t["title"],"layout":"compact","summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
+        return {"title":t["title"],"layout":"compact","wrap_messages":True,"summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
                 "filters":[{"key":"recipient","label":t["recipient"],"options":[
                     {"value":key,"label":target[:256]} for key,target in list(recipients.items())[:256]]},
                     {"key":"state","label":t["delivery"],"options":[
@@ -199,8 +199,9 @@ class NotificationViewer:
                 item=None
                 if self.matches(r,deliveries,query):
                     item={"id":i,"timestamp":local_time(r,query.timezone),
-                          "title":r["title"]+("…" if r["title_len"]>512 else ""),
-                          "preview":r["message"]+("…" if r["message_len"]>1024 else ""),
+                          "title":r["title"],
+                          "preview":r["message"],
+                          "preview_truncated":r["title_len"]>8192 or r["message_len"]>8192,
                           "fields":self.fields(deliveries,query.lang,preview=True),
                           "revision":digest([i,deliveries,query.timezone,query.lang])}
                     if size+encoded(item)>max_bytes-128*1024:

@@ -2,6 +2,7 @@
 
 LOCALES = {
     "ru": {
+        "notification_vacuum": "VACUUM: размер до {before} байт, после {after} байт",
         "notification_accepted": "Уведомление принято",
         "notification_rejected": "Уведомление отклонено",
         "notification_test_accepted": "Тестовое уведомление принято",
@@ -14,6 +15,7 @@ LOCALES = {
         "notification_storage_failure": "Ошибка хранилища уведомлений",
     },
     "en": {
+        "notification_vacuum": "VACUUM: size before {before} bytes, after {after} bytes",
         "notification_accepted": "Notification accepted",
         "notification_rejected": "Notification rejected",
         "notification_test_accepted": "Test notification accepted",

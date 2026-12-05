@@ -53,6 +53,7 @@ class Service:
         with self.notifications.lock:
             if self.stopping:
                 raise NotificationError("App is stopping")
+            vacuum=None
             try:
                 if topic == "internal/notifications/config":
                     self.notifications.configure(payload)
@@ -62,6 +63,10 @@ class Service:
                             or not isinstance(payload["token"], str)):
                         raise NotificationError("Explicit queue confirmation required")
                     self.notifications.clear_pending(payload["count"], payload["token"])
+                elif topic == "internal/notifications/vacuum":
+                    if not isinstance(payload,dict) or set(payload)!={"confirm"} or payload["confirm"] is not True:
+                        raise NotificationError("Explicit VACUUM confirmation required")
+                    vacuum=self.notifications.vacuum()
                 elif topic == "internal/notifications/test":
                     if (not isinstance(payload, dict) or set(payload) != {"key"}
                             or (payload["key"] is not None and not isinstance(payload["key"], str))):
@@ -71,7 +76,9 @@ class Service:
                     raise NotificationError("Invalid command")
             except OSError:
                 raise NotificationError("Notification storage failure") from None
-            return self.view()
+            result=self.view()
+            if vacuum is not None:result["vacuum"]=vacuum
+            return result
 
     def close(self):
         with self.notifications.lock:
