@@ -125,7 +125,13 @@ def _describe(adapter, lang):
                         raise ValueError("Duplicate viewer filter")
                     values.add(value)
                     _string(option["label"], 256)
-    return {"title": config["title"], "fields": [
+    layout = config.get("layout", "standard")
+    if layout not in ("standard", "compact"):
+        raise ValueError("Invalid viewer layout")
+    summary_field = config.get("summary_field")
+    if summary_field is not None and (layout != "compact" or summary_field not in {f["key"] for f in config.get("fields", [])}):
+        raise ValueError("Invalid viewer summary field")
+    return {"title": config["title"], **({"layout":layout, "summary_field":summary_field} if layout=="compact" else {}), "fields": [
         {"key": f["key"], "label": f["label"]} for f in config.get("fields", [])
     ], "filters": [
         {"key": f["key"], "label": f["label"], "options": [

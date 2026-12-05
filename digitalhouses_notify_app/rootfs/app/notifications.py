@@ -20,7 +20,7 @@ EVENT = "dh_notify"
 REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
 DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": []}
 RECIPIENT_KEYS = {"key","target","requires_internet","consolidate","max_length","enabled"}
-FORMAT_DEFAULT = {"layout":"multiline","include_time":True,"home":"","note":""}
+FORMAT_DEFAULT = {"layout":"multiline","include_time":True,"home":"","note":"","messages_per_minute":60}
 
 
 def validate(config):
@@ -38,6 +38,7 @@ def validate(config):
     for item in config["recipients"]:
         if not isinstance(item, dict):
             raise NotificationError("Invalid recipient")
+        item.setdefault("messages_per_minute",60)
         if set(item) != RECIPIENT_KEYS | set(FORMAT_DEFAULT):
             raise NotificationError("Invalid recipient")
         r = Recipient(**item)

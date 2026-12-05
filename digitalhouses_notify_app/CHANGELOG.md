@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+
+- Per-recipient messages per minute, paced durable attempts, including retries and fragments. Compact two-column message history with visible rate-limit summary and full delivery Details.
+
 ## 0.1.8
 
 - Correct the test notification title to DH Notify.

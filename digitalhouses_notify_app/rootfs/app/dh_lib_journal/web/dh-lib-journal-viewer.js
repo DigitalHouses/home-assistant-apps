@@ -8,14 +8,14 @@ document.documentElement.lang=lang;
 document.documentElement.dataset.dhLibUiTheme=["light","dark","auto"].includes(theme)?theme:"dark";
 const t=lang==="ru"?{
  heading:"СООБЩЕНИЯ",back:"← Приложение",close:"Закрыть сообщения",export:"Выгрузить отфильтрованную историю",
- search:"Поиск",follow:"Автопрокрутка",latest:"Последние",newer:"Новее",older:"Старее",all:"Все",details:"Подробности",
+ search:"Поиск",follow:"Автопрокрутка",latest:"Последние",newer:"Новее",older:"Старее",all:"Все",details:"Подробности",message:"Сообщение",
  copy:"Копировать",copied:"Скопировано",empty:"Нет записей",noMatch:"Нет совпадений на этой странице",
  unavailable:"История недоступна",lost:"Нет связи с приложением",tooLarge:"Результат слишком велик. Уточните фильтры.",
  failed:"Не удалось выполнить операцию",pruned:"Запись больше недоступна",fallback:"UTC (временно: часовой пояс HA неизвестен)",
  newActivity:"Последние записи изменились",rebase:"История изменилась. Показаны последние записи.",invalid:"Фильтр или страница больше недоступны."
 }:{
  heading:"MESSAGES",back:"← App",close:"Close messages",export:"Export filtered history",
- search:"Search",follow:"Auto-scroll",latest:"Latest",newer:"Newer",older:"Older",all:"All",details:"Details",
+ search:"Search",follow:"Auto-scroll",latest:"Latest",newer:"Newer",older:"Older",all:"All",details:"Details",message:"Message",
  copy:"Copy",copied:"Copied",empty:"No entries",noMatch:"No matches on this page",
  unavailable:"History unavailable",lost:"App connection lost",tooLarge:"Result too large. Narrow the filters.",
  failed:"Operation failed",pruned:"Record no longer available",fallback:"UTC (temporary: HA timezone unavailable)",
@@ -58,7 +58,11 @@ function reset(){navigate(null,[])}
 function applyConfig(c){
  const key=JSON.stringify(c);
  if(key===configKey)return;
+ if(config && config.layout!==c.layout){entries.clear();rows.replaceChildren();opened=null}
  config=c;configKey=key;
+ rows.dataset.layout=c.layout||"standard";
+ const columns=$("viewer-columns");
+ if(columns){columns.hidden=c.layout!=="compact";$("column-message").textContent=t.message;$("column-details").textContent=t.details}
  for(const e of entries.values())e.key=null;
  $("heading").textContent=c.title;document.title=c.title;
  rows.setAttribute("aria-label",c.title);
@@ -113,8 +117,15 @@ function create(row){
  title=element("strong"),preview=element("div"),fields=element("div",undefined,"time"),
  details=element("details"),summary=element("summary",t.details),full=element("pre"),
  c=button(t.copy,"⧉");
- details.append(summary,full);content.append(title,preview,fields,details);node.append(time,content,c);
- const e={node,time,title,preview,fields,details,full,row,key:null,detailRevision:null};
+ const compact=config.layout==="compact", hint=element("span",undefined,"viewer-summary");
+ if(compact){
+  content.className="viewer-message";preview.className="viewer-preview";
+  details.className="viewer-details";summary.append(hint);details.append(summary,full,c);
+  content.append(title,preview);node.append(content,details);
+ }else{
+  details.append(summary,full);content.append(title,preview,fields,details);node.append(time,content,c);
+ }
+ const e={node,time,title,preview,fields,details,full,hint,row,key:null,detailRevision:null};
  c.onclick=()=>copy(e);
  details.addEventListener("toggle",()=>{
   if(details.open){
@@ -128,7 +139,10 @@ function update(e,row){
  const key=JSON.stringify(row);
  if(e.key===key)return false;
  e.row=row;e.key=key;e.time.textContent=row.timestamp;e.title.textContent=row.title;
- e.preview.textContent=row.preview;e.fields.textContent=fieldText(row.fields);return true;
+ e.preview.textContent=row.preview;e.fields.textContent=fieldText(row.fields);
+ e.hint.textContent=config.summary_field?(row.fields?.[config.summary_field]||""):"";
+ e.hint.title=e.hint.textContent;
+ return true;
 }
 function render(data){
  const scroll=rows.scrollTop, follow=!cursor&&$("follow").checked;
@@ -187,7 +201,7 @@ async function poll(){
    const rev=e.row.revision;
    const detail=await requestDetail(e.row.id,c.signal);
    if(current===epoch&&!closed&&!document.hidden&&opened===e&&e.row.revision===rev){
-    e.full.textContent=detail?detailText(detail):t.pruned;e.detailRevision=rev;
+    e.full.textContent=detail?(config.layout==="compact"?[e.row.timestamp,detailText(detail)].join("\n"):detailText(detail)):t.pruned;e.detailRevision=rev;
    }
   }
  }catch{

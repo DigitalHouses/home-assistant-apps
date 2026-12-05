@@ -15,3 +15,7 @@ Use a committed accepted Ansible-DEV checkout, set DH_ANSIBLE_DEV_CHECKOUT to th
 ## Offline delivery marker
 
 A batch whose delivery waited during an observed Internet sensor OFF state is prefixed with 🛜🚫 when sent after recovery. Unknown or unconfigured connectivity does not prove an outage; ordinary retries and non-internet recipients do not receive the marker. The original event and rendered history are unchanged. Already frozen retry batches retain their exact payload; tiny configured length limits may omit the marker rather than lose message content. Schema v3 adds one delivery flag transactionally when upgrading from v1/v2. Older releases cannot open v3 for delivery; take a cold app backup before downgrading and restore the matching backup if rollback is needed.
+
+## Recipient rate limit
+
+Messages per minute: integer 0–3600, default 60 for existing and new recipients; 0 disables new cooldowns. Attempts (including retries and fragments) are paced independently by recipient; one consolidated batch is one attempt. The already reserved cooldown survives restart and configuration edits; new settings apply to the next reservation. Existing retry backoff and internet gates remain. The viewer indicates an active persisted cooldown on pending deliveries, not proof that other dependencies are available. No database schema change. Older versions may reject the new settings field; restore matching config backup for downgrade.

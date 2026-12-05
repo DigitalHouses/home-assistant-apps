@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import time
 from zoneinfo import ZoneInfo
 
 from dh_lib_journal.viewer import ViewerUnavailable, ViewerTooLarge
@@ -14,11 +15,11 @@ LABELS = {
     "en": {"title":"MESSAGES","group":"Notification group","default_group":"Default group","recipient":"Recipient","delivery":"Delivery",
            "sent":"Sent (HA action confirmed)","pending":"Pending","cancelled":"Cancelled",
            "retry":"Retry pending","unknown":"Outcome unknown","blocked":"Blocked","sending":"Sending",
-           "error":"Errors / uncertain","duplicate":"Duplicate possible","more":"Open details for all recipients"},
+           "error":"Errors / uncertain","duplicate":"Duplicate possible","more":"Open details for all recipients","rate_limit":"Pending · rate limit","summary":"Status","rate_summary":"Rate limit"},
     "ru": {"title":"СООБЩЕНИЯ","group":"Группа уведомлений","default_group":"Группа по умолчанию","recipient":"Получатель","delivery":"Доставка",
            "sent":"Отправлено (действие HA подтверждено)","pending":"В очереди","cancelled":"Отменено",
            "retry":"Повторная попытка","unknown":"Результат неизвестен","blocked":"Заблокировано","sending":"Отправляется",
-           "error":"Ошибки / неопределённость","duplicate":"Возможен дубль","more":"Все получатели в подробностях"}
+           "error":"Ошибки / неопределённость","duplicate":"Возможен дубль","more":"Все получатели в подробностях","rate_limit":"В очереди · ограничение скорости","summary":"Статус","rate_summary":"Ограничение скорости"}
 }
 IDENT = re.compile(r"([1-9][0-9]{0,18})\.([0-9a-f]{64})\Z")
 FIELDS = "seq,id,fingerprint,accepted_at,event_at"
@@ -44,8 +45,9 @@ def encoded(value):
     return len(json.dumps(value,ensure_ascii=False,separators=(",",":")).encode())
 
 class NotificationViewer:
-    def __init__(self, manager):
+    def __init__(self, manager, *, clock=time.time):
         self.manager=manager
+        self.clock=clock
         self.path=Path(manager.directory)/"notifications.sqlite3"
 
     @contextmanager
@@ -83,7 +85,7 @@ class NotificationViewer:
                     recipients.setdefault(r["recipient"],r["target"])
         except ViewerUnavailable:
             pass
-        return {"title":t["title"],"fields":[{"key":k,"label":t[k]} for k in ("group","delivery")],
+        return {"title":t["title"],"layout":"compact","summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
                 "filters":[{"key":"recipient","label":t["recipient"],"options":[
                     {"value":key,"label":target[:256]} for key,target in list(recipients.items())[:256]]},
                     {"key":"state","label":t["delivery"],"options":[
@@ -118,10 +120,14 @@ class NotificationViewer:
         # Read parts once per active batch; exact delivery seq membership is required.
         sql="""SELECT d.seq,d.message_id,d.recipient,d.target,d.sent,d.sent_at,
                  d.duplicate_possible,d.offset,b.id AS batch_id,b.parts,b.state,b.attempts,
-                 b.duplicate_possible AS batch_duplicate
+                 b.duplicate_possible AS batch_duplicate,p.next_at AS cooldown
                  FROM deliveries d LEFT JOIN batches b ON b.recipient=d.recipient
+                 LEFT JOIN channel_progress p ON p.recipient=d.recipient
                  WHERE d.message_id IN ("""+marks+") ORDER BY d.message_id,d.seq LIMIT ?"
         result={r["seq"]:[] for r in rows};parts={}
+        config=self.manager.config
+        enabled={(r["key"],r["target"]) for r in config["recipients"] if r["enabled"]} if config["enabled"] else set()
+        now=self.clock()
         for n,d in enumerate(db.execute(sql,[*(r["seq"] for r in rows),MAX_DELIVERIES+1])):
             if n>=MAX_DELIVERIES:raise ViewerTooLarge()
             state={0:"pending",1:"sent",2:"cancelled"}[d["sent"]]
@@ -132,6 +138,9 @@ class NotificationViewer:
                 if d["seq"] in parts[bid]:
                     state=d["state"]
                     duplicate=duplicate or bool(d["batch_duplicate"])
+            # Display the observed cooldown, not a claim that other gates are ready.
+            if state=="pending" and d["cooldown"] is not None and d["cooldown"]>now and (d["recipient"],d["target"]) in enabled:
+                state="rate_limit"
             result[d["message_id"]].append((d["recipient"],d["target"],state,duplicate,d["sent_at"],d["offset"]))
         return result
 
@@ -142,7 +151,7 @@ class NotificationViewer:
         chosen=[d for d in deliveries if not f.get("recipient") or d[0]==f["recipient"]]
         if not chosen:return False
         state=f.get("state")
-        if state=="pending":return any(d[2] in ("pending","sending","retry","unknown","blocked") for d in chosen)
+        if state=="pending":return any(d[2] in ("pending","sending","retry","unknown","blocked","rate_limit") for d in chosen)
         if state=="error":return any(d[2] in ("retry","unknown","blocked") for d in chosen)
         return not state or any(d[2]==state for d in chosen)
 
@@ -154,7 +163,15 @@ class NotificationViewer:
             if preview and size+len(line)>1500:
                 lines.append("… "+t["more"]);break
             lines.append(line);size+=len(line)+1
-        return {"group":t["default_group"],"delivery":"\n".join(lines)}
+        states=[d[2] for d in deliveries]
+        limited=states.count("rate_limit")
+        pending=sum(s in ("pending","sending","retry","unknown","blocked","rate_limit") for s in states)
+        summary=(t["rate_summary"]+" · "+str(limited)) if limited else (
+            t["error"] if any(s in ("retry","unknown","blocked") for s in states) else
+            t["pending"]+" · "+str(pending) if pending else
+            t["sent"] if states and all(s=="sent" for s in states) else t["cancelled"] if states and all(s=="cancelled" for s in states) else
+            str(states.count("sent"))+"/"+str(len(states)))
+        return {"group":t["default_group"],"delivery":"\n".join(lines),"summary":summary}
 
     def latest(self,db,query):
         rows=self.rows(db,limit=query.limit)

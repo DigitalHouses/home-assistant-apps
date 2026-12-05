@@ -164,6 +164,9 @@ async function until(check,timeout=10000){
   assert.match(await editor.textContent(),/persistent_notification.create[\s\S]*Home Assistant/);
   assert.equal(await editor.getByLabel("Консолидировать очередь",{exact:true}).isVisible(),false);
   await editor.getByLabel("Заметка (необязательно)").fill("Local log");
+  const rate=editor.getByLabel("Сообщений в минуту",{exact:true});
+  assert.equal(await rate.inputValue(),"60");
+  await rate.fill("0");
   await tg.click();
   assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),"Telegram for owners");
   assert.equal(await panel.getByRole("button",{name:"Тест всем"}).isDisabled(),true);
@@ -269,6 +272,7 @@ async function until(check,timeout=10000){
   ]);
   assert.equal(await tree.evaluate(e=>e.scrollLeft),scroll);
   await local.click();
+  assert.equal(await editor.getByLabel("Сообщений в минуту",{exact:true}).inputValue(),"0");
   await editor.getByRole("button",{name:"Удалить",exact:true}).click();
   assert.equal(await local.count(),0);
   assert.equal(await tg.getAttribute("aria-selected"),"true");
@@ -303,11 +307,15 @@ async function until(check,timeout=10000){
   await messages.click();
   await row.waitFor({state:"visible"});
   assert.match(await row.textContent(),/Notification delivery test/);
-  assert.match(await row.textContent(),/notify.telegram — Отправлено/);
-  assert.match(await row.textContent(),/persistent_notification.create — Отправлено/);
+  assert.equal(await row.evaluate(e=>e.children.length),2);
+  assert.equal(await row.evaluate(e=>e.getBoundingClientRect().height<=46),true);
+  assert.equal(await row.locator("details").getAttribute("open"),null);
+  assert.equal(await viewer.locator("#column-details").textContent(),"Подробности");
   assert.equal(await viewer.locator("#clear").count(),0);
   await row.locator("summary").click();
   await until(async()=>(await row.locator("pre").textContent()).includes("Notification delivery test"));
+  assert.match(await row.locator("pre").textContent(),/notify.telegram — Отправлено/);
+  assert.match(await row.locator("pre").textContent(),/persistent_notification.create — Отправлено/);
   await viewer.getByRole("searchbox").fill("never-existing-notification");
   await until(async()=>await viewer.locator("#rows .entry").count()===0);
   await theme.selectOption("light");

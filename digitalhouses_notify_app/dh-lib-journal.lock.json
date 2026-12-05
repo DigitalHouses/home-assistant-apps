@@ -1,20 +1,20 @@
 {
   "repository": "https://github.com/DigitalHouses/dh-app-libraries",
-  "tag": "dh-lib-journal-v2.2.0",
-  "commit": "9429535a7658cef1694478423e6bfdc3e20a37b4",
-  "version": "2.2.0",
+  "tag": "dh-lib-journal-v2.3.0",
+  "commit": "849f59ecca753ebbfdf06d75fcc4b60ea79bcc39",
+  "version": "2.3.0",
   "files": {
     "http.py": "c86433c989bc3d65a9ff5ba61055ee5622db6eb34fd7755e134c3698f28fd668",
-    "__init__.py": "6acfb3bcbe805f10665513c7f70f5b726ecd6b5c0407a86f29dd74e961d5ddbe",
-    "viewer.py": "11ac941eb5d5ed2adebddd5f30768166302548d6ff1e29610c72f00c303d50c3",
+    "__init__.py": "93b2f1d40ca1fc825c205845fb981c945402c34a7efc54bb700edd83335ed493",
+    "viewer.py": "bce2a189d6f5777c819372cf4fc78d368859fe1b0cc550e014d0e2d2b4c26f16",
     "locales/en.json": "c407fa520439441868332cd1a34f1e1c8cf05a67d0ab99a52edcdd4a95b8d25e",
     "locales/ru.json": "42fae6c88028be5a01ef4c596e0a524c5d12d7bccf657d614220e51c072f876c",
     "web/dh-lib-journal-toast.js": "74f8cbeaa360f4c9093733260e9a7ec863e36b38efa16d4bdf14ee2da130d399",
-    "web/messages.html": "9e0aab460894452c757bc6d76f199c0cf0c52680ca31e66f9cdc8dbe412af1a3",
+    "web/messages.html": "70b1384074f02584124d8923ba7e34dacdd3e1b39e64f2ec9d71a94e66a4e8a1",
     "web/dh-lib-journal-toast.css": "1c9976f6ef86c527026de5bfe2479f26b136130de3bf955cb6a0303ef4a88076",
-    "web/dh-lib-journal-viewer.js": "e56c6302820b7708ea4ecd049c77e89f29eec00ef5cfddb9666fe704e0b5c942",
+    "web/dh-lib-journal-viewer.js": "9ea86a19d93caf235ae54bb730202372fb93a376d3cf91ea3ca724858de2dbf7",
     "web/dh-lib-journal.js": "bd836dab721fae82a288cefff4ad3c37b165b6cbb210805bd39b3ae3af9dc727",
-    "web/dh-lib-journal.css": "d789aa18b24140122c8863c08accd50f00a161a1cc53bd5dc2545c04f0d5331f",
+    "web/dh-lib-journal.css": "05567432dc62ba62f72dd41dcd3813b32242970724a84f9946983bc4eea65f2f",
     "web/index.html": "465ec884e1486bbc2fe0e34c1ef7cd00113377576789187a9adddafeb43a01df"
   }
 }
