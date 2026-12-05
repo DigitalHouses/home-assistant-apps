@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.16
+
+- Promote the Home Assistant catalog stage from Experimental to Stable; no runtime or storage changes.
+
+## 0.1.15
+
+- Settings TreeTable workbench fills the available viewport, keeping the resizable editor and internal scrolling.
+
+## 0.1.14
+
+- Four-column message journal with HA-local timestamp and status emoji.
+- Local internet outage, restoration and confirmed backlog delivery records, including per-recipient statistics. Transactional queue schema v4.
+
 ## 0.1.13
 
 - New gold bell catalog icon and DH Notify banner.

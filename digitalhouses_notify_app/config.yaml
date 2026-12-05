@@ -1,5 +1,5 @@
 name: DigitalHouses Notify App
-version: 0.1.13
+version: 0.1.16
 slug: digitalhouses_notify_app
 description: Reliable local Home Assistant notification delivery and message history.
 url: https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_notify_app
@@ -10,7 +10,7 @@ image: ghcr.io/digitalhouses/digitalhouses_notify_app
 startup: application
 boot: manual
 init: false
-stage: experimental
+stage: stable
 backup: cold
 ingress: true
 ingress_port: 8099

@@ -1,5 +1,6 @@
 """Optional local HA Event Bus notification runtime, independent of MQTT gates."""
 from copy import deepcopy
+from collections import deque
 import json
 import logging
 import os
@@ -128,6 +129,8 @@ class Runtime:
         self.accepted = self.rejected = self.capacity_rejected = 0
         self.next_cleanup = 0
         self.history_dirty = threading.Event()
+        self.internet_changes=deque()
+        self.internet_changes_lock=threading.Lock()
         try:
             self.event_unsub = ha.subscribe_event(EVENT, self.receive)
             self.unsub.append(ha.on_status(lambda _:self.wake.set()))
@@ -139,17 +142,43 @@ class Runtime:
             raise
 
     def changed(self, entity, old, new):
-        if entity == self.config["internet_sensor"] or any(r.target == entity for r in self.recipients):
+        if entity == self.config["internet_sensor"]:
+            value=(new or {}).get("state")
+            if value in ("on","off") and not self.closing.is_set():
+                with self.internet_changes_lock:
+                    online=value=="on"
+                    if not self.internet_changes or self.internet_changes[-1][0] is not online:
+                        self.internet_changes.append((online,time.time()))
             self.wake.set()
+        elif any(r.target == entity for r in self.recipients):
+            self.wake.set()
+
+    def observe_internet(self):
+        # State callbacks are on HA's reader: only append observations there.
+        # Serialize processing with the existing worker/event acceptance lock.
+        with self.lock:
+            sensor=self.config["internet_sensor"]
+            with self.internet_changes_lock:
+                online=self.internet()
+                changes=list(self.internet_changes)
+                self.internet_changes.clear()
+            before=self.queue.record_count
+            for value,at in changes:
+                self.queue.observe_internet(sensor,value,self.recipients,observed_at=at)
+            # Reconcile cache on startup/reconnect; no synthetic OFF for unknown.
+            self.queue.observe_internet(sensor,online,self.recipients)
+            if self.queue.record_count>before:self.history_dirty.set()
+            return online
 
     def accept(self, ident, data, event_at, recipients):
         allowed = {"title","message","source","severity","message_id","group_id"}
         if not isinstance(data, dict) or set(data)-allowed or "message" not in data:
             raise NotificationError("Invalid event data")
+        online=self.observe_internet()
         accepted=self.queue.enqueue(ident, data["message"], recipients,
             title=data.get("title",""), source=data.get("source"), severity=data.get("severity"),
             event_at=event_at, group_id=data.get("group_id","default"), timezone_name=self.timezone_name(),
-            internet_online=self.internet() if any(r.enabled and r.requires_internet for r in recipients) else None)
+            internet_online=online if any(r.enabled and r.requires_internet for r in recipients) else None)
         if accepted:self.history_dirty.set()
         return accepted
 
@@ -253,6 +282,7 @@ class Runtime:
         try:
             while not self.closing.is_set():
                 self.wake.clear()
+                online=self.observe_internet()
                 if time.monotonic() >= self.next_cleanup:
                     self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"])
                     self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
@@ -267,7 +297,6 @@ class Runtime:
                         items = catalog(self.ha)
                     except HAError:
                         items = []
-                    online = self.internet()
                     for r in self.recipients:
                         if self.closing.is_set():
                             break

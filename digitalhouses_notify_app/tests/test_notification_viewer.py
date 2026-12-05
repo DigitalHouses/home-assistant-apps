@@ -43,6 +43,26 @@ class ViewerTests(unittest.TestCase):
         r=self.request(path)
         self.assertEqual(r.status,200,r.body)
         return json.loads(r.body)
+    def test_system_rows_localized_and_four_column_status(self):
+        q=self.open_queue()
+        sensor="binary_sensor.internet"
+        q.observe_internet(sensor,False,[self.a])
+        self.add("queued","Text",[self.a],internet_online=False)
+        q.observe_internet(sensor,True,[self.a])
+        q.complete(q.claim(self.a,ha_ready=True,internet_online=True))
+        data=self.page()
+        self.assertTrue(data["config"]["status_columns"])
+        self.assertEqual([r["title"] for r in data["rows"]],["Internet disconnected","Title","Internet restored","Backlog delivery completed"])
+        self.assertEqual([r["status"] for r in data["rows"]],["problem","sent","sent","sent"])
+        self.assertIn("accumulate",data["rows"][0]["preview"])
+        self.assertEqual(self.page("/api/messages?lang=ru")["rows"][0]["title"],"Интернет недоступен")
+        detail=json.loads(self.request("/api/messages/detail?id="+data["rows"][-1]["id"]).body)
+        self.assertEqual(detail["detail_rows"][0]["label"],"notify.telegram")
+        self.assertEqual(detail["detail_rows"][0]["tone"],"success")
+        self.assertNotIn("recipients",detail["text"])
+        self.assertEqual(len(self.page("/api/messages?f.state=sent")["rows"]),1)
+        self.assertIn("Backlog delivery completed",self.request("/api/messages/export").body.decode())
+
     def test_rate_limit_status_is_visible_and_refreshes(self):
         self.ctrl.config["enabled"]=True
         self.adapter.clock=lambda:self.clock
@@ -79,6 +99,8 @@ class ViewerTests(unittest.TestCase):
         q.fail(batch,outcome="unknown")
         q.complete(q.claim(self.b,ha_ready=True,internet_online=True))
         data=self.page();first,second=data["rows"]
+        self.assertEqual(first["status"],"unknown")
+        self.assertEqual(second["status"],"queued")
         self.assertIn("Outcome unknown",first["fields"]["delivery"])
         self.assertIn("Duplicate possible",first["fields"]["delivery"])
         self.assertIn("Sent (HA action confirmed)",first["fields"]["delivery"])
