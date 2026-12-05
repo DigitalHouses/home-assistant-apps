@@ -195,4 +195,4 @@ For each migrated product, product tests and the repository validator should ver
 
 Do not make all current products fail CI solely because this target document has been introduced. Add product-specific assertions as each adoption is completed, then enable a blocking repository-wide gate after all active products comply.
 
-Related contracts: [Operation UI Standard](OPERATION_UI_STANDARD.md), [Manual Refresh Standard](MANUAL_REFRESH_STANDARD.md), [Release Policy](RELEASE_POLICY.md), [Product Naming Standard](PRODUCT_NAMING_STANDARD.md).
+Related contracts: [Operation UI Standard](OPERATION_UI_STANDARD.md), [Manual Refresh Standard](MANUAL_REFRESH_STANDARD.md), [Release Policy](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md), [Product Naming Standard](PRODUCT_NAMING_STANDARD.md).

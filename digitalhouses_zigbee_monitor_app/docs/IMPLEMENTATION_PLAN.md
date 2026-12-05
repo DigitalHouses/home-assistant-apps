@@ -57,7 +57,7 @@ Supervisor config, Discovery и релизные файлы будут в сле
 - Реальная проверка HA Recorder (24ч): обновления, объём БД, exclude.
 - Проверка MQTT Discovery, availability и отсутствие orphan entities.
 - Тесты schema, restart, source loss, dedup, events, immutable release;
-  CI green до merge, производственная поставка только immutable GHCR.
+  локальные проверки согласно [Ansible-DEV](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/DEVELOPMENT_STANDARD.md) до merge, производственная поставка только immutable GHCR.
 
 ## Выполнено · старт ядра (feature/zigbee-monitor-multi-network-core)
 
@@ -68,7 +68,7 @@ Supervisor config, Discovery и релизные файлы будут в сле
   допускает rename/перенос без потери накопленной истории.
 - `tests/test_core.py`, `tests/test_storage.py`: регрессии на идентичность,
   retained replay, bridge/devices, availability, неверные payload и SQLite.
-- `Validate repository` запускает тесты ядра в CI.
+- Исторический этап: тесты ядра выполнялись прежним CI; текущий процесс определяется [Ansible-DEV](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/DEVELOPMENT_STANDARD.md).
 
 Ограничения текущего этапа: в репозитории нет HAOS запуска, MQTT transport,
 MQTT Discovery и подсистем инцидентов/spam classification. Счётчики сообщения

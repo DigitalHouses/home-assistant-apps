@@ -1,6 +1,5 @@
 # DigitalHouses Home Assistant Apps
 
-[![CI](https://github.com/DigitalHouses/home-assistant-apps/actions/workflows/validate.yml/badge.svg)](https://github.com/DigitalHouses/home-assistant-apps/actions/workflows/validate.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Open-source Home Assistant apps and Linux agents for smart-home infrastructure, local network discovery, presence, device control, databases, connectivity, media and backup monitoring.
@@ -74,7 +73,7 @@ Telemetry requirements and consent behavior depend on the product and its curren
 ## Engineering documentation
 
 - [Documentation index](docs/README.md)
-- [Engineering Architecture](docs/standards/ENGINEERING_ARCHITECTURE.md) — approved target: DEV quality gate and GitHub Release Factory
+- [DigitalHouses development standard](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/DEVELOPMENT_STANDARD.md)
 - [Application Standard](docs/standards/DIGITALHOUSES_APP_STANDARD.md)
 - [DH Journal Standard](docs/standards/DH_JOURNAL_STANDARD.md)
 - [Product Naming Standard](docs/standards/PRODUCT_NAMING_STANDARD.md)
@@ -85,8 +84,6 @@ Telemetry requirements and consent behavior depend on the product and its curren
 - [Unified Product Status Card Standard](docs/standards/UNIFIED_PRODUCT_STATUS_CARD_STANDARD.md)
 - [Operation UI Standard](docs/standards/OPERATION_UI_STANDARD.md)
 - [Manual Refresh Standard](docs/standards/MANUAL_REFRESH_STANDARD.md)
-- [Repository Governance](docs/standards/REPOSITORY_GOVERNANCE.md)
-- [Release Policy](docs/standards/RELEASE_POLICY.md)
 - [Immutable Delivery, Compact Backup and Telemetry Standard](docs/standards/IMMUTABLE_DELIVERY_AND_TELEMETRY_STANDARD.md)
 - [Product Telemetry Policy](docs/standards/PRODUCT_TELEMETRY_POLICY.md)
 - [Telemetry Protocol v1](docs/standards/TELEMETRY_PROTOCOL_V1.md)

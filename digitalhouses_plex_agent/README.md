@@ -174,7 +174,7 @@ The installer records the deployed product version, source tag/ref, and exact re
 
 Normal production installation rejects `main`, development branches, temporary refs, and arbitrary SHAs as the source ref. A non-release ref is available only through the explicit `DIGITALHOUSES_ALLOW_NON_RELEASE_REF=1` development/testing override.
 
-Release provenance and publication follow the repository [Release Policy](../docs/standards/RELEASE_POLICY.md).
+Release provenance and publication follow the repository [Release Policy](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md).
 
 ## Canonical identity migration
 

@@ -285,15 +285,9 @@ Tests should cover, where applicable:
 
 ---
 
-## 9. Common CI contract
+## 9. Common validation contract
 
-A green repository status must mean that **every published DigitalHouses application** passed all checks required by:
-
-1. the common contract;
-2. its declared type contract;
-3. its application-specific regression contract.
-
-CI must never present a repository-wide green result while silently skipping one application family.
+Each published product must retain coverage of its common, declared type and product-specific regression contracts. Scope selection and actual execution follow the [canonical Testing Standard](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/TESTING_STANDARD.md); a required check may not silently disappear.
 
 ---
 
@@ -699,7 +693,7 @@ Published architectures must match:
 config.yaml -> arch
 ```
 
-Future CI must perform Docker build smoke tests for every published architecture.
+Product release validation must smoke-test each published architecture under the [Release Standard](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md).
 
 ---
 
@@ -777,7 +771,7 @@ Global packages must operate through normalized abstractions rather than vendor-
 
 ## 21. HAOS CI checks
 
-For every `haos_addon`, CI must run:
+For an affected `haos_addon`, applicable local gate coverage includes:
 
 ```text
 Common checks
@@ -804,11 +798,7 @@ Canonical tests:
 python -m unittest discover -s digitalhouses_<function>_app/tests -v
 ```
 
-Future:
-
-```text
-Docker build smoke-test matrix by published architecture
-```
+For a runtime release, smoke-test the published architecture matrix under the canonical Release Standard.
 
 ---
 
@@ -1124,7 +1114,7 @@ Tests must never damage the machine running CI.
 
 ## 32. Linux agent CI checks
 
-For every `linux_agent`, CI must run:
+For an affected `linux_agent`, applicable local gate coverage includes:
 
 ```text
 Common checks
@@ -1264,48 +1254,9 @@ Stable application-specific interfaces.
 
 ---
 
-## 35. CI architecture
+## 35. Validation execution
 
-Repository CI should conceptually look like:
-
-```text
-Repository contract
-├── Common checks
-│
-├── HAOS add-ons
-│   ├── Speedtest
-│   │   ├── Python compile
-│   │   ├── unit tests
-│   │   ├── shell syntax
-│   │   ├── Docker/config/version checks
-│   │   └── app-specific regression
-│   │
-│   └── DB Monitoring
-│       ├── Python compile
-│       ├── unit tests
-│       ├── shell syntax
-│       ├── Docker/config/version checks
-│       └── app-specific regression
-│
-└── Linux agents
-    └── Plex Monitoring
-        ├── Python compile
-        ├── unit tests
-        ├── install.sh syntax
-        ├── systemd unit checks
-        ├── config/example checks
-        ├── version checks
-        └── app-specific regression
-```
-
-Future HAOS build stage:
-
-```text
-Docker build smoke test
-└── HAOS add-on × published architecture matrix
-```
-
-Linux agents do not enter the HAOS Docker-build matrix unless a specific agent explicitly adds a container distribution target in the future.
+The common, type-specific and product-specific validators implement the repository contracts. Execution scope, gating, and release builds are defined exclusively in [Ansible-DEV](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/DEVELOPMENT_STANDARD.md). Linux agents do not enter the HAOS image matrix unless explicitly container-distributed.
 
 ---
 
@@ -1568,7 +1519,7 @@ The product-specific migration must validate existing installation behavior, opt
 
 ## 49. CI closure
 
-Repository CI must ensure no registered implementation silently falls out of common, type-specific or product-specific validation, and active CI/tooling/docs use canonical repository paths.
+Applicable local checks must preserve common, type-specific and product-specific validation coverage; active tooling and technical docs use canonical paths. See Ansible-DEV for scope selection.
 
 ## 50. Historical material
 
@@ -1618,7 +1569,7 @@ This application standard is complemented by repository-wide normative contracts
 - [DigitalHouses Events & Notifications Standard](EVENTS_AND_NOTIFICATIONS_STANDARD.md);
 - [DigitalHouses Manual Refresh Standard](MANUAL_REFRESH_STANDARD.md);
 - [DigitalHouses Operation UI Standard](OPERATION_UI_STANDARD.md);
-- [DigitalHouses Release Policy](RELEASE_POLICY.md);
+- [DigitalHouses Release Policy](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md);
 - [DigitalHouses Immutable Delivery, Compact Backup and Telemetry Standard](IMMUTABLE_DELIVERY_AND_TELEMETRY_STANDARD.md);
 - [DigitalHouses Product Telemetry Policy](PRODUCT_TELEMETRY_POLICY.md);
 - [DigitalHouses Telemetry Protocol v1](TELEMETRY_PROTOCOL_V1.md);
