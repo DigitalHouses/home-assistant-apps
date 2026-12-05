@@ -403,6 +403,35 @@ os._exit(17)
         self.assertEqual(self.q.status("chat")["state"],"sending")
         self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
 
+    def test_history_count_age_and_manual_vacuum(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        for i in range(8):
+            self.enqueue(str(i),"x"*12000,[self.local])
+            while self.q.pending():
+                self.q.complete(self.claim(self.local))
+                self.now+=MIN_INTERVAL
+        self.enqueue("pending","keep",[self.tg])
+        self.assertEqual(self.q.record_count,9)
+        self.assertEqual(self.q.prune_history(4,0),5)
+        self.assertEqual(self.q.record_count,4)
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":1}])
+        self.assertEqual(self.q.message_status("0")["deliveries"],[])
+        self.assertEqual(len(self.q.message_status("7")["deliveries"]),1)
+        with patch("notification_core.shutil.disk_usage",return_value=SimpleNamespace(free=0)):
+            with self.assertRaisesRegex(NotificationError,"free disk"):
+                self.q.vacuum()
+        result=self.q.vacuum()
+        self.assertGreaterEqual(result["before_bytes"],result["after_bytes"])
+        self.restart()
+        self.assertEqual(self.q.record_count,4)
+        self.assertEqual(self.q.pending(),[{"recipient":"chat","count":1}])
+        self.now+=366*86400
+        self.assertEqual(self.q.prune_history(4,0),0)
+        self.assertEqual(self.q.prune_history(4,365),3)
+        self.assertEqual(self.q.record_count,1)
+        self.assertEqual(self.q.prune_history(1,1),0)
+
     def test_retention_keeps_pending_and_mixed_until_last_terminal(self):
         self.enqueue("old","complete",[self.local])
         self.q.complete(self.claim(self.local))

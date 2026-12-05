@@ -120,12 +120,23 @@ class ViewerTests(unittest.TestCase):
         search=self.page("/api/messages?q=ПРИВЕТ")
         self.assertEqual(len(search["rows"]),1)
         self.assertEqual(search["rows"][0]["preview"],"Привет")
+    def test_multiline_complete_preview(self):
+        self.open_queue()
+        body="First line\n"+("Long text "*350)+"\nLast line"
+        self.add("multiline",body)
+        row=self.page()["rows"][0]
+        self.assertEqual(row["preview"],body)
+        self.assertFalse(row["preview_truncated"])
+        self.assertTrue(self.page()["config"]["wrap_messages"])
+
     def test_bounded_preview_detail_export(self):
         q=self.open_queue()
         body="🏠"*70000+"\nlast line"
         self.add("large",body)
         row=self.page()["rows"][0]
-        self.assertLess(len(row["preview"]),1100)
+        self.assertEqual(len(row["preview"]),8192)
+        self.assertTrue(row["preview_truncated"])
+        self.assertTrue(self.page()["config"]["wrap_messages"])
         d=json.loads(self.request("/api/messages/detail?id="+row["id"]).body)
         self.assertEqual(d["text"],body)
         export=self.request("/api/messages/export")

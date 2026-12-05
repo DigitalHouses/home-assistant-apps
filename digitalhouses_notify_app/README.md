@@ -55,7 +55,7 @@ Fire the following action in a Home Assistant automation or fire `dh_notify` in 
 
 The `default` group is optional in the event and is the only supported group. See the [event contract](../docs/standards/EVENTS_AND_NOTIFICATIONS_STANDARD.md). Home Assistant's event bus provides no durable acceptance before the app commits the event to SQLite. Events fired while the dispatcher is off or disconnected can be missed. A successful HA action confirms service execution, while read receipts are outside the contract. A restart or a lost response after HA receives an action can leave the outcome unknown and a retry can deliver a duplicate.
 
-MESSAGES supports history, recipient status, search, filters, copy and export, including while the dispatcher is disabled. Completed history is retained for 30 days and pending deliveries remain until delivered or explicitly cancelled. LOG contains local operational events. Message text, destinations and delivery settings are excluded from telemetry.
+MESSAGES supports history, recipient status, search, filters, copy and export, including while the dispatcher is disabled. History defaults to 10,000 messages and 90 days after final delivery, with configurable limits (up to 100,000 messages and 365 days, or unlimited days). Pending deliveries remain until delivered or explicitly cancelled. Parameters → History also provides manual VACUUM to reclaim unused database space. LOG contains local operational events. Message text, destinations and delivery settings are excluded from telemetry.
 
 ## Русский
 
@@ -98,4 +98,4 @@ DH Notify — экспериментальное приложение Home Assis
 
 Перенос настроек и очереди и откат между приложениями отложены. Оставьте базы SQLite и WAL в хранилищах исходных приложений. Системные уведомления HA, MQTT, Zigbee2MQTT и System Ready остаются в DH System Globals.
 
-Событие становится устойчивым к перезапуску после записи в SQLite. Ответ HA подтверждает выполнение действия, а не прочтение сообщения. При неизвестном результате повтор может создать дубликат. История, поиск и экспорт доступны в «СООБЩЕНИЯХ» при выключенном диспетчере. Завершённые записи хранятся 30 дней, ожидающие — до доставки или подтверждённой отмены.
+Событие становится устойчивым к перезапуску после записи в SQLite. Ответ HA подтверждает выполнение действия, а не прочтение сообщения. При неизвестном результате повтор может создать дубликат. История, поиск и экспорт доступны в «СООБЩЕНИЯХ» при выключенном диспетчере. По умолчанию история ограничена 10 000 сообщений и 90 днями после завершения доставки; параметры настраиваются (до 100 000 сообщений и 365 дней или без ограничения дней). Ожидающие сохраняются до доставки или подтверждённой отмены. В параметрах истории доступен ручной VACUUM для освобождения места.

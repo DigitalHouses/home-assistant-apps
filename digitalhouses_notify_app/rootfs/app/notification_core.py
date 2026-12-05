@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import shutil
 import threading
 import time
 import uuid
@@ -32,7 +33,12 @@ OFFLINE_MARKER = "🛜🚫 "
 MIN_INTERVAL = 1
 DEFAULT_MESSAGES_PER_MINUTE = 60
 MAX_MESSAGES_PER_MINUTE = 3600
-HISTORY_RETENTION = 30 * 86400
+HISTORY_RETENTION = 90 * 86400
+DEFAULT_HISTORY_RECORDS = 10000
+MAX_HISTORY_RECORDS = 100000
+DEFAULT_HISTORY_DAYS = 90
+MAX_HISTORY_DAYS = 365
+PRUNE_BATCH = 500
 HISTORY_CLEANUP_INTERVAL = 86400
 PERSISTENT = "persistent_notification.create"
 ENTITY = re.compile(r"notify\.[a-z0-9_]+\Z")
@@ -145,6 +151,18 @@ _SCHEMA = (
 )
 
 
+def history_stats(db, path):
+    records,oldest=db.execute("SELECT count(*),min(accepted_at) FROM messages").fetchone()
+    page_size=db.execute("PRAGMA page_size").fetchone()[0]
+    free_pages=db.execute("PRAGMA freelist_count").fetchone()[0]
+    size=0
+    for file in (path,path.with_name(path.name+"-wal")):
+        try:size+=file.stat().st_size
+        except FileNotFoundError:pass
+    return {"records":records,"oldest_at":oldest,"database_bytes":size,
+            "reclaimable_bytes":page_size*free_pages}
+
+
 class NotificationQueue:
     def __init__(self, path, *, clock=time.time, pending_limit=10000):
         if type(pending_limit) is not int or pending_limit < 1:
@@ -153,6 +171,7 @@ class NotificationQueue:
         self.pending_limit = pending_limit
         self.lock = threading.RLock()
         path = Path(path)
+        self.path = path
         self.owner = path.with_name(path.name + ".lock").open("a")
         self.db = None
         self._confirmation_cache = None
@@ -189,6 +208,7 @@ class NotificationQueue:
                 self.db.execute("""UPDATE batches SET state='unknown',
                     duplicate_possible=1, reason='interrupted', next_at=?
                     WHERE state='sending'""", (self.clock() + RETRY_DELAYS[0],))
+            self.record_count=self.db.execute("SELECT count(*) FROM messages").fetchone()[0]
         except BaseException:
             self.close()
             raise
@@ -234,60 +254,62 @@ class NotificationQueue:
         fingerprint = hashlib.sha256(json.dumps(
             [title, message, event_at, source, severity], ensure_ascii=False,
             separators=(",", ":")).encode("utf-8")).hexdigest()
-        with self.transaction():
-            old = self.db.execute("SELECT fingerprint FROM messages WHERE id=?",
-                                  (message_id,)).fetchone()
-            if old:
-                if old["fingerprint"] != fingerprint:
-                    raise NotificationError("Message ID conflict")
-                return False  # Identical retry: never fan out to new recipients.
-            selected = {}
-            targets = set()
-            for recipient in recipients:
-                if not isinstance(recipient, Recipient):
-                    raise NotificationError("Invalid recipient")
-                recipient.validate()
-                if not recipient.enabled:
-                    continue
-                if recipient.key in selected or recipient.target in targets:
-                    raise NotificationError("Duplicate recipient")
-                selected[recipient.key] = recipient
-                targets.add(recipient.target)
-            if not selected:
-                raise NotificationError("No enabled recipients")
-            pending = self.db.execute(
-                "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
-            if pending + len(selected) > self.pending_limit:
-                raise QueueCapacityError("Pending queue capacity exceeded")
-            accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
-            try:
-                zone = ZoneInfo(timezone_name) if timezone_name else timezone.utc
-            except (ZoneInfoNotFoundError, ValueError, TypeError):
-                zone = timezone.utc
-            local_time = datetime.fromisoformat(event_at or accepted).astimezone(zone).strftime("%d/%m/%y %H:%M:%S")
-            def render(r):
-                prefix = r.home if home is None else home
-                show_time = r.include_time if include_time is None else include_time
-                head = (("[" + prefix + "]") if prefix else "")
-                if r.layout == "single_line":
-                    # One logical record per line, including multiline producer input.
-                    flatten = lambda s: " ".join(s.splitlines()).strip()
-                    body = " | ".join(filter(None,(flatten(title),flatten(message))))
-                    rendered = " ".join(filter(None,(flatten(head),local_time if show_time else "",body)))
-                else:
-                    body = (local_time + " " + message) if show_time else message
-                    rendered = "\n".join(filter(None,(head,title,body)))
-                return rendered, json.dumps([prefix,show_time,r.layout])
-            seq = self.db.execute("""INSERT INTO messages
-                (id,fingerprint,title,message,event_at,accepted_at,source,severity)
-                VALUES (?,?,?,?,?,?,?,?)""",
-                (message_id,fingerprint,title,message,event_at,accepted,source,severity)).lastrowid
-            self.db.executemany("""INSERT INTO deliveries
-                (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key,offline_wait)
-                VALUES (?,?,?,?,?,?,?,?,?)""",
-                [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r),
-                  int(r.requires_internet and internet_online is False))
-                 for r in selected.values()])
+        with self.lock:
+            with self.transaction():
+                old = self.db.execute("SELECT fingerprint FROM messages WHERE id=?",
+                                      (message_id,)).fetchone()
+                if old:
+                    if old["fingerprint"] != fingerprint:
+                        raise NotificationError("Message ID conflict")
+                    return False  # Identical retry: never fan out to new recipients.
+                selected = {}
+                targets = set()
+                for recipient in recipients:
+                    if not isinstance(recipient, Recipient):
+                        raise NotificationError("Invalid recipient")
+                    recipient.validate()
+                    if not recipient.enabled:
+                        continue
+                    if recipient.key in selected or recipient.target in targets:
+                        raise NotificationError("Duplicate recipient")
+                    selected[recipient.key] = recipient
+                    targets.add(recipient.target)
+                if not selected:
+                    raise NotificationError("No enabled recipients")
+                pending = self.db.execute(
+                    "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
+                if pending + len(selected) > self.pending_limit:
+                    raise QueueCapacityError("Pending queue capacity exceeded")
+                accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
+                try:
+                    zone = ZoneInfo(timezone_name) if timezone_name else timezone.utc
+                except (ZoneInfoNotFoundError, ValueError, TypeError):
+                    zone = timezone.utc
+                local_time = datetime.fromisoformat(event_at or accepted).astimezone(zone).strftime("%d/%m/%y %H:%M:%S")
+                def render(r):
+                    prefix = r.home if home is None else home
+                    show_time = r.include_time if include_time is None else include_time
+                    head = (("[" + prefix + "]") if prefix else "")
+                    if r.layout == "single_line":
+                        # One logical record per line, including multiline producer input.
+                        flatten = lambda s: " ".join(s.splitlines()).strip()
+                        body = " | ".join(filter(None,(flatten(title),flatten(message))))
+                        rendered = " ".join(filter(None,(flatten(head),local_time if show_time else "",body)))
+                    else:
+                        body = (local_time + " " + message) if show_time else message
+                        rendered = "\n".join(filter(None,(head,title,body)))
+                    return rendered, json.dumps([prefix,show_time,r.layout])
+                seq = self.db.execute("""INSERT INTO messages
+                    (id,fingerprint,title,message,event_at,accepted_at,source,severity)
+                    VALUES (?,?,?,?,?,?,?,?)""",
+                    (message_id,fingerprint,title,message,event_at,accepted,source,severity)).lastrowid
+                self.db.executemany("""INSERT INTO deliveries
+                    (message_id,recipient,target,requires_internet,consolidate,max_length,rendered,format_key,offline_wait)
+                    VALUES (?,?,?,?,?,?,?,?,?)""",
+                    [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r),
+                      int(r.requires_internet and internet_online is False))
+                     for r in selected.values()])
+            self.record_count+=1
         return True
 
     def _note_offline(self, recipient):
@@ -359,25 +381,64 @@ class NotificationQueue:
             self.db.execute("DELETE FROM batches")
             return count
 
-    def prune_history(self):
-        """Retain any message with unfinished delivery; expire terminal history
-        only after the last channel completed/cancelled 30 days ago."""
-        cutoff = datetime.fromtimestamp(self.clock()-HISTORY_RETENTION,timezone.utc).isoformat()
-        with self.transaction():
-            self.db.execute("""CREATE TEMP TABLE IF NOT EXISTS expired_messages
-                (seq INTEGER PRIMARY KEY)""")
-            self.db.execute("DELETE FROM expired_messages")
-            self.db.execute("""INSERT INTO expired_messages SELECT m.seq FROM messages m
-                WHERE EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq)
-                AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq
-                    AND (d.sent=0 OR d.sent_at IS NULL OR d.sent_at>?))""",(cutoff,))
-            self.db.execute("DELETE FROM deliveries WHERE message_id IN (SELECT seq FROM expired_messages)")
-            count = self.db.execute("DELETE FROM messages WHERE seq IN (SELECT seq FROM expired_messages)").rowcount
-            self.db.execute("DELETE FROM expired_messages")
-            self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
-                (SELECT 1 FROM deliveries d WHERE d.recipient=channel_progress.recipient AND d.sent=0)
-                AND next_at<=?""",(self.clock(),))
-            return count
+    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True):
+        """Bound terminal history; pending, sending and uncertain deliveries survive."""
+        if type(max_records) is not int or not 1<=max_records<=MAX_HISTORY_RECORDS:
+            raise NotificationError("Invalid history record limit")
+        if type(retention_days) is not int or not 0<=retention_days<=MAX_HISTORY_DAYS:
+            raise NotificationError("Invalid history retention")
+        cutoff=datetime.fromtimestamp(self.clock()-retention_days*86400,timezone.utc).isoformat()
+        count=0
+        # Each batch commits independently to bound lock time and WAL growth.
+        for age in (True,False):
+            if age and (not check_age or not retention_days):
+                continue
+            while True:
+                with self.lock:
+                    excess=max(0,self.record_count-max_records)
+                    if not age and not excess:
+                        break
+                    limit=PRUNE_BATCH if age else min(excess,PRUNE_BATCH)
+                    condition=" AND (d.sent=0 OR d.sent_at IS NULL"+(" OR d.sent_at>?" if age else "")+")"
+                    args=(cutoff,limit) if age else (limit,)
+                    with self.transaction():
+                        self.db.execute("""CREATE TEMP TABLE IF NOT EXISTS expired_messages
+                            (seq INTEGER PRIMARY KEY)""")
+                        self.db.execute("DELETE FROM expired_messages")
+                        self.db.execute("""INSERT INTO expired_messages SELECT m.seq FROM messages m
+                            WHERE EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq)
+                            AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq"""+condition+
+                            ") ORDER BY m.seq LIMIT ?",args)
+                        self.db.execute("DELETE FROM deliveries WHERE message_id IN (SELECT seq FROM expired_messages)")
+                        removed=self.db.execute("DELETE FROM messages WHERE seq IN (SELECT seq FROM expired_messages)").rowcount
+                        self.db.execute("DELETE FROM expired_messages")
+                    self.record_count-=removed
+                    count+=removed
+                if removed<limit:
+                    break
+        if check_age:
+            with self.transaction():
+                self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
+                    (SELECT 1 FROM deliveries d WHERE d.recipient=channel_progress.recipient AND d.sent=0)
+                    AND next_at<=?""",(self.clock(),))
+        return count
+
+    def vacuum(self):
+        """Explicit native SQLite compaction, serialized with queue mutations."""
+        with self.lock:
+            if self.db.execute("SELECT 1 FROM batches WHERE state='sending' LIMIT 1").fetchone():
+                raise NotificationError("Delivery in progress; retry VACUUM later")
+            before=history_stats(self.db,self.path)
+            # SQLite VACUUM can require up to twice the database size in free disk.
+            if shutil.disk_usage(self.path.parent).free<2*before["database_bytes"]+1024*1024:
+                raise NotificationError("Not enough free disk space for VACUUM")
+            if self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                raise NotificationError("Database is busy; retry VACUUM later")
+            self.db.execute("VACUUM")
+            # A concurrent read-only Viewer may delay physical WAL truncation.
+            busy=bool(self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])
+            after=history_stats(self.db,self.path)
+            return {"before_bytes":before["database_bytes"],"after_bytes":after["database_bytes"],"checkpoint_busy":busy}
 
     def status(self, recipient):
         with self.lock:

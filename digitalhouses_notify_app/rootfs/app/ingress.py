@@ -16,7 +16,7 @@ UI_ASSETS={
     "/notify-ui.css": ("notify-ui.css","text/css"),
     "/notify-ui.js": ("notify-ui.js","application/javascript"),
 }
-ALLOWED={"internal/notifications/"+action for action in ("config","test","clear")}
+ALLOWED={"internal/notifications/"+action for action in ("config","test","clear","vacuum")}
 
 
 def serve(service,*,host,port,allowed):
@@ -62,6 +62,9 @@ def serve(service,*,host,port,allowed):
             elif self.path.split("?",1)[0] in UI_ASSETS:
                 path,mime=UI_ASSETS[self.path.split("?",1)[0]]
                 self.output(200,(HTML.parent/path).read_bytes(),mime)
+            elif self.path=="/api/history" and manager is not None:
+                try:self.output(200,manager.history())
+                except NotificationError:self.output(503,{"error":"History statistics unavailable"})
             elif self.path=="/api/state":
                 self.output(200,service.view())
             elif getattr(service,"journal",None) is not None:

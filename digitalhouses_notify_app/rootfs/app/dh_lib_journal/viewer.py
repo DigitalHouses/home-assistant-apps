@@ -128,10 +128,13 @@ def _describe(adapter, lang):
     layout = config.get("layout", "standard")
     if layout not in ("standard", "compact"):
         raise ValueError("Invalid viewer layout")
+    wrap = config.get("wrap_messages", False)
+    if type(wrap) is not bool or (wrap and layout != "compact"):
+        raise ValueError("Invalid viewer wrapping")
     summary_field = config.get("summary_field")
     if summary_field is not None and (layout != "compact" or summary_field not in {f["key"] for f in config.get("fields", [])}):
         raise ValueError("Invalid viewer summary field")
-    return {"title": config["title"], **({"layout":layout, "summary_field":summary_field} if layout=="compact" else {}), "fields": [
+    return {"title": config["title"], **({"layout":layout, "summary_field":summary_field} if layout=="compact" else {}), **({"wrap_messages": True} if wrap else {}), "fields": [
         {"key": f["key"], "label": f["label"]} for f in config.get("fields", [])
     ], "filters": [
         {"key": f["key"], "label": f["label"], "options": [
@@ -163,6 +166,11 @@ def _page(data, query, config):
         item = {"id": row["id"]}
         for key in ("timestamp", "title", "preview", "revision"):
             item[key] = _string(row[key], 8192, nonempty=key == "revision")
+        if config.get("wrap_messages"):
+            truncated = row.get("preview_truncated")
+            if type(truncated) is not bool:
+                raise ValueError("Missing or invalid preview completeness")
+            item["preview_truncated"] = truncated
         item["fields"] = _fields(row, config, 8192)
         projected.append(item)
     cursor = data.get("next_cursor")

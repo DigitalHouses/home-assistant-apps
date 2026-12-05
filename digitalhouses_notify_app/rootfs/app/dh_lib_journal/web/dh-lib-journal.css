@@ -26,3 +26,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .viewer-summary{color:var(--muted);font-size:12px}
 .viewer-summary:empty{display:none}
 .viewer-details[open] pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Opt-in natural-height message rows; collapsed Details stays compact. */
+#rows[data-layout="compact"][data-wrap-messages="true"] .viewer-message>strong,
+#rows[data-layout="compact"][data-wrap-messages="true"] .viewer-preview{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+.viewer-truncated{color:var(--muted);font-size:12px;white-space:normal;overflow-wrap:anywhere}

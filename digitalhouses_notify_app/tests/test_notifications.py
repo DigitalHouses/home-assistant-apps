@@ -271,6 +271,31 @@ class RuntimeTest(unittest.TestCase):
         self.ha.change()
         self.assertEqual(len(self.ha.calls),1)
 
+    def test_history_settings_migration_and_manual_vacuum(self):
+        from service import Service
+        legacy=copy.deepcopy(self.cfg)
+        legacy.pop("history_max_records");legacy.pop("history_retention_days")
+        self.assertEqual(validate(legacy)["history_max_records"],10000)
+        self.assertEqual(validate(legacy)["history_retention_days"],90)
+        for key,value in (("history_max_records",100001),("history_max_records",0),("history_retention_days",366),("history_retention_days",True)):
+            with self.assertRaises(NotificationError):validate({**legacy,key:value})
+        self.assertEqual(self.ctrl.history()["records"],0)
+        with self.assertRaises(NotificationError):self.ctrl.vacuum()
+        self.ctrl.configure({**self.cfg,"history_max_records":3,"history_retention_days":0})
+        svc=Service(self.ctrl,"0.1.11")
+        with self.assertRaises(NotificationError):svc.submit("internal/notifications/vacuum",{})
+        self.ha.sensor="off"
+        self.ha.event("queued")
+        self.until(lambda:self.ctrl.history()["records"]==1)
+        self.until(lambda:all(s["batch"] is None or s["batch"]["state"]!="sending" for s in self.ctrl.view()["runtime"]["statuses"].values()))
+        result=svc.submit("internal/notifications/vacuum",{"confirm":True})
+        self.assertIn("before_bytes",result["vacuum"])
+        self.assertEqual(self.ctrl.history()["records"],1)
+        self.assertTrue(self.ctrl.runtime.queue.pending())
+        self.ctrl.configure({**self.ctrl.config,"enabled":False})
+        self.assertEqual(self.ctrl.history()["records"],1)
+        self.assertFalse(self.ctrl.history()["can_vacuum"])
+
     def test_startup_history_cleanup_while_ha_unavailable(self):
         from notification_core import NotificationQueue, Recipient, HISTORY_RETENTION
         q=NotificationQueue(self.root/"notifications.sqlite3",clock=lambda:time.time()-HISTORY_RETENTION-100)

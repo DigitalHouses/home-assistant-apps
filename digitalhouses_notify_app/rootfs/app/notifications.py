@@ -13,12 +13,14 @@ import uuid
 
 from dh_lib_ha import HAError, HAUnavailable
 from notification_core import (NotificationQueue, NotificationError, QueueCapacityError,
-                               Recipient, PERSISTENT, text_value, HISTORY_CLEANUP_INTERVAL)
+                               Recipient, PERSISTENT, text_value, HISTORY_CLEANUP_INTERVAL, history_stats,
+                               DEFAULT_HISTORY_RECORDS, MAX_HISTORY_RECORDS, DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS)
 
 LOG = logging.getLogger(__name__)
 EVENT = "dh_notify"
 REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
-DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": []}
+DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": [],
+           "history_max_records":DEFAULT_HISTORY_RECORDS,"history_retention_days":DEFAULT_HISTORY_DAYS}
 RECIPIENT_KEYS = {"key","target","requires_internet","consolidate","max_length","enabled"}
 FORMAT_DEFAULT = {"layout":"multiline","include_time":True,"home":"","note":"","messages_per_minute":60}
 
@@ -27,8 +29,14 @@ def validate(config):
     if not isinstance(config, dict):
         raise NotificationError("Invalid notification settings")
     config = deepcopy(config)
+    config.setdefault("history_max_records",DEFAULT_HISTORY_RECORDS)
+    config.setdefault("history_retention_days",DEFAULT_HISTORY_DAYS)
     if set(config) != set(DEFAULT) or type(config["enabled"]) is not bool:
         raise NotificationError("Invalid notification settings")
+    if type(config["history_max_records"]) is not int or not 1<=config["history_max_records"]<=MAX_HISTORY_RECORDS:
+        raise NotificationError("Invalid history record limit")
+    if type(config["history_retention_days"]) is not int or not 0<=config["history_retention_days"]<=MAX_HISTORY_DAYS:
+        raise NotificationError("Invalid history retention days")
     sensor = config["internet_sensor"]
     if sensor is not None and (not isinstance(sensor, str) or not re.fullmatch(r"binary_sensor\.[a-z0-9_]+", sensor)):
         raise NotificationError("Invalid internet sensor")
@@ -116,6 +124,7 @@ class Runtime:
         self.last_error = None
         self.accepted = self.rejected = self.capacity_rejected = 0
         self.next_cleanup = 0
+        self.history_dirty = threading.Event()
         try:
             self.event_unsub = ha.subscribe_event(EVENT, self.receive)
             self.unsub.append(ha.on_status(lambda _:self.wake.set()))
@@ -134,10 +143,12 @@ class Runtime:
         allowed = {"title","message","source","severity","message_id","group_id"}
         if not isinstance(data, dict) or set(data)-allowed or "message" not in data:
             raise NotificationError("Invalid event data")
-        return self.queue.enqueue(ident, data["message"], recipients,
+        accepted=self.queue.enqueue(ident, data["message"], recipients,
             title=data.get("title",""), source=data.get("source"), severity=data.get("severity"),
             event_at=event_at, group_id=data.get("group_id","default"), timezone_name=self.timezone_name(),
             internet_online=self.internet() if any(r.enabled and r.requires_internet for r in recipients) else None)
+        if accepted:self.history_dirty.set()
+        return accepted
 
     def receive(self, event):
         with self.lock:
@@ -240,8 +251,12 @@ class Runtime:
             while not self.closing.is_set():
                 self.wake.clear()
                 if time.monotonic() >= self.next_cleanup:
-                    self.queue.prune_history()
+                    self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"])
                     self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
+                if self.history_dirty.is_set():
+                    self.history_dirty.clear()
+                    if self.queue.record_count>self.config["history_max_records"]:
+                        self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
                 deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
                 self.check_subscription()
                 if self.ha.ready:
@@ -278,6 +293,8 @@ class Runtime:
                                 self.report("notification_retry")
                             else:
                                 self.queue.complete(batch)
+                                if self.queue.record_count>self.config["history_max_records"]:
+                                    self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
                                 self.report("notification_sent")
                         reason = self.queue.waiting_reason(r, ha_ready=self.ha.ready, internet_online=online)
                         due = self.queue.next_due(r.key)
@@ -294,6 +311,7 @@ class Runtime:
             if self.closing.is_set() or self.last_error:
                 raise NotificationError("Notifications disabled or unavailable")
             self.queue.clear_pending(count=count,token=token)
+            self.history_dirty.set()
             self.report("notification_queue_cancelled")
             self.wake.set()
 
@@ -421,6 +439,40 @@ class Notifications:
                 self.runtime.clear_pending(count,token)
             except (sqlite3.Error,OSError):
                 raise NotificationError("Notification storage failure") from None
+
+    def history(self):
+        with self.lock:
+            path=self.directory/"notifications.sqlite3"
+            if not path.is_file():
+                return {"records":0,"oldest_at":None,"database_bytes":0,"reclaimable_bytes":0,"can_vacuum":False}
+            try:
+                db=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=0.25)
+                try:
+                    db.execute("BEGIN")
+                    result=history_stats(db,path)
+                finally:
+                    db.close()
+                result["can_vacuum"]=self.runtime is not None and not self.runtime.last_error
+                return result
+            except (sqlite3.Error,OSError):
+                raise NotificationError("History statistics unavailable") from None
+
+    def vacuum(self):
+        with self.lock:
+            rt=self.runtime
+            if rt is None or rt.last_error:
+                raise NotificationError("Enable Notification Manager before VACUUM")
+            try:
+                with rt.lock:
+                    result=rt.queue.vacuum()
+            except (sqlite3.Error,OSError):
+                raise NotificationError("VACUUM failed; queue preserved") from None
+            if self.journal:
+                try:
+                    self.journal.success("notification_vacuum",before=result["before_bytes"],after=result["after_bytes"],notify=True)
+                except Exception:
+                    self.journal.report_failure()
+            return result
 
     def view(self):
         with self.lock:

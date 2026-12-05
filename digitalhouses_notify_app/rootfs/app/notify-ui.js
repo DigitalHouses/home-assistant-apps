@@ -139,7 +139,7 @@ async function initialize() {
   let recipientSplit, recipientExplorer, recipientEditor, recipientBreadcrumbs;
   let selectedParameter=null, editedParameter=null, paramsExpanded=true, rootExpanded=true, splitWidth=520;
   const paramsId="parameters";
-  const parameterIds=["internet","integration","toast","queue"];
+  const parameterIds=["internet","integration","toast","queue","history"];
   const parameterId=k=>"parameter:"+k;
   const catalogState=value=>value?.runtime??value??{};
   const dhSource=value=>{
@@ -154,8 +154,8 @@ async function initialize() {
     return state==="on"?"online":state==="off"?"offline":"unknown";
   };
   const paramText={
-    en:{parameters:"Parameters",internet:"Internet",integration:"HA integration",application:"Application",toast:"Toast",queue:"Queue",unconfigured:"Not configured",online:"Online",detected:"Detected",notDetected:"Not detected",ambiguous:"Multiple matching sensors",install:"Install DH Internet App to monitor connectivity and recover the connection, or select an existing binary sensor.",use:"Use DH Internet App sensor",select:"Select a parameter or recipient in Explorer",warning:"Internet-dependent notifications are waiting for a configured, available internet source.",draft:"Unsaved source",saved:"Saved source",explorer:"Settings"},
-    ru:{parameters:"Параметры",internet:"Интернет",integration:"Интеграция HA",application:"Приложение",toast:"Toast",queue:"Очередь",unconfigured:"Не настроено",online:"Доступен",detected:"Обнаружено",notDetected:"Не обнаружено",ambiguous:"Несколько подходящих датчиков",install:"Установите DH Internet App для мониторинга интернета и восстановления соединения или выберите существующий бинарный сенсор.",use:"Использовать датчик DH Internet App",select:"Выберите параметр или получателя в проводнике",warning:"Уведомления, требующие интернет, ожидают настроенного и доступного источника.",draft:"Несохранённый источник",saved:"Сохранённый источник",explorer:"Настройки"}
+    en:{parameters:"Parameters",internet:"Internet",integration:"HA integration",application:"Application",toast:"Toast",queue:"Queue",history:"History",maxRecords:"Maximum records",unlimitedDays:"Do not limit retention days",days:"Retention days",records:"Records in database",depth:"Actual history depth",dbSize:"Database size",reclaimable:"Reclaimable space",vacuum:"VACUUM",vacuumHelp:"Reclaims unused database space and reduces its file size. Does not delete retained messages.",vacuumConfirm:"Compact the notification database? Delivery may pause briefly.",vacuumDisabled:"Enable Notification Manager to run VACUUM.",historyRefresh:"Refresh history statistics",historyUnavailable:"History statistics unavailable",historyLimit:"Unfinished messages are never removed automatically. Limits apply to completed history.",dayUnit:"days",before:"Before",after:"After",checkpointBusy:"WAL is busy; physical space may be reclaimed later.",unconfigured:"Not configured",online:"Online",detected:"Detected",notDetected:"Not detected",ambiguous:"Multiple matching sensors",install:"Install DH Internet App to monitor connectivity and recover the connection, or select an existing binary sensor.",use:"Use DH Internet App sensor",select:"Select a parameter or recipient in Explorer",warning:"Internet-dependent notifications are waiting for a configured, available internet source.",draft:"Unsaved source",saved:"Saved source",explorer:"Settings"},
+    ru:{parameters:"Параметры",internet:"Интернет",integration:"Интеграция HA",application:"Приложение",toast:"Toast",queue:"Очередь",history:"История",maxRecords:"Максимум записей",unlimitedDays:"Не ограничивать глубину хранения",days:"Глубина хранения (дней)",records:"Записей в БД",depth:"Фактическая глубина истории",dbSize:"Размер БД",reclaimable:"Освобождаемое место",vacuum:"VACUUM",vacuumHelp:"Освобождает неиспользуемое место в базе данных и уменьшает размер её файла. Не удаляет сохранённые сообщения.",vacuumConfirm:"Уплотнить базу уведомлений? Отправка может временно приостановиться.",vacuumDisabled:"Для VACUUM включите Notification Manager.",historyRefresh:"Обновить статистику истории",historyUnavailable:"Статистика истории недоступна",historyLimit:"Неотправленные сообщения не удаляются автоматически. Ограничения применяются к завершённой истории.",dayUnit:"дн.",before:"До",after:"После",checkpointBusy:"WAL занят; физическое место может освободиться позже.",unconfigured:"Не настроено",online:"Доступен",detected:"Обнаружено",notDetected:"Не обнаружено",ambiguous:"Несколько подходящих датчиков",install:"Установите DH Internet App для мониторинга интернета и восстановления соединения или выберите существующий бинарный сенсор.",use:"Использовать датчик DH Internet App",select:"Выберите параметр или получателя в проводнике",warning:"Уведомления, требующие интернет, ожидают настроенного и доступного источника.",draft:"Несохранённый источник",saved:"Сохранённый источник",explorer:"Настройки"}
   };
   const pt=k=>paramText[locale.language]?.[k]??paramText.en[k]??nt(k);
   try {
@@ -191,7 +191,15 @@ async function initialize() {
       const response=await fetch("./api/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic,payload})});
       const v=await response.json();if(!response.ok)throw Error(v.error||"HTTP "+response.status);
       if(topic.endsWith("/config"))dirty.delete("notifications");
-      ++stateRequest;render(v);$("result").textContent="";return true;
+      ++stateRequest;render(v);$("result").textContent="";
+      if(selectedParameter==="history"){
+        if(v.vacuum){
+          const out=$("history-vacuum-result");
+          if(out)out.textContent=pt("before")+": "+historyBytes(v.vacuum.before_bytes)+" · "+pt("after")+": "+historyBytes(v.vacuum.after_bytes)+(v.vacuum.checkpoint_busy?" · "+pt("checkpointBusy"):"");
+        }
+        queueMicrotask(()=>$("history-refresh")?.click());
+      }
+      return true;
     }catch(e){$("result").textContent=e.message;return false}
     finally{
       notificationBusy=false;pending=false;setBusy(false);notifyStatus(latest?.notifications);
@@ -297,7 +305,7 @@ async function initialize() {
       hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":node.id===parameterId("queue")?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":(node.id===parameterId("queue")||node.id===parameterId("history"))?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -367,6 +375,8 @@ async function initialize() {
         if(c?.count)confirmAction(nt("confirmQueue")+" ("+c.count+")",
           ()=>notifyCommand("internal/notifications/clear",{confirm:true,count:c.count,token:c.token}),{destructive:true,confirmLabel:()=>nt("clearQueue")});
       });clear.id="notifications-clear";box.append(clear);
+    }else if(k==="history"){
+      buildHistoryEditor(box);
     }else{
       const line=notifyNode("div",undefined,"notify-header");
       const link=notifyNode("a","DH Internet App");
@@ -386,6 +396,68 @@ async function initialize() {
       const warning=notifyNode("p",pt("warning"),"notify-muted");warning.id="internet-warning";box.append(warning);
     }
     return box;
+  }
+  function historyBytes(n){return Number.isFinite(n)?(n/1048576).toFixed(2)+" MiB":"—"}
+  function buildHistoryEditor(box){
+    const form=notifyNode("div",undefined,"notify-recipient-fields");
+    const field=(label,control)=>{const e=notifyNode("label",undefined,"notify-field");e.append(notifyNode("span",label),control);return e};
+    const number=(value,max,change)=>{
+      const input=notifyNode("input",undefined,"dh-lib-ui-input");
+      input.type="number";input.min=1;input.max=max;input.step=1;input.required=true;input.value=value??"";
+      input.oninput=()=>{change(input.validity.valid&&input.value!==""?Number(input.value):null);notifyChange()};
+      return input;
+    };
+    const max=number(notificationDraft.history_max_records,100000,v=>notificationDraft.history_max_records=v);
+    let lastDays=notificationDraft.history_retention_days||90;
+    const days=number(notificationDraft.history_retention_days===0?lastDays:notificationDraft.history_retention_days,365,v=>{
+      notificationDraft.history_retention_days=v;if(v)lastDays=v;
+    });
+    const daysField=field(pt("days"),days);
+    daysField.hidden=notificationDraft.history_retention_days===0;
+    const unlimited=notifyNode("input");unlimited.type="checkbox";unlimited.checked=daysField.hidden;
+    unlimited.onchange=()=>{
+      notificationDraft.history_retention_days=unlimited.checked?0:lastDays;
+      if(!unlimited.checked)days.value=lastDays;
+      daysField.hidden=unlimited.checked;notifyChange();
+    };
+    form.append(field(pt("maxRecords"),max),field(pt("unlimitedDays"),unlimited),daysField);
+    box.append(form,notifyNode("p",pt("historyLimit"),"notify-muted"));
+    const stats=notifyNode("div",undefined,"notify-recipient-fields");
+    const values={};
+    for(const k of ["records","depth","dbSize","reclaimable"]){
+      const line=notifyNode("div",undefined,"notify-field"),v=notifyNode("span","—");
+      line.append(notifyNode("span",pt(k)),v);stats.append(line);values[k]=v;
+    }
+    box.append(stats);
+    const help=notifyNode("p",pt("vacuumHelp"),"notify-muted");
+    const result=notifyNode("p",undefined,"notify-muted");result.id="history-vacuum-result";
+    const vacuum=notifyButton(pt("vacuum"),()=>confirmAction(pt("vacuumConfirm"),()=>notifyCommand("internal/notifications/vacuum",{confirm:true}),{confirmLabel:()=>pt("vacuum")}));
+    vacuum.id="history-vacuum";vacuum.disabled=true;
+    const unavailable=notifyNode("p",pt("vacuumDisabled"),"notify-muted");unavailable.hidden=true;
+    const refresh=notifyButton(pt("historyRefresh"),()=>load());refresh.id="history-refresh";
+    async function load(){
+      if(refresh.dataset.loading)return;
+      refresh.dataset.loading="1";
+      try{
+        const response=await fetch("./api/history",{cache:"no-store"});
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        if(!box.isConnected)return;
+        values.records.textContent=String(data.records);
+        const age=data.oldest_at?Math.max(0,(Date.now()-Date.parse(data.oldest_at))/86400000):0;
+        values.depth.textContent=age.toFixed(1)+" "+pt("dayUnit");
+        values.dbSize.textContent=historyBytes(data.database_bytes);
+        values.reclaimable.textContent=historyBytes(data.reclaimable_bytes);
+        vacuum.dataset.available=data.can_vacuum?"1":"0";
+        unavailable.hidden=data.can_vacuum;unavailable.textContent=pt("vacuumDisabled");
+      }catch{
+        vacuum.dataset.available="0";unavailable.hidden=false;unavailable.textContent=pt("historyUnavailable");
+      }finally{
+        delete refresh.dataset.loading;notifyStatus(latest?.notifications);
+      }
+    }
+    box.append(refresh,vacuum,help,unavailable,result);
+    void load();
   }
   function updateInternet(value){
     if(selectedParameter!=="internet"||!$("internet-discovery"))return;
@@ -536,7 +608,8 @@ async function initialize() {
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
     const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
-    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
+    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<1||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
+    const vacuum=$("history-vacuum");if(vacuum)vacuum.disabled=unavailable||isDirty||vacuum.dataset.available!=="1"||!runtime||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
     const toggle=$("notifications-enabled");if(toggle)toggle.disabled=unavailable||pending;
     const result=$("notification-test-result");
     if(result){
