@@ -31,3 +31,19 @@ button:disabled{opacity:.5;cursor:not-allowed}
 #rows[data-layout="compact"][data-wrap-messages="true"] .viewer-message>strong,
 #rows[data-layout="compact"][data-wrap-messages="true"] .viewer-preview{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
 .viewer-truncated{color:var(--muted);font-size:12px;white-space:normal;overflow-wrap:anywhere}
+
+/* Optional status grid; fixed timestamp and icon, flexible message. */
+#viewer-columns[data-status-columns="true"],#rows[data-status-columns="true"] .entry{grid-template-columns:145px minmax(0,1fr) minmax(86px,30%) 48px}
+#viewer-columns[data-status-columns="true"]{font:12px system-ui,sans-serif;overflow:hidden}
+#rows[data-status-columns="true"] .viewer-time{font-size:12px;color:var(--muted);white-space:nowrap}
+.viewer-state,#column-state{text-align:center}
+.viewer-tone-success{color:var(--success)}
+.viewer-tone-warning{color:var(--warning)}
+.viewer-tone-error{color:var(--error)}
+.viewer-tone-info{color:var(--link)}
+.viewer-tone-neutral{color:var(--muted)}
+.viewer-detail-row{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:550px){
+ #viewer-columns[data-status-columns="true"],#rows[data-status-columns="true"] .entry{grid-template-columns:75px minmax(0,1fr) minmax(76px,27%) 39px;gap:4px}
+ #rows[data-status-columns="true"] .viewer-time{white-space:normal;overflow-wrap:normal}
+}

@@ -84,6 +84,14 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("Sent (HA action confirmed)",first["fields"]["delivery"])
         self.assertNotIn("Outcome unknown",second["fields"]["delivery"])
         self.assertIn("Pending",second["fields"]["delivery"])
+        detail=json.loads(self.request("/api/messages/detail?id="+first["id"]).body)
+        self.assertTrue(data["config"]["structured_details"])
+        self.assertNotIn("delivery",detail["fields"])
+        self.assertEqual(detail["detail_rows"],[
+            {"label":"notify.telegram","value":"Outcome unknown · Duplicate possible","tone":"warning"},
+            {"label":"notify.file","value":"Sent (HA action confirmed)","tone":"success"}])
+        pending=json.loads(self.request("/api/messages/detail?id="+second["id"]).body)
+        self.assertTrue(all(r["tone"]=="warning" for r in pending["detail_rows"]))
         errors=self.page("/api/messages?f.state=error")
         self.assertEqual([r["id"] for r in errors["rows"]],[first["id"]])
         self.assertEqual(self.page("/api/messages?f.state=sent&f.recipient="+"a"*32)["rows"],[])
