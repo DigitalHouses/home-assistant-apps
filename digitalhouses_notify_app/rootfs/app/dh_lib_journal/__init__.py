@@ -10,7 +10,7 @@ import sqlite3
 import time
 import uuid
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 LIMIT = 3000
 MAX_RECORD_BYTES = 8192
 MAX_PARAMS_BYTES = MAX_RECORD_BYTES - 256

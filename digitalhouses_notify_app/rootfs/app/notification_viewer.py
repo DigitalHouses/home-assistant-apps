@@ -85,7 +85,7 @@ class NotificationViewer:
                     recipients.setdefault(r["recipient"],r["target"])
         except ViewerUnavailable:
             pass
-        return {"title":t["title"],"layout":"compact","wrap_messages":True,"summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
+        return {"title":t["title"],"layout":"compact","wrap_messages":True,"structured_details":True,"summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
                 "filters":[{"key":"recipient","label":t["recipient"],"options":[
                     {"value":key,"label":target[:256]} for key,target in list(recipients.items())[:256]]},
                     {"key":"state","label":t["delivery"],"options":[
@@ -220,8 +220,22 @@ class NotificationViewer:
             r=db.execute("SELECT "+FIELDS+",title,message FROM messages WHERE seq=?",(seq_of(record_id),)).fetchone()
             if not r or identity(r)!=record_id:return None
             ds=self.deliveries(db,[r])[r["seq"]]
-            value={"id":record_id,"title":r["title"],"text":r["message"],"fields":self.fields(ds,query.lang)}
-            if len(value["fields"]["delivery"])>262144 or encoded(value)>max_bytes:raise ViewerTooLarge()
+            fields=self.fields(ds,query.lang)
+            if len(fields["delivery"])>262144:raise ViewerTooLarge()
+            t=LABELS[query.lang]
+            tones={"sent":"success","pending":"warning","rate_limit":"warning","retry":"warning",
+                   "unknown":"warning","blocked":"error","sending":"info","cancelled":"neutral"}
+            detail_rows=[{"label":target,"value":t[state]+(" · "+t["duplicate"] if duplicate else ""),
+                          "tone":"warning" if duplicate and state=="sent" else tones[state]}
+                         for _,target,state,duplicate,_,_ in ds]
+            # Preserve complete delivery metadata if the bounded structured contract cannot fit.
+            if len(detail_rows)<=128 and all(len(row["label"])<=256 for row in detail_rows):
+                fields.pop("delivery")
+            else:
+                detail_rows=[]
+            fields.pop("summary")
+            value={"id":record_id,"title":r["title"],"text":r["message"],"fields":fields,"detail_rows":detail_rows}
+            if encoded(value)>max_bytes:raise ViewerTooLarge()
             return value
 
     def export(self,query,*,max_bytes):

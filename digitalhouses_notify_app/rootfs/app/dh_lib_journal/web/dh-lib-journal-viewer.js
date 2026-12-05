@@ -7,6 +7,7 @@ const theme=params.get("theme");
 document.documentElement.lang=lang;
 document.documentElement.dataset.dhLibUiTheme=["light","dark","auto"].includes(theme)?theme:"dark";
 const t=lang==="ru"?{
+ dateTime:"Дата / время",state:"Статус",states:{sent:"Подтверждено",queued:"В очереди",problem:"Проблема",sending:"Отправляется",cancelled:"Отменено",unknown:"Результат неизвестен"},
  truncated:"Текст сокращён. Полный текст — в подробностях.",heading:"СООБЩЕНИЯ",back:"← Приложение",close:"Закрыть сообщения",export:"Выгрузить отфильтрованную историю",
  search:"Поиск",follow:"Автопрокрутка",latest:"Последние",newer:"Новее",older:"Старее",all:"Все",details:"Подробности",message:"Сообщение",
  copy:"Копировать",copied:"Скопировано",empty:"Нет записей",noMatch:"Нет совпадений на этой странице",
@@ -14,6 +15,7 @@ const t=lang==="ru"?{
  failed:"Не удалось выполнить операцию",pruned:"Запись больше недоступна",fallback:"UTC (временно: часовой пояс HA неизвестен)",
  newActivity:"Последние записи изменились",rebase:"История изменилась. Показаны последние записи.",invalid:"Фильтр или страница больше недоступны."
 }:{
+ dateTime:"Date / Time",state:"Status",states:{sent:"Confirmed",queued:"Queued",problem:"Problem",sending:"Sending",cancelled:"Cancelled",unknown:"Outcome unknown"},
  truncated:"Text shortened. Full text in Details.",heading:"MESSAGES",back:"← App",close:"Close messages",export:"Export filtered history",
  search:"Search",follow:"Auto-scroll",latest:"Latest",newer:"Newer",older:"Older",all:"All",details:"Details",message:"Message",
  copy:"Copy",copied:"Copied",empty:"No entries",noMatch:"No matches on this page",
@@ -58,12 +60,13 @@ function reset(){navigate(null,[])}
 function applyConfig(c){
  const key=JSON.stringify(c);
  if(key===configKey)return;
- if(config && config.layout!==c.layout){entries.clear();rows.replaceChildren();opened=null}
+ if(config && (config.layout!==c.layout || config.status_columns!==c.status_columns || config.structured_details!==c.structured_details || config.wrap_messages!==c.wrap_messages)){entries.clear();rows.replaceChildren();opened=null}
  config=c;configKey=key;
  rows.dataset.layout=c.layout||"standard";
  rows.dataset.wrapMessages=String(c.wrap_messages===true);
+ rows.dataset.statusColumns=String(c.status_columns===true);
  const columns=$("viewer-columns");
- if(columns){columns.hidden=c.layout!=="compact";$("column-message").textContent=t.message;$("column-details").textContent=t.details}
+ if(columns){columns.hidden=c.layout!=="compact";$("column-message").textContent=t.message;$("column-details").textContent=t.details;columns.dataset.statusColumns=String(c.status_columns===true);for(const [id,label] of [["column-time",t.dateTime],["column-state",t.state]]){const el=$(id);if(el){el.hidden=!c.status_columns;el.textContent=label}}}
  for(const e of entries.values())e.key=null;
  $("heading").textContent=c.title;document.title=c.title;
  rows.setAttribute("aria-label",c.title);
@@ -89,7 +92,21 @@ function fieldText(fields){
  return (config.fields||[]).filter(f=>Object.hasOwn(fields||{},f.key)).map(f=>f.label+": "+fields[f.key]).join("\n");
 }
 function detailText(d){
- return [d.title,d.text,fieldText(d.fields)].filter(Boolean).join("\n");
+ return [d.title,d.text,fieldText(d.fields),...(d.detail_rows||[]).map(r=>r.label+": "+r.value)].filter(Boolean).join("\n");
+}
+const statusIcons={sent:"✅",queued:"🟠",problem:"🔴",sending:"🔵",cancelled:"⚪",unknown:"🟡"};
+function renderDetail(e,d){
+ if(!d){e.full.textContent=t.pruned;return}
+ const omit=config.structured_details&&config.wrap_messages&&e.row.preview_truncated===false;
+ if(!config.structured_details){
+  e.full.textContent=config.layout==="compact"?[e.row.timestamp,detailText(d)].join("\n"):detailText(d);return;
+ }
+ e.full.textContent=[e.row.timestamp,...(omit?[]:[d.title,d.text]),fieldText(d.fields)].filter(Boolean).join("\n");
+ for(const r of d.detail_rows||[]){
+  const line=element("span",undefined,"viewer-detail-row");
+  line.append(element("span",r.label+": "),element("span",r.value,"viewer-tone-"+r.tone));
+  e.full.append(line);
+ }
 }
 async function requestDetail(id,signal){
  const p=new URLSearchParams({lang,id});
@@ -119,15 +136,16 @@ function create(row){
  details=element("details"),summary=element("summary",t.details),full=element("pre"),
  c=button(t.copy,"⧉"),truncated=element("div",t.truncated,"viewer-truncated");
  truncated.hidden=true;
- const compact=config.layout==="compact", hint=element("span",undefined,"viewer-summary");
+ const compact=config.layout==="compact", hint=element("span",undefined,"viewer-summary"),state=element("span",undefined,"viewer-state");
  if(compact){
   content.className="viewer-message";preview.className="viewer-preview";
   details.className="viewer-details";summary.append(hint);details.append(summary,full,c);
-  content.append(title,preview,truncated);node.append(content,details);
+  content.append(title,preview,truncated);
+  if(config.status_columns){time.className="viewer-time";node.append(time,content,details,state)}else node.append(content,details);
  }else{
   details.append(summary,full);content.append(title,preview,fields,details);node.append(time,content,c);
  }
- const e={node,time,title,preview,fields,details,full,hint,truncated,row,key:null,detailRevision:null};
+ const e={node,time,title,preview,fields,details,full,hint,truncated,state,row,key:null,detailRevision:null};
  c.onclick=()=>copy(e);
  details.addEventListener("toggle",()=>{
   if(details.open){
@@ -145,6 +163,7 @@ function update(e,row){
  e.preview.textContent=row.preview;e.fields.textContent=fieldText(row.fields);
  e.hint.textContent=config.summary_field?(row.fields?.[config.summary_field]||""):"";
  e.hint.title=e.hint.textContent;
+ if(config.status_columns){e.state.textContent=statusIcons[row.status];e.state.title=t.states[row.status];e.state.setAttribute("role","img");e.state.setAttribute("aria-label",t.states[row.status])}
  return true;
 }
 function render(data){
@@ -204,7 +223,7 @@ async function poll(){
    const rev=e.row.revision;
    const detail=await requestDetail(e.row.id,c.signal);
    if(current===epoch&&!closed&&!document.hidden&&opened===e&&e.row.revision===rev){
-    e.full.textContent=detail?(config.layout==="compact"?[e.row.timestamp,detailText(detail)].join("\n"):detailText(detail)):t.pruned;e.detailRevision=rev;
+    renderDetail(e,detail);e.detailRevision=rev;
    }
   }
  }catch{

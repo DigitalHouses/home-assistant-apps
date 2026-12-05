@@ -1,5 +1,6 @@
 """Opt-in, read-only external history viewer. The product owns auth and data."""
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import re
 from typing import Protocol
@@ -131,10 +132,14 @@ def _describe(adapter, lang):
     wrap = config.get("wrap_messages", False)
     if type(wrap) is not bool or (wrap and layout != "compact"):
         raise ValueError("Invalid viewer wrapping")
+    columns = config.get("status_columns", False)
+    structured = config.get("structured_details", False)
+    if type(columns) is not bool or type(structured) is not bool or ((columns or structured) and not wrap):
+        raise ValueError("Invalid viewer presentation")
     summary_field = config.get("summary_field")
     if summary_field is not None and (layout != "compact" or summary_field not in {f["key"] for f in config.get("fields", [])}):
         raise ValueError("Invalid viewer summary field")
-    return {"title": config["title"], **({"layout":layout, "summary_field":summary_field} if layout=="compact" else {}), **({"wrap_messages": True} if wrap else {}), "fields": [
+    return {"title": config["title"], **({"layout":layout, "summary_field":summary_field} if layout=="compact" else {}), **({"wrap_messages": True} if wrap else {}), **({"status_columns": True} if columns else {}), **({"structured_details": True} if structured else {}), "fields": [
         {"key": f["key"], "label": f["label"]} for f in config.get("fields", [])
     ], "filters": [
         {"key": f["key"], "label": f["label"], "options": [
@@ -148,6 +153,24 @@ def _fields(row, config, limit):
     if not isinstance(values, dict):
         raise ValueError("Invalid viewer fields")
     return {f["key"]: _string(values[f["key"]], limit) for f in config["fields"] if f["key"] in values}
+
+
+TONES = ("success", "warning", "error", "info", "neutral")
+STATUS_ICONS = ("sent", "queued", "problem", "sending", "cancelled", "unknown")
+
+
+def _detail_rows(detail):
+    rows = detail.get("detail_rows", [])
+    if not isinstance(rows, list) or len(rows) > 128:
+        raise ValueError("Invalid detail rows")
+    result = []
+    for row in rows:
+        tone = row.get("tone", "neutral")
+        if tone not in TONES:
+            raise ValueError("Invalid detail tone")
+        result.append({"label": _string(row["label"], 256, nonempty=True),
+                       "value": _string(row["value"], 8192), "tone": tone})
+    return result
 
 
 def _page(data, query, config):
@@ -171,6 +194,16 @@ def _page(data, query, config):
             if type(truncated) is not bool:
                 raise ValueError("Missing or invalid preview completeness")
             item["preview_truncated"] = truncated
+        if config.get("status_columns"):
+            # Adapter supplies an HA-timezone-localized timestamp, never browser time.
+            stamp = item["timestamp"]
+            if not re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}", stamp):
+                raise ValueError("Invalid compact timestamp")
+            datetime.strptime(stamp, "%d/%m/%y %H:%M:%S")
+            state = row.get("status")
+            if state not in STATUS_ICONS:
+                raise ValueError("Invalid compact status")
+            item["status"] = state
         item["fields"] = _fields(row, config, 8192)
         projected.append(item)
     cursor = data.get("next_cursor")
@@ -257,7 +290,8 @@ def get(adapter: ViewerAdapter, url: str, tz: str | None, *, method="GET"):
                 raise ValueError("Invalid detail")
             return _json({"id": record_id, "title": _string(detail["title"], 262144),
                           "text": _string(detail["text"], 262144),
-                          "fields": _fields(detail, config, 262144)}, DETAIL_BYTES)
+                          "fields": _fields(detail, config, 262144),
+                          **({"detail_rows": _detail_rows(detail)} if config.get("structured_details") else {})}, DETAIL_BYTES)
         if parsed.path == "/api/messages/export":
             content = adapter.export(query, max_bytes=EXPORT_BYTES).encode("utf-8")
             if len(content) > EXPORT_BYTES:

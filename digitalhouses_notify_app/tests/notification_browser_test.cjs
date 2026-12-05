@@ -373,9 +373,11 @@ async function until(check,timeout=10000){
   assert.equal(await viewer.locator("#column-details").textContent(),"Подробности");
   assert.equal(await viewer.locator("#clear").count(),0);
   await row.locator("summary").click();
-  await until(async()=>(await row.locator("pre").textContent()).includes("Notification delivery test"));
-  assert.match(await row.locator("pre").textContent(),/notify.telegram — Отправлено/);
-  assert.match(await row.locator("pre").textContent(),/persistent_notification.create — Отправлено/);
+  await until(async()=>(await row.locator(".viewer-tone-success").count())===2);
+  assert.match(await row.locator("pre").textContent(),/notify.telegram: Отправлено/);
+  assert.match(await row.locator("pre").textContent(),/persistent_notification.create: Отправлено/);
+  assert.equal(await row.locator(".viewer-tone-success").count(),2);
+  assert.doesNotMatch(await row.locator("pre").textContent(),/Notification delivery test/);
   await viewer.getByRole("searchbox").fill("never-existing-notification");
   await until(async()=>await viewer.locator("#rows .entry").count()===0);
   await theme.selectOption("light");

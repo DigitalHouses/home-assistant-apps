@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.13
+
+- New gold bell catalog icon and DH Notify banner.
+- Adopt DH Lib Journal 2.5.0: semantic delivery status colors in Details, omit repeated complete message text.
+
 ## 0.1.12
 
 - Positive limit checkboxes; require at least one history limit, retain the 100,000-record system ceiling.
