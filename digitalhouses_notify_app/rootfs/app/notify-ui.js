@@ -109,7 +109,7 @@ async function initialize() {
       recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
-      limit:"Maximum length",perMinute:"Messages per minute",rateHint:"0 = unlimited",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
+      limit:"Maximum length",perMinute:"Messages per minute",unlimitedRate:"Do not limit messages per minute",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
       orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
       rejected:"Rejected events",dropped:"Dropped events",ready:"Ready",offline:"Internet offline",
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
@@ -120,7 +120,7 @@ async function initialize() {
       recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
-      limit:"Максимальная длина",perMinute:"Сообщений в минуту",rateHint:"0 = без ограничений",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
+      limit:"Максимальная длина",perMinute:"Сообщений в минуту",unlimitedRate:"Не ограничивать количество сообщений в минуту",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
       orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
       rejected:"Отклонено событий",dropped:"Пропущено событий",ready:"Готово",offline:"Интернет недоступен",
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
@@ -128,6 +128,7 @@ async function initialize() {
       queueFull:"Отклонено: очередь заполнена",clearQueue:"Отменить очередь",confirmQueue:"Отменить все неотправленные уведомления?",cancelled:"Отменено",
       limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableWarning:"Убедитесь, что диспетчер уведомлений DH System Globals выключен."}
   };
+  const lastLimitedRate=new WeakMap();
   let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
   const np="persistent_notification.create";
@@ -446,9 +447,26 @@ async function initialize() {
     lim.type="number";lim.min=2;lim.max=4000;lim.value=r.max_length;
     lim.oninput=()=>{r.max_length=Number(lim.value);notifyChange()};
     const rpm=notifyNode("input",undefined,"dh-lib-ui-input");
-    rpm.type="number";rpm.min=0;rpm.max=3600;rpm.step=1;rpm.value=r.messages_per_minute??60;
-    rpm.title=nt("rateHint");
-    rpm.oninput=()=>{r.messages_per_minute=rpm.value===""?null:Number(rpm.value);notifyChange()};
+    const validRate=value=>Number.isInteger(value)&&value>=1&&value<=3600;
+    rpm.type="number";rpm.min=1;rpm.max=3600;rpm.step=1;rpm.required=true;
+    rpm.value=r.messages_per_minute===0?(lastLimitedRate.get(r)??60):(r.messages_per_minute??"");
+    const rateField=field(nt("perMinute"),rpm);
+    rateField.hidden=r.messages_per_minute===0;
+    rpm.oninput=()=>{
+      r.messages_per_minute=rpm.validity.valid&&rpm.value!==""?Number(rpm.value):null;
+      if(validRate(r.messages_per_minute))lastLimitedRate.set(r,r.messages_per_minute);
+      notifyChange();
+    };
+    const unlimited=check(nt("unlimitedRate"),r.messages_per_minute===0,v=>{
+      if(v){
+        if(validRate(r.messages_per_minute))lastLimitedRate.set(r,r.messages_per_minute);
+        r.messages_per_minute=0;
+      }else{
+        r.messages_per_minute=lastLimitedRate.get(r)??60;
+        rpm.value=r.messages_per_minute;
+      }
+      rateField.hidden=v;
+    });
     const consolidation=check(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
     consolidation.hidden=!r.requires_internet;
     const note=notifyNode("textarea",undefined,"dh-lib-ui-textarea");
@@ -459,7 +477,8 @@ async function initialize() {
       check(nt("time"),r.include_time,v=>r.include_time=v),
       field(nt("layout"),select),
       field(nt("limit"),lim),
-      field(nt("perMinute"),rpm),
+      unlimited,
+      rateField,
       check(nt("required"),r.requires_internet,v=>{
         r.requires_internet=v;
         if(!v)r.consolidate=false;
@@ -517,7 +536,7 @@ async function initialize() {
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
     const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
-    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty;
+    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
     const toggle=$("notifications-enabled");if(toggle)toggle.disabled=unavailable||pending;
     const result=$("notification-test-result");
     if(result){
