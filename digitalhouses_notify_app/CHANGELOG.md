@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.14
+
+- Four-column message journal with HA-local timestamp and status emoji.
+- Local internet outage, restoration and confirmed backlog delivery records, including per-recipient statistics. Transactional queue schema v4.
+
 ## 0.1.13
 
 - New gold bell catalog icon and DH Notify banner.

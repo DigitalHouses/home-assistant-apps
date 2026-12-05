@@ -5,6 +5,7 @@ return. The caller owns scheduling, recipient authorization and transport.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+from copy import deepcopy
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import fcntl
@@ -149,6 +150,8 @@ _SCHEMA = (
       duplicate_possible INTEGER NOT NULL DEFAULT 0, reason TEXT)""",
     """CREATE TABLE channel_progress (
       recipient TEXT PRIMARY KEY, next_at REAL NOT NULL DEFAULT 0)""",
+    """CREATE TABLE internet_recovery (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)""",
+    """CREATE INDEX offline_pending ON deliveries(seq) WHERE sent=0 AND offline_wait=1""",
 )
 
 
@@ -197,19 +200,24 @@ class NotificationQueue:
                         raise NotificationError("Unrecognized queue schema")
                     for statement in _SCHEMA:
                         self.db.execute(statement)
-                    self.db.execute("PRAGMA user_version=3")
+                    self.db.execute("PRAGMA user_version=4")
                 elif version in (1,2):
                     # v1 -> v2 added cancelled state; v3 adds a delivery-local
                     # observed-outage flag. Never infer old outage history.
                     self.db.execute("ALTER TABLE deliveries ADD COLUMN offline_wait INTEGER NOT NULL DEFAULT 0")
-                    self.db.execute("PRAGMA user_version=3")
-                elif version != 3:
+                if version in (1,2,3):
+                    self.db.execute(_SCHEMA[-2])
+                    self.db.execute(_SCHEMA[-1])
+                    self.db.execute("PRAGMA user_version=4")
+                elif version not in (0,4):
                     raise NotificationError("Unsupported queue schema")
                 # An external action might have succeeded before its commit.
                 self.db.execute("""UPDATE batches SET state='unknown',
                     duplicate_possible=1, reason='interrupted', next_at=?
                     WHERE state='sending'""", (self.clock() + RETRY_DELAYS[0],))
             self.record_count=self.db.execute("SELECT count(*) FROM messages").fetchone()[0]
+            recovery=self.db.execute("SELECT state FROM internet_recovery WHERE id=1").fetchone()
+            self.internet_state=json.loads(recovery["state"]) if recovery else {}
         except BaseException:
             self.close()
             raise
@@ -326,6 +334,69 @@ class NotificationQueue:
             with self.lock:
                 self._note_offline(recipient)
 
+    def _save_internet_state(self, state):
+        self.db.execute("INSERT INTO internet_recovery(id,state) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
+                        (json.dumps(state,ensure_ascii=False,separators=(",",":")),))
+
+    def _system_message(self, code, data, observed_at):
+        # Internal records have no deliveries. Their source is reserved metadata;
+        # public events always use different ID namespaces.
+        ident="system:"+uuid.uuid4().hex
+        accepted=datetime.fromtimestamp(self.clock(),timezone.utc).isoformat()
+        stamp=datetime.fromtimestamp(observed_at,timezone.utc).isoformat()
+        payload=json.dumps(data,ensure_ascii=False,separators=(",",":"))
+        fingerprint=hashlib.sha256((code+payload).encode()).hexdigest()
+        self.db.execute("""INSERT INTO messages(id,fingerprint,title,message,event_at,accepted_at,source,severity)
+            VALUES(?,?,?,?,?,?,?,?)""",(ident,fingerprint,code,payload,stamp,accepted,"dh_notify_system",None))
+
+    def _finish_recovery(self, state, *, cancelled=False, interrupted=False):
+        stats=state.get("recovery")
+        if stats is None:return 0
+        if not cancelled and not interrupted:
+            if not state.get("online") or self.db.execute("SELECT 1 FROM deliveries WHERE sent=0 AND offline_wait=1 LIMIT 1").fetchone():
+                return 0
+        code="backlog_interrupted" if interrupted else "backlog_cancelled" if cancelled else "backlog_completed"
+        self._system_message(code,stats,self.clock())
+        state.pop("recovery",None)
+        return 1
+
+    def observe_internet(self, sensor, online, recipients=(), *, observed_at=None):
+        if online is not True and online is not False:online=None
+        with self.lock:
+            prior=self.internet_state
+            if prior.get("sensor")==sensor and (online is None or prior.get("online") is online):return
+            if not prior and not sensor:return
+            state=deepcopy(prior)
+            observed_at=self.clock() if observed_at is None else observed_at
+            inserted=0
+            with self.transaction():
+                if state.get("sensor")!=sensor:
+                    inserted+=self._finish_recovery(state,interrupted=True)
+                    state={"sensor":sensor}
+                previous=state.get("online")
+                if online is not None and sensor:state["online"]=online
+                if sensor and online is False:
+                    state["offline_at"]=observed_at
+                    # Flag already waiting internet deliveries before recovery.
+                    for recipient in recipients:
+                        if recipient.enabled:self._note_offline(recipient)
+                    self._system_message("internet_disconnected",{"sensor":sensor},observed_at)
+                    inserted+=1
+                elif sensor and online is True and previous is False:
+                    row=self.db.execute("""SELECT count(DISTINCT message_id),count(*) FROM deliveries
+                                            WHERE sent=0 AND offline_wait=1""").fetchone()
+                    self._system_message("internet_restored",{"sensor":sensor,"seconds":max(0,int(observed_at-state.pop("offline_at",observed_at))),
+                                         "messages":row[0],"deliveries":row[1]},observed_at)
+                    inserted+=1
+                    if row[1] and "recovery" not in state:
+                        state["recovery"]={"confirmed":0,"consolidated":0,"batches":0,"recipients":{}}
+                    inserted+=self._finish_recovery(state)
+                # Initial ON is a baseline, not a fabricated recovery. Pending
+                # flags from a previous version are not attributed to a new outage.
+                self._save_internet_state(state)
+            self.internet_state=state
+            self.record_count+=inserted
+
     def pending(self):
         with self.lock:
             return [dict(r) for r in self.db.execute("""SELECT recipient, count(*) AS count
@@ -367,19 +438,27 @@ class NotificationQueue:
 
     def clear_pending(self, *, count, token):
         """Explicit cancellation, never deletion of an in-flight HA action."""
-        with self.transaction():
-            if type(count) is not int or count <= 0 or (count,token) != self._pending_token():
-                raise NotificationError("Queue changed; refresh and confirm again")
-            if self.db.execute("SELECT 1 FROM batches WHERE state='sending'").fetchone():
-                raise NotificationError("Delivery in progress; try again")
-            # Preserve evidence of possible external side effects in frozen
-            # unknown batches. Cancellation cannot retract delivered fragments.
-            for row in self.db.execute("SELECT parts FROM batches WHERE duplicate_possible=1"):
-                for seq,_,_ in json.loads(row["parts"]):
-                    self.db.execute("UPDATE deliveries SET duplicate_possible=1 WHERE seq=? AND sent=0",(seq,))
-            now = datetime.fromtimestamp(self.clock(),timezone.utc).isoformat()
-            self.db.execute("UPDATE deliveries SET sent=2,sent_at=? WHERE sent=0",(now,))
-            self.db.execute("DELETE FROM batches")
+        with self.lock:
+            state=deepcopy(self.internet_state)
+            inserted=0
+            with self.transaction():
+                if type(count) is not int or count <= 0 or (count,token) != self._pending_token():
+                    raise NotificationError("Queue changed; refresh and confirm again")
+                if self.db.execute("SELECT 1 FROM batches WHERE state='sending'").fetchone():
+                    raise NotificationError("Delivery in progress; try again")
+                # Preserve evidence of possible external side effects in frozen
+                # unknown batches. Cancellation cannot retract delivered fragments.
+                for row in self.db.execute("SELECT parts FROM batches WHERE duplicate_possible=1"):
+                    for seq,_,_ in json.loads(row["parts"]):
+                        self.db.execute("UPDATE deliveries SET duplicate_possible=1 WHERE seq=? AND sent=0",(seq,))
+                now = datetime.fromtimestamp(self.clock(),timezone.utc).isoformat()
+                self.db.execute("UPDATE deliveries SET sent=2,sent_at=? WHERE sent=0",(now,))
+                self.db.execute("DELETE FROM batches")
+
+                inserted=self._finish_recovery(state,cancelled=True)
+                if inserted:self._save_internet_state(state)
+            if inserted:self.internet_state=state
+            self.record_count+=inserted
             return count
 
     def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True):
@@ -404,15 +483,17 @@ class NotificationQueue:
                         break
                     limit=PRUNE_BATCH if age else min(excess,PRUNE_BATCH)
                     condition=" AND (d.sent=0 OR d.sent_at IS NULL"+(" OR d.sent_at>?" if age else "")+")"
-                    args=(cutoff,limit) if age else (limit,)
+                    args=(cutoff,cutoff,limit) if age else (limit,)
                     with self.transaction():
                         self.db.execute("""CREATE TEMP TABLE IF NOT EXISTS expired_messages
                             (seq INTEGER PRIMARY KEY)""")
                         self.db.execute("DELETE FROM expired_messages")
                         self.db.execute("""INSERT INTO expired_messages SELECT m.seq FROM messages m
-                            WHERE EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq)
+                            WHERE ((m.id LIKE 'system:%' AND m.source='dh_notify_system'"""+
+                            (" AND m.accepted_at<=?" if age else "")+""")
+                            OR (EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq)
                             AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=m.seq"""+condition+
-                            ") ORDER BY m.seq LIMIT ?",args)
+                            "))) ORDER BY m.seq LIMIT ?",args)
                         self.db.execute("DELETE FROM deliveries WHERE message_id IN (SELECT seq FROM expired_messages)")
                         removed=self.db.execute("DELETE FROM messages WHERE seq IN (SELECT seq FROM expired_messages)").rowcount
                         self.db.execute("DELETE FROM expired_messages")
@@ -580,19 +661,43 @@ class NotificationQueue:
         return row
 
     def complete(self, batch):
-        with self.transaction():
-            row=self._inflight(batch)
-            for seq,start,end in json.loads(row["parts"]):
-                changed=self.db.execute("""UPDATE deliveries SET offset=?,
-                    sent=(?=length(rendered)),
-                    sent_at=CASE WHEN ?=length(rendered) THEN ? ELSE NULL END,
-                    duplicate_possible=(duplicate_possible OR ?)
-                    WHERE seq=? AND offset=? AND sent=0""",
-                    (end,end,end,datetime.fromtimestamp(self.clock(),timezone.utc).isoformat(),
-                     row["duplicate_possible"],seq,start)).rowcount
-                if changed!=1:
-                    raise NotificationError("Inconsistent batch progress")
-            self.db.execute("DELETE FROM batches WHERE id=?",(batch.id,))
+        with self.lock:
+            state=self.internet_state
+            active=state.get("recovery") is not None
+            inserted=0
+            with self.transaction():
+                row=self._inflight(batch)
+                parts=json.loads(row["parts"])
+                confirmed=0
+                tracked=False
+                for seq,start,end in parts:
+                    changed=self.db.execute("""UPDATE deliveries SET offset=?,
+                        sent=(?=length(rendered)),
+                        sent_at=CASE WHEN ?=length(rendered) THEN ? ELSE NULL END,
+                        duplicate_possible=(duplicate_possible OR ?)
+                        WHERE seq=? AND offset=? AND sent=0 RETURNING sent,offline_wait""",
+                        (end,end,end,datetime.fromtimestamp(self.clock(),timezone.utc).isoformat(),
+                         row["duplicate_possible"],seq,start)).fetchone()
+                    if changed is None:
+                        raise NotificationError("Inconsistent batch progress")
+                    if active and changed["offline_wait"]:
+                        tracked=True
+                        confirmed+=changed["sent"]
+                self.db.execute("DELETE FROM batches WHERE id=?",(batch.id,))
+                if tracked:
+                    state=deepcopy(state)
+                    stats=state["recovery"]
+                    recipient=stats["recipients"].setdefault(batch.target,{"confirmed":0,"consolidated":0,"batches":0})
+                    for item in (stats,recipient):
+                        item["confirmed"]+=confirmed
+                        if row["duplicate_possible"]:
+                            item["uncertain_batches"]=item.get("uncertain_batches",0)+1
+                        item["consolidated"]+=int(len(parts)>1)
+                        item["batches"]+=1
+                    inserted=self._finish_recovery(state)
+                    self._save_internet_state(state)
+            if tracked:self.internet_state=state
+            self.record_count+=inserted
 
     def fail(self, batch, *, outcome="retry"):
         """No raw transport errors or notification content in diagnostic reason."""

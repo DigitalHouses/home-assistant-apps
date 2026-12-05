@@ -22,8 +22,11 @@ LABELS = {
            "error":"Ошибки / неопределённость","duplicate":"Возможен дубль","more":"Все получатели в подробностях","rate_limit":"В очереди · ограничение скорости","summary":"Статус","rate_summary":"Ограничение скорости"}
 }
 IDENT = re.compile(r"([1-9][0-9]{0,18})\.([0-9a-f]{64})\Z")
-FIELDS = "seq,id,fingerprint,accepted_at,event_at"
-PREVIEW = "substr(title,1,8192) AS title,substr(message,1,8192) AS message,length(title) AS title_len,length(message) AS message_len"
+FIELDS = "seq,id,fingerprint,accepted_at,event_at,source"
+PREVIEW = """substr(title,1,8192) AS title,
+    CASE WHEN id LIKE 'system:%' AND source='dh_notify_system' THEN json_remove(message,'$.recipients')
+         ELSE substr(message,1,8192) END AS message,
+    length(title) AS title_len,length(message) AS message_len"""
 MAX_DELIVERIES = 10000
 
 def digest(value):
@@ -44,6 +47,75 @@ def local_time(row,zone):
 def encoded(value):
     return len(json.dumps(value,ensure_ascii=False,separators=(",",":")).encode())
 
+def is_system(row):
+    return row["id"].startswith("system:") and row["source"]=="dh_notify_system"
+
+SYSTEM_LABELS={
+    "en":{"internet_disconnected":"Internet disconnected","internet_restored":"Internet restored",
+          "backlog_completed":"Backlog delivery completed","backlog_cancelled":"Backlog delivery cancelled",
+          "backlog_interrupted":"Backlog tracking interrupted","accumulate":"Internet-dependent messages will accumulate in the queue.",
+          "downtime":"Observed downtime","messages":"Queued original messages","deliveries":"Queued recipient deliveries",
+          "confirmed":"Confirmed recipient deliveries","consolidated":"Consolidated messages confirmed by HA",
+          "batches":"Confirmed outgoing batches","uncertain":"Batches with possible duplicates","sensor":"Internet sensor",
+          "remaining":"Remaining outage deliveries","system":"System event","zero":"No queued outage messages.",
+          "resume":"Queued messages resume delivery when recipients are available."},
+    "ru":{"internet_disconnected":"Интернет недоступен","internet_restored":"Интернет восстановлен",
+          "backlog_completed":"Отправка накопленной очереди завершена","backlog_cancelled":"Отправка накопленной очереди отменена",
+          "backlog_interrupted":"Учёт восстановления прерван","accumulate":"Сообщения, требующие интернет, накапливаются в очереди.",
+          "downtime":"Наблюдаемая длительность сбоя","messages":"Исходных сообщений в очереди","deliveries":"Доставок получателям в очереди",
+          "confirmed":"Подтверждённых доставок получателям","consolidated":"Консолидированных сообщений подтверждено HA",
+          "batches":"Подтверждённых исходящих пакетов","uncertain":"Пакетов с возможными дублями","sensor":"Сенсор интернета",
+          "remaining":"Осталось доставок после сбоя","system":"Системное событие","zero":"Нет накопленных сообщений.",
+          "resume":"Отправка накопленных сообщений возобновляется при доступности получателей."}
+}
+
+def system_projection(row,lang):
+    t=SYSTEM_LABELS[lang]
+    code=row["title"]
+    data=json.loads(row["message"])
+    title=t[code]
+    fields={}
+    detail=[]
+    if code=="internet_disconnected":
+        body=t["accumulate"]
+        status="problem"
+    elif code=="internet_restored":
+        seconds=data["seconds"]
+        hours,rem=divmod(seconds,3600);minutes,seconds=divmod(rem,60)
+        duration=f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+        body="\n".join((t["downtime"]+": "+duration,t["messages"]+": "+str(data["messages"]),
+                        t["deliveries"]+": "+str(data["deliveries"]),t["resume"] if data["deliveries"] else t["zero"]))
+        status="sent"
+    else:
+        body="\n".join((t["confirmed"]+": "+str(data["confirmed"]),t["consolidated"]+": "+str(data["consolidated"]),
+                        t["batches"]+": "+str(data["batches"])))
+        if code=="backlog_completed":body+="\n"+t["remaining"]+": 0"
+        if data.get("uncertain_batches"):body+="\n"+t["uncertain"]+": "+str(data["uncertain_batches"])
+        status="sent" if code=="backlog_completed" else "cancelled" if code=="backlog_cancelled" else "unknown"
+        for target,stats in data.get("recipients",{}).items():
+            value="; ".join((t["confirmed"]+": "+str(stats["confirmed"]),t["consolidated"]+": "+str(stats["consolidated"]),t["batches"]+": "+str(stats["batches"])))
+            if stats.get("uncertain_batches"):value+="; "+t["uncertain"]+": "+str(stats["uncertain_batches"])
+            detail.append({"label":target,"value":value,"tone":"warning" if stats.get("uncertain_batches") else "success"})
+    if data.get("sensor"):
+        detail.append({"label":t["sensor"],"value":data["sensor"],"tone":"neutral"})
+    fields["summary"]=t["system"]
+    if len(detail)>128 or any(len(r["label"])>256 for r in detail):
+        fields["delivery"]="\n".join(r["label"]+": "+r["value"] for r in detail)
+        detail=[]
+    return title,body,status,fields,detail
+
+def delivery_status(deliveries):
+    states=[d[2] for d in deliveries]
+    if not states:return "unknown"
+    if "blocked" in states:return "problem"
+    if "unknown" in states:return "unknown"
+    if "sending" in states:return "sending"
+    if any(s in ("pending","rate_limit","retry") for s in states):return "queued"
+    if all(s=="sent" for s in states):return "sent"
+    if all(s=="cancelled" for s in states):return "cancelled"
+    return "unknown"
+
+
 class NotificationViewer:
     def __init__(self, manager, *, clock=time.time):
         self.manager=manager
@@ -62,7 +134,7 @@ class NotificationViewer:
             db.row_factory=sqlite3.Row
             db.execute("PRAGMA query_only=ON")
             db.execute("BEGIN")
-            if db.execute("PRAGMA user_version").fetchone()[0] not in (1,2,3):
+            if db.execute("PRAGMA user_version").fetchone()[0] not in (1,2,3,4):
                 raise ViewerUnavailable()
             db.create_function("fold",1,lambda s:s.casefold() if s else "",deterministic=True)
             yield db
@@ -85,7 +157,7 @@ class NotificationViewer:
                     recipients.setdefault(r["recipient"],r["target"])
         except ViewerUnavailable:
             pass
-        return {"title":t["title"],"layout":"compact","wrap_messages":True,"structured_details":True,"summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
+        return {"title":t["title"],"layout":"compact","wrap_messages":True,"structured_details":True,"status_columns":True,"summary_field":"summary","fields":[{"key":k,"label":t[k]} for k in ("group","delivery","summary")],
                 "filters":[{"key":"recipient","label":t["recipient"],"options":[
                     {"value":key,"label":target[:256]} for key,target in list(recipients.items())[:256]]},
                     {"key":"state","label":t["delivery"],"options":[
@@ -146,6 +218,10 @@ class NotificationViewer:
 
     def matches(self,row,deliveries,query):
         f=dict(query.filters)
+        if is_system(row):
+            if f:return False
+            title,body,_,_,_=system_projection(row,query.lang)
+            return not query.search or query.search.casefold() in (title+"\n"+body).casefold()
         found=bool(row["matches"]) or any(query.search.casefold() in d[1].casefold() for d in deliveries)
         if not found:return False
         chosen=[d for d in deliveries if not f.get("recipient") or d[0]==f["recipient"]]
@@ -198,11 +274,15 @@ class NotificationViewer:
                 i=identity(r);deliveries=ds[r["seq"]]
                 item=None
                 if self.matches(r,deliveries,query):
+                    system=is_system(r)
+                    if system:
+                        title,preview,status,fields,_=system_projection(r,query.lang)
+                    else:
+                        title,preview,status,fields=r["title"],r["message"],delivery_status(deliveries),self.fields(deliveries,query.lang,preview=True)
                     item={"id":i,"timestamp":local_time(r,query.timezone),
-                          "title":r["title"],
-                          "preview":r["message"],
-                          "preview_truncated":r["title_len"]>8192 or r["message_len"]>8192,
-                          "fields":self.fields(deliveries,query.lang,preview=True),
+                          "title":title,"preview":preview,"status":status,
+                          "preview_truncated":False if system else r["title_len"]>8192 or r["message_len"]>8192,
+                          "fields":fields,
                           "revision":digest([i,deliveries,query.timezone,query.lang])}
                     if size+encoded(item)>max_bytes-128*1024:
                         if not candidates:raise ViewerTooLarge()
@@ -219,6 +299,11 @@ class NotificationViewer:
         with self.read() as db:
             r=db.execute("SELECT "+FIELDS+",title,message FROM messages WHERE seq=?",(seq_of(record_id),)).fetchone()
             if not r or identity(r)!=record_id:return None
+            if is_system(r):
+                title,body,_,fields,detail=system_projection(r,query.lang)
+                value={"id":record_id,"title":title,"text":body,"fields":fields,"detail_rows":detail}
+                if encoded(value)>max_bytes:raise ViewerTooLarge()
+                return value
             ds=self.deliveries(db,[r])[r["seq"]]
             fields=self.fields(ds,query.lang)
             if len(fields["delivery"])>262144:raise ViewerTooLarge()
@@ -251,8 +336,14 @@ class NotificationViewer:
                     deliveries=ds[r["seq"]]
                     if not self.matches(r,deliveries,query):continue
                     full=db.execute("SELECT title,message FROM messages WHERE seq=?",(r["seq"],)).fetchone()
-                    text="\n".join((local_time(r,query.timezone),full["title"],full["message"],
-                                    LABELS[query.lang]["default_group"],self.fields(deliveries,query.lang)["delivery"]))+"\n\n"
+                    if is_system(r):
+                        system=dict(r);system["message"]=full["message"]
+                        title,body,_,fields,detail=system_projection(system,query.lang)
+                        text="\n".join((local_time(r,query.timezone),title,body,fields.get("delivery",""),
+                                         *(x["label"]+": "+x["value"] for x in detail)))+"\n\n"
+                    else:
+                        text="\n".join((local_time(r,query.timezone),full["title"],full["message"],
+                                        LABELS[query.lang]["default_group"],self.fields(deliveries,query.lang)["delivery"]))+"\n\n"
                     size+=len(text.encode())
                     if size>max_bytes:raise ViewerTooLarge()
                     out.append(text)

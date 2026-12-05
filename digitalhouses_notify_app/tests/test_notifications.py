@@ -178,6 +178,25 @@ class RuntimeTest(unittest.TestCase):
         self.until(lambda: len(self.ha.calls)>=1)
         self.assertEqual(self.ha.calls[0][2]["message"], OFFLINE_MARKER+rows[0][0])
 
+    def test_outage_history_records_rapid_state_changes_and_recovery(self):
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        self.until(lambda:rt.queue.internet_state.get("online") is True)
+        self.ha.sensor="off"
+        for callback in self.ha.state_listeners:
+            callback("binary_sensor.internet",{"state":"on"},{"state":"off"})
+        self.ha.event("first")
+        self.ha.event("second")
+        self.until(lambda:rt.queue.pending() and rt.queue.pending()[0]["count"]==2)
+        self.ha.sensor="on"
+        for callback in self.ha.state_listeners:
+            callback("binary_sensor.internet",{"state":"off"},{"state":"on"})
+        self.until(lambda:rt.queue.internet_state.get("online") is True and not rt.queue.internet_state.get("recovery"))
+        with rt.queue.lock:
+            rows=rt.queue.db.execute("SELECT title FROM messages WHERE source='dh_notify_system' ORDER BY seq").fetchall()
+        self.assertEqual([r[0] for r in rows],["internet_disconnected","internet_restored","backlog_completed"])
+        self.assertEqual(len([c for c in self.ha.calls if c[0]=="notify"]),1)
+
     def test_internet_and_recipient_failure_isolation(self):
         self.ha.sensor="off"
         self.ctrl.configure(self.cfg)
@@ -296,14 +315,14 @@ class RuntimeTest(unittest.TestCase):
         with self.assertRaises(NotificationError):svc.submit("internal/notifications/vacuum",{})
         self.ha.sensor="off"
         self.ha.event("queued")
-        self.until(lambda:self.ctrl.history()["records"]==1)
+        self.until(lambda:self.ctrl.history()["records"]==2)
         self.until(lambda:all(s["batch"] is None or s["batch"]["state"]!="sending" for s in self.ctrl.view()["runtime"]["statuses"].values()))
         result=svc.submit("internal/notifications/vacuum",{"confirm":True})
         self.assertIn("before_bytes",result["vacuum"])
-        self.assertEqual(self.ctrl.history()["records"],1)
+        self.assertEqual(self.ctrl.history()["records"],2)
         self.assertTrue(self.ctrl.runtime.queue.pending())
         self.ctrl.configure({**self.ctrl.config,"enabled":False})
-        self.assertEqual(self.ctrl.history()["records"],1)
+        self.assertEqual(self.ctrl.history()["records"],2)
         self.assertFalse(self.ctrl.history()["can_vacuum"])
 
     def test_startup_history_cleanup_while_ha_unavailable(self):
@@ -341,25 +360,20 @@ class RuntimeTest(unittest.TestCase):
         self.assertFalse(self.ha.listeners)
 
     def test_replacement_after_final_catalog_check_fails_closed(self):
-        original=self.ha.catalog
-        self.ctrl.configure({**self.cfg,"recipients":[self.cfg["recipients"][0]]})
         self.ha.sensor="off"
+        self.ctrl.configure({**self.cfg,"recipients":[self.cfg["recipients"][0]]})
         self.ha.event("private")
         self.until(lambda:bool(self.ctrl.runtime.queue.pending()))
+        original=self.ha.request
+        def request(*args,**kwargs):
+            # Change identity after the final cache check, at native execution.
+            self.ha.identity="b"*32
+            return original(*args,**kwargs)
+        self.ha.request=request
         self.ha.sensor="on"
-        checks=[0]
-        def catalog():
-            result=original()
-            checks[0]+=1
-            if checks[0]==2:
-                # Original cached registry result becomes stale just before
-                # HA executes the native action.
-                self.ha.identity="b"*32
-            return result
-        self.ha.catalog=catalog
         self.ha.change()
         self.until(lambda:bool(self.ha.executed))
-        self.until(lambda:self.ctrl.runtime.queue.status("a"*32)["state"]=="unknown")
+        self.until(lambda:(self.ctrl.runtime.queue.status("a"*32) or {}).get("state")=="unknown")
         self.assertEqual(self.ha.calls,[])
         self.assertEqual(self.ha.executed[0][0][0]["target"],{"entity_id":"a"*32})
         self.assertTrue(self.ctrl.runtime.queue.pending())
