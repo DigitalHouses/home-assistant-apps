@@ -1,146 +1,125 @@
 # DigitalHouses Network App
 
-A local network inventory and device presence monitor for Home Assistant OS.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE) · [Releases](https://github.com/DigitalHouses/home-assistant-apps/releases) · [Русский](README.ru.md)
 
-**Know what's on your network. Keep it simple. Stay native to Home Assistant.**
+**Know what's on your home network and when important devices are no longer observed.**
 
-## Why I created this app
+Local network discovery, persistent device inventory and IP/MAC presence monitoring, with a native Home Assistant OS web interface.
 
-I wanted a lightweight and simple way to see what was happening on my home network.
+Free · Open source · Local-first · English and Russian UI
 
-Many devices and servers appeared without recognizable names, sometimes identified only by their MAC addresses. I wanted to be able to identify them, add my own notes and maintain a persistent network inventory.
+[Quick start](#quick-start) · [Features](#key-features) · [Notifications](#events-and-notifications)
 
-I also wanted to know when a new device appeared on my network and receive notifications through Telegram or Home Assistant's persistent notifications. Another important requirement was monitoring the availability of specific devices, such as network-connected Zigbee coordinators, file servers and other essential smart home infrastructure.
+[![Network App device inventory](images/devices-en.webp)](images/devices-en.webp)
 
-I tried several existing network monitoring solutions. Although powerful, many of them were more complex and resource-intensive than I needed. Some required a separate container or additional infrastructure.
+*Actual HAOS Ingress, Network App 0.1.37, captured on 5 December 2026. Private device names and IP/MAC addresses replaced with demonstration identifiers; the interface, counts and observed states are unchanged.*
 
-That led me to create DigitalHouses Network App — a lightweight application integrated directly into Home Assistant through Ingress.
+## Key features
 
-Instead of implementing its own notification system, the application generates machine-readable events that can be processed by native Home Assistant automations. This allows users to decide what should happen, when and how they want to be notified.
+| Feature | What you get |
+| --- | --- |
+| Network inventory | Discover devices through on-link ARP and existing HA router trackers, without additional router credentials |
+| Device identification | Meaningful names from router data, Bonjour/mDNS and verified WS-Discovery computer names; SSDP service metadata |
+| Custom names | Rename devices in place, retaining detected names separately; persistent UUID and IP/MAC history |
+| New devices | NEW badge for 24 hours after first positive discovery and optional new-device events |
+| Presence monitoring | Watch a specific IP or MAC address, with confirmation thresholds and optional notifications |
+| Source-aware discovery | Independent source health, address conflicts/disagreements, evidence timestamps and conservative identity matching |
+| Inventory maintenance | Automatic history retention and removal of eligible long-absent devices |
+| Native HA integration | Optional MQTT Event entity, five event types and ready-to-use notification example |
 
-The goal was never to build another comprehensive network management platform, but to make everyday network visibility simple, accessible and native to Home Assistant.
+The app scans the primary private IPv4 subnet. MQTT is optional for local inventory, but required for its Home Assistant MQTT events.
 
-## How discovery works
+## Quick start
 
-A smart home may contain dozens of network devices. Router trackers, ARP observations and advertised service names do not always agree: DHCP addresses change, old router entries remain, and some devices never answer ICMP ping.
+For Home Assistant OS on amd64 or aarch64.
 
-Network App combines these independent sources without treating every report as equally reliable. It retains a persistent inventory and helps you understand what was discovered, why it was associated with a device, and when the device was last positively observed.
+[![Add DigitalHouses Store to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FDigitalHouses%2Fhome-assistant-apps)
 
-## Features
+1. Add the [DigitalHouses repository](https://github.com/DigitalHouses/home-assistant-apps) via **Settings → Apps → App store → Repositories**.
+2. Install **DigitalHouses Network App**.
+3. Read the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) and enable `telemetry_enabled` in App Configuration after explicitly accepting the required terms.
+4. Start the App and select **Open Web UI**; optionally enable **Show in sidebar**.
 
-- Bounded ARP discovery on the primary local Ethernet interface, independently of HA router integrations.
-- Read-only import of existing Home Assistant router device trackers.
-- Bonjour/mDNS, SSDP and WS-Discovery enrichment with source attribution and conservative identity matching.
-- Persistent SQLite inventory: stable device IDs, MAC/IP history, notes and positive observations.
-- Sortable, searchable device table, quick filters, NEW badges, event journal and JSON diagnostics. NEW remains visible for 24 hours from first confirmed discovery; hover to see how long ago it occurred.
-- Optional IP/MAC Presence watches using confirmed global ARP scans, with configurable confirmation thresholds.
-- Optional MQTT machine events and DH Sync announcement. MQTT is not required for local discovery.
-- Russian and English Ingress UI; change the language in the header. The browser remembers the choice. Device names, notes and machine identifiers are not translated.
+Use **Devices** to search, filter, sort and rename devices. Open an IP/MAC three-dot menu to configure a watch. **Sources** shows discovery health; **Event log** shows machine events and MQTT status. **Settings** holds scan intervals, confirmation thresholds, retention and diagnostic export. Language is selected in the header.
 
-**Online is not ping.** It means a positive observation from ARP, the local interface or a Home Assistant router tracker. Presence watches use fresh successful ARP scans; failed or ambiguous scans do not establish absence.
+## How discovery and presence work
 
-## Screenshots
+**Online is not ping.** Online means a positive observation from ARP, the local interface or a Home Assistant router tracker. Offline means not currently observed, not proof of power-off. Unknown is separate.
 
-Actual Home Assistant OS Ingress, version 0.1.37. Device names and network identifiers have been replaced with demonstration values; the interface, counters, sources and event delivery states are retained.
+Discovery combines independent sources. DHCP address changes, stale router records and service announcements can disagree. The app prioritizes fresh direct observations and does not merge devices merely because they share an IP. Service discovery enriches devices with verified address associations; an advertised service alone does not establish presence.
 
-### Device inventory
+The initial inventory on a new database or after Reset is quiet until both HA router and LAN ARP sources have reported successful snapshots. There is no fixed two-minute timeout. Initial devices are visible without generating a flood of new-device events.
 
-![DH Network App 0.1.37 device inventory with custom names, quick filters, online/offline status and discovery sources](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/devices-en.png)
+### Monitor important devices
 
-### IP and MAC Presence configuration
-
-Select the three-dot menu next to an IP or MAC address to configure individual tracking, optional DH notifications and an event label. The label is suggested from the custom device name when creating a new watch.
+Track an IP address (for a fixed infrastructure endpoint) or a MAC address (to follow a device across IP changes). Use a descriptive event label and enable notifications for the watch if desired.
 
 | IP Presence | MAC Presence |
 | --- | --- |
-| ![IP Presence configuration](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/presence-ip-en.png) | ![MAC Presence configuration](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/presence-mac-en.png) |
+| ![IP Presence settings](images/presence-ip-en.png) | ![MAC Presence settings](images/presence-mac-en.png) |
 
-### Event log
+A newly enabled watch requests a shared ARP scan. Every watch uses the same global scan results, not a separate per-device scanner. Initial confirmation is quiet; later confirmed transitions produce events. Missing, failed or ambiguous evidence is not treated as proven disappearance. A watch is not a port or service health check.
 
-![DH Network App 0.1.37 event log showing new-device events, MQTT acknowledgements and delivery attempts](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/images/event-log-en.png)
+## Automatic maintenance
 
-## Installation
+The SQLite inventory preserves device identities, observation history, user-assigned names (stored as the note field) and active watches across updates. Set these values in **Settings**:
 
-Requires Home Assistant OS. The app supports amd64 and aarch64.
+| Setting | Default | Range |
+| --- | ---: | --- |
+| History depth | 30 days | 1–3650 days |
+| Remove absent devices after | 30 days | 1–3650 days |
+| Presence confirmations | 2 scans | 1–5 |
+| Absence confirmations | 3 scans | 1–8 |
 
-1. Open **Settings → Apps → App store → Repositories** in Home Assistant.
-2. Add [DigitalHouses Home Assistant Apps](https://github.com/DigitalHouses/home-assistant-apps).
-3. Install **DigitalHouses Network App**, read Policy 3 and explicitly enable `telemetry_enabled` in Configuration before starting it.
-4. Select **Open Web UI**; optionally enable **Show in sidebar**.
+Daily retention removes eligible old history and long-absent devices. Devices with custom names or associated enabled IP/MAC watches are protected from automatic device removal; source freshness is checked first. The current Presence delivery-log path also limits the journal to 3000 entries when recording a transition; the pending Presence outbox is separate. See [technical notes](DOCS.md#0126--resource-efficiency-and-retention).
 
-The app uses immutable GHCR delivery and shared telemetry and Sync libraries. Version 0.1.37 includes a full-width inventory, inline custom name editing and the updated event log without changing discovery or storage. The Offline label means not currently observed, not proof of power-off. The English device inventory screenshot is available above. Do not replace an existing installation by deleting or recreating it.
+Default HA tracker polling is 60s, ARP 180s and mDNS/SSDP/WSD 300s. Scan intervals and watch confirmation thresholds are configurable globally.
 
-## How to use
+## Events and notifications
 
-- **Devices:** search, filter and sort the inventory, edit custom names inline using the pencil, Save or Cancel (Enter or Escape); clear the custom name to restore the detected name. Inspect discovered names and enable a Presence watch from an IP/MAC menu. Drag visible header dividers to resize columns.
-- **Sources:** check scan health and distinguish empty results from errors.
-- **Event log:** inspect new-device and monitored-availability events and copy HA automation trigger templates.
-- **Settings:** configure shared scan intervals, confirmation thresholds and retention; export JSON diagnostics.
-- **Help:** read explanations of positive evidence, Presence and MQTT event delivery.
+Five machine event types are published to the automatically discovered `event.dh_network_app_network` entity when MQTT is available:
 
-The first discovery census is quiet for 120 seconds. After that, first positive discovery of a new device can generate a non-retained MQTT event. MQTT delivery acknowledgement means the broker accepted the event, not that a notification was delivered.
-
-## Events and Home Assistant automations
-
-Network App publishes five machine event types via MQTT to the automatically discovered Home Assistant entity `event.dh_network_app_network` (MQTT integration required).
-
-| Event type | When it is generated |
+| Event type | Meaning |
 | --- | --- |
-| `device_discovered` | A new device is positively observed for the first time after the initial quiet census. |
-| `tracked_device_reachable` | A monitored IP address becomes positively observed again; also used by legacy ICMP/TCP checks. |
-| `tracked_device_unreachable` | A monitored IP address is no longer positively observed; also used by legacy ICMP/TCP checks. |
-| `tracked_device_present` | A monitored MAC address becomes present again; also used by legacy presence checks. |
-| `tracked_device_absent` | A monitored MAC address is no longer observed; also used by legacy presence checks. |
+| `device_discovered` | A newly observed device after the initial census |
+| `tracked_device_reachable` | Watched IP observed again |
+| `tracked_device_unreachable` | Watched IP no longer observed |
+| `tracked_device_present` | Watched MAC present again |
+| `tracked_device_absent` | Watched MAC no longer observed |
 
-Current IP/MAC Presence watches use successful global ARP scans and configured confirmation thresholds. Initial watch baselines are quiet; subsequent confirmed changes generate events. A negative event does not prove that the device is powered off.
+[![Network event log](images/event-log-en.png)](images/event-log-en.png)
 
-Events include `event_id`, `event_type`, `observed_at` and applicable source/target attributes. Presence changes include `previous`, `current`, `reason`, `check_method` and, for current watches, `notifications_requested` and an optional custom `label`. Internal diagnostic records are not additional published machine event types.
+The journal shows the event details, delivery attempts and broker acknowledgement. Copy event JSON or a native HA automation trigger. The MQTT event outbox retries pending publications; PUBACK confirms broker acceptance, not HA automation execution or actual notification delivery. Events use QoS 1, retain=false. Use `event_id` to handle duplicates.
 
-The Event log lets you search by IP, MAC or event name, filter delivery status, expand the original JSON and copy a native HA automation trigger. Events are sent to `DigitalHouses/Global/dh_network_app/event` with MQTT QoS 1, without retention. MQTT acknowledged (PUBACK) confirms broker acceptance only, not automation execution or notification delivery. Use `event_id` to handle duplicate deliveries.
+### Ready-to-use notifications
 
-### Ready-to-use Home Assistant notifications
+The supplied [English HA notification package](examples/ha_packages/dh_network_notifications.yaml) covers all five event types using native `event.received` triggers and `persistent_notification.create`. No Telegram, private script or external notification service is required.
 
-[English local notification package](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml) · [Download YAML](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_network_app/examples/ha_packages/dh_network_notifications.yaml)
+1. Enable HA MQTT and confirm `event.dh_network_app_network` exists (adjust the example if HA assigned a different ID).
+2. Copy the package YAML into your HA packages directory. Its outer key is for `!include_dir_merge_named`; remove that key and unindent for `!include_dir_named`. Replace, rather than duplicate, the previous example.
+3. Check HA configuration and restart as needed.
+4. Enable `input_boolean.dh_network_notify_new_devices` for new-device alerts. For monitored addresses, enable **Track address** and **DH notifications** in the address menu.
 
-The example uses native `event.received` triggers, one branch per event type and the built-in `persistent_notification.create` action. No Telegram, custom scripts or external notification service is required.
+The package is installed manually, not by Network App. The watch bell indicates notification intent, not successful delivery. Legacy events without the notification flag are ignored by the supplied example. Customize delivery actions for Telegram, email or [DH Notify](../digitalhouses_notify_app/README.md) if you need centralized queuing, retries and history.
 
-1. Enable the HA MQTT integration and confirm that `event.dh_network_app_network` exists. Adjust the example entity ID if HA assigned a different one.
-2. Copy the YAML into your HA packages directory. The outer package key is designed for `packages: !include_dir_merge_named packages`; for `!include_dir_named`, remove that key and unindent its contents. Replace any previous Network notification example rather than running both.
-3. Check HA configuration and restart HA as required to load the package.
-4. Turn on `input_boolean.dh_network_notify_new_devices` for new-device notifications. For tracked addresses, enable **Track address** and **DH notifications** in the app's IP/MAC menu. Legacy events without the notification flag are ignored by this example by default.
+## Data, privacy and limitations
 
-All five event types have distinct notification titles. The custom watch label is used when available, and the notification ID is derived from the event ID. The app itself does not send persistent notifications or install this package. Customize each branch or use the same event entity in your own native HA automations.
+- Primary private IPv4 subnet, /24–/30 only. No VLAN discovery, IPv6 or larger subnets.
+- Sleeping devices, client isolation, proxy ARP and incomplete router data can limit observations. Not a traffic analyzer, port scanner or vulnerability scanner.
+- Admin-only Supervisor Ingress. Host networking and NET_RAW are required for on-link ARP. No standalone management port or router configuration changes.
+- Inventory persists at `/data/network.sqlite3`. Take a cold App backup before updates. Never use destructive Reset as an upgrade method.
+- Diagnostic exports contain local identifiers and user data; review and redact before sharing.
 
-## Data, security and privacy
+Activation requires explicit [Policy 3 consent](../docs/standards/PRODUCT_TELEMETRY_POLICY.md). Telemetry sends limited product/version/identity protocol fields, not the network inventory, names, notes, addresses, credentials or events. An unavailable statistics server does not stop the activated App.
 
-The inventory lives in `/data/network.sqlite3`. In-place updates must retain the App data directory. The app has a cold-backup policy; take a Home Assistant App backup before updates and never use Reset to perform an upgrade. Reset is destructive and requires explicit typed confirmation.
+## Why I built this app
 
-The management interface is administrator-only Supervisor Ingress. Host networking and NET_RAW are needed for on-link ARP discovery; no standalone management port is exposed. The app reads HA device trackers through the Supervisor API, does not require router credentials, and does not configure routers or other devices.
+I wanted a lightweight way to identify the devices on my home network, give them useful names, notice new arrivals and monitor important equipment such as a network-connected Zigbee coordinator or a file server — without deploying another network management platform.
 
-Diagnostics contain local device identifiers, addresses, notes, source details and event history. Review and redact them before sharing.
+## Documentation and support
 
-DH Stats telemetry requires explicit acceptance before activation (`telemetry_enabled: false` by default for new installations). Protocol 2 / Policy 3 sends only the product, version, protocol/policy numbers, product-scoped reproducible UUID and nullable previous UUID. HAOS Machine ID is never transmitted; no network inventory, IP/MAC addresses, names, notes or credentials enter the payload. The existing identity file is reconciled only after server acceptance. Without consent the App does not start. Telemetry service failures do not affect an activated App. There is no in-app reset/delete operation. Read and accept the [Policy 3 terms](https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md) before enabling or upgrading a previously enabled installation. Existing Policy 1 consent alone does not establish Policy 3 acceptance.
-
-## Limitations
-
-- Primary private IPv4 subnet only, /24 through /30; no VLAN discovery, IPv6 or networks larger than /24.
-- No universal availability guarantee: sleeping devices, isolated Wi-Fi clients, proxy ARP and router tracker errors can limit accuracy.
-- Service discovery enriches positively identified devices and does not establish presence by itself.
-- Not a port scanner, traffic analysis tool, replacement for a network management system or a security vulnerability scanner.
-
-## Documentation and feedback
-
-- [Technical documentation](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/DOCS.md)
-- [Changelog](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/CHANGELOG.md)
-- [International release acceptance checklist](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/INTERNATIONAL_ACCEPTANCE.md)
-- [Report an issue](https://github.com/DigitalHouses/home-assistant-apps/issues)
-
-Feedback on real-world discovery accuracy, router integrations and false positives is welcome.
-
-## Support
-
-DigitalHouses projects are developed independently and provided free of charge.
+[Technical documentation](DOCS.md) · [Changelog](CHANGELOG.md) · [Live acceptance checklist](INTERNATIONAL_ACCEPTANCE.md) · [Report an issue](https://github.com/DigitalHouses/home-assistant-apps/issues) · [Explore DigitalHouses products](../README.md)
 
 [![Support DigitalHouses on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/digitalhouses)
 
-Support is optional. Public features remain available to everyone.
+The project is free and open source. Support is optional.
