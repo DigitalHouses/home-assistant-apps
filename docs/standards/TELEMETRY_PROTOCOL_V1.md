@@ -424,4 +424,4 @@ Adding a telemetry payload field requires policy review before adoption.
 
 Changing the production product allowlist requires coordinated server/protocol/product updates but does not by itself require a new wire schema.
 
-Product release versions remain governed by [DigitalHouses Release Policy](RELEASE_POLICY.md).
+Product release versions remain governed by [DigitalHouses Release Policy](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md).

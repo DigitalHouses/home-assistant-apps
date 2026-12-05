@@ -7,7 +7,7 @@ Normative privacy and wire requirements are defined by:
 
 - [DigitalHouses Product Telemetry Policy](PRODUCT_TELEMETRY_POLICY.md)
 - [DigitalHouses Telemetry Protocol v1](TELEMETRY_PROTOCOL_V1.md)
-- [DigitalHouses Release Policy](RELEASE_POLICY.md)
+- [DigitalHouses Release Policy](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md)
 
 Use this document as the starting point in every product-specific implementation discussion.
 
@@ -448,7 +448,7 @@ Implementation:
 Verification:
 
 - [ ] unit tests green;
-- [ ] repository CI green;
+- [ ] applicable verified local gate under the canonical Testing Standard;
 - [ ] install/update test on real target;
 - [ ] first real heartbeat visible in DigitalHouses Stats;
 - [ ] version correct;
@@ -488,7 +488,7 @@ Implement/review telemetry for <PRODUCT> according to the repository shared cont
 docs/standards/TELEMETRY_IMPLEMENTATION_GUIDE.md
 docs/standards/TELEMETRY_PROTOCOL_V1.md
 docs/standards/PRODUCT_TELEMETRY_POLICY.md
-docs/standards/RELEASE_POLICY.md
+https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/RELEASE_STANDARD.md
 
 First audit the current product implementation and report any contract mismatch.
 

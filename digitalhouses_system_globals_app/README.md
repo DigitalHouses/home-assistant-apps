@@ -131,4 +131,4 @@ Ingress: Modes/Profiles, Gates, Lifecycle/LOG; стандартная шапка
 
 ## 11. Будущая структура
 
-README.md, config.yaml, Dockerfile, rootfs/app/, tests/, dashboards/ru/, packages/common/, docs/. Пакеты локализованных уведомлений добавляются при реальной необходимости; источники событий уже предусмотрены. См. DOCS.md и docs/DEVELOPMENT.md.
+README.md, config.yaml, Dockerfile, rootfs/app/, tests/, dashboards/ru/, packages/common/, docs/. Пакеты локализованных уведомлений добавляются при реальной необходимости; источники событий уже предусмотрены. См. DOCS.md и [канонический стандарт разработки](https://github.com/DigitalHouses/Ansible-DEV/blob/main/docs/standards/DEVELOPMENT_STANDARD.md). [История испытаний и миграций](https://github.com/DigitalHouses/home-assistant-apps/blob/d975dff2da943a150605613f127122c4198be94b/digitalhouses_system_globals_app/docs/DEVELOPMENT.md).
