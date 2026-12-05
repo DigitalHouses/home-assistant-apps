@@ -125,9 +125,9 @@ dh_pbs_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "✅ PBS: резервирование восстановлено"
+                    title: "✅ PBS: свежая резервная копия обнаружена"
                     message: >-
-                      Datastore {{ trigger.to_state.attributes.datastore }}, группа {{ trigger.to_state.attributes.backup_group }} — снова есть свежая резервная копия.
+                      Datastore {{ trigger.to_state.attributes.datastore }}, группа {{ trigger.to_state.attributes.backup_group }} — снова есть свежая резервная копия. Это не подтверждает целостность всех копий.
             - conditions:
                 - condition: trigger
                   id: service_unavailable
@@ -143,7 +143,7 @@ dh_pbs_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "✅ PBS: API восстановлен"
+                    title: "✅ PBS: получение данных API восстановлено"
                     message: >-
                       Снова доступны данные из {{ trigger.to_state.attributes.source }}.
             - conditions:
@@ -170,7 +170,7 @@ dh_pbs_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "✅ PBS: Push Sync восстановлен"
+                    title: "✅ PBS: успешное выполнение Push Sync подтверждено"
                     message: >-
                       Задание {{ trigger.to_state.attributes.job_id }} — восстановлено корректное выполнение.
             - conditions:
@@ -179,7 +179,7 @@ dh_pbs_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "🔴 PBS: datastore заполняется"
+                    title: "🔴 PBS: заполнение datastore превысило порог"
                     message: >-
                       {{ trigger.to_state.attributes.datastore }}: заполнено {{ trigger.to_state.attributes.used_percent }}% (порог {{ trigger.to_state.attributes.threshold_percent }}%).
             - conditions:
@@ -188,7 +188,7 @@ dh_pbs_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "✅ PBS: место на datastore восстановлено"
+                    title: "✅ PBS: заполнение datastore ниже порога"
                     message: >-
                       {{ trigger.to_state.attributes.datastore }} снова ниже порога заполнения.
             - conditions:
@@ -197,18 +197,18 @@ dh_pbs_agent_notification_local_package:
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "🔴 PBS: проблема ZFS"
+                    title: "🔴 PBS: состояние ZFS требует внимания"
                     message: >-
-                      Pool {{ trigger.to_state.attributes.pool }}: {{ trigger.to_state.attributes.zpool_state }}.
+                      Pool {{ trigger.to_state.attributes.pool }}: {{ trigger.to_state.attributes.zpool_state | default("UNKNOWN") }}. Проверьте доступность данных и независимые резервные копии, выполните диагностику пула и устройств. Необходимость замены диска не установлена.
             - conditions:
                 - condition: trigger
                   id: zfs_pool_recovered
               sequence:
                 - action: persistent_notification.create
                   data:
-                    title: "✅ PBS: ZFS восстановлен"
+                    title: "✅ PBS: пул ZFS снова ONLINE"
                     message: >-
-                      Pool {{ trigger.to_state.attributes.pool }} снова ONLINE.
+                      Pool {{ trigger.to_state.attributes.pool }} снова ONLINE. Причина прежней проблемы и целостность данных требуют отдельной проверки.
             - conditions:
                 - condition: trigger
                   id: verify_failed
