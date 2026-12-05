@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10
+
+- Add explicit per-recipient unlimited message-rate checkbox and show the numeric limit only when limiting is enabled. Preserve existing rate settings.
+
 ## 0.1.9
 
 - Per-recipient messages per minute, paced durable attempts, including retries and fragments. Compact two-column message history with visible rate-limit summary and full delivery Details.
