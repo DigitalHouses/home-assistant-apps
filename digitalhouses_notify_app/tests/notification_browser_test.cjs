@@ -198,6 +198,30 @@ async function until(check,timeout=10000){
   await tg.click();
   const local=tree.locator('[aria-level="3"]').filter({hasText:"persistent_notification.create"});
   assert.equal(await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').count(),2);
+  const rowIcon=row=>row.locator(".dh-lib-ui-tree-icon svg").getAttribute("data-notify-icon");
+  const rowPath=row=>row.locator(".dh-lib-ui-tree-icon svg path").getAttribute("d");
+  assert.equal(await rowIcon(group),"folder");assert.equal(await rowIcon(tg),"send");assert.equal(await rowIcon(local),"bell");
+  const distinctPaths=new Set([await rowPath(group),await rowPath(tg),await rowPath(local)]);
+  assert.equal(await page.evaluate(()=>{try{DHLibUI.createIcon("send");return false}catch{return true}}),true);
+  const originalRow=await tg.elementHandle();
+  const originalNote=await editor.getByLabel("Заметка (необязательно)").inputValue();
+  let simulatedPlatform="smtp",matching=true,fresh=true;
+  await page.route("**/api/state",async route=>{
+    const response=await route.fetch(),data=await response.json(),c=data.notifications.runtime;
+    if(c){const entry=c.catalog.find(x=>x.entity_id==="notify.telegram");if(entry){entry.integration=simulatedPlatform;if(!matching)entry.key="f".repeat(32)}c.catalog_fresh=fresh;}
+    await route.fulfill({response,json:data});
+  });
+  for(const [platform,name] of [["smtp","mail"],["file","fileText"],["mobile_app","smartphone"],["mqtt","network"],["rest","globe"],["notify","messageSquare"],["constructor","messageSquare"],["telegram_bot","send"]]){
+    simulatedPlatform=platform;await page.getByRole("button",{name:"Обновить данные"}).click();
+    await until(async()=>await rowIcon(tg)===name);distinctPaths.add(await rowPath(tg));
+    assert.equal(await tg.getAttribute("aria-selected"),"true");assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),originalNote);
+    assert.equal(await originalRow.evaluate(e=>e.isConnected),true);
+    assert.equal(await tg.locator(".dh-lib-ui-tree-icon svg path").evaluate(e=>e.getTotalLength()>0&&getComputedStyle(e).stroke!=="none"),true);
+  }
+  assert.equal(distinctPaths.size,9);
+  matching=false;await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="messageSquare");
+  matching=true;fresh=false;await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="messageSquare");
+  await page.unroute("**/api/state");await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="send");
   const identities=await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId));
   assert.equal(new Set(identities).size,2);
   assert.equal(await tree.getByRole("columnheader",{name:"Статус"}).count(),1);

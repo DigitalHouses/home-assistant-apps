@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18-dev.6
+
+- Render product-owned SVG recipient icons through the existing TreeTable renderIcon callback. Select by confirmed HA registry integration platform; use a neutral message icon when unknown. Pin DH Lib UI 0.9.2 (rollback of 0.9.1). DEV.5 was never exposed in the catalog.
+
 ## 0.1.18-dev.4
 
 - Show VACUUM Toast and History sizes in decimal KB or MB with two decimals; raw API bytes and existing journal records are preserved.

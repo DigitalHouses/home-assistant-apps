@@ -216,9 +216,36 @@ async function initialize() {
       locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
   }
   function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:60,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
+  // Product-owned channel icons. TreeTable only renders the supplied DOM.
+  const recipientPlatform=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+  const recipientIcons=Object.freeze({telegram_bot:"send",smtp:"mail",file:"fileText",mobile_app:"smartphone",mqtt:"network",rest:"globe"});
+  const recipientIconPaths=Object.freeze({
+    folder:"M3 7V5h7l2 3h9v12H3Z",
+    send:"M3 3l18 9-18 9 4-9-4-9ZM7 12h14",
+    mail:"M3 5h18v14H3ZM3 6l9 7 9-7",
+    bell:"M5 17h14l-2-3V9a5 5 0 0 0-10 0v5ZM10 20a2 2 0 0 0 4 0",
+    fileText:"M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8m-8 4h8",
+    smartphone:"M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM10 18h4",
+    network:"M10 3h4v5h-4ZM3 16h5v5H3Zm13 0h5v5h-5ZM12 8v5M5.5 16v-3h13v3",
+    globe:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z",
+    messageSquare:"M3 4h18v13H9l-6 4Z M7 9h10m-10 4h6"
+  });
+  function recipientIcon(recipient,catalog){
+    if(recipient.target===np)return "bell";
+    const platform=recipientPlatform(recipient,catalog);
+    return Object.hasOwn(recipientIcons,platform)?recipientIcons[platform]:"messageSquare";
+  }
+  function renderRecipientIcon(node){
+    if(Object.hasOwn(recipientIconPaths,node.icon)){
+      const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+      for(const [key,value] of Object.entries({viewBox:"0 0 24 24",width:16,height:16,fill:"none",stroke:"currentColor","stroke-width":"1.6","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false","data-notify-icon":node.icon}))svg.setAttribute(key,String(value));
+      path.setAttribute("d",recipientIconPaths[node.icon]);svg.append(path);return svg;
+    }
+    return DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":"calendar",{size:16});
+  }
   function integrationLabel(recipient,catalog){
     if(recipient.target===np)return "Home Assistant";
-    const platform=catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+    const platform=recipientPlatform(recipient,catalog);
     if(!platform)return nt("integrationUnknown");
     const names={telegram_bot:"Telegram",file:"File",mobile_app:"Mobile App",smtp:"SMTP",notify:"Notify",rest:"REST",mqtt:"MQTT"};
     const name=Object.hasOwn(names,platform)?names[platform]:platform;
@@ -338,7 +365,7 @@ async function initialize() {
       hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":(node.id===parameterId("queue")||node.id===parameterId("history"))?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:renderRecipientIcon,
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -380,12 +407,12 @@ async function initialize() {
     const runtime=value?.runtime;
     const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
     return [{id:rootId,label:rootId,selectable:false,children:[{
-      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,
+      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,icon:"folder",
       children:(notificationDraft.enabled?notificationDraft.recipients:[]).map(r=>{
         const status=runtime?.statuses?.[r.key];
         const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
         return {
-          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,
+          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,icon:recipientIcon(r,runtime?.catalog_fresh?runtime.catalog:undefined),
           cells:{enabled:nt(r.enabled?"enabled":"disabled"),pending:pendingCounts.get(r.key)??0},
           value:reason+(status?.batch?.duplicate_possible?" · ⚠":"")
         };
