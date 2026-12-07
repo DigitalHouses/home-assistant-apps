@@ -57,7 +57,7 @@ async function until(check,timeout=10000){
   assert.equal(await page.locator("#service-status").isVisible(),true);
   const summary=page.locator(".dh-lib-ui-status-summary");
   await summary.waitFor({state:"visible"});
-  assert.match(await summary.innerText(),/0.1.19-dev.2/);
+  assert.match(await summary.innerText(),/0.1.19-dev.3/);
   assert.equal(await page.locator("#app-management").count(),0);
   assert.equal(await page.locator(".dh-lib-ui-ha-table tbody tr").count(),5);
   assert.equal(await page.locator(".dh-lib-ui-ha-top").evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(" ").length),2);

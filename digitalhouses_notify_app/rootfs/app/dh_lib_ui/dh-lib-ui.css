@@ -358,7 +358,10 @@
 .dh-lib-ui-ha-top{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
 @media(max-width:760px){.dh-lib-ui-ha-top{grid-template-columns:minmax(0,1fr)}}
 .dh-lib-ui-ha-top .dh-lib-ui-settings-row{padding:3px 0;min-height:24px;gap:3px 8px}
+.dh-lib-ui-ha-group{margin:8px 0 4px}
 .dh-lib-ui-ha-top .dh-lib-ui-ha-group{margin:0 0 4px}
+.dh-lib-ui-status-card[data-dh-lib-ui-compact-ha=true] .dh-lib-ui-status-heading{border-bottom:1px solid var(--dh-lib-ui-border);padding-bottom:5px}
+.dh-lib-ui-status-card[data-dh-lib-ui-compact-ha=true] .dh-lib-ui-service-state::before{content:"●";margin-inline-end:5px}
 .dh-lib-ui-ha-top .dh-lib-ui-actions{margin-top:4px}
 .dh-lib-ui-ha-top .dh-lib-ui-button{padding:4px 9px}
 .dh-lib-ui-ha-table-scroll{overflow-x:auto}
@@ -366,6 +369,7 @@
 .dh-lib-ui-ha-table :is(th,td){padding:4px 8px;border-top:1px solid var(--dh-lib-ui-border);text-align:right;font-weight:400;white-space:nowrap}
 .dh-lib-ui-ha-table :is(th,td):first-child{text-align:left}
 .dh-lib-ui-ha-table thead th{color:var(--dh-lib-ui-muted)}
+.dh-lib-ui-ha-table :is(th,td):nth-child(3){text-align:center}
 .dh-lib-ui-ha-table td:last-child{white-space:normal;min-width:90px}
 .dh-lib-ui-status-panel:not([hidden]):has(>.dh-lib-ui-status-summary:not([hidden])){display:flex;flex-direction:column}
 .dh-lib-ui-status-summary{order:-1}

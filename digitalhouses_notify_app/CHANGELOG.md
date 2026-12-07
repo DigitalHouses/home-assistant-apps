@@ -2,6 +2,8 @@
 
 ## Unreleased — HA recovery (#946)
 
+- Adopt UI 0.11.1 for aligned HA diagnostic headings, compact spacing, cache timestamps and ordered subscription rows.
+
 - Adopt published UI 0.11.0 and Journal 2.7.0: compact full-width HA Status, shared Application/Telemetry summary, DEV version display, HA-local timestamps and themed LOG clear confirmation.
 
 - Adopt HA 2.2.0, UI 0.10.0 and Journal 2.6.0. Use shared HA readiness, resource diagnostics, manual retry and field status; log ordered HA transitions outside the reader.
