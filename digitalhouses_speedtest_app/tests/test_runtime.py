@@ -117,6 +117,20 @@ def state_with_result(
     return state
 
 
+class RuntimePackageContractTests(unittest.TestCase):
+    def test_actual_persistence_paths_and_identity(self):
+        self.assertEqual(runtime.MQTT_BASE_TOPIC, "DigitalHouses/Global/speedtest")
+        self.assertEqual(runtime.DEVICE_ID, "digitalhouses_global_speedtest")
+        for name, filename in (
+            ("STATE_FILE", "state.json"),
+            ("THRESHOLDS_FILE", "thresholds.json"),
+            ("RECENT_RESULTS_FILE", "recent_results.json"),
+            ("SCHEDULE_FILE", "schedule.json"),
+            ("OUTAGES_FILE", "outages.json"),
+        ):
+            self.assertEqual(getattr(runtime, name), runtime.DATA_DIR / filename)
+
+
 class RuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()

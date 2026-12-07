@@ -51,6 +51,7 @@ class DiscoveryTests(unittest.TestCase):
         self.components = self.payload["components"]
 
     def test_device_identifier_is_unchanged(self) -> None:
+        self.assertEqual(DEVICE_ID, "digitalhouses_global_speedtest")
         self.assertEqual(
             self.payload["device"]["identifiers"],
             [DEVICE_ID],
@@ -64,6 +65,20 @@ class DiscoveryTests(unittest.TestCase):
                     self.components[key]["default_entity_id"],
                     entity_id,
                 )
+
+    def test_new_components_keep_canonical_entity_ids(self) -> None:
+        expected = {
+            "minimum_download": "number.internet_speed_minimum_download",
+            "minimum_upload": "number.internet_speed_minimum_upload",
+            "maximum_ping": "number.internet_speed_maximum_ping",
+            "low_download": "binary_sensor.internet_speed_low_download",
+            "low_upload": "binary_sensor.internet_speed_low_upload",
+            "high_ping": "binary_sensor.internet_speed_high_ping",
+            "performance_problem": "binary_sensor.internet_speed_performance_problem",
+        }
+        for key, entity_id in expected.items():
+            with self.subTest(key=key):
+                self.assertEqual(self.components[key]["default_entity_id"], entity_id)
 
     def test_new_threshold_numbers_have_expected_ranges(self) -> None:
         self.assertEqual(self.components["minimum_download"]["min"], 1)

@@ -90,31 +90,10 @@ def repository_checks(root, env, jobs):
 
 
 def verify_systemd(root, env, product, scratch):
-    # Recreate the CI installation paths inside a read-only mount namespace;
-    # never install a service or alter /opt or /usr/local on DEV.
-    bwrap = require_command("bwrap")
-    verify = require_command("systemd-analyze")
-    paths = scratch / product
-    opt = paths / "opt"
-    libexec = paths / "libexec"
-    python_path = opt / "digitalhouses" / product / ".venv/bin/python"
-    python_path.parent.mkdir(parents=True)
-    python_path.symlink_to(sys._base_executable)
-    libexec.mkdir()
-    for runner in (root / product / "bin").glob("*-update-runner"):
-        shutil.copy2(runner, libexec / runner.name)
-    units = sorted((root / product / "systemd").glob("*.service"))
-    if product == "digitalhouses_plex_agent":
-        units += sorted((root / product / "systemd").glob("*.path"))
-    if not units:
-        raise Blocked(f"No systemd units for {product}")
-    run(root, env, bwrap, "--unshare-all", "--die-with-parent",
-        "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-        "--ro-bind", str(opt), "/opt",
-        "--ro-bind", str(libexec), "/usr/local/libexec",
-        "--ro-bind", str(root), "/mnt", "--tmpfs", "/tmp", "--tmpfs", "/run",
-        "--setenv", "HOME", "/tmp", "--chdir", "/", "--", verify, "verify",
-        *(str(Path("/mnt") / unit.relative_to(root)) for unit in units))
+    # Native verification of a disposable installation root, no service start.
+    require_command("systemd-analyze")
+    run(root, dict(env, TMPDIR=str(scratch)), PYTHON,
+        "scripts/verify_agent_units.py", str(root / product))
 
 
 def stats_checks(root, env, scratch):
