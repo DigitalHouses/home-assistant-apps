@@ -1,6 +1,7 @@
 """Optional local HA Event Bus notification runtime, independent of MQTT gates."""
 from copy import deepcopy
 from collections import deque
+from contextlib import contextmanager
 import json
 import hashlib
 import errno
@@ -400,6 +401,33 @@ class Runtime:
                 # a complete dispatch/maintenance pass succeeds.
                 self.stop_event.wait(RECOVERY_DELAY)
 
+    def maintain_history(self, *, force_count=False):
+        with self.lock:
+            if self.closing.is_set():return
+            config=self.config
+            generation=self.generation
+            check_age=time.monotonic()>=self.next_cleanup
+            dirty=self.history_dirty.is_set()
+            self.history_dirty.clear()
+            if not check_age and not ((dirty or force_count) and self.queue.record_count>(config["history_max_records"] or MAX_HISTORY_RECORDS)):
+                return
+
+        @contextmanager
+        def current_policy():
+            with self.lock:
+                yield not self.closing.is_set() and generation==self.generation
+
+        try:
+            self.queue.prune_history(config["history_max_records"],config["history_retention_days"],
+                                     check_age=check_age,guard=current_policy)
+        except Exception:
+            self.history_dirty.set()
+            raise
+        with self.lock:
+            # Never overwrite the schedule or dirty flag from a newer save.
+            if check_age and generation==self.generation and not self.closing.is_set():
+                self.next_cleanup=time.monotonic()+HISTORY_CLEANUP_INTERVAL
+
     def _run_loop(self):
         while not self.closing.is_set():
             self.wake.clear()
@@ -408,13 +436,7 @@ class Runtime:
                 online=self.observe_internet()
                 generation=self.generation
                 recipients=self.recipients
-            if time.monotonic() >= self.next_cleanup:
-                self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"])
-                self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
-            if self.history_dirty.is_set():
-                self.history_dirty.clear()
-                if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
-                    self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
+            self.maintain_history()
             deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
             self.check_subscription()
             if self.ha.ready:
@@ -453,8 +475,7 @@ class Runtime:
                         else:
                             if self.queue.complete(batch):
                                 self.report("notification_backlog_delivered")
-                            if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
-                                self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
+                            self.maintain_history(force_count=True)
                             self.report("notification_sent")
                     reason = self.queue.waiting_reason(r, ha_ready=self.ha.ready, internet_online=online)
                     due = self.queue.next_due(r.key)

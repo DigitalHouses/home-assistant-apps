@@ -70,6 +70,24 @@ class QueueTests(unittest.TestCase):
         self.now+=300;self.q.complete(self.claim(self.local))
         self.assertFalse(self.q.pending())
 
+    def test_retention_guard_checked_for_every_batch(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        for i in range(5):
+            self.enqueue(str(i),"terminal",[self.local])
+            self.q.complete(self.claim(self.local))
+            self.now+=60
+        checks=[]
+        @contextmanager
+        def guard():
+            checks.append(1)
+            yield len(checks)==1
+        with patch("notification_core.PRUNE_BATCH",2):
+            removed=self.q.prune_history(1,0,check_age=False,guard=guard)
+        self.assertEqual(removed,2)
+        self.assertEqual(self.q.record_count,3)
+        self.assertEqual(len(checks),2)
+
     def test_partial_pending_index_migrates_existing_v4_queue(self):
         self.enqueue("sent","terminal",[self.local])
         self.q.complete(self.claim(self.local))

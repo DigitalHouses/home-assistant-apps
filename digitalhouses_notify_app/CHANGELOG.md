@@ -2,6 +2,9 @@
 
 ## Unreleased — stabilization (#935)
 
+- Serialize retention policy cutover with individual cleanup transactions; obsolete cleanup stops after settings change.
+- Partial pending index and presentation-only HA catalog cache reduce repeated scans; preserve uncertain delivery and uncommitted internet transitions.
+
 - English Supervisor configuration labels and absolute HTTPS README images.
 - Preserve enabled event subscription on settings edits; revision-checked saves and preserve invalid configuration files.
 - Recover transient storage errors, mark interrupted delivery outcomes unknown, show dispatcher health and protect queue admission with storage budget.

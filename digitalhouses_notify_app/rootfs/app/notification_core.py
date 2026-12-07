@@ -3,7 +3,7 @@
 One instance per database. All mutations are serialized and committed before
 return. The caller owns scheduling, recipient authorization and transport.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -520,7 +520,7 @@ class NotificationQueue:
             self.record_count+=inserted
             return count
 
-    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True):
+    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True, guard=None):
         """Bound terminal history; pending, sending and uncertain deliveries survive."""
         if type(max_records) is not int or not 0<=max_records<=MAX_HISTORY_RECORDS:
             raise NotificationError("Invalid history record limit")
@@ -531,12 +531,17 @@ class NotificationQueue:
         max_records=max_records or MAX_HISTORY_RECORDS
         cutoff=datetime.fromtimestamp(self.clock()-retention_days*86400,timezone.utc).isoformat()
         count=0
+        # Optional caller-owned policy guard linearizes each destructive batch
+        # against settings changes without holding the runtime lock across
+        # the whole maintenance pass. Acquire it before the queue lock.
+        guard=guard or (lambda:nullcontext(True))
         # Each batch commits independently to bound lock time and WAL growth.
         for age in (True,False):
             if age and (not check_age or not retention_days):
                 continue
             while True:
-                with self.lock:
+                with guard() as current, self.lock:
+                    if not current:return count
                     excess=max(0,self.record_count-max_records)
                     if not age and not excess:
                         break
@@ -561,8 +566,10 @@ class NotificationQueue:
                 if removed<limit:
                     break
         if check_age:
-            with self.transaction():
-                self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
+            with guard() as current:
+                if not current:return count
+                with self.transaction():
+                    self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
                     (SELECT 1 FROM deliveries d WHERE d.recipient=channel_progress.recipient AND d.sent=0)
                     AND next_at<=?""",(self.clock(),))
         return count

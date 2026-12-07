@@ -325,6 +325,39 @@ class RuntimeTest(unittest.TestCase):
             self.ha.ready=True;self.ha.identity="a"*32;self.ha.change()
             self.assertTrue(self.ctrl.view()["runtime"]["catalog_fresh"])
 
+    def test_retention_cutover_cancels_obsolete_cleanup(self):
+        from unittest.mock import patch
+        from notification_core import Recipient
+        cfg=copy.deepcopy(self.cfg);cfg["recipients"]=cfg["recipients"][1:]
+        cfg["recipients"][0]["messages_per_minute"]=0
+        cfg["history_max_records"]=1;cfg["history_retention_days"]=0
+        self.ctrl.configure(cfg);rt=self.ctrl.runtime
+        self.until(lambda:rt.next_cleanup>0)
+        entered,release=threading.Event(),threading.Event()
+        self.addCleanup(release.set)
+        original=rt.queue.prune_history
+        def delayed(*args,**kw):
+            if args[0]==1 and not entered.is_set():
+                entered.set()
+                if not release.wait(3):raise AssertionError("test barrier timeout")
+            return original(*args,**kw)
+        r=Recipient(**cfg["recipients"][0])
+        with patch.object(rt.queue,"prune_history",side_effect=delayed):
+            with rt.lock:
+                for i in range(3):
+                    rt.queue.enqueue("history:"+str(i),"already sent",[r])
+                    rt.queue.complete(rt.queue.claim(r,ha_ready=True,internet_online=True))
+                rt.next_cleanup=0;rt.wake.set()
+            self.assertTrue(entered.wait(3))
+            changed=copy.deepcopy(cfg);changed["history_max_records"]=100
+            self.ctrl.configure(changed)
+            release.set()
+            self.until(lambda:rt.next_cleanup>0 and not rt.history_dirty.is_set())
+        self.assertEqual(rt.queue.record_count,3)
+        self.assertIsNone(rt.last_error)
+        self.assertTrue(rt.worker.is_alive())
+        self.assertIs(self.ctrl.runtime,rt)
+
     def test_event_timestamp_overflow_is_sanitized(self):
         self.ctrl.configure(self.cfg)
         rt=self.ctrl.runtime
