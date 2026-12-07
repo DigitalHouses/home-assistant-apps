@@ -110,21 +110,42 @@ def prepare_journal_source(root, destination):
             raise ValueError("Invalid canonical Journal lock")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise Blocked("Invalid or missing canonical Journal lock") from exc
-    # Only this fixed trusted Git repository uses the operator's Git auth.
-    # Never pass that environment, a remote URL from the candidate or tokens
-    # to the tests. The existing vendor check verifies exact content hashes.
+    # Only trusted Git preparation uses the operator's Git auth. Never
+    # pass it to tests or checkout filters. Require the exact tag ref,
+    # not a same-named branch; reject URL rewrites before network access.
+    remote = repository + ".git"
+    ref = "refs/tags/" + tag
+    auth_env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    checkout_env = {
+        "PATH": auth_env.get("PATH", os.defpath),
+        "HOME": str(destination.parent),
+        "LANG": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
+    }
     try:
-        subprocess.run(
-            ["git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
-             "--single-branch", "--no-tags", "--branch", tag,
-             repository + ".git", str(destination)],
-            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), check=True,
-            timeout=120)
-        actual = git(destination, "rev-parse", "HEAD")
+        subprocess.run(["git", "init", "-q", "--template=", str(destination)],
+                       cwd=destination.parent, env=checkout_env, check=True, timeout=30)
+        command = ["git", "-C", str(destination), "-c", "core.hooksPath=/dev/null",
+                   "-c", "http.followRedirects=false"]
+        effective = subprocess.check_output(
+            command + ["ls-remote", "--get-url", remote],
+            env=auth_env, text=True, timeout=30).strip()
+        if effective != remote:
+            raise Blocked("Journal remote URL rewrite is not authorized")
+        subprocess.run(command + ["fetch", "--depth=1", "--no-tags", remote, ref + ":" + ref],
+                       env=auth_env, check=True, timeout=120)
+        actual = subprocess.check_output(
+            command + ["rev-parse", "--verify", ref + "^{commit}"],
+            env=checkout_env, text=True, timeout=30).strip()
+        if actual != commit:
+            raise Blocked("Journal source commit differs from lock")
+        subprocess.run(command + ["checkout", "--detach", actual],
+                       env=checkout_env, check=True, timeout=30)
+        if subprocess.check_output(command + ["rev-parse", "HEAD"], env=checkout_env,
+                                   text=True, timeout=30).strip() != commit:
+            raise Blocked("Journal checkout commit differs from lock")
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise Blocked("Cannot prepare pinned Journal source using authorized Git") from exc
-    if actual != commit:
-        raise Blocked("Journal source commit differs from lock")
     print(f"JOURNAL_SOURCE_COMMIT={actual}", flush=True)
 
 

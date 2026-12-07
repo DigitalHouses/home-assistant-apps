@@ -74,28 +74,48 @@ class DevCheckTests(unittest.TestCase):
                      "version": "2.2.0", "tag": "dh-lib-journal-v2.2.0", "commit": commit}
             destination = root / "journal"
             lock.write_text(json.dumps(valid))
-            with patch.object(gate.subprocess, "run") as clone, \
-                    patch.object(gate, "git", return_value=commit):
+            with patch.dict(os.environ, {"GH_TOKEN": "test-secret"}), \
+                    patch.object(gate.subprocess, "run") as command, \
+                    patch.object(gate.subprocess, "check_output", side_effect=[
+                        valid["repository"] + ".git\n", commit + "\n", commit + "\n"]) as output:
                 gate.prepare_journal_source(root, destination)
-                args = clone.call_args.args[0]
-                self.assertIn(valid["tag"], args)
-                self.assertEqual(args[-2:], [valid["repository"] + ".git", str(destination)])
-                self.assertEqual(clone.call_args.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+                init, fetch, checkout = command.call_args_list
+                self.assertIn("--template=", init.args[0])
+                ref = "refs/tags/" + valid["tag"]
+                self.assertEqual(fetch.args[0][-2:], [valid["repository"] + ".git", ref + ":" + ref])
+                self.assertIn("http.followRedirects=false", fetch.args[0])
+                self.assertEqual(output.call_args_list[0].args[0][-3:],
+                                 ["ls-remote", "--get-url", valid["repository"] + ".git"])
+                self.assertEqual(output.call_args_list[1].args[0][-3:],
+                                 ["rev-parse", "--verify", ref + "^{commit}"])
+                self.assertEqual(fetch.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+                self.assertNotIn("GH_TOKEN", checkout.kwargs["env"])
+                self.assertNotIn("GH_TOKEN", init.kwargs["env"])
+                self.assertEqual(checkout.args[0][-3:], ["checkout", "--detach", commit])
             for changes in ({"repository": "https://example.invalid/library"},
                             {"tag": "--upload-pack=bad"}, {"commit": "main"},
                             {"version": []}):
                 lock.write_text(json.dumps(valid | changes))
-                with patch.object(gate.subprocess, "run") as clone:
+                with patch.object(gate.subprocess, "run") as command:
                     with self.assertRaisesRegex(gate.Blocked, "Journal lock"):
                         gate.prepare_journal_source(root, destination)
-                    clone.assert_not_called()
+                    command.assert_not_called()
             lock.write_text(json.dumps(valid))
-            with patch.object(gate.subprocess, "run"), \
-                    patch.object(gate, "git", return_value="b" * 40):
+            with patch.object(gate.subprocess, "run") as command, \
+                    patch.object(gate.subprocess, "check_output",
+                                 return_value="https://example.invalid/library"):
+                with self.assertRaisesRegex(gate.Blocked, "URL rewrite"):
+                    gate.prepare_journal_source(root, destination)
+                self.assertEqual(command.call_count, 1)  # init only, no fetch
+            with patch.object(gate.subprocess, "run") as command, \
+                    patch.object(gate.subprocess, "check_output",
+                                 side_effect=[valid["repository"] + ".git", "b" * 40]):
                 with self.assertRaisesRegex(gate.Blocked, "commit differs"):
                     gate.prepare_journal_source(root, destination)
-            with patch.object(gate.subprocess, "run",
-                              side_effect=subprocess.CalledProcessError(128, "git")):
+                self.assertEqual(command.call_count, 2)  # no checkout
+            with patch.object(gate.subprocess, "run", side_effect=[
+                    None, subprocess.CalledProcessError(128, "git fetch")]), \
+                    patch.object(gate.subprocess, "check_output", return_value=valid["repository"] + ".git"):
                 with self.assertRaisesRegex(gate.Blocked, "Cannot prepare"):
                     gate.prepare_journal_source(root, destination)
 
