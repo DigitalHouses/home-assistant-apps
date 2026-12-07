@@ -1,5 +1,6 @@
 """Current published Proxmox views and the documented manual Russian example."""
 from pathlib import Path
+import re
 
 import pytest
 import yaml
@@ -101,3 +102,21 @@ def test_hardware_inventory_uses_installed_ram_not_operating_system_total(relati
     card = next(card for card in _cards(view) if card.get("entity") == "sensor.dh_pve_agent_system")
     assert "state_attr(entity, 'memory_installed_gib')" in card["secondary"]
     assert "state_attr('sensor.dh_pve_agent_memory_usage', 'total_gib')" not in card["secondary"]
+
+
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_proxmox_view_dynamic_inventory_uses_agent_metadata(locale):
+    # Inventory remains dynamic; don't freeze a card type/count or layout.
+    source = (ROOT / "dashboards" / locale / "10_pve_proxmox.yaml").read_text(encoding="utf-8")
+    for section in ("guests", "disk", "storage"):
+        assert re.search(r"state_attr\([^,\n]+,\s*'proxmox_section'\)\s*==\s*'" + section + "'", source)
+    for entity in ("sensor.dh_pve_agent_vms", "sensor.dh_pve_agent_lxcs"):
+        assert entity in source
+    assert "proxmox_subject" in source and "proxmox_sort_key" in source
+
+
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_proxmox_view_has_no_retired_entity_ids(locale):
+    source = (ROOT / "dashboards" / locale / "10_pve_proxmox.yaml").read_text(encoding="utf-8")
+    assert not re.search(r"\.(?:dh_app_pve_|dh_pve_(?!agent_)|digitalhouses_proxmox_)", source)
+    assert "input_number." not in source
