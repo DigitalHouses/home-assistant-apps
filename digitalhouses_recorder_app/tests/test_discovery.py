@@ -106,8 +106,11 @@ class CanonicalDiscoveryTests(unittest.TestCase):
         self.assertEqual(ENTITY_PREFIX, "dh_recorder_app")
         self.assertEqual(EVENT_SCHEMA_VERSION, 2)
         for include_storage in (False, True):
-            components = build_discovery_payload(
-                "12.34.56", include_storage=include_storage)["components"]
+            payload = build_discovery_payload("12.34.56", include_storage=include_storage)
+            self.assertEqual(payload["device"]["identifiers"], ["digitalhouses_recorder_app"])
+            self.assertEqual(payload["device"]["sw_version"], "12.34.56")
+            self.assertEqual(payload["origin"]["sw_version"], "12.34.56")
+            components = payload["components"]
             for key, component in components.items():
                 with self.subTest(key=key, storage=include_storage):
                     self.assertIsInstance(component, dict)
