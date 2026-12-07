@@ -126,12 +126,18 @@ def prepare_journal_source(root, destination):
         subprocess.run(["git", "init", "-q", "--template=", str(destination)],
                        cwd=destination.parent, env=checkout_env, check=True, timeout=30)
         command = ["git", "-C", str(destination), "-c", "core.hooksPath=/dev/null",
-                   "-c", "http.followRedirects=false"]
+                   "-c", "http.followRedirects=false",
+                   "-c", f"http.{remote}.followRedirects=false"]
         effective = subprocess.check_output(
             command + ["ls-remote", "--get-url", remote],
             env=auth_env, text=True, timeout=30).strip()
         if effective != remote:
             raise Blocked("Journal remote URL rewrite is not authorized")
+        redirects = subprocess.check_output(
+            command + ["config", "--type=bool", "--get-urlmatch", "http.followRedirects", remote],
+            env=auth_env, text=True, timeout=30).strip()
+        if redirects != "false":
+            raise Blocked("Journal remote redirects are not authorized")
         subprocess.run(command + ["fetch", "--depth=1", "--no-tags", remote, ref + ":" + ref],
                        env=auth_env, check=True, timeout=120)
         actual = subprocess.check_output(

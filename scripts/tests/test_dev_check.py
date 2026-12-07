@@ -77,7 +77,7 @@ class DevCheckTests(unittest.TestCase):
             with patch.dict(os.environ, {"GH_TOKEN": "test-secret"}), \
                     patch.object(gate.subprocess, "run") as command, \
                     patch.object(gate.subprocess, "check_output", side_effect=[
-                        valid["repository"] + ".git\n", commit + "\n", commit + "\n"]) as output:
+                        valid["repository"] + ".git\n", "false\n", commit + "\n", commit + "\n"]) as output:
                 gate.prepare_journal_source(root, destination)
                 init, fetch, checkout = command.call_args_list
                 self.assertIn("--template=", init.args[0])
@@ -86,7 +86,10 @@ class DevCheckTests(unittest.TestCase):
                 self.assertIn("http.followRedirects=false", fetch.args[0])
                 self.assertEqual(output.call_args_list[0].args[0][-3:],
                                  ["ls-remote", "--get-url", valid["repository"] + ".git"])
+                self.assertIn(f'http.{valid["repository"]}.git.followRedirects=false', fetch.args[0])
                 self.assertEqual(output.call_args_list[1].args[0][-3:],
+                                 ["--get-urlmatch", "http.followRedirects", valid["repository"] + ".git"])
+                self.assertEqual(output.call_args_list[2].args[0][-3:],
                                  ["rev-parse", "--verify", ref + "^{commit}"])
                 self.assertEqual(fetch.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
                 self.assertNotIn("GH_TOKEN", checkout.kwargs["env"])
@@ -109,15 +112,37 @@ class DevCheckTests(unittest.TestCase):
                 self.assertEqual(command.call_count, 1)  # init only, no fetch
             with patch.object(gate.subprocess, "run") as command, \
                     patch.object(gate.subprocess, "check_output",
-                                 side_effect=[valid["repository"] + ".git", "b" * 40]):
+                                 side_effect=[valid["repository"] + ".git", "true"]):
+                with self.assertRaisesRegex(gate.Blocked, "redirects"):
+                    gate.prepare_journal_source(root, destination)
+                self.assertEqual(command.call_count, 1)
+            with patch.object(gate.subprocess, "run") as command, \
+                    patch.object(gate.subprocess, "check_output",
+                                 side_effect=[valid["repository"] + ".git", "false", "b" * 40]):
                 with self.assertRaisesRegex(gate.Blocked, "commit differs"):
                     gate.prepare_journal_source(root, destination)
                 self.assertEqual(command.call_count, 2)  # no checkout
             with patch.object(gate.subprocess, "run", side_effect=[
                     None, subprocess.CalledProcessError(128, "git fetch")]), \
-                    patch.object(gate.subprocess, "check_output", return_value=valid["repository"] + ".git"):
+                    patch.object(gate.subprocess, "check_output", side_effect=[valid["repository"] + ".git", "false"]):
                 with self.assertRaisesRegex(gate.Blocked, "Cannot prepare"):
                     gate.prepare_journal_source(root, destination)
+
+    def test_journal_redirect_setting_overrides_specific_operator_config(self):
+        # Real local Git config lookup, no network or credential use.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = "https://github.com/DigitalHouses/dh-app-libraries.git"
+            config = root / "gitconfig"
+            config.write_text('[http "' + remote + '"]\n    followRedirects = true\n')
+            env = {"PATH": os.defpath, "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1",
+                   "GIT_CONFIG_GLOBAL": str(config)}
+            command = ["git", "-c", "http.followRedirects=false"]
+            query = ["config", "--type=bool", "--get-urlmatch", "http.followRedirects", remote]
+            self.assertEqual(subprocess.check_output(command + query, env=env, text=True).strip(), "true")
+            self.assertEqual(subprocess.check_output(
+                command + ["-c", f"http.{remote}.followRedirects=false"] + query,
+                env=env, text=True).strip(), "false")
 
     def test_shared_checks_fail_closed_when_journal_cannot_be_prepared(self):
         with patch.object(gate, "require_modules"), patch.object(gate, "run") as run, \
