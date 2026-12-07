@@ -12,7 +12,8 @@ required_tests=(
     tests/test_package_contract.py
     tests/test_telemetry_client.py tests/test_telemetry_installer_consent.py
     tests/test_cli_offline_runtime.py
-    tests/test_dh_sync_discovery_v1.py tests/test_pve_agent_event_contract.py
+    tests/test_dh_sync_discovery_v1.py tests/test_dh_sync_canonical_resources.py
+    tests/test_pve_agent_event_contract.py
     tests/test_ups_policy_service_sandbox.py tests/test_ups_shutdown_executor_v2.py
     tests/test_ups_trigger_runtime_v2.py tests/test_update_worker.py
     tests/test_installer_bootstrap.py tests/test_installer_contract.py
@@ -30,6 +31,16 @@ for required in "$verify" "$(dirname "$verify")/validators/common.py" \
         exit 1
     fi
 done
+# DEV2 measured 2 workers; never auto-expand to every host core.
+workers=${DH_TEST_WORKERS:-2}
+case "$workers" in
+    1|2) ;;
+    *) echo "DH_PRODUCT_GATE_BLOCKED: DH_TEST_WORKERS must be 1 or 2" >&2; exit 1 ;;
+esac
+if (( $(nproc) < workers )); then workers=1; fi
+parallel=()
+if [[ "$workers" == 2 ]]; then parallel=(-n 2 --dist=loadfile); fi
+echo "PVE_GATE_WORKERS=$workers"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/home" "$scratch/tmp"
@@ -46,7 +57,7 @@ for launcher in install.sh uninstall.sh hardware/beelink/install.sh hardware/bee
     bash -n "$launcher"
 done
 "${run[@]}" "$py" -m compileall -q app tests
-"${run[@]}" "$py" -m pytest -q --durations=12 -o cache_dir="$scratch/pytest-cache" --junitxml="$scratch/results.xml" tests
+"${run[@]}" "$py" -m pytest -q "${parallel[@]}" --durations=12 -o cache_dir="$scratch/pytest-cache" --junitxml="$scratch/results.xml" tests
 # Native pytest returns success for skipped tests; the gate must not.
 "${run[@]}" "$py" - "$scratch/results.xml" "${required_tests[@]}" <<'PY'
 import sys

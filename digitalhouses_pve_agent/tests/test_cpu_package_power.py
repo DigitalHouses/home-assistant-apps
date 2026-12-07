@@ -86,6 +86,24 @@ def test_power_discovery_recorder_and_dashboard():
                  root/"dashboards/en/10_pve_proxmox.yaml"):
         assert "sensor.dh_pve_agent_cpu_package_power" in file.read_text()
 
+    # The live power chart must show temperature and power on separate axes,
+    # and remain hidden when the installed runtime does not expose power.
+    import yaml
+    for locale in ("ru", "en"):
+        view = yaml.safe_load((root / f"dashboards/{locale}/10_pve_proxmox.yaml").read_text())
+        charts = [card for section in view["sections"] for card in section["cards"]
+                  if card.get("type") == "custom:mini-graph-card"
+                  and any(isinstance(e, dict) and e.get("entity") ==
+                          "sensor.dh_pve_agent_cpu_package_power" for e in card.get("entities", []))]
+        assert len(charts) == 1
+        chart = charts[0]
+        assert [e["entity"] for e in chart["entities"]] == [
+            "sensor.dh_pve_agent_cpu_temperature", "sensor.dh_pve_agent_cpu_package_power"]
+        assert chart["entities"][1]["y_axis"] == "secondary"
+        assert any(rule.get("condition") == "numeric_state"
+                   and rule.get("entity") == "sensor.dh_pve_agent_cpu_package_power"
+                   for rule in chart["visibility"])
+
 
 def test_grouped_power_availability_and_average():
     from app.presentation_pve import PvePresentationRouter
