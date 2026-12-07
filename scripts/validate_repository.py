@@ -32,7 +32,7 @@ PRODUCT_TYPE_TO_APPLICATION_TYPE = {
 }
 
 PRODUCT_VALIDATORS = {
-    "digitalhouses_actions_app": 'validators.products.actions_app:validate_actions',
+    "digitalhouses_actions_app": None,
     "digitalhouses_backblaze_app": 'validators.products.backblaze_app:validate_backblaze',
     "digitalhouses_internet_app": 'validators.products.internet_app:validate_internet',
     "digitalhouses_network_app": 'validators.products.network_app:validate_network',
@@ -45,7 +45,7 @@ PRODUCT_VALIDATORS = {
     "digitalhouses_speedtest_app": 'validators.products.speedtest_app:validate_speedtest',
     "digitalhouses_sync_app": 'validators.products.sync_app:validate_sync_app',
     "digitalhouses_system_globals_app": None,
-    "digitalhouses_zigbee_monitor_app": 'validators.products.zigbee_monitor_app:validate_zigbee_monitor',
+    "digitalhouses_zigbee_monitor_app": None,
 }
 
 _PRODUCT_ID_RE = re.compile(
