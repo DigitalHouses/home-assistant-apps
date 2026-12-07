@@ -79,17 +79,18 @@ class PackageTests(unittest.TestCase):
 
     def test_consent_is_mandatory_before_runtime(self):
         # Rejected consent must exit before any SQLite or telemetry identity is created.
-        with patch("app.read_options", return_value={
-            "zigbee2mqtt": [{"network_id": "main", "base_topic": "z2m", "name": "Main"}],
-            "telemetry_enabled": False,
-            "log_level": "info",
-        }), patch("app.ActivityStore") as store, patch("app.TelemetryClient") as telemetry:
-            from app import Application
-            with self.assertRaises(SystemExit) as ctx:
-                Application()
-            self.assertEqual(ctx.exception.code, 1)
-            store.assert_not_called()
-            telemetry.assert_not_called()
+        for consent in (False, None, 0, 1, "false", "true", [], {}):
+            with self.subTest(consent=consent), patch("app.read_options", return_value={
+                "zigbee2mqtt": [{"network_id": "main", "base_topic": "z2m", "name": "Main"}],
+                "telemetry_enabled": consent,
+                "log_level": "info",
+            }), patch("app.ActivityStore") as store, patch("app.TelemetryClient") as telemetry:
+                from app import Application
+                with self.assertRaises(SystemExit) as ctx:
+                    Application()
+                self.assertEqual(ctx.exception.code, 1)
+                store.assert_not_called()
+                telemetry.assert_not_called()
 
 
 class TelemetryTests(unittest.TestCase):
