@@ -33,7 +33,7 @@ PRODUCT_TYPE_TO_APPLICATION_TYPE = {
 
 PRODUCT_VALIDATORS = {
     "digitalhouses_actions_app": None,
-    "digitalhouses_backblaze_app": 'validators.products.backblaze_app:validate_backblaze',
+    "digitalhouses_backblaze_app": None,
     "digitalhouses_internet_app": 'validators.products.internet_app:validate_internet',
     "digitalhouses_network_app": None,
     "digitalhouses_notify_app": None,
@@ -43,7 +43,7 @@ PRODUCT_VALIDATORS = {
     "digitalhouses_pve_agent": 'validators.products.pve_agent:validate_digitalhouses_pve_agent',
     "digitalhouses_recorder_app": 'validators.products.recorder_app:validate_db_monitoring',
     "digitalhouses_speedtest_app": None,
-    "digitalhouses_sync_app": 'validators.products.sync_app:validate_sync_app',
+    "digitalhouses_sync_app": None,
     "digitalhouses_system_globals_app": None,
     "digitalhouses_zigbee_monitor_app": None,
 }

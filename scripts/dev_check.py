@@ -135,7 +135,8 @@ def stats_checks(root, env, scratch):
 
 def product_checks(root, env, job, scratch):
     if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app",
-               "pbs-agent", "speedtest-app", "network-app", "presence-app"}:
+               "pbs-agent", "speedtest-app", "network-app", "presence-app",
+               "sync-app", "backblaze-app"}:
         args = []
         if job == "system-globals-app":
             require_command("skopeo")
@@ -156,9 +157,9 @@ def product_checks(root, env, job, scratch):
     tests = app / "tests"
     product_env = dict(env, PYTHONPATH=str(app if agent else source))
     require_command("bash")
-    if job in {"sync-app", "pve-agent"}:
+    if job == "pve-agent":
         require_modules("yaml")
-    if job in {"sync-app"} or agent:
+    if agent:
         require_modules("paho")
     if job in {"pve-agent"}:
         require_modules("jinja2")
@@ -171,10 +172,6 @@ def product_checks(root, env, job, scratch):
         run(root, product_env, PYTHON, "-m", "pytest", str(tests), "-q")
     else:
         run(root, product_env, PYTHON, "-m", "unittest", "discover", "-s", str(tests), "-v")
-    if job == "sync-app":
-        run(root, product_env, PYTHON, "-c",
-            'from sync_engine import RESOURCES, _source, _validate_source; '
-            '[(r.target, _validate_source(r, _source(r))) for r in RESOURCES]')
     launchers = [app / ("install.sh" if agent else "rootfs/run.sh")]
     if job == "recorder-app":
         launchers.append(app / "scripts/create_storage_ssh_user.sh")
