@@ -1,6 +1,7 @@
 from pathlib import Path
 import re
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,16 +35,16 @@ def test_public_identity_contract():
     assert f"## {version}" in (ROOT / "CHANGELOG.md").read_text()
 
 
-def test_shipped_ha_examples_are_valid_yaml():
-    for relative in (
-        # Legacy example has a pre-existing syntax defect (HA #947).
-        # Canonical views are parsed; the profile issue owns the legacy fix.
-        "dashboards/ru/10_pve_proxmox.yaml",
-        "dashboards/ru/11_pve_ups.yaml",
-        "examples/dh_pve_agent_ups_dashboard.yaml",
-        "examples/dh_pve_agent_shutdown_readiness_card.yaml",
-        "examples/packages/dh_pve_agent_package.yaml",
-        "examples/packages/dh_pve_agent_notification_local_package.yaml",
-        "examples/packages/locales/ru/dh_pve_agent_notification_local_package.yaml",
-    ):
-        assert isinstance(yaml.safe_load((ROOT / relative).read_text()), dict), relative
+# Exercise each shipped YAML independently, including newly added examples,
+# both view locales, nested previews and packages. No historical exceptions.
+SHIPPED_YAML = sorted(
+    path.relative_to(ROOT)
+    for directory in ("dashboards", "examples", "packages")
+    for path in (ROOT / directory).rglob("*")
+    if path.is_file() and path.suffix in {".yaml", ".yml"}
+)
+
+
+@pytest.mark.parametrize("relative", SHIPPED_YAML, ids=str)
+def test_shipped_ha_examples_are_valid_yaml(relative):
+    assert isinstance(yaml.safe_load((ROOT / relative).read_text(encoding="utf-8")), dict)

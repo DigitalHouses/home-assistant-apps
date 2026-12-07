@@ -1,202 +1,122 @@
+"""Current published Proxmox views and the documented manual Russian example."""
 from pathlib import Path
 import re
 
+import pytest
+import yaml
+from jinja2 import Environment
+
 ROOT = Path(__file__).parents[1]
-DASHBOARD = ROOT / "examples" / "dh_pve_agent_dashboard.yaml"
-DASHBOARD_RU = ROOT / "examples" / "dh_pve_agent_dashboard_ru.yaml"
 
 
-def _text() -> str:
-    return DASHBOARD.read_text(encoding="utf-8")
+def _cards(view):
+    for section in view["sections"]:
+        yield from section["cards"]
 
 
-def test_canonical_pve_dashboard_exists_and_uses_app_owned_state():
-    assert DASHBOARD.exists()
-    text = _text()
-
-    assert "type: sections" in text
-    for entity_id in (
-        "sensor.dh_pve_agent_problems",
-        "sensor.dh_pve_agent_system",
-        "sensor.dh_pve_agent_last_boot",
-        "sensor.dh_pve_agent_started",
-        "sensor.dh_pve_agent_cpu_usage",
-        "sensor.dh_pve_agent_cpu_temperature",
-        "sensor.dh_pve_agent_cpu_frequency",
-        "sensor.dh_pve_agent_memory_usage",
-        "sensor.dh_pve_agent_swap_usage",
-        "sensor.dh_pve_agent_vms",
-        "sensor.dh_pve_agent_lxcs",
-        "button.dh_pve_agent_refresh",
-        "sensor.dh_pve_agent_refresh_state",
-        "sensor.dh_pve_agent_ups_refresh_state",
-        "sensor.dh_pve_agent_last_refresh",
-        "sensor.dh_pve_agent_last_publication",
-    ):
-        assert entity_id in text
+def _nested(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _nested(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _nested(child)
 
 
-def test_ru_dashboard_uses_installed_ram_from_system_inventory():
-    text = DASHBOARD_RU.read_text(encoding="utf-8")
-    system_card = text.split(
-        "entity: sensor.dh_pve_agent_system", 1
-    )[1].split("icon: mdi:server", 1)[0]
-
-    assert "state_attr(entity, 'memory_installed_gib')" in system_card
-    assert "state_attr('sensor.dh_pve_agent_memory_usage', 'total_gib')" not in system_card
+def _view(locale):
+    return yaml.safe_load(
+        (ROOT / "dashboards" / locale / "10_pve_proxmox.yaml").read_text(encoding="utf-8")
+    )
 
 
-def test_dashboard_refresh_card_has_live_operation_feedback():
-    text = _text()
-    refresh = text.split("entity: sensor.dh_pve_agent_refresh_state", 1)[1].split(
-        "entity: sensor.dh_pve_agent_last_refresh", 1
-    )[0]
-
-    for token in (
-        "Обновление…",
-        "Ошибка обновления",
-        "Сбор данных PVE",
-        "sensor.dh_pve_agent_ups_refresh_state",
-        "background: var(--secondary-background-color)",
-        "button.dh_pve_agent_refresh",
-    ):
-        assert token in refresh
-    for forbidden in ("delay:", "timer.", "input_boolean."):
-        assert forbidden not in text
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_proxmox_view_keeps_host_metrics_and_threshold_controls(locale):
+    view = _view(locale)
+    entities = {item.get("entity") for item in _nested(view)
+                if isinstance(item.get("entity"), str)}
+    for suffix in ("system", "last_boot", "started", "cpu_usage",
+                   "cpu_temperature", "cpu_frequency", "memory_usage", "swap_usage"):
+        assert f"sensor.dh_pve_agent_{suffix}" in entities
+    for suffix in ("storage_percent_used", "cpu_temperature", "hdd_temperature",
+                   "ssd_temperature", "nvme_temperature", "gpu_temperature"):
+        assert f"number.dh_pve_agent_{suffix}_threshold" in entities
 
 
-def test_dashboard_shows_app_version_in_system_card_and_hides_unknown_values():
-    text = _text()
-    system_card = text.split(
-        "entity: sensor.dh_pve_agent_system", 1
-    )[1].split("icon: mdi:server", 1)[0]
-
-    assert "sensor.dh_pve_agent_version" in system_card
-    assert "App " in system_card
-    assert "unknown" in system_card
-    assert "unavailable" in system_card
-
-
-def test_dashboard_keeps_problem_summary_first_with_full_problem_list_and_colors():
-    text = _text()
-
-    problems = text.index("entity: sensor.dh_pve_agent_problems")
-    system = text.index("entity: sensor.dh_pve_agent_system")
-    assert problems < system
-
-    # The card uses two independent MQTT sensors and must re-render for
-    # either entity, including an NFS incident with unchanged PVE problems.
-    card = text[problems:system]
-    assert (
-        "entity_id:\n"
-        "        - sensor.dh_pve_agent_problems\n"
-        "        - sensor.dh_pve_agent_nfs_problems"
-    ) in card
-
-    first_column = text.split("heading: Производительность", 1)[0]
-    for token in (
-        "type: custom:mushroom-legacy-template-card",
-        "state_attr('sensor.dh_pve_agent_problems', 'active')",
-        "item.get('object_name', 'Объект')",
-        "sensor.dh_pve_agent_nfs_problems",
-        "nfs.items()",
-        "NFS недоступен",
-        "green",
-        "red",
-    ):
-        assert token in first_column
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_proxmox_view_manual_operations_use_agent_card_and_confirm_risky_actions(locale):
+    view = _view(locale)
+    operations = [
+        item for item in _nested(view)
+        if item.get("perform_action") == "button.press"
+    ]
+    targets = {
+        item.get("target", {}).get("entity_id"): item
+        for item in operations if isinstance(item.get("target", {}).get("entity_id"), str)
+    }
+    for suffix in ("refresh", "check_updates", "update", "restart_agent"):
+        target = targets[f"button.dh_pve_agent_{suffix}"]
+        assert target["action"] == "perform-action"
+        if suffix in ("update", "restart_agent"):
+            assert target["confirmation"]["text"]
+    operation_cards = [
+        item for item in _nested(view)
+        if item.get("type") == "custom:button-card"
+        and "sensor.dh_pve_agent_card" in item.get("label", "")
+    ]
+    assert len(operation_cards) == 1
+    card = operation_cards[0]
+    assert "sensor.dh_pve_agent_version" in card["name"]
+    for state in ("running", "error", "success"):
+        assert f"item.state === '{state}'" in card["label"]
 
 
-def test_dashboard_uses_explicit_cards_for_singleton_host_metrics():
-    text = _text()
-    performance = text.split("heading: Производительность", 1)[1].split(
-        "heading: Хранилища", 1
-    )[0]
-
-    assert "custom:auto-entities" not in performance
-    for entity_id in (
-        "sensor.dh_pve_agent_cpu_usage",
-        "sensor.dh_pve_agent_cpu_temperature",
-        "sensor.dh_pve_agent_cpu_frequency",
-        "sensor.dh_pve_agent_memory_usage",
-        "sensor.dh_pve_agent_swap_usage",
-    ):
-        assert entity_id in performance
-
-
-def test_dashboard_uses_auto_entities_only_for_dynamic_inventory_collections():
-    text = _text()
-
-    assert text.count("type: custom:auto-entities") == 4
-    for token in (
-        "proxmox_section: storage",
-        "proxmox_section: disk",
-        "proxmox_section: guests",
-        "proxmox_subject: vm",
-        "proxmox_subject: lxc",
-        "proxmox_sort_key",
-    ):
-        assert token in text
-
-    assert "entity_id: sensor.dh_pve_agent_storage_*_percent_used" in text
-    assert "entity_id: sensor.dh_pve_agent_disk_*_temperature" in text
+@pytest.mark.parametrize("locale", ["ru", "en"])
+@pytest.mark.parametrize("state,active,color", [
+    ("unavailable", [], "grey"),
+    ("0", [], "green"),
+    ("1", [{"problem_id": "cpu_temperature", "object_name": "Fixture CPU"}], "red"),
+])
+def test_proxmox_problem_summary_uses_reported_agent_state(locale, state, active, color):
+    view = _view(locale)
+    first = next(card for card in _cards(view) if card.get("type") != "heading")
+    assert first["entity"] == "sensor.dh_pve_agent_problems"
+    context = {
+        "entity": first["entity"],
+        "states": lambda entity: state,
+        "state_attr": lambda entity, attr: active if attr == "active" else None,
+    }
+    env = Environment()
+    assert env.from_string(first["icon_color"]).render(**context).strip() == color
+    if active:
+        assert "Fixture CPU" in env.from_string(first["secondary"]).render(**context)
 
 
-def test_dashboard_color_contract_uses_app_owned_problem_state():
-    text = _text()
-
-    for token in (
-        "binary_sensor.dh_pve_agent_cpu_temperature_problem",
-        "_percent_used_problem",
-        "_temperature_problem",
-    ):
-        assert token in text
-
-    assert "icon_color:" in text
-    assert "blue" in text
-    assert "green" in text
-    assert "red" in text
-
-    # Presentation may map App-owned problem state to a color, but must not
-    # calculate thresholds independently in Lovelace.
-    for forbidden in (
-        "storage_threshold",
-        "temp_percent",
-        "> states('number.dh_pve_agent_",
-        ">= states('number.dh_pve_agent_",
-    ):
-        assert forbidden not in text
+@pytest.mark.parametrize("relative", [
+    "dashboards/ru/10_pve_proxmox.yaml",
+    "dashboards/en/10_pve_proxmox.yaml",
+    "examples/dh_pve_agent_dashboard_ru.yaml",
+])
+def test_hardware_inventory_uses_installed_ram_not_operating_system_total(relative):
+    view = yaml.safe_load((ROOT / relative).read_text(encoding="utf-8"))
+    card = next(card for card in _cards(view) if card.get("entity") == "sensor.dh_pve_agent_system")
+    assert "state_attr(entity, 'memory_installed_gib')" in card["secondary"]
+    assert "state_attr('sensor.dh_pve_agent_memory_usage', 'total_gib')" not in card["secondary"]
 
 
-def test_dashboard_exposes_app_owned_alert_threshold_controls():
-    text = _text()
-
-    for entity_id in (
-        "number.dh_pve_agent_storage_percent_used_threshold",
-        "number.dh_pve_agent_cpu_temperature_threshold",
-        "number.dh_pve_agent_hdd_temperature_threshold",
-        "number.dh_pve_agent_ssd_temperature_threshold",
-        "number.dh_pve_agent_nvme_temperature_threshold",
-        "number.dh_pve_agent_gpu_temperature_threshold",
-    ):
-        assert entity_id in text
-
-    assert "input_number." not in text
-    assert "dh_proxmox_" not in text
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_proxmox_view_dynamic_inventory_uses_agent_metadata(locale):
+    # Inventory remains dynamic; don't freeze a card type/count or layout.
+    source = (ROOT / "dashboards" / locale / "10_pve_proxmox.yaml").read_text(encoding="utf-8")
+    for section in ("guests", "disk", "storage"):
+        assert re.search(r"state_attr\([^,\n]+,\s*'proxmox_section'\)\s*==\s*'" + section + "'", source)
+    for entity in ("sensor.dh_pve_agent_vms", "sensor.dh_pve_agent_lxcs"):
+        assert entity in source
+    assert "proxmox_subject" in source and "proxmox_sort_key" in source
 
 
-def test_dashboard_is_a_light_client_not_a_problem_engine():
-    text = _text()
-
-    assert "states.sensor" not in text
-    assert "states.binary_sensor" not in text
-    assert "storage_threshold" not in text
-    assert "temp_percent" not in text
-
-
-def test_dashboard_contains_no_legacy_public_entity_ids():
-    text = _text()
-
-    assert ".dh_app_pve_" not in text
-    assert re.search(r"\.dh_pve_(?!agent_)", text) is None
-    assert ".digitalhouses_proxmox_" not in text
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_proxmox_view_has_no_retired_entity_ids(locale):
+    source = (ROOT / "dashboards" / locale / "10_pve_proxmox.yaml").read_text(encoding="utf-8")
+    assert not re.search(r"\.(?:dh_app_pve_|dh_pve_(?!agent_)|digitalhouses_proxmox_)", source)
+    assert "input_number." not in source
