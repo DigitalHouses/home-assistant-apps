@@ -863,36 +863,6 @@ def validate_digitalhouses_pve_agent(
         if forbidden in guide:
             fail(f"DH PVE operational guide contains disallowed content: {forbidden}")
 
-    hardware_guide = (app / "hardware/beelink/README.md").read_text(encoding="utf-8")
-    for required in (
-        f"TAG=digitalhouses_pve_agent-v{version}",
-        "development/recovery",
-        "REF=<branch-or-full-sha>",
-    ):
-        if required not in hardware_guide:
-            fail(f"DH PVE Beelink guide release contract changed: {required}")
-    for forbidden in (
-        "<reviewed-ref-or-sha>",
-        "normal standalone use on a Beelink/AZW host",
-    ):
-        if forbidden in hardware_guide:
-            fail(f"DH PVE Beelink guide violates release-tag-only production contract: {forbidden}")
-
-    readme = (app / "README.md").read_text(encoding="utf-8")
-    for required in (
-        f"Current source version: `VERSION` is `{version}`.",
-        "main/digitalhouses_pve_agent/install.sh",
-        "digitalhouses_pve_agent/dh-pve-agent.txt",
-    ):
-        if required not in readme:
-            fail(f"DH PVE README release documentation changed: {required}")
-    for forbidden in (
-        "TAG=digitalhouses_pve_agent-v",
-        "digitalhouses_pve_agent/dh_pve_agent.txt",
-    ):
-        if forbidden in readme:
-            fail(f"DH PVE README contains stale production documentation: {forbidden}")
-
     uninstaller_lower = uninstaller.lower()
     for forbidden in (
         "/etc/nut",

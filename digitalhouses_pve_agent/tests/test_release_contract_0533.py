@@ -26,12 +26,10 @@ def test_0533_deterministic_home_assistant_identity_remains_in_source():
     identity = (APP / "app" / "discovery_identity.py").read_text(encoding="utf-8")
     pve = (APP / "app" / "discovery_groups.py").read_text(encoding="utf-8")
     ups = (APP / "app" / "discovery_ups_groups.py").read_text(encoding="utf-8")
-    readme = (APP / "README.md").read_text(encoding="utf-8")
 
     assert 'return f"{object_id}_id"' in identity
     assert "canonicalize_component_unique_ids(components)" in pve
     assert "canonicalize_component_unique_ids(raw_components)" in ups
-    assert "one PVE Agent per Home Assistant instance" in readme
 
     for entity_id in (
         "sensor.dh_pve_agent_version",

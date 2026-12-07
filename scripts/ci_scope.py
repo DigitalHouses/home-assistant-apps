@@ -30,14 +30,19 @@ SHARED_PATHS = {
 
 
 def is_documentation(path):
-    """Only known README and screenshot locations; unknown paths fail closed."""
-    if path in {"README.md", "docs/README.md"}:
+    """Known explanatory documents only; unknown/runtime paths fail closed."""
+    if path in {"README.md", "AGENTS.md"}:
+        return True
+    if path.startswith("docs/") and path.endswith(".md"):
         return True
     root, sep, relative = path.partition("/")
     if not sep or root not in PRODUCT_JOBS:
         return False
-    return (relative == "README.md" or
-            (relative.startswith("images/") and relative.lower().endswith(".png")))
+    return (relative in {"README.md", "AGENTS.md"} or
+            (relative.startswith("docs/") and relative.endswith(".md")) or
+            relative == "hardware/beelink/README.md" or
+            (relative.startswith("docs/screenshots/") and relative.lower().endswith((".png", ".webp"))) or
+            (relative.startswith("images/") and relative.lower().endswith((".png", ".webp", ".md"))))
 
 
 def validator_job(path):

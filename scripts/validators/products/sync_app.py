@@ -10,10 +10,6 @@ from validators.common import fail, require_files, load_yaml
 
 def validate_sync_app(root: Path, app: Path, context: dict) -> None:
     require_files(root, [
-        Path("docs/standards/DH_SYNC_DEVELOPER_STANDARD.md"),
-        app / "docs/ARCHITECTURE.md",
-        app / "docs/ADOPTION.md",
-        app / "docs/STORAGE_MIGRATION.md",
         app / "rootfs/app/ha_bridge.py",
         app / "rootfs/app/migration_cli.py",
         app / "tests/test_ha_bridge.py",
@@ -42,7 +38,6 @@ def validate_sync_app(root: Path, app: Path, context: dict) -> None:
         app / "rootfs/app/sync_web.py",
         app / "tests/test_sync_engine.py",
         app / "tests/test_sync_web.py",
-        app / "docs/FIRST_VERSION.md",
         app / "rootfs/app/adoption.py",
         app / "tests/test_adoption.py",
         app / "rootfs/app/inventory.py",

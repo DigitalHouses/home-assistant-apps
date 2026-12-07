@@ -10,7 +10,6 @@ OPERATION_SOURCE = ROOT / "rootfs/app/operation_status.py"
 RUNTIME_STATE_SOURCE = ROOT / "rootfs/app/runtime_state.py"
 DASHBOARD = ROOT / "examples/lovelace/dh_app_backblaze_dashboard.yaml"
 CHANGELOG = ROOT / "CHANGELOG.md"
-README = ROOT / "README.md"
 CONFIG = ROOT / "config.yaml"
 DOCKERFILE = ROOT / "Dockerfile"
 
@@ -18,7 +17,6 @@ DOCKERFILE = ROOT / "Dockerfile"
 class ReleaseContract012Tests(unittest.TestCase):
     def test_012_release_is_documented(self):
         self.assertIn("## 0.1.12", CHANGELOG.read_text(encoding="utf-8"))
-        self.assertIn("DigitalHouses Backblaze App", README.read_text(encoding="utf-8"))
 
     def test_storage_tree_is_one_entity_built_from_existing_scan(self):
         b2 = B2_SOURCE.read_text(encoding="utf-8")

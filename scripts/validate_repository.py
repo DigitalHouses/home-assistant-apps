@@ -204,22 +204,16 @@ def validate_product_registry_naming(registry: dict) -> None:
 
 
 def validate_repository(root: Path = ROOT) -> list[dict[str, str]]:
+    # Validate executable inputs and distributed metadata, not developer docs
+    # or disabled CI workflow definitions.
     require_files(
         root,
         [
             root / "repository.yaml",
-            root / "README.md",
             root / "LICENSE",
-            root / "docs/standards/DIGITALHOUSES_APP_STANDARD.md",
-            root / "docs/standards/PRODUCT_NAMING_STANDARD.md",
-            root / "docs/standards/EVENTS_AND_NOTIFICATIONS_STANDARD.md",
-            root / "docs/standards/RELEASE_POLICY.md",
-            root / "docs/standards/REPOSITORY_GOVERNANCE.md",
             root / "scripts/release_contract.py",
             root / "scripts/release_candidates.py",
             root / "digitalhouses-stats/digitalhouses_stats/product_registry.json",
-            root / ".github/workflows/validate.yml",
-            root / ".github/workflows/auto-merge.yml",
         ],
     )
 

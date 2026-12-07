@@ -73,7 +73,6 @@ class DhSyncCanonicalPlexResourcesTests(unittest.TestCase):
     def test_non_destructive_single_locale_pilot(self):
         self.assertFalse((ROOT / "dashboards" / "en" / "10_plex.yaml").exists())
         self.assertFalse((ROOT / "packages" / "common" / "dh_plex_agent_recorder_package.yaml").exists())
-        self.assertTrue((ROOT / "docs" / "DH_SYNC_COMPATIBILITY.md").is_file())
 
 
 if __name__ == "__main__":

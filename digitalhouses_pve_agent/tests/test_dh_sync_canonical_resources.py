@@ -224,7 +224,6 @@ class DhSyncCanonicalPveResourcesTests(unittest.TestCase):
                 self.assertEqual(structure_pattern.findall(ru), structure_pattern.findall(en))
                 self.assertEqual(ru.count("{{"), en.count("{{"))
                 self.assertEqual(ru.count("{%"), en.count("{%"))
-        self.assertTrue((PRODUCT / "docs" / "DH_SYNC_COMPATIBILITY.md").exists())
 
 
 if __name__ == "__main__":

@@ -94,7 +94,6 @@ def validate_common(root: Path, app: Path, metadata: dict[str, str]) -> None:
         root,
         [
             app / "digitalhouses.app",
-            app / "README.md",
             app / "CHANGELOG.md",
         ],
     )

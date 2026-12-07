@@ -8,17 +8,14 @@ APP = ROOT / "digitalhouses_pve_agent"
 def test_0545_version_contract():
     version = (APP / "VERSION").read_text(encoding="utf-8").strip()
 
-    readme = (APP / "README.md").read_text(encoding="utf-8")
     changelog = (APP / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert f"Current source version: `VERSION` is `{version}`." in readme
     assert f"## {version}" in changelog
 
 
-def test_0545_operational_docs_use_current_release_tag():
-    for path in (APP / "README.md", APP / "dh-pve-agent.txt"):
-        text = path.read_text(encoding="utf-8")
-        assert "main/digitalhouses_pve_agent/install.sh" in text
-        assert "TAG=digitalhouses_pve_agent-v" not in text
+def test_0545_shipped_operational_guide_uses_stable_bootstrap():
+    text = (APP / "dh-pve-agent.txt").read_text(encoding="utf-8")
+    assert "main/digitalhouses_pve_agent/install.sh" in text
+    assert "TAG=digitalhouses_pve_agent-v" not in text
 
 
 def test_0545_keeps_0536_runtime_cleanup_and_full_manual_refresh():
