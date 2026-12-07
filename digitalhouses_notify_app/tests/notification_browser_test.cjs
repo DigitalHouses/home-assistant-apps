@@ -56,7 +56,7 @@ async function until(check,timeout=10000){
   assert.equal(await messageFrame.isDetached(),true);
   assert.equal(await page.locator("#service-status").isVisible(),true);
   await page.locator("#app-management").waitFor({state:"visible"});
-  assert.equal(await page.locator("#app-management .settings-value").first().textContent(),"0.1.18");
+  assert.equal(await page.locator("#app-management .dh-lib-ui-settings-value").first().textContent(),"0.1.18");
   assert.equal(await frameElement.count(),0);
   await settings.click();
   assert.equal(await frameElement.count(),0);
