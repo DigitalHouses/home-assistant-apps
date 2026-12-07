@@ -66,8 +66,11 @@ class RuntimeContractTests(unittest.TestCase):
         runtime.config.recovery = SimpleNamespace(enabled=False, mode="smart")
         runtime.recovery_state = "idle"
         runtime.recovery_cycle = runtime.recovery_countdown = 0
-        payload = internet_app.InternetApp._state_payload(runtime)
-        self.assertIs(payload["connectivity_observed"], False)
+        for observed in (False, True):
+            with self.subTest(observed=observed):
+                runtime.connectivity_observed = observed
+                payload = internet_app.InternetApp._state_payload(runtime)
+                self.assertIs(payload["connectivity_observed"], observed)
         runtime.mqtt.is_connected.return_value = True
         with self.assertRaises(ValueError):
             internet_app.InternetApp._event(runtime, "connection_lost")
