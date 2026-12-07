@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -171,6 +172,44 @@ class ReleaseCandidatesTests(unittest.TestCase):
             missing = self._commit_all(root, "missing canonical registry")
             with self.assertRaisesRegex(ReleaseContractError, "missing product registry"):
                 changed_release_candidates(root, base=head, head=missing)
+
+
+    def test_first_registered_product_is_a_release_candidate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._init_repo(root)
+            registry = json.loads((ROOT / "product_registry.json").read_text())
+            identifier = "digitalhouses_notify_app"
+            existing = dict(registry, products=[e for e in registry["products"] if e["id"] != identifier])
+            self._write(root, "product_registry.json", json.dumps(existing))
+            base = self._commit_all(root, "before registration")
+            self._write(root, "product_registry.json", json.dumps(registry))
+            self._write(root, identifier + "/config.yaml", "version: 0.1.0\n")
+            head = self._commit_all(root, "register")
+            self.assertEqual([(c.product, c.version) for c in
+                              changed_release_candidates(root, base=base, head=head)],
+                             [(identifier, "0.1.0")])
+
+    def test_malformed_or_missing_revision_registry_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._init_repo(root)
+            registry = json.loads((ROOT / "product_registry.json").read_text())
+            old_path = "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            self._write(root, "README.md", "missing registry")
+            missing = self._commit_all(root, "missing both paths")
+            self._write(root, old_path, json.dumps(registry))
+            self._write(root, "product_registry.json", json.dumps(registry))
+            valid = self._commit_all(root, "valid registry")
+            with self.assertRaisesRegex(ReleaseContractError, "missing product registry"):
+                changed_release_candidates(root, base=missing, head=valid)
+            for invalid in ({}, {"schema": 1, "products": []},
+                            dict(registry, products=registry["products"] + [registry["products"][0]])):
+                self._write(root, "product_registry.json", json.dumps(invalid))
+                broken = self._commit_all(root, "malformed canonical registry")
+                for base, head in ((broken, valid), (valid, broken)):
+                    with self.assertRaises(ReleaseContractError):
+                        changed_release_candidates(root, base=base, head=head)
 
 
 if __name__ == "__main__":

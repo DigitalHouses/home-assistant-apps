@@ -55,14 +55,31 @@ def load_release_products(
     *,
     require_canonical_directory: bool = True,
 ) -> dict[str, ProductSpec]:
+    if (not isinstance(raw, dict) or type(raw.get("schema")) is not int
+            or raw["schema"] != 1 or not isinstance(raw.get("products"), list)
+            or not raw["products"]):
+        raise ReleaseContractError("invalid product registry schema or products list")
     products: dict[str, ProductSpec] = {}
+    seen = set()
 
-    for entry in raw.get("products", []):
+    for entry in raw["products"]:
+        if not isinstance(entry, dict):
+            raise ReleaseContractError("invalid product registry entry")
+        identifier = entry.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            raise ReleaseContractError("product registry entry has no id")
+        if identifier in seen:
+            raise ReleaseContractError(f"duplicate product registry id: {identifier}")
+        seen.add(identifier)
         release = entry.get("release")
         if release is None:
             continue
 
-        identifier = entry["id"]
+        if (not isinstance(release, dict)
+                or any(not isinstance(release.get(key), str) or not release[key]
+                       for key in ("title", "version_source", "policy_baseline"))
+                or entry.get("type") not in ("app", "agent")):
+            raise ReleaseContractError(f"{identifier}: invalid release metadata")
         directory = entry.get("repository_directory")
         if not isinstance(directory, str) or not directory:
             raise ReleaseContractError(

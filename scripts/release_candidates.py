@@ -109,7 +109,7 @@ def _release_products_at_revision(
         raise ReleaseContractError(
             f"{revision}:{path}: invalid JSON: {exc}"
         ) from exc
-    return load_release_products(raw, require_canonical_directory=False)
+    return load_release_products(raw, require_canonical_directory=not historical_base)
 
 
 def changed_release_candidates(
