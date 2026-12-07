@@ -1,4 +1,5 @@
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,31 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from validators.common import ValidationError, parse_application_metadata
 from validators.types.haos_app import validate_haos_addon
 from validators.types.linux_agent import validate_linux_agent
-from validate_repository import validate_product_registry_naming
+from validate_repository import validate_product_registry_naming, validate_repository
+
+
+class DocumentationIndependenceTests(unittest.TestCase):
+    def test_full_repository_validation_without_developer_or_readme_docs(self):
+        # Copy tracked source inputs into an isolated fixture. Keep HA DOCS,
+        # release notes, dependency pins and shipped operational files.
+        def ignore(directory, names):
+            excluded = {".git", "__pycache__", "README.md", "AGENTS.md"}
+            if Path(directory) == ROOT:
+                excluded.update({"docs", ".github"})
+            if Path(directory).parent == ROOT:
+                excluded.add("images")
+            if Path(directory).name == "digitalhouses_sync_app":
+                excluded.add("docs")
+            return excluded.intersection(names)
+
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "repo"
+            shutil.copytree(ROOT, fixture, ignore=ignore)
+            self.assertGreater(len(validate_repository(fixture)), 0)
+            config = fixture / "digitalhouses_notify_app/config.yaml"
+            config.rename(config.with_suffix(".missing"))
+            with self.assertRaisesRegex(ValidationError, "Missing required files:.*config.yaml"):
+                validate_repository(fixture)
 
 
 class MetadataTests(unittest.TestCase):

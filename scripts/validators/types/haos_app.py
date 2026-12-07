@@ -43,7 +43,6 @@ def validate_haos_addon(root: Path, app: Path) -> dict[str, Any]:
         [
             app / "rootfs/app",
             app / "translations",
-            app / "images",
         ],
     )
 

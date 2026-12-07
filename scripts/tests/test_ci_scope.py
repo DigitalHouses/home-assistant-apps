@@ -27,7 +27,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_shared_and_unknown(self):
         for path in (".github/workflows/validate.yml",
-                     "scripts/ci_scope.py", "docs/standards/RELEASE_POLICY.md",
+                     "scripts/ci_scope.py", "docs/standards/PRODUCT_NAMING_STANDARD.md",
                      "digitalhouses_new_app/config.yaml",
                      "digitalhouses_electrica_app/config.yaml",
                      "digitalhouses-stats/digitalhouses_stats/product_registry.json"):
