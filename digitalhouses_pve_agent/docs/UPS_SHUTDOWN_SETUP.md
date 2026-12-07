@@ -24,6 +24,39 @@ The helper scripts in `tools/ups/` are commissioning tools. Commands in this gui
 
 None of these scripts issues FSD, switches UPS output off, runs arbitrary `upscmd`, or performs a live shutdown test.
 
+## Guided Home Assistant commissioning (local USB)
+
+The Agent's explicit HA setup buttons run a separate root-owned one-shot
+service. They do not change NUT settings during normal monitoring or on
+automatic Agent updates.
+
+For a newly commissioned single USB UPS, the supported usbhid-ups,
+nutdrv_qx and blazer_usb driver paths use the detected VID/PID and a safely
+representable, non-truncated serial number when present. For CyberPower USB
+HID (VID 0764, driver usbhid-ups), the configuration explicitly sets
+offdelay = 60 and ondelay = 120 seconds, following
+[the Debian NUT driver documentation](https://manpages.debian.org/bookworm/nut-server/usbhid-ups.8.en.html).
+These values are not copied to other drivers; other hardware may require
+different values or units. Startup must confirm line power and the settings
+using live NUT readback. Failed verification restores the previous
+configuration and attempts to restore service state.
+
+PRIMARY commissioning retains HOSTSYNC 120, FINALDELAY 5 and
+SHUTDOWNCMD "/bin/true", without a configured powerdown flag. On explicit
+final activation, the Agent verifies the local USB identity, readable
+positive power-off and restore delays (restore must be longer), the
+installed Debian NUT late-shutdown hook, and absence of a stale flag.
+Only then does it write the real shutdown command together with
+POWERDOWNFLAG "/etc/killpower" and restart the monitor. The flag file must
+not exist during normal operation: NUT creates it during emergency shutdown.
+The Agent never creates it or executes the late-shutdown hook.
+
+Existing USB configurations are preserved; an active monitor missing
+the directive requires a separate manual maintenance review. Remote,
+SNMP and multi-UPS configurations remain outside the guided write path.
+Readback is not physical proof of output-off/return behavior; validate
+that separately on an authorized test host, not a production server.
+
 ## What "ready" means
 
 A normal local PRIMARY installation is ready when all of the following are true:

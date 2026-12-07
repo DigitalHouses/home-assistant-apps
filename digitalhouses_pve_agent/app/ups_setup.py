@@ -16,6 +16,7 @@ from .state_store import StateStore
 from .ups_nut import read_ups
 from .ups_policy_preflight import read_policy_preflight
 from .ups_policy_host import read_passive_policy_facts
+from .ups_shutdown_policy import _directive_map
 
 USB_VENDOR_IDS = frozenset({"0764", "051d", "0463", "09ae", "0d9f", "0665", "06da"})
 USB_HINT = re.compile(
@@ -25,6 +26,8 @@ USB_HINT = re.compile(
 )
 DRIVER_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
 DEFAULT_DRIVERS = ("usbhid-ups", "nutdrv_qx", "blazer_usb")
+USB_IDENTITY_DRIVERS = frozenset(DEFAULT_DRIVERS)
+POWERDOWN_FLAG = Path("/etc/killpower")
 VALID_STAGES = ("install", "driver", "server", "primary", "monitor", "activate")
 
 
@@ -96,7 +99,7 @@ def _managed_source(config: AppConfig, nut_dir: Path) -> bool:
     except OSError:
         return False
     active = "\n".join(line.split("#", 1)[0] for line in content.splitlines())
-    if re.search(r"^\s*driver\s*=\s*(?:snmp-ups|netxml-ups|powerman-pdu)\b", active, re.I | re.M):
+    if re.search(r"^\s*driver\s*=\s*[\"']?(?:snmp-ups|netxml-ups|powerman-pdu)\b", active, re.I | re.M):
         return False
     return True
 
@@ -167,6 +170,16 @@ def setup_snapshot(
             issues = [c.detail for c in report.checks if not c.ok]
         except Exception:
             issues = ["Preflight UPS/NUT недоступен"]
+    if (can_manage and len(usb) == 1 and driver_reported in USB_IDENTITY_DRIVERS
+            and checks.get("shutdown_enabled", False)):
+        try:
+            flag = _directive_map((nut_dir / "upsmon.conf").read_text(encoding="utf-8")).get("POWERDOWNFLAG", [])
+            configured = len(flag) == 1 and len(flag[0]) == 1 and Path(flag[0][0]).is_absolute()
+        except (OSError, ValueError):
+            configured = False
+        checks["powerdownflag_configured"] = configured
+        if not configured:
+            issues.append("POWERDOWNFLAG не подтверждён в upsmon.conf; действующая конфигурация требует ручного аудита.")
     role_ok = (checks.get("primary_role", False)
                and checks.get("nut_primary_role", False)
                and checks.get("credentials_consistent", False))

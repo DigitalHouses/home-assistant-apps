@@ -49,10 +49,11 @@ def _runner(command, **kwargs):
     raise AssertionError(command)
 
 
-def _status(tmp_path, *, host="127.0.0.1", installed=True, healthy=True):
+def _status(tmp_path, *, host="127.0.0.1", installed=True, healthy=True, flag=True):
     sysfs=tmp_path/"sysfs";sysfs.mkdir();_usb(sysfs)
     nut=tmp_path/"nut";nut.mkdir()
     (nut/"ups.conf").write_text("[ups]\n    driver = usbhid-ups\n    port = auto\n")
+    (nut/"upsmon.conf").write_text('POWERDOWNFLAG "/etc/killpower"\n' if flag else "")
     status = setup_snapshot(
         _config(host),state_dir=tmp_path,sysfs_root=sysfs,nut_dir=nut,
         which=(lambda name: "/usr/bin/"+name if installed else None),
@@ -541,3 +542,17 @@ def test_ups_preview_v12_restores_exact_canonical_shutdown_history_tree():
     assert "[1224, 1237]" in chain_rendered
     assert "[200, 1011, 2222, 10001, 10004]" in chain_rendered
     assert "→ 1221 → 2223" in chain_rendered
+
+
+def test_active_usb_missing_powerdown_directive_reports_manual_audit(tmp_path):
+    status = _status(tmp_path, flag=False)
+    assert not status["ready"]
+    assert not status["checks"]["powerdownflag_configured"]
+    assert any("POWERDOWNFLAG" in msg for msg in status["issues"])
+    assert not status["actions"]["activate"]
+
+
+def test_external_missing_flag_not_subject_to_usb_commissioning_check(tmp_path):
+    status = _status(tmp_path, host="192.168.11.10", flag=False)
+    assert status["ready"]
+    assert "powerdownflag_configured" not in status["checks"]
