@@ -6,6 +6,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -93,13 +94,51 @@ def isolated_environment(scratch):
     }
 
 
+def prepare_journal_source(root, destination):
+    """Fetch the locked trusted library before entering the credential-free gate."""
+    repository = "https://github.com/DigitalHouses/dh-app-libraries"
+    lock_path = root / "digitalhouses_system_globals_app/dh-lib-journal.lock.json"
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        version, tag, commit = lock["version"], lock["tag"], lock["commit"]
+        if (lock["repository"] != repository
+                or not isinstance(version, str)
+                or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+                or tag != "dh-lib-journal-v" + version
+                or not isinstance(commit, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", commit)):
+            raise ValueError("Invalid canonical Journal lock")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Blocked("Invalid or missing canonical Journal lock") from exc
+    # Only this fixed trusted Git repository uses the operator's Git auth.
+    # Never pass that environment, a remote URL from the candidate or tokens
+    # to the tests. The existing vendor check verifies exact content hashes.
+    try:
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
+             "--single-branch", "--no-tags", "--branch", tag,
+             repository + ".git", str(destination)],
+            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), check=True,
+            timeout=120)
+        actual = git(destination, "rev-parse", "HEAD")
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise Blocked("Cannot prepare pinned Journal source using authorized Git") from exc
+    if actual != commit:
+        raise Blocked("Journal source commit differs from lock")
+    print(f"JOURNAL_SOURCE_COMMIT={actual}", flush=True)
+
+
 def repository_checks(root, env, jobs):
     require_modules("yaml")
     # Shared/unknown changes keep the full shared suite and audit. Product-local
     # changes execute only selected product contracts, not unrelated fixtures.
     if jobs == ALL_JOBS:
         require_modules("paho", "websocket", "jinja2")
-        run(root, env, PYTHON, "-m", "unittest", "discover", "-s", "scripts/tests", "-v")
+        with tempfile.TemporaryDirectory(prefix="dh-journal-source-") as tmp:
+            source = Path(tmp) / "library"
+            prepare_journal_source(root, source)
+            run(root, dict(env, DH_LIB_JOURNAL_SOURCE=str(source)), PYTHON,
+                "-m", "unittest", "discover", "-s", "scripts/tests", "-v")
         run(root, env, PYTHON, "scripts/validate_repository.py")
         return
     products = sorted(PRODUCT_DIRS[job] for job in jobs if job != "stats-server")

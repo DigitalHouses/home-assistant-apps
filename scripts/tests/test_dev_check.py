@@ -53,10 +53,59 @@ class DevCheckTests(unittest.TestCase):
             gate.product_checks(Path("."), {}, "unknown-agent", Path("."))
 
     def test_shared_scope_retains_full_repository_checks(self):
-        with patch.object(gate, "require_modules"), patch.object(gate, "run") as run:
-            gate.repository_checks(Path("."), {}, gate.ALL_JOBS)
+        with patch.object(gate, "require_modules"), patch.object(gate, "run") as run, \
+                patch.object(gate, "prepare_journal_source") as prepare:
+            gate.repository_checks(Path("."), {"HOME": "/isolated"}, gate.ALL_JOBS)
+        prepare.assert_called_once()
+        prepared = prepare.call_args.args[1]
+        self.assertEqual(run.call_args_list[0].args[1],
+                         {"HOME": "/isolated", "DH_LIB_JOURNAL_SOURCE": str(prepared)})
+        self.assertFalse(prepared.parent.exists())
         self.assertEqual(len(run.call_args_list), 2)
         self.assertEqual(run.call_args_list[-1].args[-1], "scripts/validate_repository.py")
+
+    def test_prepare_journal_uses_only_trusted_remote_and_exact_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root / "digitalhouses_system_globals_app/dh-lib-journal.lock.json"
+            lock.parent.mkdir()
+            commit = "a" * 40
+            valid = {"repository": "https://github.com/DigitalHouses/dh-app-libraries",
+                     "version": "2.2.0", "tag": "dh-lib-journal-v2.2.0", "commit": commit}
+            destination = root / "journal"
+            lock.write_text(json.dumps(valid))
+            with patch.object(gate.subprocess, "run") as clone, \
+                    patch.object(gate, "git", return_value=commit):
+                gate.prepare_journal_source(root, destination)
+                args = clone.call_args.args[0]
+                self.assertIn(valid["tag"], args)
+                self.assertEqual(args[-2:], [valid["repository"] + ".git", str(destination)])
+                self.assertEqual(clone.call_args.kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+            for changes in ({"repository": "https://example.invalid/library"},
+                            {"tag": "--upload-pack=bad"}, {"commit": "main"},
+                            {"version": []}):
+                lock.write_text(json.dumps(valid | changes))
+                with patch.object(gate.subprocess, "run") as clone:
+                    with self.assertRaisesRegex(gate.Blocked, "Journal lock"):
+                        gate.prepare_journal_source(root, destination)
+                    clone.assert_not_called()
+            lock.write_text(json.dumps(valid))
+            with patch.object(gate.subprocess, "run"), \
+                    patch.object(gate, "git", return_value="b" * 40):
+                with self.assertRaisesRegex(gate.Blocked, "commit differs"):
+                    gate.prepare_journal_source(root, destination)
+            with patch.object(gate.subprocess, "run",
+                              side_effect=subprocess.CalledProcessError(128, "git")):
+                with self.assertRaisesRegex(gate.Blocked, "Cannot prepare"):
+                    gate.prepare_journal_source(root, destination)
+
+    def test_shared_checks_fail_closed_when_journal_cannot_be_prepared(self):
+        with patch.object(gate, "require_modules"), patch.object(gate, "run") as run, \
+                patch.object(gate, "prepare_journal_source",
+                             side_effect=gate.Blocked("Journal pin unavailable")):
+            with self.assertRaisesRegex(gate.Blocked, "pin unavailable"):
+                gate.repository_checks(Path("."), {}, gate.ALL_JOBS)
+            run.assert_not_called()
 
     def test_isolated_environment_does_not_inherit_runtime_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
