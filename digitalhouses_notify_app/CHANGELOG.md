@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18-dev.1
+
+- DEV-only build of PR #930: DH Lib UI 0.9.0, shared Expand All / Collapse All with preserved root.
+- Separate installation and history; never enable both notification managers. No public Stable release.
+
 ## 0.1.17
 
 - Fix notification consolidation: only messages delayed by an observed internet outage are consolidated after recovery. Normal online queues, rate limits and retries keep notifications separate. Existing frozen retry payloads and history are preserved.

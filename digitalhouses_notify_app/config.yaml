@@ -1,7 +1,7 @@
-name: DigitalHouses Notify App
-version: 0.1.17
+name: DigitalHouses Notify App DEV
+version: 0.1.18-dev.1
 slug: digitalhouses_notify_app
-description: Reliable local Home Assistant notification delivery and message history.
+description: DEV test build; separate data. Do not run alongside another enabled Notify dispatcher.
 url: https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_notify_app
 arch:
   - amd64
@@ -10,11 +10,11 @@ image: ghcr.io/digitalhouses/digitalhouses_notify_app
 startup: application
 boot: manual
 init: false
-stage: stable
+stage: experimental
 backup: cold
 ingress: true
 ingress_port: 8099
-panel_title: DH Notify
+panel_title: DH Notify DEV
 panel_icon: mdi:bell-outline
 panel_admin: true
 homeassistant_api: true
