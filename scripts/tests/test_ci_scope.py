@@ -153,6 +153,7 @@ class ScopeTests(unittest.TestCase):
     def test_documentation_does_not_hide_release_metadata_or_runtime(self):
         paths = ["AGENTS.md", "docs/standards/PRODUCT_NAMING_STANDARD.md",
                  "digitalhouses_notify_app/docs/ARCHITECTURE.md"]
+        paths += ["digitalhouses_notify_app/docs/screenshots/history.webp"]
         self.assertEqual(select_jobs(paths), set())
         self.assertEqual(select_image_jobs(paths), set())
         for name in ("DOCS.md", "CHANGELOG.md", "LIBRARIES.md", "dh-lib-journal.lock.json",

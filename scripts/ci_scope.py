@@ -41,6 +41,7 @@ def is_documentation(path):
     return (relative in {"README.md", "AGENTS.md"} or
             (relative.startswith("docs/") and relative.endswith(".md")) or
             relative == "hardware/beelink/README.md" or
+            (relative.startswith("docs/screenshots/") and relative.lower().endswith((".png", ".webp"))) or
             (relative.startswith("images/") and relative.lower().endswith((".png", ".webp", ".md"))))
 
 
