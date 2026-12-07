@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from ci_scope import ALL_JOBS, PRODUCT_JOBS, changed_paths, select_jobs, version_only_paths
+from ci_scope import ALL_JOBS, PRODUCT_JOBS, changed_paths, select_jobs, version_only_paths, product_local_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
@@ -249,7 +249,8 @@ def main():
                           repository="DigitalHouses/home-assistant-apps")
             # Do not accept a stale or divergent base; there is no skip switch.
             paths = changed_paths(base, head)
-            jobs = select_jobs(paths, version_only_paths(base, head, paths))
+            jobs = select_jobs(paths, version_only_paths(base, head, paths),
+                               product_local_paths(base, head, paths))
             report["required"] = sorted(REPO_CHECKS | jobs)
             with tempfile.TemporaryDirectory(prefix="dh-dev-check-") as tmp:
                 scratch = Path(tmp)
