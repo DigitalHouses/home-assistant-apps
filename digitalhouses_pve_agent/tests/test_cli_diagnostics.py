@@ -46,7 +46,7 @@ class LocalDiagnosticsTests(unittest.TestCase):
             self.assertNotIn('device', component)
         self.assertIn('system', payload['components'])
         self.assertIn('device', payload)
-        recorder = (ROOT / 'examples/packages/dh_pve_agent_package.yaml').read_text().split('  logbook:')[0]
+        recorder = (ROOT / 'packages/common/dh_pve_agent_package.yaml').read_text().split('  logbook:')[0]
         self.assertNotIn('sensor.dh_pve_agent_hostname', recorder)
         self.assertNotIn('sensor.dh_pve_agent_ip', recorder)
 

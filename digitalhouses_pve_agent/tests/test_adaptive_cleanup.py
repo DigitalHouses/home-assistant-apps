@@ -48,7 +48,7 @@ def test_collection_cadence_is_not_exposed_as_runtime_number_settings():
 
 
 def test_ha_package_keeps_recorder_narrow_and_threshold_logic_in_app():
-    text = (ROOT / "examples" / "packages" / "dh_pve_agent_package.yaml").read_text()
+    text = (ROOT / "packages" / "common" / "dh_pve_agent_package.yaml").read_text()
 
     assert "recorder:" in text
     assert "sensor.dh_pve_agent_cpu_usage" in text

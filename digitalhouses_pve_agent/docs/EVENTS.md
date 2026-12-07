@@ -107,14 +107,9 @@ Canonical DH Sync 0.6.0 resources are:
 
 DH Sync installs the canonical Packages automatically. Do not manually install a duplicate notification package with the same automation ID. The source YAML and its optional header version are managed through GitHub; panel composition is managed only by DH Sync.
 
-Local-only examples remain available:
-
-- `examples/packages/dh_pve_agent_package.yaml` — legacy manual shared package;
-- `examples/packages/dh_pve_agent_notification_local_package.yaml` — English local notifications;
-- `examples/packages/locales/ru/dh_pve_agent_notification_local_package.yaml` — Russian local notification reference;
-- `examples/packages/locales/ru/dh_pve_agent_notification_write2admins.yaml` — **opt-in site-specific** admin chat delivery requiring `script.write2admins`.
-
-The admin-chat variant shares the canonical notification package key and automation ID. Use it only as a site-specific replacement, not alongside the canonical file. DH Sync never publishes files from `examples/`. The agent requires neither delivery variant to operate.
+For manual installation, use the same canonical packages listed above.
+Site-specific notification routing belongs to the site's configuration
+or DH Notify, not a second product package.
 
 PVE backup failures: the agent publishes the existing non-retained
 `event.dh_pve_agent_backup` / `backup_job_failed` event with the UPID,
@@ -122,12 +117,6 @@ PVE backup failures: the agent publishes the existing non-retained
 `status`, optional `name` and `error`. The canonical Russian notification
 package adds one independent handler delivering a local persistent HA
 notification with failed VM/CT IDs, errors, and successful-guest count.
-For sites with `script.write2admins`, use the optional standalone
-`examples/packages/locales/ru/dh_pve_agent_backup_write2admins.yaml`
-as a site-owned package: it routes the same event to the existing script
-without modifying any other event handlers. DH Sync never installs this
-optional site-specific file. If both are enabled, the HA local notification
-and the admin-chat notification are deliberately both delivered.
 Older failures from initial startup are not replayed as new alerts.
 
 Event data is read directly from `trigger.to_state.attributes`. Events remain transient; states remain available through MQTT sensors. No legacy YAML migration is required.

@@ -3,7 +3,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).parents[1]
-PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_package.yaml"
+PACKAGE = ROOT / "packages" / "common" / "dh_pve_agent_package.yaml"
 
 
 def _text() -> str:
@@ -91,7 +91,7 @@ def test_pve_agent_process_cpu_and_overload_are_recorded():
 
 
 def test_shipped_recorder_excludes_diagnostic_metadata_and_unbounded_globs():
-    for path in (PACKAGE, ROOT / "packages/common/dh_pve_agent_package.yaml"):
+    for path in (PACKAGE,):
         data = yaml.safe_load(path.read_text())["dh_pve_agent_package"]
         include = data["recorder"]["include"]
         entities = set(include.get("entities", [])) | set(include.get("entity_globs", []))

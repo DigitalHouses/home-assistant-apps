@@ -1,4 +1,4 @@
-"""Current published Proxmox views and the documented manual Russian example."""
+"""Current published Proxmox views."""
 from pathlib import Path
 import re
 
@@ -95,7 +95,6 @@ def test_proxmox_problem_summary_uses_reported_agent_state(locale, state, active
 @pytest.mark.parametrize("relative", [
     "dashboards/ru/10_pve_proxmox.yaml",
     "dashboards/en/10_pve_proxmox.yaml",
-    "examples/dh_pve_agent_dashboard_ru.yaml",
 ])
 def test_hardware_inventory_uses_installed_ram_not_operating_system_total(relative):
     view = yaml.safe_load((ROOT / relative).read_text(encoding="utf-8"))

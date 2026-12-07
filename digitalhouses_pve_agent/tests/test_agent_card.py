@@ -95,21 +95,6 @@ def test_discovery_card_is_same_mqtt_device():
     assert "last_collection_at" in card["json_attributes_template"]
 
 
-def test_ru_dashboard_has_problems_and_four_lightweight_status_cards():
-    from pathlib import Path
-    yaml = (Path(__file__).parents[1] / "examples" /
-            "dh_pve_agent_dashboard_ru.yaml").read_text()
-    assert "primary: Problems" in yaml
-    for name in ("Updates", "Refresh", "Restart"):
-        assert f"primary: {name}" in yaml
-    assert "type: custom:button-card" not in yaml.split("heading: Хост", 1)[0]
-    assert "content: Новая версия" in yaml
-    assert "content: Обновить" in yaml
-    assert "content: Версия" in yaml
-    assert "content: Перезапуск" in yaml
-    assert yaml.count("entity_id: button.dh_pve_agent_refresh") == 1
-
-
 def test_github_check_duration_is_product_owned_and_persisted(tmp_path, monkeypatch):
     import time
     import app.update_manager as module
@@ -136,35 +121,6 @@ def test_github_check_duration_is_product_owned_and_persisted(tmp_path, monkeypa
     assert cached['check_duration_seconds'] == payload['check_duration_seconds']
 
 
-def test_updates_card_visible_for_verified_new_release_or_active_install():
-    from pathlib import Path
-    root = Path(__file__).parents[1]
-    for path in (root / "examples/dh_pve_agent_card_ru.yaml",
-                 root / "examples/dh_pve_agent_dashboard_ru.yaml"):
-        source = path.read_text()
-        assert "binary_sensor.dh_pve_agent_update_available" in source
-        assert "primary: Updates" in source
-        assert "state: [install, check]" in source
-        assert "attribute: operation" in source
-        assert "v{{ states('sensor.dh_pve_agent_version') }}" in source
-        assert "v{{ states('sensor.dh_pve_agent_latest_version') }}" in source
-        assert "Обновление версии" in source
-        assert "content: Новая версия" in source
-        assert "performance.now()" not in source
-
-
-def test_status_cards_use_native_ha_relative_time_without_javascript_timer():
-    from pathlib import Path
-    root = Path(__file__).parents[1]
-    for path in (root / "examples/dh_pve_agent_card_ru.yaml",
-                 root / "examples/dh_pve_agent_dashboard_ru.yaml"):
-        source = path.read_text()
-        assert "time_since(as_datetime(start))" in source
-        assert "performance.now()" not in source
-        assert "this._dh_pve_timer" not in source
-        assert "update_timer" not in source
-
-
 def test_user_commands_are_acknowledged_before_blocking_background_work():
     """MQTT check/install request must publish running before background work.
 
@@ -188,25 +144,6 @@ def test_user_commands_are_acknowledged_before_blocking_background_work():
     # commands must be suppressed; never launch an unrelated refresh.
     assert 'if card.state == "running" and card.operation in {"check", "install"}:' in loop
     assert "bridge.refresh_requested.clear()" in loop
-
-
-def test_status_cards_are_reused_in_dashboard_and_controls_preserved():
-    from pathlib import Path
-    root = Path(__file__).parents[1]
-    fragment = (root / "examples/dh_pve_agent_status_cards_ru.yaml").read_text()
-    standalone = (root / "examples/dh_pve_agent_card_ru.yaml").read_text()
-    dashboard = (root / "examples/dh_pve_agent_dashboard_ru.yaml").read_text()
-    assert "type: vertical-stack\ncards:\n" in standalone
-    assert standalone.endswith(fragment.split("cards:\n", 1)[1])
-    assert "primary: Problems" in dashboard
-    for title in ("Updates", "Refresh", "Restart"):
-        assert f"primary: {title}" in dashboard
-    assert dashboard.count("entity_id: button.dh_pve_agent_refresh") == 1
-    assert "content: Версия" in dashboard
-    assert "content: Новая версия" in dashboard
-    assert "content: Перезапуск" in dashboard
-
-
 
 
 def test_new_process_starts_clean_without_reading_old_ui_checkpoint(tmp_path):

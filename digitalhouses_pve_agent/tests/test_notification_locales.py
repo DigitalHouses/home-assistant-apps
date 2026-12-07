@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import re
 
 import yaml
 from pathlib import Path
 
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = APP_ROOT / "examples" / "packages"
-EN_PACKAGE = PACKAGES / "dh_pve_agent_notification_local_package.yaml"
+PACKAGES = APP_ROOT / "packages"
 RU_PACKAGE = PACKAGES / "locales" / "ru" / "dh_pve_agent_notification_local_package.yaml"
 
 def _read(path: Path) -> str:
@@ -19,10 +17,9 @@ def _read(path: Path) -> str:
 def test_local_packages_use_simple_direct_event_flow() -> None:
     assert not (PACKAGES / "dh_pve_agent_notification_package.yaml").exists()
     assert not (PACKAGES / "locales/ru/dh_pve_agent_notification_package.yaml").exists()
-    en = _read(EN_PACKAGE)
     ru = _read(RU_PACKAGE)
 
-    for text in (en, ru, _read(APP_ROOT / "packages/locales/ru/dh_pve_agent_notification_local_package.yaml")):
+    for text in (ru,):
         assert "trigger: event.received" in text
         assert "condition: trigger" in text
         assert "trigger.to_state.attributes" in text
@@ -44,17 +41,12 @@ def test_local_packages_use_simple_direct_event_flow() -> None:
         ):
             assert forbidden not in text
 
-    assert "action: persistent_notification.create" in en
     assert "action: persistent_notification.create" in ru
 
 
-def test_local_packages_keep_language_in_local_yaml() -> None:
-    en = _read(EN_PACKAGE)
+def test_canonical_notification_package_keeps_russian_language() -> None:
     ru = _read(RU_PACKAGE)
 
-    assert "battery charged" in en
-    assert "UPS Trigger configuration changed" in en
-    assert re.search(r"[А-Яа-яЁё]", en) is None
 
     for phrase in ("высокая температура CPU", "CPU throttling",
                    "заполнение хранилища", "Вход: ", "old = a.old_values",
@@ -94,7 +86,7 @@ def test_local_notification_messages_consume_machine_fields():
         "battery_runtime_seconds", "load_percent", "input_voltage_v",
         "output_voltage_v", "old_values", "new_values",
     }
-    for path in (EN_PACKAGE, RU_PACKAGE):
+    for path in (RU_PACKAGE,):
         packages = yaml.safe_load(_read(path))
         automation = next(a for package in packages.values()
                           for a in package["automation"]

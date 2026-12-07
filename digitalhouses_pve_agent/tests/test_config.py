@@ -123,7 +123,7 @@ enabled = maybe
 
 
 def test_distributed_example_is_safe_and_uses_current_defaults():
-    example = Path(__file__).resolve().parents[1] / "examples/digitalhouses_pve_agent.conf.example"
+    example = Path(__file__).resolve().parents[1] / "config/digitalhouses_pve_agent.conf.example"
     config = load_config(example)
     assert config.mqtt.topic_prefix == "DigitalHouses/Global/digitalhouses_pve_agent"
     assert config.events.pve_problem_debounce_seconds == 30.0

@@ -224,7 +224,7 @@ def test_ups_discovery_contains_no_removed_presentation_fields():
 
 def test_standard_ups_dashboard_localizes_machine_charger_status():
     dashboard = (
-        Path(__file__).parents[1] / "examples" / "dh_pve_agent_ups_dashboard.yaml"
+        Path(__file__).parents[1] / "dashboards" / "ru" / "11_pve_ups.yaml"
     ).read_text(encoding="utf-8")
 
     assert "sensor.dh_pve_agent_ups_battery_charger_status" in dashboard
@@ -234,8 +234,8 @@ def test_standard_ups_dashboard_localizes_machine_charger_status():
         ("resting", "Заряжена"),
         ("idle", "Ожидание"),
         ("discharging", "Разряжается"),
-        ("unknown", "Неизвестно"),
-        ("unavailable", "Недоступно"),
+        ("unknown", "Состояние неизвестно"),
+        ("unavailable", "Данные недоступны"),
     ):
         assert f"'{machine_value}': '{label}'" in dashboard
 

@@ -173,9 +173,3 @@ def test_mqtt_health_identity_remains_online_but_current_smart_values_fail_close
     # SMART problem binary sensors are independently published by the
     # Problems subsystem; disk-health status overrides the dashboard text
     # whenever telemetry is unavailable.
-
-
-def test_dashboard_displays_telemetry_unavailable_without_healthy_smart_label():
-    dashboard = (Path(__file__).parents[1] / "examples/dh_pve_agent_dashboard_ru.yaml").read_text()
-    assert "states(health) == 'TELEMETRY_UNAVAILABLE'" in dashboard
-    assert "SMART: телеметрия временно недоступна" in dashboard

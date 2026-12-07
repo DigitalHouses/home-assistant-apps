@@ -41,9 +41,9 @@ All paths below are relative to `digitalhouses_pve_agent/`:
 | Russian notifications | `packages/locales/ru/dh_pve_agent_notification_local_package.yaml` | — |
 
 The notifications package uses portable `persistent_notification.create`.
-Private `script.write2admins` delivery is an **opt-in example only**, under
-`examples/`; it is never distributed by DH Sync. Do not install both the
-canonical notification package and a local copy of the same automation.
+Use the same canonical package for manual installation when DH Sync is
+not used. Site-specific delivery belongs to the site's own configuration
+or DH Notify; do not install a duplicate automation with the same ID.
 
 Each canonical View is a self-contained Lovelace View with a stable `path`.
 View metadata comments are informational; GitHub commit history tracks changes.

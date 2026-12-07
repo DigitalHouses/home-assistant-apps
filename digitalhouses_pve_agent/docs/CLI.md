@@ -269,34 +269,17 @@ The existing isolated worker performs best-effort startup reporting, then every 
 
 The two pinned libraries and exact commits are documented in [LIBRARIES.md](../LIBRARIES.md).
 
-## Agent status cards (UI v3)
+## Agent status and controls
 
-The Russian Dashboard uses four independent Mushroom status cards:
-**Problems**, **Updates**, **Refresh**, and **Restart**. The first card
-remains visible and lists numbered PVE and UPS/NUT problems with suggested
-actions, including an offline/unavailable agent. The other three cards are
-conditionally visible only while their task is active (or, for Updates,
-while a newer stable release is available). Existing control chips remain
-separate, with confirmation on Update and Restart.
+Use the canonical [Russian View](../dashboards/ru/10_pve_proxmox.yaml)
+or [English View](../dashboards/en/10_pve_proxmox.yaml), through DH Sync
+or by importing the same YAML manually. The operation card uses the
+agent's existing MQTT operation state, installed/latest versions and
+collection timestamps. Refresh, check, update and restart use the existing
+buttons; update and restart require explicit confirmation.
+The agent publishes a five-second success result and retains error state.
+No separate status-card or manual-dashboard copy is maintained.
 
-The [drop-in cards fragment](../examples/dh_pve_agent_status_cards_ru.yaml)
-contains the five sibling items (four status cards and the controls).
-The [standalone card](../examples/dh_pve_agent_card_ru.yaml) wraps those items
-in a vertical stack; the [full Russian Dashboard](../examples/dh_pve_agent_dashboard_ru.yaml)
-contains the exact same cards under its first section.
-
-Only existing MQTT entities are used: the operation state, `started_at`,
-stable versions, shutdown readiness, UPS state, and PVE problems. No extra
-MQTT traffic, JS polling, `button-card`, timers, or release publication
-date. Relative timestamps use HA's native `time_since()` template,
-which refreshes approximately once per minute (not every second). A short
-MQTT availability gap during Restart can momentarily hide its conditional
-status; Problems then indicates the agent is offline. No operation is
-reported as successful until the agent confirms completion.
-
-The app-side operation contract still publishes a five-second success
-result and persists errors for Problems to display; update and restart
-safety preflights are unchanged.
 
 ## Update from Home Assistant
 

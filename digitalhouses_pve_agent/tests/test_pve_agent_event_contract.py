@@ -158,13 +158,5 @@ class PveEventContract(unittest.TestCase):
                                    "dh_pve_agent_replace_battery_reminder"})
             self.assertEqual(pairs, expected_pairs)
 
-        for path in (
-            "packages/locales/ru/dh_pve_agent_notification_local_package.yaml",
-            "examples/packages/dh_pve_agent_notification_local_package.yaml",
-            "examples/packages/locales/ru/dh_pve_agent_notification_local_package.yaml",
-        ):
-            with self.subTest(path=path):
-                check(read_automations(path), "persistent_notification.create")
-        check(read_automations("examples/packages/locales/ru/dh_pve_agent_notification_write2admins.yaml")
-              + read_automations("examples/packages/locales/ru/dh_pve_agent_backup_write2admins.yaml"),
-              "script.write2admins")
+        check(read_automations("packages/locales/ru/dh_pve_agent_notification_local_package.yaml"),
+              "persistent_notification.create")

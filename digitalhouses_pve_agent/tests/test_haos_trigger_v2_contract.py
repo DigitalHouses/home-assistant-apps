@@ -1,35 +1,35 @@
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-DASHBOARD = ROOT / "examples" / "dh_pve_agent_ups_dashboard.yaml"
-UI_PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_package.yaml"
-LEGACY_UI_PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_ui_package.yaml"
+DASHBOARD = ROOT / "dashboards" / "ru" / "11_pve_ups.yaml"
+UI_PACKAGE = ROOT / "packages" / "common" / "dh_pve_agent_package.yaml"
+LEGACY_UI_PACKAGE = ROOT / "packages" / "common" / "dh_pve_agent_ui_package.yaml"
 
 
-def test_trigger_dashboard_has_view_edit_confirm_apply_flow():
-    text = DASHBOARD.read_text(encoding="utf-8")
-    for token in (
-        "Config UPS trigger",
-        "input_select.dh_pve_agent_ups_trigger_ui_state",
-        "state: view",
-        "state: edit",
-        "state: confirm",
-        "script.dh_pve_agent_ups_trigger_open",
-        "script.dh_pve_agent_ups_trigger_cancel",
-        "script.dh_pve_agent_ups_trigger_review",
-        "script.dh_pve_agent_ups_trigger_apply",
-        "sensor.dh_pve_agent_ups_trigger_policy",
-        "active_charge_threshold_percent",
-        "active_runtime_reserve_seconds",
-        "number.dh_pve_agent_ups_shutdown_battery_charge_threshold",
-        "number.dh_pve_agent_ups_shutdown_runtime_reserve",
-        "sensor.dh_pve_agent_ups_guest_shutdown_budget",
-        "sensor.dh_pve_agent_ups_shutdown_budget",
-        "sensor.dh_pve_agent_ups_shutdown_readiness",
-    ):
-        assert token in text
-    assert "sensor.dh_pve_agent_ups_policy_on_battery_delay" not in text
-    assert "custom:auto-entities" not in text
+def test_trigger_dashboard_has_draft_active_and_explicit_confirmed_apply():
+    import yaml
+    from test_dashboard_contract import _nested
+    for locale in ("ru", "en"):
+        view = yaml.safe_load((ROOT / "dashboards" / locale / "11_pve_ups.yaml").read_text())
+        nodes = list(_nested(view))
+        entities = {node.get("entity") for node in nodes if isinstance(node.get("entity"), str)}
+        assert {"sensor.dh_pve_agent_ups_trigger_policy",
+                "number.dh_pve_agent_ups_shutdown_battery_charge_threshold",
+                "number.dh_pve_agent_ups_shutdown_runtime_reserve",
+                "sensor.dh_pve_agent_ups_shutdown_budget"} <= entities
+        target = "button.dh_pve_agent_ups_apply_trigger_policy"
+        apply = [node for node in nodes if node.get("type") == "conditional"
+                 and node.get("card", {}).get("entity") == target]
+        assert len(apply) == 1
+        assert apply[0]["conditions"] == [{"condition": "state",
+                                         "entity": "sensor.dh_pve_agent_ups_trigger_policy",
+                                         "state": "Pending changes"}]
+        tap = apply[0]["card"]["tap_action"]
+        assert tap["perform_action"] == "button.press"
+        assert tap["target"]["entity_id"] == target
+        assert tap["confirmation"]["text"]
+        assert "sensor.dh_pve_agent_ups_policy_on_battery_delay" not in str(view)
+        assert "custom:auto-entities" not in str(view)
 
 
 def test_ui_helpers_are_consolidated_into_base_package():

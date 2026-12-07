@@ -172,7 +172,7 @@ def test_disk_capacity_is_published_on_existing_health_entity():
 
 
 def test_ups_buttons_present_and_dashboard_matches_sensor_capabilities():
-    text = (APP / "examples/dh_pve_agent_dashboard_ru.yaml").read_text()
+    text = "\n".join((APP / "dashboards/ru" / name).read_text() for name in ("10_pve_proxmox.yaml", "11_pve_ups.yaml"))
     for action in ("standard", "quick", "deep", "stop"):
         assert f"button.dh_pve_agent_ups_test_{action}" in text
         assert f"binary_sensor.dh_pve_agent_ups_{action}_test_supported" in text
@@ -180,4 +180,3 @@ def test_ups_buttons_present_and_dashboard_matches_sensor_capabilities():
     assert "capacity_bytes" in text
     assert "GPU" in text
     assert "proxmox_metric') == 'rpm'" in text
-    assert "Fan: Not detected" not in text

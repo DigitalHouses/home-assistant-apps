@@ -65,13 +65,11 @@ def test_gpu_collector_does_not_poll_guest_or_host_gpu_engines(tmp_path, monkeyp
     assert "video_busy_percent" not in gpu
     assert "transcoding" not in sample.metrics
 
-def test_pve_dashboard_uses_only_optional_plex_entities_for_transcoding():
+def test_pve_dashboard_does_not_poll_plex_or_reconstruct_transcoding():
     from pathlib import Path
     app = Path(__file__).resolve().parents[1]
-    dashboard = (app / "examples/dh_pve_agent_dashboard_ru.yaml").read_text()
-    assert "binary_sensor.dh_plex_agent_video_transcoding_active" in dashboard
-    assert "binary_sensor.dh_plex_agent_audio_transcoding_active" in dashboard
-    assert "binary_sensor.dh_plex_agent_server_running" in dashboard
-    assert "states(video) in ['on', 'off']" in dashboard
-    assert "states(audio) in ['on', 'off']" in dashboard
-    assert "video_decision" not in dashboard and "audio_decision" not in dashboard
+    for locale in ("ru", "en"):
+        dashboard = (app / "dashboards" / locale / "10_pve_proxmox.yaml").read_text()
+        assert "video_decision" not in dashboard and "audio_decision" not in dashboard
+        assert "proxmox_metric" in dashboard
+        assert "!= 'transcoding'" in dashboard

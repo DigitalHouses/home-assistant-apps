@@ -14,7 +14,7 @@ def test_required_root_files_exist():
         "CHANGELOG.md",
         "requirements.txt",
         "app/__init__.py",
-        "examples/digitalhouses_pve_agent.conf.example",
+        "config/digitalhouses_pve_agent.conf.example",
         "bin/digitalhouses-pve-agent-update-runner",
         "bin/pve-pci-inventory",
         "systemd/digitalhouses_pve_agent.service",
@@ -35,16 +35,15 @@ def test_public_identity_contract():
     assert f"## {version}" in (ROOT / "CHANGELOG.md").read_text()
 
 
-# Exercise each shipped YAML independently, including newly added examples,
-# both view locales, nested previews and packages. No historical exceptions.
+# Exercise all canonical shipped Views and Packages, in both locales.
 SHIPPED_YAML = sorted(
     path.relative_to(ROOT)
-    for directory in ("dashboards", "examples", "packages")
+    for directory in ("dashboards", "packages")
     for path in (ROOT / directory).rglob("*")
     if path.is_file() and path.suffix in {".yaml", ".yml"}
 )
 
 
 @pytest.mark.parametrize("relative", SHIPPED_YAML, ids=str)
-def test_shipped_ha_examples_are_valid_yaml(relative):
+def test_shipped_ha_resources_are_valid_yaml(relative):
     assert isinstance(yaml.safe_load((ROOT / relative).read_text(encoding="utf-8")), dict)

@@ -12,7 +12,7 @@ In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Conf
 
 ## Guided setup status
 
-The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. Canonical RU/EN UPS Views 1.0.2 expose the guided controls; Preview v13 is a historical reference. Physical UPS health and PVE protection readiness are separate; only explicitly permitted stages are actionable. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
+The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. Canonical RU/EN UPS Views 1.0.2 expose the guided controls. Physical UPS health and PVE protection readiness are separate; only explicitly permitted stages are actionable. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
 
 ## Optional UPS UI contract
 
@@ -22,7 +22,7 @@ UPS monitoring is optional. The always-present PVE device exposes `binary_sensor
 - `on` + `binary_sensor.dh_pve_agent_ups_available = off` — a UPS is provisioned but NUT cannot currently read it; this is a real availability problem and must remain visible;
 - `on` + UPS available — show the full UPS dashboard.
 
-**UPS overview:** physical UPS status and PVE shutdown readiness are separate facts. The canonical View displays readiness in its dedicated section; a healthy UPS alone does not establish a ready shutdown path. The optional [UPS protection status card](../examples/dh_pve_agent_ups_protection_status_card.yaml) combines both facts: green requires online power, ready shutdown protection and zero UPS problems; an online UPS with incomplete shutdown configuration is orange, and loss of mains with shutdown unready is red. This changes only Home Assistant rendering, not the equipment or the UPS state sensor.
+**UPS overview:** physical UPS status and PVE shutdown readiness are separate facts. The canonical View displays readiness in its dedicated section; a healthy UPS alone does not establish a ready shutdown path.
 
 UPS controls that depend on hardware capabilities have stable diagnostic facts: `binary_sensor.dh_pve_agent_ups_standard_test_supported`, `binary_sensor.dh_pve_agent_ups_quick_test_supported`, `binary_sensor.dh_pve_agent_ups_deep_test_supported`, `binary_sensor.dh_pve_agent_ups_stop_test_supported`, and `binary_sensor.dh_pve_agent_ups_beeper_control_supported`. UI cards may use these facts for visibility instead of referencing an entity that the UPS does not support. The beeper binary is `on` only when both enable/disable commands are permitted and `ups.beeper.status` supplies feedback, exactly matching creation of `switch.dh_pve_agent_ups_beeper`; command inventory support alone does not imply an HA switch exists.
 

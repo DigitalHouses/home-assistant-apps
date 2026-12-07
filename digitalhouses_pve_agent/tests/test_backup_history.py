@@ -321,31 +321,21 @@ def test_backup_failure_event_includes_verified_guest_error_and_name(tmp_path):
     }]
 
 
-def test_backup_failure_notification_is_portable_and_admin_delivery_is_optional():
+def test_backup_failure_notification_is_portable():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     portable = (root / "packages/locales/ru/"
                 "dh_pve_agent_notification_local_package.yaml").read_text()
-    admin = (root / "examples/packages/locales/ru/"
-             "dh_pve_agent_backup_write2admins.yaml").read_text()
 
     assert "id: dh_pve_agent_backup_failed_notification" in portable
     assert "entity_id: event.dh_pve_agent_backup" in portable
     assert "backup_job_failed" in portable
     assert "action: persistent_notification.create" in portable
     assert "script.write2admins" not in portable
-    assert "id: dh_pve_agent_backup_failed_write2admins" in admin
-    assert "action: script.write2admins" in admin
-    assert "action: persistent_notification.create" not in admin
-    assert "g.error" in portable and "g.error" in admin
-    assert "a.error" in portable and "a.error" in admin
-    assert "ns.missing" in portable and "ns.missing" in admin
-    assert "ns.unknown" in portable and "ns.unknown" in admin
-    assert "ns.skipped" in portable and "ns.skipped" in admin
-    # Both packages use one backup-failure event only; no success alert spam.
+    for field in ("g.error", "a.error", "ns.missing", "ns.unknown", "ns.skipped"):
+        assert field in portable
     assert portable.count("- backup_job_failed") == 1
-    assert admin.count("- backup_job_failed") == 1
 
 
 def test_entity_attributes_stay_below_ha_limit_at_50_runs(tmp_path):

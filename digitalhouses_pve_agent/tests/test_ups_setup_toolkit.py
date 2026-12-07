@@ -3,7 +3,6 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools" / "ups"
-CARD = ROOT / "examples" / "dh_pve_agent_shutdown_readiness_card.yaml"
 
 
 def _read(path: Path) -> str:
@@ -79,15 +78,3 @@ def test_readiness_audit_is_useful_without_installed_agent():
     assert "DigitalHouses PVE Agent preflight (optional)" in text
     assert "Agent preflight skipped" in text
     assert "Host/NUT/UPS audit above is still valid" in text
-
-
-def test_shutdown_card_keeps_compact_ui_and_uses_human_guidance():
-    text = _read(CARD)
-    assert "### ⚙️ Конфигурация shutdown в PVE" in text
-    assert "Готовность shutdown" in text
-    assert "Цепочка выключения" in text
-    assert "NUT PRIMARY" in text
-    assert "служба monitor не запущена" in text
-    assert "команда выключения от UPS не активирована" in text
-    assert "{{ issue }}" not in text
-    assert "UPS_SHUTDOWN_SETUP.md" in text
