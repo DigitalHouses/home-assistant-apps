@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
+import hashlib
 from dh_lib_journal.http import get as journal_get
 from dh_lib_journal import StorageUnavailable, viewer
 from notification_viewer import NotificationViewer
@@ -20,9 +21,20 @@ ALLOWED={"internal/notifications/"+action for action in ("config","test","clear"
 
 
 def serve(service,*,host,port,allowed):
+    # Version static product/UI resources by content, once per process.
+    # An upgrade must not reuse cached JS/CSS under the old resource URL.
+    page=HTML.read_bytes()
+    for url,(path,_) in UI_ASSETS.items():
+        digest=hashlib.sha256((HTML.parent/path).read_bytes()).hexdigest()[:16]
+        page=page.replace(('".'+url+'"').encode(),('".'+url+'?v='+digest+'"').encode())
     manager=getattr(service,"notifications",None)
     adapter=NotificationViewer(manager) if manager is not None else None
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            # Also bound header/idle reads, not just validated POST bodies.
+            self.request.settimeout(10)
+            super().setup()
+
         def authorized(self):
             if self.client_address[0] not in allowed:
                 self.send_error(403)
@@ -58,7 +70,7 @@ def serve(service,*,host,port,allowed):
                 return
             if self.viewer_response("GET"):return
             if self.path in ("/","/index.html"):
-                self.output(200,HTML.read_bytes(),"text/html")
+                self.output(200,page,"text/html")
             elif self.path.split("?",1)[0] in UI_ASSETS:
                 path,mime=UI_ASSETS[self.path.split("?",1)[0]]
                 self.output(200,(HTML.parent/path).read_bytes(),mime)

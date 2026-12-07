@@ -34,6 +34,102 @@ class QueueTests(unittest.TestCase):
     def claim(self, recipient=None, online=True, ready=True, language="en"):
         return self.q.claim(recipient or self.tg,ha_ready=ready,internet_online=online,language=language)
 
+    def test_storage_admission_preserves_pending_and_existing_retry(self):
+        from unittest.mock import patch
+        from collections import namedtuple
+        from notification_core import QueueCapacityError
+        r=self.local
+        self.enqueue("keep","original",[r])
+        self.q.storage_budget=self.q.live_bytes()+4096
+        with self.assertRaises(QueueCapacityError):self.enqueue("too-large","x"*10000,[r])
+        self.assertFalse(self.enqueue("keep","original",[r]))
+        self.q.storage_budget=256*1024*1024
+        disk=namedtuple("Disk","total used free")
+        with patch("notification_core.shutil.disk_usage",return_value=disk(100,99,1)):
+            with self.assertRaises(QueueCapacityError):self.enqueue("disk-full","new",[r])
+            self.q.complete(self.claim(r))
+        self.assertEqual(self.q.record_count,1)
+        self.assertEqual(self.q.pending(),[])
+
+    def test_storage_recovery_marks_interrupted_batch_unknown(self):
+        self.enqueue("saved","original",[self.local]);b=self.claim(self.local)
+        self.q.recover_interrupted()
+        status=self.q.status(self.local.key);self.assertEqual(status["state"],"unknown");self.assertTrue(status["duplicate_possible"])
+        self.now+=RETRY_DELAYS[0];retry=self.claim(self.local)
+        self.assertEqual(retry.text,b.text);self.assertTrue(retry.duplicate_possible)
+        self.q.complete(retry)
+
+    def test_wall_clock_rollback_bounds_live_and_restarted_deadlines(self):
+        self.enqueue("first","first",[self.local]);self.q.complete(self.claim(self.local))
+        self.enqueue("next","next",[self.local]);self.now-=3600;self.q.reconcile_clock()
+        self.assertLessEqual(self.q.next_due(self.local.key)-self.now,60)
+        self.assertIsNone(self.claim(self.local));self.now+=1
+        batch=self.claim(self.local);self.q.fail(batch)
+        self.now-=7200;self.restart()
+        self.assertLessEqual(self.q.next_due(self.local.key)-self.now,300)
+        self.now+=300;self.q.complete(self.claim(self.local))
+        self.assertFalse(self.q.pending())
+
+    def test_retention_guard_checked_for_every_batch(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        for i in range(5):
+            self.enqueue(str(i),"terminal",[self.local])
+            self.q.complete(self.claim(self.local))
+            self.now+=60
+        checks=[]
+        @contextmanager
+        def guard():
+            checks.append(1)
+            yield len(checks)==1
+        with patch("notification_core.PRUNE_BATCH",2):
+            removed=self.q.prune_history(1,0,check_age=False,guard=guard)
+        self.assertEqual(removed,2)
+        self.assertEqual(self.q.record_count,3)
+        self.assertEqual(len(checks),2)
+
+    def test_partial_pending_index_migrates_existing_v4_queue(self):
+        self.enqueue("sent","terminal",[self.local])
+        self.q.complete(self.claim(self.local))
+        self.enqueue("waiting","pending",[self.local])
+        before=self.q.db.execute("SELECT * FROM deliveries ORDER BY seq").fetchall()
+        with self.q.transaction():
+            self.q.db.execute("DROP INDEX pending_by_recipient")
+            self.q.db.execute("CREATE INDEX pending_by_recipient ON deliveries(recipient,sent,seq)")
+        self.restart()
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],4)
+        self.assertEqual(self.q.db.execute("SELECT * FROM deliveries ORDER BY seq").fetchall(),before)
+        self.assertEqual(self.q.pending(),[{"recipient":self.local.key,"count":1}])
+        sql=self.q.db.execute("SELECT sql FROM sqlite_master WHERE name='pending_by_recipient'").fetchone()[0]
+        self.assertIn("WHERE sent=0",sql)
+        for query in ("SELECT count(*) FROM deliveries WHERE sent=0","SELECT recipient,count(*) FROM deliveries WHERE sent=0 GROUP BY recipient ORDER BY recipient"):
+            plans=[r[3] for r in self.q.db.execute("EXPLAIN QUERY PLAN "+query)]
+            self.assertTrue(any("pending_by_recipient" in plan for plan in plans),plans)
+
+    def test_same_id_replayed_with_different_transport_timestamp(self):
+        self.assertTrue(self.enqueue("event:stable","same",event_at="2026-12-07T10:00:00+00:00"))
+        self.assertFalse(self.enqueue("event:stable","same",event_at="2026-12-07T10:01:00+00:00"))
+        self.assertEqual(self.q.record_count,1)
+        with self.assertRaisesRegex(NotificationError,"conflict"):
+            self.enqueue("event:stable","different",event_at="2026-12-07T10:01:00+00:00")
+
+    def test_persistent_native_title_retry_and_legacy(self):
+        from dataclasses import replace
+        r=replace(self.local,messages_per_minute=0,include_time=True)
+        self.q.enqueue("native","Body",[r],title="Title",event_at="2026-12-07T12:34:56+00:00")
+        b=self.claim(r); self.assertEqual((b.native_title,b.native_message),("Title","07/12/26 12:34:56 Body"))
+        self.q.fail(b);self.restart();self.now+=5
+        retry=self.claim(r);self.assertEqual((retry.text,retry.native_title,retry.native_message),(b.text,b.native_title,b.native_message));self.q.complete(retry)
+        r=replace(r,layout="single_line",home="HOME")
+        self.q.enqueue("single","Body\nsecond",[r],title="Title\nnext",event_at="2026-12-07T12:34:56+00:00")
+        b=self.claim(r);self.assertEqual((b.native_title,b.native_message),("Title next","[HOME] 07/12/26 12:34:56 Body second"));self.q.complete(b)
+        self.enqueue("legacy","body",[r],title="old")
+        self.q.db.execute("UPDATE deliveries SET format_key=? WHERE sent=0",('["HOME",false,"single_line"]',))
+        b=self.claim(r);self.assertIsNone(b.native_message);self.assertIn("old",b.text);self.q.complete(b)
+        self.enqueue("untitled","body",[r]);b=self.claim(r);self.assertIsNone(b.native_message);self.q.complete(b)
+        r=replace(r,max_length=5,home="",layout="multiline")
+        self.enqueue("fragment","body",[r],title="long title");b=self.claim(r);self.assertIsNone(b.native_message);self.assertEqual(b.text,"long ")
+
     def test_per_recipient_rate_limit_attempts_restart_and_unlimited(self):
         from dataclasses import replace
         r=replace(self.tg,messages_per_minute=2,consolidate=True)
