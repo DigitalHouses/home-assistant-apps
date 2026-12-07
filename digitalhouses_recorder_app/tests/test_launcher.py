@@ -19,6 +19,17 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("bashio::app.option 'poll'", source)
         self.assertIn("bashio::app.option 'timezone'", source)
 
+    def test_required_release_version_and_supervisor_timezone(self):
+        source = RUN_SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("${APP_VERSION:-unknown}", source)
+        self.assertIn("bashio::supervisor.timezone", source)
+        # Only the refusal branch is reached, with a stubbed Bashio logger.
+        result = subprocess.run(["bash", "-c",
+            'unset APP_VERSION; bashio::log.fatal() { echo "$*" >&2; }; source "$1"',
+            "fixture", str(RUN_SCRIPT)], capture_output=True, text=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("APP_VERSION is required.", result.stderr)
+
     def test_mysql_supervisor_lookup_is_only_used_when_needed(self):
         source = RUN_SCRIPT.read_text(encoding="utf-8")
         marker = 'export MYSQL_SERVICE_HOST=""'

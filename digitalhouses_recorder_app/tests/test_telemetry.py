@@ -4,10 +4,11 @@ import unittest
 import uuid
 from pathlib import Path
 import sys
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from io import BytesIO
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rootfs" / "app"))
-from dh_lib_telemetry import TelemetryClient, derive_identity
+from dh_lib_telemetry import TelemetryClient, derive_identity, send_heartbeat, SCHEMA_VERSION, TELEMETRY_POLICY_VERSION
+import telemetry
 from telemetry import TelemetryRunner, canonical_release
 
 MACHINE = "12" * 16
@@ -33,6 +34,20 @@ class TelemetryTests(unittest.TestCase):
                     now_epoch=lambda: self.now, monotonic=lambda: self.now)
         args.update(kw)
         return TelemetryClient(**args)
+
+    def test_canonical_adapter_and_protocol(self):
+        self.assertEqual(telemetry.PRODUCT, PRODUCT)
+        self.assertEqual(telemetry.STATE_FILE, Path("/data/telemetry.json"))
+        self.assertEqual(telemetry.HTTP_TIMEOUT_SECONDS, 5.0)
+        self.assertIs(telemetry.TelemetryClient, TelemetryClient)
+        self.assertEqual(SCHEMA_VERSION, 2)
+        self.assertEqual(TELEMETRY_POLICY_VERSION, 3)
+        with patch("dh_lib_telemetry.urllib.request.urlopen") as opener:
+            opener.return_value.__enter__.return_value.status = 204
+            self.assertEqual(send_heartbeat({"schema": 2}, "a" * 64, None), 204)
+        self.assertEqual(opener.call_args.args[0].full_url,
+                         "https://telemetry.digitalhouses.vip/v2/heartbeat")
+        self.assertEqual(opener.call_args.kwargs["timeout"], 5.0)
 
     def test_deterministic_product_scope(self):
         a = derive_identity(MACHINE, PRODUCT)

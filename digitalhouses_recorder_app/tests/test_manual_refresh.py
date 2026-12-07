@@ -383,12 +383,17 @@ class ManualRefreshTests(unittest.TestCase):
         info.is_published.return_value = True
         app.client.publish.return_value = info
 
-        with patch.object(
-            APP_MODULE,
-            "mark_cleanup_complete",
-        ) as mark_complete:
-            app._cleanup_legacy_identity()
+        def complete(version):
+            self.assertEqual(info.is_published.call_count, 10)
+            self.assertEqual(info.wait_for_publish.call_count, 10)
+            self.assertIn(APP_MODULE.LEGACY_DISCOVERY_TOPIC,
+                          [c.args[0] for c in app.client.publish.call_args_list])
 
+        with patch.object(APP_MODULE, "mark_cleanup_complete", side_effect=complete) as mark_complete:
+            with self.assertLogs("test", level="INFO") as log:
+                app._cleanup_legacy_identity()
+        self.assertTrue(any("Legacy HA/MQTT identity cleanup completed" in line
+                            for line in log.output))
         self.assertFalse(app.legacy_cleanup_pending)
         mark_complete.assert_called_once_with("0.1.16")
         self.assertEqual(app.client.publish.call_count, 10)
@@ -397,6 +402,41 @@ class ManualRefreshTests(unittest.TestCase):
             self.assertEqual(call.kwargs["qos"], 1)
             self.assertTrue(call.kwargs["retain"])
         info.wait_for_publish.assert_called_with(timeout=5.0)
+
+    def test_cleanup_ack_failure_does_not_commit_and_retries(self):
+        for failure in ("not_queued", "not_acknowledged"):
+            with self.subTest(failure=failure):
+                app = self.make_app()
+                app.legacy_cleanup_pending = True
+                app.legacy_cleanup_in_progress.set()
+                app.mqtt_connected = threading.Event()
+                app.mqtt_connected.set()
+                app.stop_event = Mock(wraps=threading.Event())
+                app.stop_event.is_set.return_value = False
+                app.client = Mock()
+                info = Mock(rc=1 if failure == "not_queued" else 0)
+                info.is_published.return_value = False
+                app.client.publish.return_value = info
+                app.stop_event.wait.side_effect = lambda *_: app.mqtt_connected.clear()
+                with patch.object(APP_MODULE, "mark_cleanup_complete") as mark:
+                    app._cleanup_legacy_identity()
+                    mark.assert_not_called()
+                    self.assertTrue(app.legacy_cleanup_pending)
+                    self.assertFalse(app.legacy_cleanup_in_progress.is_set())
+                    app.stop_event.wait.assert_called_once_with(60.0)
+                    app.mqtt_connected.set()
+                    info.rc = 0
+                    info.is_published.return_value = True
+                    app._cleanup_legacy_identity()
+                    mark.assert_called_once_with(app.app_version)
+                    self.assertFalse(app.legacy_cleanup_pending)
+
+    def test_start_checks_cleanup_state_and_rejects_missing_version(self):
+        with patch.dict(APP_MODULE.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "APP_VERSION"):
+                DatabaseMonitorApp()
+        source = (APP_DIR / "app.py").read_text(encoding="utf-8")
+        self.assertIn("cleanup_required()", source)
 
     def test_run_processes_pending_manual_refresh(self):
         app = self.make_app()
