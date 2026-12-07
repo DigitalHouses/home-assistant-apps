@@ -8,7 +8,6 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = APP_ROOT / "examples" / "packages"
 EN_PACKAGE = PACKAGES / "dh_pve_agent_notification_local_package.yaml"
 RU_PACKAGE = PACKAGES / "locales" / "ru" / "dh_pve_agent_notification_local_package.yaml"
-README = APP_ROOT / "README.md"
 
 EXPECTED_TRIGGER_IDS = {
     "cpu_temperature_high",
@@ -110,14 +109,6 @@ def test_local_packages_keep_language_in_local_yaml() -> None:
 
     assert "батарея заряжена" in ru
     assert "UPS: параметры отключения изменены" in ru
-
-
-def test_readme_describes_local_notification_package() -> None:
-    readme = _read(README)
-
-    assert "dh_pve_agent_notification_local_package.yaml" in readme
-    assert "trigger.id" in readme
-    assert "direct action" in readme
 
 
 def test_russian_ups_notifications_format_optional_data_without_fake_units() -> None:

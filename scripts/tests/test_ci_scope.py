@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -27,7 +28,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_shared_and_unknown(self):
         for path in (".github/workflows/validate.yml",
-                     "scripts/ci_scope.py", "docs/standards/RELEASE_POLICY.md",
+                     "scripts/ci_scope.py",
                      "digitalhouses_new_app/config.yaml",
                      "digitalhouses_electrica_app/config.yaml",
                      "digitalhouses-stats/digitalhouses_stats/product_registry.json"):
@@ -35,9 +36,13 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(select_jobs([]), ALL_JOBS)
 
     def test_documentation_only(self):
-        self.assertEqual(select_jobs(["README.md", "docs/README.md",
+        self.assertEqual(select_jobs(["README.md", "docs/README.md", "AGENTS.md",
+                                      "docs/standards/PRODUCT_NAMING_STANDARD.md",
+                                      "digitalhouses_sync_app/docs/ARCHITECTURE.md",
+                                      "digitalhouses_pve_agent/hardware/beelink/README.md",
                                       "digitalhouses_network_app/README.md",
-                                      "digitalhouses_network_app/images/devices-en.png"]), set())
+                                      "digitalhouses_network_app/images/devices-en.png",
+                                      "digitalhouses_network_app/images/devices-en.webp"]), set())
 
     def test_documentation_plus_runtime(self):
         self.assertEqual(select_jobs(["README.md", "digitalhouses_network_app/cmd/dh-network/main.go"]),
@@ -117,33 +122,47 @@ class ScopeTests(unittest.TestCase):
                       ["digitalhouses-stats/digitalhouses_stats/product_registry.json"]):
             self.assertEqual(select_image_jobs(paths), IMAGE_JOBS)
 
-    def test_image_jobs_match_preview_steps(self):
-        import yaml
-        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/validate.yml"
-        jobs = yaml.safe_load(workflow.read_text())["jobs"]
-        actual = set()
-        for name, job in jobs.items():
-            for step in job.get("steps", []):
-                if "docker build" in step.get("run", "") or "scripts/smoke_image.sh" in step.get("run", ""):
-                    actual.add(name)
-                    self.assertIn("success() && contains(fromJSON(needs.validation-scope.outputs.image_jobs), " + repr(name) + ")", step["if"])
-                    self.assertIn("!contains(fromJSON(needs.validation-scope.outputs.release_products)", step["if"])
-        self.assertEqual(actual, IMAGE_JOBS)
+    def test_image_scope_covers_registered_ha_products(self):
+        # The disabled cloud workflow is not the source of current coverage.
+        registry = Path(__file__).resolve().parents[2] / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+        products = json.loads(registry.read_text())["products"]
+        for product in products:
+            directory = product.get("repository_directory")
+            if product["type"] != "app" or not directory:
+                continue
+            with self.subTest(product=directory):
+                expected = set() if directory == "digitalhouses_speedtest_app" else {PRODUCT_JOBS[directory]}
+                self.assertEqual(select_image_jobs([directory + "/Dockerfile"]), expected)
 
     def test_every_job_mapped(self):
         for directory, job in PRODUCT_JOBS.items():
             self.assertIn(job, select_jobs([directory + "/example"]))
 
-    def test_workflow_scope_matches_mapping(self):
-        import yaml
-        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/validate.yml"
-        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
-        scoped = {name for name, job in jobs.items()
-                  if job.get("needs") == "validation-scope" and
-                  name not in ("repository-contract", "release-readiness")}
-        self.assertEqual(scoped, ALL_JOBS)
-        for name in scoped:
-            self.assertIn(f"\'{name}\'", jobs[name]["if"])
+    def test_registered_products_are_in_local_scope(self):
+        registry = Path(__file__).resolve().parents[2] / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+        products = json.loads(registry.read_text())["products"]
+        for product in products:
+            directory = product.get("repository_directory")
+            if directory:
+                with self.subTest(product=directory):
+                    self.assertIn(PRODUCT_JOBS[directory], select_jobs([directory + "/digitalhouses.app"]))
+        self.assertEqual(select_jobs(["digitalhouses_notify_app/rootfs/app/app.py"]),
+                         {"notify-app", "sync-app", "stats-server"})
+        self.assertEqual(select_image_jobs(["digitalhouses_notify_app/rootfs/app/app.py"]), {"notify-app"})
+
+    def test_documentation_does_not_hide_release_metadata_or_runtime(self):
+        paths = ["AGENTS.md", "docs/standards/PRODUCT_NAMING_STANDARD.md",
+                 "digitalhouses_notify_app/docs/ARCHITECTURE.md"]
+        paths += ["digitalhouses_notify_app/docs/screenshots/history.webp"]
+        self.assertEqual(select_jobs(paths), set())
+        self.assertEqual(select_image_jobs(paths), set())
+        for name in ("DOCS.md", "CHANGELOG.md", "LIBRARIES.md", "dh-lib-journal.lock.json",
+                     "config.yaml", "rootfs/app/app.py"):
+            with self.subTest(name=name):
+                changed = paths + ["digitalhouses_notify_app/" + name]
+                self.assertIn("notify-app", select_jobs(changed))
+                self.assertEqual(select_image_jobs(changed), {"notify-app"})
+        self.assertEqual(select_jobs(["docs/executable.py"]), ALL_JOBS)
 
     def test_rename_counts_both_paths(self):
         with patch("ci_scope.subprocess.run") as ancestry, patch(

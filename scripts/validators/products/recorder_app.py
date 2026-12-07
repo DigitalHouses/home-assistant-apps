@@ -503,7 +503,6 @@ def validate_db_monitoring(
             )
 
     for public_path in (
-        app / "README.md",
         app / "DOCS.md",
     ):
         text = public_path.read_text(

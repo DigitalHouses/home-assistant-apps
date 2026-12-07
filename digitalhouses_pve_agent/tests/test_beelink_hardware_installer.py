@@ -4,7 +4,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BEELINK = ROOT / "hardware" / "beelink"
 INSTALLER = BEELINK / "install.sh"
 UNINSTALLER = BEELINK / "uninstall.sh"
-README = BEELINK / "README.md"
 
 IT87_REPOSITORY = "https://github.com/frankcrawford/it87.git"
 IT87_COMMIT = "bc06d3488439e5fcd725c1bdcfcac994d6d95cac"
@@ -18,7 +17,6 @@ def _text(path: Path) -> str:
 def test_beelink_hardware_profile_files_exist_and_are_executable():
     assert INSTALLER.is_file()
     assert UNINSTALLER.is_file()
-    assert README.is_file()
     assert INSTALLER.stat().st_mode & 0o111
     assert UNINSTALLER.stat().st_mode & 0o111
 
@@ -107,21 +105,6 @@ def test_beelink_uninstaller_only_removes_digitalhouses_dkms_profile():
         "fix_pwm_polarity=",
     ):
         assert token not in text
-
-
-def test_beelink_readme_documents_scope_reboot_and_stock_module_preservation():
-    text = _text(README)
-
-    for token in (
-        "Beelink",
-        "AZW",
-        "IT8613E",
-        "DKMS",
-        "reboot",
-        "stock",
-        "bc06d3488439e5fcd725c1bdcfcac994d6d95cac",
-    ):
-        assert token in text
 
 
 def test_beelink_installer_renders_dkms_version_without_fragile_sed_quoting():

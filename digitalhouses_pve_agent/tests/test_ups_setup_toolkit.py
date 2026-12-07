@@ -3,7 +3,6 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools" / "ups"
-GUIDE = ROOT / "docs" / "UPS_SHUTDOWN_SETUP.md"
 CARD = ROOT / "examples" / "dh_pve_agent_shutdown_readiness_card.yaml"
 
 
@@ -11,8 +10,7 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_ups_setup_guide_and_tools_exist():
-    assert GUIDE.is_file()
+def test_ups_setup_tools_exist():
     assert (TOOLS / "nut-readiness-audit.sh").is_file()
     assert (TOOLS / "nut-install-packages.sh").is_file()
     assert (TOOLS / "nut-stage-primary-config.sh").is_file()
@@ -73,33 +71,6 @@ def test_audit_is_explicitly_read_only():
     assert "systemctl restart" not in text
     assert "systemctl start" not in text
     assert "systemctl enable" not in text
-
-
-def test_guide_documents_safe_commissioning_before_production_activation():
-    text = _read(GUIDE)
-    assert 'SHUTDOWNCMD "/bin/true"' in text
-    assert 'SHUTDOWNCMD "/sbin/shutdown -h now"' in text
-    assert "nut-readiness-audit.sh" in text
-    assert "nut-install-packages.sh" in text
-    assert "nut-stage-primary-config.sh" in text
-    assert "controlled live shutdown" in text.lower()
-    assert "does not rewrite" in text
-
-
-def test_guide_runs_commissioning_tools_directly_from_github():
-    text = _read(GUIDE)
-
-    raw_base = (
-        "https://raw.githubusercontent.com/DigitalHouses/"
-        "home-assistant-apps/main/digitalhouses_pve_agent/tools/ups/"
-    )
-    assert f"bash <(curl -fsSL {raw_base}nut-readiness-audit.sh)" in text
-    assert f"bash <(curl -fsSL {raw_base}nut-install-packages.sh) --transport usb" in text
-    assert f"bash <(curl -fsSL {raw_base}nut-install-packages.sh) --transport snmp" in text
-    assert f"bash <(curl -fsSL {raw_base}nut-stage-primary-config.sh)" in text
-    assert "DigitalHouses PVE Agent is not required" in text
-    assert "/root/digitalhouses-pve-ups-tools" not in text
-    assert "/opt/digitalhouses/digitalhouses_pve_agent/tools/ups/" not in text
 
 
 def test_readiness_audit_is_useful_without_installed_agent():

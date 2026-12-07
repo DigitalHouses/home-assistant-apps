@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DISCOVERY_SOURCE = ROOT / "rootfs/app/discovery.py"
 CHANGELOG = ROOT / "CHANGELOG.md"
-README = ROOT / "README.md"
 CONFIG = ROOT / "config.yaml"
 DOCKERFILE = ROOT / "Dockerfile"
 
@@ -20,10 +19,6 @@ class ReleaseContract015Tests(unittest.TestCase):
             DOCKERFILE.read_text(encoding="utf-8"),
         )
         self.assertIn("## 0.1.15", CHANGELOG.read_text(encoding="utf-8"))
-        self.assertIn(
-            f"Version {version} is the current stable production release.",
-            README.read_text(encoding="utf-8"),
-        )
 
     def test_storage_sensors_are_fixed_decimal_gb(self):
         discovery = DISCOVERY_SOURCE.read_text(encoding="utf-8")

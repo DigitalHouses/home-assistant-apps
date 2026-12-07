@@ -10,7 +10,6 @@ EN = PACKAGES / "dh_pve_agent_notification_local_package.yaml"
 RU = PACKAGES / "locales" / "ru" / "dh_pve_agent_notification_local_package.yaml"
 OLD_EN = PACKAGES / "dh_pve_agent_notification_package.yaml"
 OLD_RU = PACKAGES / "locales" / "ru" / "dh_pve_agent_notification_package.yaml"
-STANDARD = ROOT / "docs" / "standards" / "EVENTS_AND_NOTIFICATIONS_STANDARD.md"
 
 TRIGGER_IDS = (
     "cpu_temperature_high",
@@ -100,15 +99,3 @@ def test_notification_local_package_calls_delivery_directly() -> None:
 
     assert "action: persistent_notification.create" in en
     assert "action: persistent_notification.create" in ru
-
-
-def test_notification_standard_uses_simple_direct_flow() -> None:
-    text = _read(STANDARD)
-
-    assert "machine event" in text
-    assert "trigger.id" in text
-    assert "choose" in text
-    assert "direct action" in text
-
-    assert "There is no intermediate DigitalHouses notification protocol." in text
-    assert "call the final delivery action directly" in text

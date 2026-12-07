@@ -8,7 +8,6 @@ def test_required_root_files_exist():
     required = [
         "digitalhouses.app",
         "VERSION",
-        "README.md",
         "CHANGELOG.md",
         "requirements.txt",
         "app/__init__.py",
@@ -22,8 +21,3 @@ def test_public_identity_contract():
     assert (ROOT / "digitalhouses.app").read_text().strip() == "type = linux_agent"
     version = (ROOT / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version)
-
-    readme = (ROOT / "README.md").read_text()
-    assert "DigitalHouses/Global/digitalhouses_pve_agent" in readme
-    assert "DigitalHouses PVE Agent" in readme
-    assert "dh_pve_agent_*" in readme

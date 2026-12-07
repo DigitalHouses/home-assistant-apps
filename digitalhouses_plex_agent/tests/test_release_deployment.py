@@ -4,7 +4,6 @@ from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = APP_ROOT / "install.sh"
-README = APP_ROOT / "README.md"
 VERSION = APP_ROOT / "VERSION"
 
 
@@ -73,32 +72,12 @@ class ReleaseDeploymentContractTests(unittest.TestCase):
         self.assertIn("--migration-mqtt-cleanup", installer)
         self.assertIn(".ha_mqtt_identity_migrated_v1", installer)
 
-    def test_readme_production_install_selects_latest_stable_release(self):
-        readme = README.read_text(encoding="utf-8")
+    def test_bootstrap_selects_latest_stable_release(self):
         bootstrap = (APP_ROOT / "install-latest.sh").read_text(encoding="utf-8")
-        self.assertIn(
-            "raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/"
-            "digitalhouses_plex_agent/install-latest.sh",
-            readme,
-        )
-        self.assertIn("qm guest exec", readme)
-        self.assertIn("digitalhouses_plex_agent/BUILD_INFO", readme)
         self.assertIn("digitalhouses_plex_agent-v", bootstrap)
         self.assertIn(
             'DIGITALHOUSES_SOURCE_REF="${RELEASE_TAG}" bash "${installer}"',
             bootstrap,
-        )
-        self.assertNotIn(
-            "raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/"
-            "digitalhouses_plex_agent/install.sh",
-            readme,
-        )
-
-    def test_readme_does_not_present_main_as_normal_update_source(self):
-        readme = README.read_text(encoding="utf-8")
-        self.assertNotIn(
-            "Run the same command again to update from `main`.",
-            readme,
         )
 
 

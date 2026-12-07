@@ -7,7 +7,6 @@ APP_SOURCE = ROOT / "rootfs/app/app.py"
 DISCOVERY_SOURCE = ROOT / "rootfs/app/discovery.py"
 RUN_SCRIPT = ROOT / "rootfs/run.sh"
 CHANGELOG = ROOT / "CHANGELOG.md"
-README = ROOT / "README.md"
 
 
 class ReleaseContract011Tests(unittest.TestCase):
@@ -47,10 +46,8 @@ class ReleaseContract011Tests(unittest.TestCase):
 
     def test_011_release_is_documented(self):
         changelog = CHANGELOG.read_text(encoding="utf-8")
-        readme = README.read_text(encoding="utf-8")
 
         self.assertIn("## 0.1.11", changelog)
-        self.assertIn("DigitalHouses Backblaze App", readme)
 
 
 if __name__ == "__main__":

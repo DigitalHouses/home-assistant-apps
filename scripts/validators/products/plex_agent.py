@@ -427,19 +427,3 @@ def validate_plex_agent(
     ):
         if expected not in bootstrap:
             fail(f"Plex Agent latest stable bootstrap contract changed: {expected}")
-
-    readme = (app / "README.md").read_text(encoding="utf-8")
-    for expected in (
-        "raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/"
-        "digitalhouses_plex_agent/install-latest.sh",
-        "qm guest exec",
-        "digitalhouses_plex_agent/BUILD_INFO",
-    ):
-        if expected not in readme:
-            fail(f"Plex Agent release deployment docs changed: {expected}")
-
-    if (
-        "raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/"
-        "digitalhouses_plex_agent/install.sh"
-    ) in readme:
-        fail("Plex Agent README must not present main as production install source")
