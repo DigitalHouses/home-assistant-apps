@@ -128,7 +128,7 @@ Unattended Ansible deployment, version selection and protected secret input are 
 
 ## Documentation
 
-Current source version: `VERSION` is `0.7.1`. [Published stable release](https://github.com/DigitalHouses/home-assistant-apps/releases/tag/digitalhouses_pve_agent-v0.7.1).
+See [VERSION](VERSION) for the source version and [published releases](https://github.com/DigitalHouses/home-assistant-apps/releases?q=digitalhouses_pve_agent) for stable delivery.
 
 <details>
 <summary>Runtime identity and integration contracts</summary>
