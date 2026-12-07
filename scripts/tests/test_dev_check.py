@@ -23,6 +23,16 @@ class DevCheckTests(unittest.TestCase):
                                     "scripts/validate_repository.py", "--product",
                                     "digitalhouses_notify_app")
 
+    def test_pve_uses_only_its_native_product_gate(self):
+        with patch.object(gate, "run") as run:
+            gate.product_checks(Path("."), {}, "pve-agent", Path("."))
+        run.assert_called_once_with(Path("."), {}, "bash",
+                                    "digitalhouses_pve_agent/tests/gate.sh")
+
+    def test_unknown_product_job_is_blocked(self):
+        with self.assertRaisesRegex(gate.Blocked, "Unknown product job"):
+            gate.product_checks(Path("."), {}, "unknown-agent", Path("."))
+
     def test_shared_scope_retains_full_repository_checks(self):
         with patch.object(gate, "require_modules"), patch.object(gate, "run") as run:
             gate.repository_checks(Path("."), {}, gate.ALL_JOBS)

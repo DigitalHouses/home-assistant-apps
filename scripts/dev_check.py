@@ -89,13 +89,6 @@ def repository_checks(root, env, jobs):
     run(root, env, PYTHON, "scripts/validate_repository.py", *(scope or ["--registry-only"]))
 
 
-def verify_systemd(root, env, product, scratch):
-    # Native verification of a disposable installation root, no service start.
-    require_command("systemd-analyze")
-    run(root, dict(env, TMPDIR=str(scratch)), PYTHON,
-        "scripts/verify_agent_units.py", str(root / product))
-
-
 def stats_checks(root, env, scratch):
     # API tests DELETE records. Always initialize a new private cluster;
     # never accept an external or inherited DATABASE_URL.
@@ -135,7 +128,7 @@ def stats_checks(root, env, scratch):
 
 def product_checks(root, env, job, scratch):
     if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app",
-               "pbs-agent", "speedtest-app", "network-app", "presence-app",
+               "pbs-agent", "pve-agent", "speedtest-app", "network-app", "presence-app",
                "sync-app", "backblaze-app", "internet-app", "recorder-app", "plex-agent"}:
         args = []
         if job == "system-globals-app":
@@ -150,34 +143,7 @@ def product_checks(root, env, job, scratch):
     if job == "stats-server":
         stats_checks(root, env, scratch)
         return
-    product = PRODUCT_DIRS[job]
-    app = root / product
-    agent = job.endswith("-agent")
-    source = app / ("app" if agent else "rootfs/app")
-    tests = app / "tests"
-    product_env = dict(env, PYTHONPATH=str(app if agent else source))
-    require_command("bash")
-    if job == "pve-agent":
-        require_modules("yaml")
-    if agent:
-        require_modules("paho")
-    if job in {"pve-agent"}:
-        require_modules("jinja2")
-    if job == "pve-agent":
-        require_modules("pytest")
-    run(root, product_env, PYTHON, "-m", "compileall", "-q", str(source), str(tests))
-    if job == "pve-agent":
-        run(root, product_env, PYTHON, "-m", "pytest", str(tests), "-q")
-    else:
-        run(root, product_env, PYTHON, "-m", "unittest", "discover", "-s", str(tests), "-v")
-    launchers = [app / ("install.sh" if agent else "rootfs/run.sh")]
-    if job == "pve-agent":
-        launchers += [app / p for p in ("uninstall.sh", "hardware/beelink/install.sh",
-                                        "hardware/beelink/uninstall.sh")]
-    for launcher in launchers:
-        run(root, product_env, "bash", "-n", str(launcher))
-    if agent:
-        verify_systemd(root, product_env, product, scratch)
+    raise Blocked(f"Unknown product job: {job}")
 
 
 def evaluate(root, env, base, head, tree, jobs, scratch):
