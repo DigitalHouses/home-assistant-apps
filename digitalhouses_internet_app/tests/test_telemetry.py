@@ -4,11 +4,12 @@ import unittest
 import uuid
 from pathlib import Path
 import sys
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from io import BytesIO
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rootfs" / "app"))
-from dh_lib_telemetry import TelemetryClient, derive_identity
+from dh_lib_telemetry import TelemetryClient, derive_identity, send_heartbeat, SCHEMA_VERSION, TELEMETRY_POLICY_VERSION, STATE_FILE
 from telemetry import TelemetryRunner, canonical_release
+import telemetry
 
 MACHINE = "12" * 16
 PRODUCT = "digitalhouses_internet_app"
@@ -34,6 +35,19 @@ class TelemetryTests(unittest.TestCase):
         args.update(kw)
         return TelemetryClient(**args)
 
+    def test_canonical_adapter_and_protocol_endpoint(self):
+        self.assertEqual(telemetry.PRODUCT, PRODUCT)
+        self.assertIs(telemetry.TelemetryClient, TelemetryClient)
+        self.assertEqual(SCHEMA_VERSION, 2)
+        self.assertEqual(TELEMETRY_POLICY_VERSION, 3)
+        self.assertEqual(STATE_FILE, Path("/data/telemetry.json"))
+        with patch("dh_lib_telemetry.urllib.request.urlopen") as open_url:
+            open_url.return_value.__enter__.return_value.status = 204
+            self.assertEqual(send_heartbeat({"schema": 2}, "a" * 64, None), 204)
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url, "https://telemetry.digitalhouses.vip/v2/heartbeat")
+        self.assertEqual(request.get_method(), "POST")
+
     def test_deterministic_product_scope(self):
         a = derive_identity(MACHINE, PRODUCT)
         self.assertEqual(a, derive_identity(MACHINE.upper(), PRODUCT))
@@ -48,6 +62,8 @@ class TelemetryTests(unittest.TestCase):
         self.assertTrue(self.client().tick())
         payload, token, old_token = self.calls[-1]
         self.assertEqual(set(payload), {"schema","telemetry_policy_version","product","version","generated_id","file_id"})
+        self.assertEqual(payload["schema"], 2)
+        self.assertEqual(payload["telemetry_policy_version"], 3)
         self.assertIsNone(payload["file_id"])
         self.assertIsNone(old_token)
         state = json.loads(self.path.read_text())

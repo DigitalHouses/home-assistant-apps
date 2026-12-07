@@ -34,7 +34,7 @@ PRODUCT_TYPE_TO_APPLICATION_TYPE = {
 PRODUCT_VALIDATORS = {
     "digitalhouses_actions_app": None,
     "digitalhouses_backblaze_app": None,
-    "digitalhouses_internet_app": 'validators.products.internet_app:validate_internet',
+    "digitalhouses_internet_app": None,
     "digitalhouses_network_app": None,
     "digitalhouses_notify_app": None,
     "digitalhouses_presence_app": None,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import sys
 import unittest
+import yaml
 from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +78,19 @@ def notification_paths() -> tuple[Path, Path]:
 
 
 class PresentationTests(unittest.TestCase):
+    def test_delivered_yaml_shapes(self):
+        paths = [(APP_ROOT / "examples/packages/dh_internet_app_global_package.yaml",
+                  "dh_internet_app_global_package")]
+        paths += [(path, "dh_internet_app_notification_local_package") for path in notification_paths()]
+        for path, key in paths:
+            document = yaml.safe_load(path.read_text())
+            self.assertIsInstance(document, dict)
+            self.assertIn(key, document)
+        view = yaml.safe_load((APP_ROOT / "examples/lovelace/dh_internet_app_dashboard.yaml").read_text())
+        self.assertIsInstance(view, dict)
+        self.assertEqual(view.get("path"), "internet")
+        self.assertTrue((APP_ROOT / "examples/lovelace/internet_app_card_ru.yaml").is_file())
+
     def test_legacy_notification_envelope_packages_are_removed(self) -> None:
         legacy_paths = (
             APP_ROOT / "examples" / "packages" / "dh_internet_app_notification_package.yaml",

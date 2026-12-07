@@ -9,6 +9,7 @@ from validators.common import (
     load_yaml,
     require_directories,
     require_files,
+    validate_telemetry_library_pin,
 )
 
 _BUILD_VERSION_RE = re.compile(
@@ -86,6 +87,12 @@ def validate_haos_addon(root: Path, app: Path) -> dict[str, Any]:
         parsed = load_yaml(translation, root)
         if not isinstance(parsed, dict):
             fail(f"{translation.relative_to(root)} must be a YAML mapping")
+
+    telemetry = app / "rootfs/app/dh_lib_telemetry/__init__.py"
+    if telemetry.is_file() and not (app / "dh-lib-telemetry.lock.json").is_file():
+        # Legacy machine-readable dependency pin, not explanatory prose.
+        require_files(root, [app / "LIBRARIES.md"])
+        validate_telemetry_library_pin(app, telemetry.read_text(encoding="utf-8"))
 
     return {
         "type": "haos_addon",

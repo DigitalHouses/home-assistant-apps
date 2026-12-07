@@ -10,7 +10,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1] / "rootfs" / "app"
 sys.path.insert(0, str(APP_DIR))
 
-from control import AppCard, ReleaseChecker, latest_release, stable_version
+from control import AppCard, ReleaseChecker, latest_release, stable_version, CHECK_INTERVAL_SECONDS
 
 
 class FakeResponse(io.BytesIO):
@@ -31,6 +31,7 @@ def opener_for(payload):
 
 class ControlTests(unittest.TestCase):
     def test_stable_version(self) -> None:
+        self.assertEqual(CHECK_INTERVAL_SECONDS, 24 * 3600)
         self.assertEqual(stable_version("1.2.3"), (1, 2, 3))
         with self.assertRaises(ValueError):
             stable_version("1.2.3-beta")

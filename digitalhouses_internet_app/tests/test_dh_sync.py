@@ -52,11 +52,14 @@ class DhSyncTests(unittest.TestCase):
         client = Mock()
         client.publish.return_value.rc = 0
         topic, payload = build_announcement(version=internet_app.APP_VERSION, **META)
-        with patch.object(internet_app, "load_discovery_components", return_value=set()), patch.object(internet_app, "save_discovery_components"):
+        with patch.object(internet_app, "load_discovery_components", return_value=set()), patch.object(internet_app, "save_discovery_components"), patch.object(internet_app, "publish_sync", wraps=internet_app.publish_sync) as shared:
             internet_app.InternetApp._on_connect(app, client, None, None, 5)
             client.publish.assert_not_called()
-            for _ in range(2):
+            shared.assert_not_called()
+            for attempt in range(2):
                 internet_app.InternetApp._on_connect(app, client, None, None, 0)
+                self.assertEqual(shared.call_count, attempt + 1)
+                shared.assert_called_with(client=client, version=internet_app.APP_VERSION, **META)
             calls = [c for c in client.publish.call_args_list if c.args[0] == topic]
             self.assertEqual(len(calls), 2)
             for c in calls:
@@ -67,8 +70,9 @@ class DhSyncTests(unittest.TestCase):
                        if c.args[0] == internet_app.DISCOVERY_TOPIC]
             self.assertEqual(sum("delete_telemetry" in p["components"] for p in cleanup), 1)
             client.reset_mock()
-            with patch.object(internet_app, "publish_sync", side_effect=OSError("offline")):
+            with patch.object(internet_app, "publish_sync", side_effect=OSError("offline")) as failing_sync:
                 internet_app.InternetApp._on_connect(app, client, None, None, 0)
+                failing_sync.assert_called_once()
             self.assertTrue(any(c.args[0] == internet_app.DISCOVERY_TOPIC for c in client.publish.call_args_list))
 
     def test_canonical_ru_resources_reuse_approved_examples(self):

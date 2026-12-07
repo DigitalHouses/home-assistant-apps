@@ -8,7 +8,7 @@ APP_DIR = Path(__file__).resolve().parents[1] / "rootfs" / "app"
 sys.path.insert(0, str(APP_DIR))
 
 from discovery import (
-    EVENT_SCHEMA_VERSION,
+    EVENT_SCHEMA_VERSION, DEVICE_ID, ENTITY_PREFIX, MQTT_BASE_TOPIC,
     OPTIONAL_COMPONENT_PLATFORMS,
     TOPICS,
     build_discovery_cleanup_payload,
@@ -278,11 +278,16 @@ class DiscoveryTests(unittest.TestCase):
         )
 
     def test_canonical_identity_and_runtime_diagnostics(self) -> None:
+        self.assertEqual(DEVICE_ID, "dh_internet_app")
+        self.assertEqual(ENTITY_PREFIX, "dh_internet_app")
+        self.assertEqual(MQTT_BASE_TOPIC, "DigitalHouses/Global/dh_internet_app")
         payload = build_discovery_payload("0.1.0")
         self.assertEqual(
             payload["device"]["name"], "DigitalHouses Internet App"
         )
         components = payload["components"]
+        self.assertEqual(components["app_version"]["name"], "Version")
+        self.assertEqual(components["started_at"]["name"], "Started at")
         for component in components.values():
             self.assertTrue(
                 component["unique_id"].startswith("dh_internet_app_")
