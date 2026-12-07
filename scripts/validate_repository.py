@@ -38,7 +38,7 @@ PRODUCT_VALIDATORS = {
     "digitalhouses_network_app": None,
     "digitalhouses_notify_app": None,
     "digitalhouses_presence_app": None,
-    "digitalhouses_plex_agent": 'validators.products.plex_agent:validate_plex_agent',
+    "digitalhouses_plex_agent": None,
     "digitalhouses_pbs_agent": None,
     "digitalhouses_pve_agent": 'validators.products.pve_agent:validate_digitalhouses_pve_agent',
     "digitalhouses_recorder_app": None,

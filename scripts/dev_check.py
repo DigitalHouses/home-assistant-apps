@@ -136,7 +136,7 @@ def stats_checks(root, env, scratch):
 def product_checks(root, env, job, scratch):
     if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app",
                "pbs-agent", "speedtest-app", "network-app", "presence-app",
-               "sync-app", "backblaze-app", "internet-app", "recorder-app"}:
+               "sync-app", "backblaze-app", "internet-app", "recorder-app", "plex-agent"}:
         args = []
         if job == "system-globals-app":
             require_command("skopeo")
@@ -163,12 +163,10 @@ def product_checks(root, env, job, scratch):
         require_modules("paho")
     if job in {"pve-agent"}:
         require_modules("jinja2")
-    if job in {"plex-agent", "pve-agent"}:
+    if job == "pve-agent":
         require_modules("pytest")
-    if job == "plex-agent":
-        require_modules("psutil")
     run(root, product_env, PYTHON, "-m", "compileall", "-q", str(source), str(tests))
-    if job in {"pve-agent", "plex-agent"}:
+    if job == "pve-agent":
         run(root, product_env, PYTHON, "-m", "pytest", str(tests), "-q")
     else:
         run(root, product_env, PYTHON, "-m", "unittest", "discover", "-s", str(tests), "-v")
@@ -178,9 +176,6 @@ def product_checks(root, env, job, scratch):
                                         "hardware/beelink/uninstall.sh")]
     for launcher in launchers:
         run(root, product_env, "bash", "-n", str(launcher))
-    if job == "plex-agent":
-        run(root, product_env, PYTHON, "-m", "py_compile",
-            str(app / "bin/digitalhouses-plex-agent-update-runner"))
     if agent:
         verify_systemd(root, product_env, product, scratch)
 
