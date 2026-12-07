@@ -1,0 +1,2 @@
+ARG DH_SMOKE_RUN
+RUN --network=none test -n "$DH_SMOKE_RUN" && test -x /run.sh && test -n "$APP_VERSION" && test "$APP_VERSION" = "$BUILD_VERSION" && PYTHONPATH=/app python3 -B -c "import os, sqlite3, paho.mqtt.client, paramiko, psycopg2, pymysql; from app import DatabaseMonitorApp; from discovery import build_discovery_payload; from contracts import validate_release_version; assert sqlite3.sqlite_version_info >= (3, 25, 0); assert build_discovery_payload(validate_release_version(os.environ['APP_VERSION']))['components']"

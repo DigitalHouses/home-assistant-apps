@@ -16,7 +16,7 @@ from discovery import (
     BASE_TOPIC,
     CARD_STATE_TOPIC,
     CHECK_UPDATES_COMMAND_TOPIC,
-    DEVICE_ID,
+    DEVICE_ID, ENTITY_PREFIX, EVENT_SCHEMA_VERSION,
     DISK_USAGE_THRESHOLD_COMMAND_TOPIC,
     DISK_USAGE_THRESHOLD_STATE_TOPIC,
     EVENT_TOPIC,
@@ -101,6 +101,39 @@ class CanonicalDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(len(components), 31)
         self.assertTrue(STATE_RETAIN)
+
+    def test_all_active_entity_ids_and_event_contract(self):
+        self.assertEqual(ENTITY_PREFIX, "dh_recorder_app")
+        self.assertEqual(EVENT_SCHEMA_VERSION, 2)
+        for include_storage in (False, True):
+            payload = build_discovery_payload("12.34.56", include_storage=include_storage)
+            self.assertEqual(payload["device"]["identifiers"], ["digitalhouses_recorder_app"])
+            self.assertEqual(payload["device"]["sw_version"], "12.34.56")
+            self.assertEqual(payload["origin"]["sw_version"], "12.34.56")
+            components = payload["components"]
+            for key, component in components.items():
+                with self.subTest(key=key, storage=include_storage):
+                    self.assertIsInstance(component, dict)
+                    self.assertRegex(component["default_entity_id"], r"^[^.]+[.]dh_recorder_app_")
+                    self.assertNotIn("dh_db_", component["default_entity_id"])
+            self.assertEqual(components["app_started_at"]["entity_category"], "diagnostic")
+            self.assertEqual(set(components["diagnostic_event"]["event_types"]), {
+                "db_connection_lost", "db_connection_restored",
+                "recorder_writing_stopped", "recorder_writing_restored",
+                "storage_usage_high", "storage_usage_normal",
+            })
+            self.assertNotIn("delete_telemetry", components)
+
+    def test_graph_sensors_remain_scalar(self):
+        components = build_discovery_payload("12.34.56", include_storage=True)["components"]
+        for key in ("db_depth", "db_records_per_hour", "db_records", "db_size",
+                    "db_yesterday_records", "db_last_age", "db_previous_hour_records",
+                    "db_current_hour_records", "db_today_records", "db_disk_free",
+                    "db_disk_used", "db_disk_total", "db_disk_used_percentage"):
+            with self.subTest(key=key):
+                component = components.get(key, {})
+                self.assertNotIn("json_attributes_topic", component)
+                self.assertNotIn("json_attributes_template", component)
 
     def test_canonical_unique_ids_do_not_collide(self):
         components = build_discovery_payload(
