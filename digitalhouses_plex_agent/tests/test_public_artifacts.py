@@ -4,8 +4,8 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_FILES = (
-    ROOT / "examples" / "digitalhouses_plex_agent.conf.example",
-    ROOT / "examples" / "lovelace" / "plex-dashboard.yaml",
+    ROOT / "config" / "digitalhouses_plex_agent.conf.example",
+    ROOT / "dashboards" / "ru" / "12_plex.yaml",
 )
 
 

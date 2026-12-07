@@ -30,7 +30,7 @@ class PackageContractTests(unittest.TestCase):
             'systemd/digitalhouses_plex_agent-update.service',
             'systemd/digitalhouses_plex_agent-update.path',
             'systemd/digitalhouses_plex_agent-update-recover.service',
-            'examples/lovelace/plex_agent_card_ru.yaml',
+            'dashboards/ru/12_plex.yaml',
             'app/telemetry.py',
             'app/migration_cleanup.py',
             'app/presentation.py',
@@ -38,7 +38,7 @@ class PackageContractTests(unittest.TestCase):
             'app/presentation_policy.py',
             'app/presentation_plex.py',
             'app/presentation_runtime.py',
-            'examples/digitalhouses_plex_agent.conf.example',
+            'config/digitalhouses_plex_agent.conf.example',
             'systemd/digitalhouses_plex_agent.service',
             'systemd/digitalhouses_plex_agent_gpu_helper.service',
         ):
@@ -46,7 +46,7 @@ class PackageContractTests(unittest.TestCase):
 
     def test_example_configuration_defaults(self):
         example = ConfigParser(interpolation=None)
-        example.read_string((APP / "examples/digitalhouses_plex_agent.conf.example").read_text())
+        example.read_string((APP / "config/digitalhouses_plex_agent.conf.example").read_text())
         expected = {
             "general": {"instance_id": "plex", "poll_interval_seconds": "10", "cpu_window_seconds": "60"},
             "telemetry": {"cpu_change_threshold": "5", "high_load_threshold": "80",

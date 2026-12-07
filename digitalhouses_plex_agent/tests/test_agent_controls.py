@@ -145,7 +145,7 @@ def test_update_install_requires_verified_release(tmp_path):
 
 
 def test_ui_has_only_whole_seconds_and_verified_conditional_action():
-    yml = (Path(__file__).resolve().parents[1] / "examples/lovelace/plex_agent_card_ru.yaml").read_text()
+    yml = (Path(__file__).resolve().parents[1] / "dashboards/ru/12_plex.yaml").read_text()
     assert "? 1000 : 5000" in yml
     assert "/ 1000" in yml
     assert "toFixed(1)" not in yml
@@ -209,15 +209,11 @@ def test_gpu_problem_is_persistent_but_never_hijacks_control_operation(tmp_path)
 
 
 def test_problem_card_ui_has_gpu_fault_without_losing_update_controls():
-    card = (
-        Path(__file__).resolve().parents[1]
-        / "examples/lovelace/plex_agent_card_ru.yaml"
-    ).read_text()
     dashboard = (
         Path(__file__).resolve().parents[1]
-        / "examples/lovelace/plex-dashboard.yaml"
+        / "dashboards/ru/12_plex.yaml"
     ).read_text()
-    for content in (card, dashboard):
+    for content in (dashboard,):
         assert "item.state === 'problem'" in content
         assert "Обнаружена проблема:" in content
         assert "s === 'problem'" in content
@@ -226,11 +222,10 @@ def test_problem_card_ui_has_gpu_fault_without_losing_update_controls():
     assert "Драйвер" in dashboard
 
 
-def test_approved_pve_style_problem_card_precedes_controls_in_both_examples():
+def test_problem_card_precedes_controls_in_canonical_view():
     root = Path(__file__).resolve().parents[1]
-    dashboard = (root / "examples/lovelace/plex-dashboard.yaml").read_text()
-    standalone = (root / "examples/lovelace/plex_agent_card_ru.yaml").read_text()
-    for yaml in (dashboard, standalone):
+    dashboard = (root / "dashboards/ru/12_plex.yaml").read_text()
+    for yaml in (dashboard,):
         problem = yaml.index("entity: sensor.dh_plex_agent_card")
         button = yaml.index("type: custom:button-card")
         assert problem < button, "PVE-style problem card must appear before controls"

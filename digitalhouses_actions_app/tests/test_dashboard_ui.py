@@ -4,17 +4,12 @@ import unittest
 import yaml
 
 APP = Path(__file__).resolve().parents[1]
-ROOT = APP / "examples" / "lovelace"
 CANONICAL_VIEW = APP / "dashboards" / "ru" / "actions.yaml"
 
 
 class DashboardTests(unittest.TestCase):
-    def test_dh_sync_canonical_view_is_standalone_and_matches_example(self):
+    def test_dh_sync_canonical_view_is_standalone(self):
         canonical = yaml.safe_load(CANONICAL_VIEW.read_text(encoding="utf-8"))
-        example = yaml.safe_load(
-            (ROOT / "dh_actions_app_view_ru.yaml").read_text(encoding="utf-8")
-        )
-        self.assertEqual(canonical, example)
         self.assertEqual(canonical["title"], "actions")
         self.assertEqual(canonical["path"], "actions")
         self.assertEqual(canonical["type"], "sections")
@@ -24,12 +19,7 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("DH-Dashboard", CANONICAL_VIEW.read_text(encoding="utf-8"))
 
     def test_single_view_matches_operator_view_and_pve_layout(self):
-        dashboard = yaml.safe_load((ROOT / "dh_actions_app_dashboard_ru.yaml").read_text())
-        standalone = yaml.safe_load((ROOT / "dh_actions_app_view_ru.yaml").read_text())
-        self.assertEqual(dashboard["title"], "DH Actions")
-        self.assertEqual(len(dashboard["views"]), 1)
-        self.assertEqual(dashboard["views"][0], standalone)
-        view = standalone
+        view = yaml.safe_load(CANONICAL_VIEW.read_text())
         self.assertEqual(view["type"], "sections")
         self.assertEqual(view["max_columns"], 4)
         self.assertEqual(view["path"], "actions")
@@ -44,29 +34,14 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("cards", view)
         self.assertNotIn("button.dh_actions_app_scan", str(view))
         self.assertNotIn("custom:auto-entities", str(view))
-        cards = {"status":status[0],"last_action":status[4],"tree":tree[1]}
-        source = {"status":"dh_actions_app_card_ru.yaml",
-                  "last_action":"dh_actions_app_last_action_ru.yaml",
-                  "tree":"dh_actions_app_tree_ru.yaml"}
-        for key, filename in source.items():
-            with self.subTest(card=key):
-                self.assertEqual(cards[key], yaml.safe_load((ROOT / filename).read_text()))
 
     def test_tree_displays_individual_live_light_state_icons(self):
-        tree = yaml.safe_load(
-            (ROOT / "dh_actions_app_tree_ru.yaml").read_text()
-        )["content"]
-        dashboard = yaml.safe_load(
-            (ROOT / "dh_actions_app_dashboard_ru.yaml").read_text()
-        )
-        embedded = [
-            card["content"]
-            for section in dashboard["views"][0]["sections"]
-            for card in section["cards"]
-            if card["type"] == "markdown"
-            and "sensor.dh_actions_app_devices_details" in card["content"]
-        ]
-        self.assertEqual(embedded, [tree])
+        view = yaml.safe_load(CANONICAL_VIEW.read_text())
+        trees = [card["content"] for section in view["sections"]
+                 for card in section["cards"] if card["type"] == "markdown"
+                 and "sensor.dh_actions_app_devices_details" in card["content"]]
+        self.assertEqual(len(trees), 1)
+        tree = trees[0]
         self.assertIn("{% for target in targets -%}", tree)
         self.assertIn("state_attr(entity, 'target_states')", tree)
         self.assertNotIn("states(target)",tree)
@@ -86,7 +61,7 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("shadow", tree)
 
     def test_only_supported_actions_and_no_fake_sensor(self):
-        text = (ROOT / "dh_actions_app_dashboard_ru.yaml").read_text()
+        text = CANONICAL_VIEW.read_text()
         self.assertNotIn("tojson", text)
         self.assertIn("button.dh_actions_app_refresh", text)
         self.assertNotIn("button.dh_actions_app_check_updates", text)

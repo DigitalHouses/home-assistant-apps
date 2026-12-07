@@ -3,9 +3,7 @@ from pathlib import Path
 
 DASHBOARD = (
     Path(__file__).resolve().parents[1]
-    / "examples"
-    / "lovelace"
-    / "plex-dashboard.yaml"
+    / "dashboards" / "ru" / "12_plex.yaml"
 ).read_text(encoding="utf-8")
 
 

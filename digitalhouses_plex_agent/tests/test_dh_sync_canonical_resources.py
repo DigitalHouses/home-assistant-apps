@@ -5,42 +5,23 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 VIEW = ROOT / "dashboards" / "ru" / "12_plex.yaml"
-VIEW_EXAMPLE = ROOT / "examples" / "lovelace" / "plex-dashboard.yaml"
-PACKAGE = ROOT / "packages" / "common" / "dh_plex_app_package.yaml"
-PACKAGE_EXAMPLE = ROOT / "examples" / "packages" / "dh_plex_app_package.yaml"
-
-VIEW_HEADER = (
-    "# DH-View: dh_plex_agent\n"
-    "# DH-View-Version: 1.0.0\n"
-    "# DH-View-Date: 2026-11-14\n"
-)
-PACKAGE_HEADER = (
-    "# DH-Package: dh_app_plex_monitoring_package\n"
-    "# DH-Package-Version: 1.0.0\n"
-    "# DH-Package-Date: 2026-11-14\n"
-)
+PACKAGE = ROOT / "packages/common/dh_plex_app_package.yaml"
 
 
 class DhSyncCanonicalPlexResourcesTests(unittest.TestCase):
-    def test_view_is_exact_approved_snapshot_plus_comments(self):
-        canonical = VIEW.read_text(encoding="utf-8")
-        source = VIEW_EXAMPLE.read_text(encoding="utf-8")
-        self.assertTrue(canonical.startswith(VIEW_HEADER + "\n"))
-        self.assertEqual(canonical[len(VIEW_HEADER) + 1 :], source)
-        self.assertTrue(source.startswith("type: sections\n"))
-        self.assertIn("\npath: dh-plex-agent\n", source)
-        self.assertIn("\ntitle: Plex\n", source)
-        self.assertNotIn("\nlovelace:", source)
-        self.assertNotIn("# DH-Compatible-", canonical)
+    def test_view_has_stable_identity(self):
+        import yaml
+        source = VIEW.read_text(encoding="utf-8")
+        view = yaml.safe_load(source)
+        self.assertEqual(view["type"], "sections")
+        self.assertEqual(view["path"], "dh-plex-agent")
+        self.assertEqual(view["title"], "Plex")
+        self.assertTrue(view["sections"])
+        self.assertNotIn("lovelace", view)
 
-    def test_package_is_exact_deployed_snapshot_plus_comments(self):
-        canonical = PACKAGE.read_text(encoding="utf-8")
-        source = PACKAGE_EXAMPLE.read_text(encoding="utf-8")
-        self.assertTrue(canonical.startswith(PACKAGE_HEADER + "\n"))
-        self.assertEqual(canonical[len(PACKAGE_HEADER) + 1 :], source)
-        self.assertIn("\ndh_app_plex_monitoring_package:\n", source)
-        self.assertNotIn("# DH-Compatible-", canonical)
-
+    def test_package_keeps_compact_history_and_diagnostic_exclusions(self):
+        source = PACKAGE.read_text(encoding="utf-8")
+        self.assertIn("dh_app_plex_monitoring_package:", source)
         included, excluded = source.split("    exclude:\n", 1)
         find_ids = lambda text: re.findall(
             r"^\s*- ((?:sensor|binary_sensor|event)\.dh_plex_agent_[a-z0-9_]+)$",

@@ -4,26 +4,21 @@ import unittest
 import yaml
 
 ROOT=Path(__file__).resolve().parents[1]
-LOVE=ROOT/"examples"/"lovelace"
+VIEW=ROOT/"dashboards/ru/actions.yaml"
 
 
 class UIContract(unittest.TestCase):
     def test_all_cards_valid_yaml_and_do_not_use_tojson(self):
-        for name in (
-            "dh_actions_app_card_ru.yaml",
-            "dh_actions_app_tree_ru.yaml",
-            "dh_actions_app_last_scan_ru.yaml",
-            "dh_actions_app_problems_ru.yaml",
-            "dh_actions_app_last_action_ru.yaml",
-        ):
-            text=(LOVE/name).read_text(encoding="utf-8")
-            self.assertNotIn("tojson",text)
-            card=yaml.safe_load(text)
-            self.assertIsInstance(card,dict,name)
-            self.assertIn("type",card,name)
+        text = VIEW.read_text(encoding="utf-8")
+        self.assertNotIn("tojson", text)
+        view = yaml.safe_load(text)
+        for section in view["sections"]:
+            for card in section["cards"]:
+                self.assertIsInstance(card, dict)
+                self.assertIn("type", card)
 
     def test_unified_card_uses_real_runtime_and_supervisor_operations(self):
-        card=yaml.safe_load((LOVE/"dh_actions_app_card_ru.yaml").read_text())
+        card=yaml.safe_load(VIEW.read_text())["sections"][0]["cards"][0]
         self.assertEqual(card["type"],"vertical-stack")
         status, chips = card["cards"]
         self.assertEqual(status["type"],"custom:button-card")
@@ -52,12 +47,13 @@ class UIContract(unittest.TestCase):
         self.assertNotIn("button.dh_actions_app_scan",str(card))
 
     def test_diagnostics_use_real_action_states_and_tree_options(self):
-        action=(LOVE/"dh_actions_app_last_action_ru.yaml").read_text()
+        view = yaml.safe_load(VIEW.read_text())
+        action = view["sections"][0]["cards"][4]["content"]
         for status in ("sent","partial","skipped","queued","error"):
             self.assertIn("status == '"+status+"'",action)
         self.assertIn("не физическое переключение",action)
         self.assertNotIn("Команда принята Home Assistant.",action)
-        tree=(LOVE/"dh_actions_app_tree_ru.yaml").read_text()
+        tree = view["sections"][1]["cards"][1]["content"]
         for keyword in ("bind.target_data.get(target", "settings.rgb_color",
                         "settings.brightness_pct", "settings.transition"):
             self.assertIn(keyword,tree)
@@ -65,7 +61,7 @@ class UIContract(unittest.TestCase):
         self.assertNotIn("tojson",tree)
 
     def test_control_card_uses_real_refresh_and_supervisor_restart(self):
-        ui=yaml.safe_load((LOVE/"dh_actions_app_card_ru.yaml").read_text(encoding="utf-8"))
+        ui=yaml.safe_load(VIEW.read_text(encoding="utf-8"))["sections"][0]["cards"][0]
         body=str(ui)
         self.assertNotIn("button.dh_actions_app_scan",body)
         self.assertIn("hassio.app_restart",body)

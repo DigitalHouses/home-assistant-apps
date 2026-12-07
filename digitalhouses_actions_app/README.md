@@ -180,8 +180,7 @@ python scripts/validate_repository.py
 ```
 
 Historical releases and previous configuration examples are retained in Git
-history and the [changelog](CHANGELOG.md). The LAB package remains opt-in under
-`examples/packages/`. See [DOCS.md](DOCS.md) for historical engineering notes.
+history and the [changelog](CHANGELOG.md). The old LAB and passive observer are retired. Current Views are under `dashboards/`.
 
 ### Sensor commissioning: detection sensitivity
 

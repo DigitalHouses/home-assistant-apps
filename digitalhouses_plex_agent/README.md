@@ -44,7 +44,7 @@ Discovery alone uses retained QoS1 with a bounded two-second PUBACK wait and one
 
 ![Plex Monitoring dashboard](images/plex-dashboard.png)
 
-Lovelace example: [plex-dashboard.yaml](examples/lovelace/plex-dashboard.yaml)
+Canonical View: [12_plex.yaml](dashboards/ru/12_plex.yaml)
 
 ### DH Sync 0.6.0 — product source and canonical resources
 
@@ -64,7 +64,7 @@ standalone Lovelace View with stable `path: dh-plex-agent` and its approved
 cards. The [common Recorder Package](packages/common/dh_plex_app_package.yaml)
 retains the `dh_app_plex_monitoring_package` key and original entity IDs.
 Both resources are versioned in GitHub independently of the agent release;
-`examples/` resources are not installed by DH Sync.
+manual installations use these same canonical resources.
 
 **Only DH Sync** owns Dashboard YAML, sidebar access, View placement and
 tab ordering. To include this view in a panel, provide DH Sync with
@@ -160,7 +160,7 @@ DIGITALHOUSES_SOURCE_REF=digitalhouses_plex_agent-v0.8.22 \
   --mqtt-password-stdin < /run/secrets/dh_mqtt_password
 ```
 
-Alternatively, Ansible can provision the native INI at `/etc/digitalhouses_plex_agent/digitalhouses_plex_agent.conf` (root-owned, mode `0600`) using the [example INI](examples/digitalhouses_plex_agent.conf.example) and then install without `--set`. The single native INI remains the source of truth; no second installer-specific settings contract was added. Existing settings and comments survive an update. Validation runs before installation changes services, and the prepared configuration is committed atomically. Tasks carrying credentials must use Ansible `no_log: true`. No interactive MQTT prompt is required in automated deployments, and a missing MQTT host fails before modifying the running agent.
+Alternatively, Ansible can provision the native INI at `/etc/digitalhouses_plex_agent/digitalhouses_plex_agent.conf` (root-owned, mode `0600`) using the [INI configuration template](config/digitalhouses_plex_agent.conf.example) and then install without `--set`. The single native INI remains the source of truth; no second installer-specific settings contract was added. Existing settings and comments survive an update. Validation runs before installation changes services, and the prepared configuration is committed atomically. Tasks carrying credentials must use Ansible `no_log: true`. No interactive MQTT prompt is required in automated deployments, and a missing MQTT host fails before modifying the running agent.
 
 The `install-latest.sh` bootstrap forwards these flags to the selected release installer; for reproducible Ansible provisioning, use an explicit published release tag. Run this installer **inside the Debian Media VM**, not on Proxmox PVE.
 
@@ -198,7 +198,7 @@ The cleanup is idempotent and recorded in canonical persistent state. Historical
 
 ## Unified Agent control card
 
-The compact control card is in [`examples/lovelace/plex_agent_card_ru.yaml`](examples/lovelace/plex_agent_card_ru.yaml) and embedded at the top of the [Plex dashboard](examples/lovelace/plex-dashboard.yaml). It follows the production PVE Agent card layout and uses a local **one-second** timer during operations.
+The compact control card is embedded at the top of the [canonical Plex View](dashboards/ru/12_plex.yaml). It follows the production PVE Agent card layout and uses a local **one-second** timer during operations.
 
 The canonical Plex MQTT device exposes `sensor.dh_plex_agent_card` (idle/running/success/error with persisted operation, timestamps, duration and collection freshness), `sensor.dh_plex_agent_latest_version`, `binary_sensor.dh_plex_agent_update_available`, and buttons `refresh`, `check_updates`, `update`, `restart_agent`. No Home Assistant automations, template helpers or second MQTT device are required.
 
@@ -508,7 +508,7 @@ GPU temperature is published only when Linux exposes a real hwmon sensor attache
 
 The separate video/audio transcoding entities use Plex session stream decisions, not the existence of a transcoder process or GPU activity. Video subtitle burn-in counts as video transcoding; an audio-only AC3-to-AAC conversion leaves the video flag OFF even when Plex uses a Direct Stream session. Flags are ON if any session transcodes the respective stream. When Plex API is unavailable, both binaries become unavailable, not OFF.
 
-`sensor.dh_plex_agent_video_transcoding` and `sensor.dh_plex_agent_audio_transcoding` provide UI-oriented mode states (Idle / Direct Play / Direct Stream / Transcoding / Unknown) and per-session details (title, user, source/target codec where reported by Plex). **Do not record these rich UI sensors**. The corresponding `binary_sensor.dh_plex_agent_{video,audio}_transcoding_active` entities carry only ON/OFF, with no JSON attributes, and are suitable for Recorder history. The maintained **full replacement** for legacy `dh_plex_app_package.yaml` is at `examples/packages/dh_plex_app_package.yaml`: it updates `dh_plex_*` to the canonical `dh_plex_agent_*` IDs and records only selected numeric/compact states. It excludes per-session UI details, GPU diagnostic attributes and `event.dh_plex_agent_gpu_diagnostic` from Recorder. Copy it over the existing package; do not enable it alongside the narrow `examples/packages/dh_plex_agent_recorder_package.yaml` example. Do not overwrite a site's other Recorder packages or global Recorder policies. GPU notifications are configured separately using the new MQTT event entity.
+`sensor.dh_plex_agent_video_transcoding` and `sensor.dh_plex_agent_audio_transcoding` provide UI-oriented mode states (Idle / Direct Play / Direct Stream / Transcoding / Unknown) and per-session details (title, user, source/target codec where reported by Plex). **Do not record these rich UI sensors**. The corresponding `binary_sensor.dh_plex_agent_{video,audio}_transcoding_active` entities carry only ON/OFF, with no JSON attributes, and are suitable for Recorder history. The maintained **full replacement** for legacy `dh_plex_app_package.yaml` is at `packages/common/dh_plex_app_package.yaml`: it updates `dh_plex_*` to the canonical `dh_plex_agent_*` IDs and records only selected numeric/compact states. It excludes per-session UI details, GPU diagnostic attributes and `event.dh_plex_agent_gpu_diagnostic` from Recorder. Use this one canonical package; replace rather than duplicate any previous version. Do not overwrite a site's other Recorder packages or global Recorder policies. GPU notifications are configured separately using the new MQTT event entity.
 
 `binary_sensor.dh_plex_agent_hardware_transcode_active` comes from Plex playback-session semantics; the GPU sensors independently show measured hardware activity.
 

@@ -48,7 +48,7 @@ a Dashboard definition. Its approved cards and `path` stay unchanged.
 The Package retains its original entity IDs and one top-level key.
 Plex Agent currently ships no localized notification Package; empty
 `packages/locales/ru/` resources are not required.
-Sample YAML in `examples/` is not installed by DH Sync.
+Manual installation uses the same canonical View and Package.
 
 Only DH Sync-owned `digitalhouses_sync_app/dashboards/*.yaml` controls
 Dashboard title, icon, access, visibility, View membership and ordering.

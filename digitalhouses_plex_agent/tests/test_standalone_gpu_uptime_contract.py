@@ -9,7 +9,7 @@ from app.presentation_runtime import PlexPublicationRuntime
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DASHBOARD = (ROOT / "examples/lovelace/plex-dashboard.yaml").read_text(encoding="utf-8")
+DASHBOARD = (ROOT / "dashboards/ru/12_plex.yaml").read_text(encoding="utf-8")
 INSTALLER = (ROOT / "install.sh").read_text(encoding="utf-8")
 
 

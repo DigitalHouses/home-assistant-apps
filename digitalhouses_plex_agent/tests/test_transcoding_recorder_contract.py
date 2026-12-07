@@ -4,7 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = (
-    ROOT / "examples" / "packages" / "dh_plex_agent_recorder_package.yaml"
+    ROOT / "packages" / "common" / "dh_plex_app_package.yaml"
 ).read_text(encoding="utf-8")
 
 
@@ -24,7 +24,7 @@ class TranscodingRecorderContractTests(unittest.TestCase):
 class CanonicalPlexPackageTests(unittest.TestCase):
     def test_legacy_package_replacement_has_current_and_only_current_entity_ids(self):
         package = (
-            ROOT / "examples" / "packages" / "dh_plex_app_package.yaml"
+            ROOT / "packages" / "common" / "dh_plex_app_package.yaml"
         ).read_text(encoding="utf-8")
         self.assertIn("dh_app_plex_monitoring_package:", package)
         include, exclude = package.split("    exclude:\n", 1)
@@ -61,7 +61,7 @@ class CanonicalPlexPackageTests(unittest.TestCase):
         from app.models import BuildInfo
         import re
         package = (
-            ROOT / "examples" / "packages" / "dh_plex_app_package.yaml"
+            ROOT / "packages" / "common" / "dh_plex_app_package.yaml"
         ).read_text(encoding="utf-8")
         entity_ids = set(re.findall(
             r"^\s*- ((?:sensor|binary_sensor|event)\.[a-z0-9_]+)$",

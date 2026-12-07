@@ -91,7 +91,7 @@ class AudioAnalysisTests(unittest.TestCase):
         self.assertNotIn('json_attributes_topic', binary)
 
     def test_dashboard_compact_and_storage_preserved(self):
-        text = (Path(__file__).resolve().parents[1] / 'examples/lovelace/plex-dashboard.yaml').read_text()
+        text = (Path(__file__).resolve().parents[1] / 'dashboards/ru/12_plex.yaml').read_text()
         section = text.split('heading: Фоновые задачи')[1].split('heading: Библиотеки')[0]
         self.assertEqual(section.count('type: custom:mushroom-template-card'), 1)
         self.assertNotIn('type: entities', section)
