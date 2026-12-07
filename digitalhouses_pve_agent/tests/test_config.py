@@ -120,3 +120,12 @@ enabled = maybe
     )
     with pytest.raises(ConfigError, match="telemetry.enabled"):
         load_config(path)
+
+
+def test_distributed_example_is_safe_and_uses_current_defaults():
+    example = Path(__file__).resolve().parents[1] / "examples/digitalhouses_pve_agent.conf.example"
+    config = load_config(example)
+    assert config.mqtt.topic_prefix == "DigitalHouses/Global/digitalhouses_pve_agent"
+    assert config.events.pve_problem_debounce_seconds == 30.0
+    assert not config.telemetry.enabled
+    assert not config.telemetry.activation_allowed

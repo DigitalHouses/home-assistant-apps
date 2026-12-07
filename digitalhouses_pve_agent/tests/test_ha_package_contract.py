@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).parents[1]
 PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_package.yaml"
 
@@ -86,3 +88,15 @@ def test_pve_agent_process_cpu_and_overload_are_recorded():
     ):
         assert recorder.count("        - " + entity + "\n") == 1
     assert "sensor.dh_pve_agent_cpu_usage" in recorder
+
+
+def test_shipped_recorder_excludes_diagnostic_metadata_and_unbounded_globs():
+    for path in (PACKAGE, ROOT / "packages/common/dh_pve_agent_package.yaml"):
+        data = yaml.safe_load(path.read_text())["dh_pve_agent_package"]
+        include = data["recorder"]["include"]
+        entities = set(include.get("entities", [])) | set(include.get("entity_globs", []))
+        assert not entities.intersection({
+            "sensor.dh_pve_agent_*", "binary_sensor.dh_pve_agent_*",
+            "sensor.dh_pve_agent_version", "sensor.dh_pve_agent_started",
+        })
+        assert all(entity.split(".", 1)[1].startswith("dh_pve_agent_") for entity in entities)

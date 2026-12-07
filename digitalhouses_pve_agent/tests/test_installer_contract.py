@@ -20,10 +20,15 @@ def test_installer_preserves_config_and_migrates_legacy_runtime():
     text = (ROOT / "install.sh").read_text()
     assert 'PRODUCT_ID="digitalhouses_pve_agent"' in text
     assert 'APP_DIR="/opt/digitalhouses/${PRODUCT_ID}"' in text
+    assert 'CONFIG_DIR="/etc/${PRODUCT_ID}"' in text
+    assert 'SERVICE_NAME="${PRODUCT_ID}.service"' in text
+    assert 'TELEMETRY_STATE_DIR="/var/lib/digitalhouses/${PRODUCT_ID}"' in text
     assert 'CONFIG_FILE="${CONFIG_DIR}/${PRODUCT_ID}.conf"' in text
     assert 'STATE_DIR="/var/lib/${PRODUCT_ID}"' in text
     assert 'LEGACY_SERVICE_NAME="${LEGACY_APP_NAME}.service"' in text
     assert 'LEGACY_APP_NAME="dh_pve_app"' in text
+    assert 'LEGACY_TOPIC_PREFIX="DigitalHouses/Global/dh_pve_app"' in text
+    assert 'CANONICAL_TOPIC_PREFIX="DigitalHouses/Global/digitalhouses_pve_agent"' in text
     assert 'cp -p "${CONFIG_FILE}" "${PREPARED_CONFIG}"' in text
     assert "nano /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf" in text
     assert "/etc/machine-id" in text
@@ -108,6 +113,9 @@ def test_english_guide_matches_shared_section_order_and_has_no_secrets():
     assert not (ROOT / "digitalhouses_pve_agent.txt").exists()
     assert "cat /etc/" not in text
     assert "192.168.11." not in text
+    assert "--purge" not in text
+    assert "DIGITALHOUSES_INSTALL_MODE=development" not in text
+    assert "https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_pve_agent" in text
     assert "set mqtt_password=" not in text
     assert len(text.splitlines()) <= 60
     assert text.isascii()

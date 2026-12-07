@@ -59,7 +59,8 @@ class FakeClient:
         self.subscriptions.append((topic_filter, qos))
         if self.on_message is not None:
             for topic in self.retained_topics:
-                self.on_message(self, None, FakeMessage(topic))
+                message = topic if isinstance(topic, FakeMessage) else FakeMessage(topic)
+                self.on_message(self, None, message)
         return (0, 1)
 
     def publish(self, topic, payload, qos, retain):
@@ -111,7 +112,14 @@ def test_cleanup_deletes_entire_instance_namespace_and_all_discovery_topics():
         f"{ups.base}/state/status",
         f"{ups.base}/problems/low_battery/state",
     )
-    client = FakeClient(retained_topics=retained)
+    # A broker callback can deliver live or unrelated traffic. The cleanup
+    # must only delete retained messages belonging to this instance.
+    foreign = (
+        FakeMessage(pve.base + "_other/state/cpu"),
+        FakeMessage("DigitalHouses/Global/digitalhouses_pbs_agent/node_a/state"),
+        FakeMessage(pve.base + "/state/live", retain=False),
+    )
+    client = FakeClient(retained_topics=retained + foreign)
 
     assert cleanup_mqtt(
         config,
@@ -122,6 +130,7 @@ def test_cleanup_deletes_entire_instance_namespace_and_all_discovery_topics():
     ) is True
 
     published = set(client.published)
+    assert {message.topic for message in foreign}.isdisjoint(topic for topic, *_ in published)
     for topic in retained:
         assert (topic, "", 1, True) in published
 

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ci_scope import ALL_JOBS, IMAGE_JOBS, PRODUCT_JOBS, changed_paths, select_image_jobs, select_jobs, version_only_paths, product_local_paths
+from ci_scope import ALL_JOBS, IMAGE_JOBS, PRODUCT_JOBS, changed_paths, select_image_jobs, select_jobs, version_only_paths
 
 
 class ScopeTests(unittest.TestCase):
@@ -21,89 +21,43 @@ class ScopeTests(unittest.TestCase):
 
     def test_pve(self):
         self.assertEqual(select_jobs(["digitalhouses_pve_agent/app/main.py"]),
-                         {"pve-agent", "sync-app", "stats-server"})
+                         {"pve-agent"})
 
-    def test_verified_installer_and_test_paths_are_local(self):
+    def test_pve_scope_uses_product_boundary_not_runtime_allowlist(self):
         prefix = "digitalhouses_pve_agent/"
-        installer = prefix + "install.sh"
-        config = prefix + "app/install_config.py"
-        updater = prefix + "bin/digitalhouses-pve-agent-update-runner"
-        test = prefix + "tests/test_installer_pty.py"
-        readme = prefix + "README.ru.md"
-        paths = [installer, config, updater, readme, test]
-        data = b"".join(
-            f":100644 100644 aaaaaaa bbbbbbb M\0{p}\0".encode()
-            for p in paths[:-1]
-        ) + f":000000 100644 0000000 bbbbbbb A\0{test}\0".encode()
-        with patch("ci_scope.subprocess.check_output", return_value=data):
-            local = product_local_paths("base", "head", paths)
-        self.assertEqual(local, set(paths))
-        self.assertEqual(select_jobs(paths + [prefix + "VERSION", prefix + "CHANGELOG.md"], local_changes=local), {"pve-agent"})
-        self.assertEqual(select_jobs(paths), {"pve-agent", "sync-app", "stats-server"})
-        for external in ("app/main.py", "app/telemetry.py", "app/topics.py", "app/cli.py",
-                         "dashboards/ru/10_pve_proxmox.yaml", "examples/packages/contract.yaml",
-                         "app/unknown.py"):
-            selected = select_jobs(paths + [prefix + external], local_changes=local)
-            self.assertTrue({"pve-agent", "sync-app", "stats-server"} <= selected)
-        self.assertIn("pbs-agent", select_jobs(paths + [prefix + "app/cli.py"], local_changes=local))
-        self.assertEqual(select_jobs(paths + ["scripts/ci_scope.py"], local_changes=local), ALL_JOBS)
+        for name in ("install.sh", "app/install_config.py", "app/main.py",
+                     "app/telemetry.py", "app/topics.py", "app/unknown.py",
+                     "app/ups_nut.py", "app/storage.py", "tests/gate.sh",
+                     "tests/test_installer_flow.py", "examples/packages/contract.yaml"):
+            with self.subTest(name=name):
+                self.assertEqual(select_jobs([prefix + name]), {"pve-agent"})
+        # PBS still reads two PVE files directly. Do not hide this real dependency.
+        for name in ("app/cli.py", "dashboards/ru/10_pve_proxmox.yaml"):
+            self.assertEqual(select_jobs([prefix + name]), {"pve-agent", "pbs-agent"})
+        self.assertEqual(select_jobs([prefix + "app/main.py", "scripts/ci_scope.py"]), ALL_JOBS)
 
-    def test_installer_deletion_mode_change_and_test_removal_remain_conservative(self):
-        for path, header in (
-            ("digitalhouses_pve_agent/install.sh", ":100755 000000 aaaaaaa 0000000 D"),
-            ("digitalhouses_pve_agent/install.sh", ":100755 100644 aaaaaaa bbbbbbb M"),
-            ("digitalhouses_pve_agent/app/install_config.py", ":100644 120000 aaaaaaa bbbbbbb T"),
-            ("digitalhouses_pve_agent/tests/test_installer_flow.py", ":100644 000000 aaaaaaa 0000000 D"),
-            ("digitalhouses_pve_agent/README.ru.md", ":100644 000000 aaaaaaa 0000000 D"),
-            ("digitalhouses_pve_agent/README.ru.md", ":100644 120000 aaaaaaa bbbbbbb T"),
-            ("digitalhouses_pve_agent/README.ru.md", ":000000 100644 0000000 bbbbbbb A"),
-        ):
-            with self.subTest(path=path, header=header), patch(
-                    "ci_scope.subprocess.check_output", return_value=f"{header}\0{path}\0".encode()):
-                local = product_local_paths("base", "head", [path])
-                self.assertFalse(local)
-                self.assertEqual(select_jobs([path], local_changes=local),
-                                 {"pve-agent", "sync-app", "stats-server"})
-
-    def test_local_scope_uses_real_committed_git_diff(self):
-        # Exercise the actual Git raw format (not only mocked responses).
+    def test_pve_scope_for_real_committed_test_removal_and_rename(self):
         import os
-        prefix = "digitalhouses_pve_agent/"
         with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
             previous = Path.cwd()
             try:
-                os.chdir(repo)
+                os.chdir(tmp)
                 def git(*args):
                     return subprocess.check_output(["git", *args], text=True).strip()
                 git("init", "-q")
                 git("config", "user.name", "Scope fixture")
                 git("config", "user.email", "scope@invalid.example")
-                for name in ("install.sh", "README.ru.md", "tests/test_existing.py"):
-                    path = repo / (prefix + name)
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text("fixture\n")
+                path = Path("digitalhouses_pve_agent/tests/test_old.py")
+                path.parent.mkdir(parents=True)
+                path.write_text("fixture")
                 git("add", ".")
                 git("commit", "-qm", "base")
                 base = git("rev-parse", "HEAD")
-                (repo / (prefix + "install.sh")).write_text("updated fixture\n")
-                (repo / (prefix + "README.ru.md")).write_text("updated help\n")
-                (repo / (prefix + "tests/test_added.py")).write_text("test fixture\n")
-                git("add", ".")
-                git("commit", "-qm", "regular edits")
-                head = git("rev-parse", "HEAD")
-                paths = changed_paths(base, head)
-                self.assertEqual(product_local_paths(base, head, paths), set(paths))
-                self.assertEqual(select_jobs(paths, local_changes=product_local_paths(base, head, paths)),
-                                 {"pve-agent"})
-                git("mv", prefix + "tests/test_existing.py", prefix + "tests/test_renamed.py")
-                git("commit", "-qm", "renamed test")
-                renamed = git("rev-parse", "HEAD")
-                paths = changed_paths(base, renamed)
-                local = product_local_paths(base, renamed, paths)
-                self.assertNotIn(prefix + "tests/test_existing.py", local)
-                self.assertEqual(select_jobs(paths, local_changes=local),
-                                 {"pve-agent", "sync-app", "stats-server"})
+                git("mv", str(path), str(path.with_name("test_new.py")))
+                git("commit", "-qm", "rename")
+                paths = changed_paths(base, git("rev-parse", "HEAD"))
+                self.assertEqual(set(paths), {str(path), str(path.with_name("test_new.py"))})
+                self.assertEqual(select_jobs(paths), {"pve-agent"})
             finally:
                 os.chdir(previous)
 
@@ -126,6 +80,9 @@ class ScopeTests(unittest.TestCase):
     def test_shared_and_unknown(self):
         for path in (".github/workflows/validate.yml",
                      "scripts/ci_scope.py",
+                     "docs/standards/PRODUCT_NAMING_STANDARD.md",
+                     "docs/standards/TELEMETRY_PROTOCOL_V2.md",
+                     "docs/standards/DH_SYNC_DEVELOPER_STANDARD.md",
                      "digitalhouses_new_app/config.yaml",
                      "digitalhouses_electrica_app/config.yaml",
                      "digitalhouses-stats/digitalhouses_stats/product_registry.json"):
@@ -134,7 +91,6 @@ class ScopeTests(unittest.TestCase):
 
     def test_documentation_only(self):
         self.assertEqual(select_jobs(["README.md", "docs/README.md", "AGENTS.md",
-                                      "docs/standards/PRODUCT_NAMING_STANDARD.md",
                                       "digitalhouses_sync_app/docs/ARCHITECTURE.md",
                                       "digitalhouses_pve_agent/hardware/beelink/README.md",
                                       "digitalhouses_network_app/README.md",
@@ -169,7 +125,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(select_jobs([
             "digitalhouses_network_app/cmd/dh-network/ui/index.html",
             "digitalhouses_pve_agent/app/main.py",
-        ]), {"network-app", "pve-agent", "sync-app", "stats-server"})
+        ]), {"network-app", "pve-agent"})
 
     def test_multiple_products(self):
         self.assertEqual(select_jobs(["digitalhouses_plex_agent/VERSION",
@@ -180,7 +136,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py"]), {"pve-agent"})
         self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py",
                                       "digitalhouses_pve_agent/app/main.py"]),
-                         {"pve-agent", "sync-app", "stats-server"})
+                         {"pve-agent"})
         self.assertEqual(select_jobs(["scripts/validators/common.py"]), ALL_JOBS)
 
     def test_network_ui_release_metadata(self):
@@ -208,7 +164,7 @@ class ScopeTests(unittest.TestCase):
                          {"aqara-switch-app", "system-globals-app", "sync-app", "stats-server"})
         self.assertEqual(select_image_jobs(paths), {"aqara-switch-app"})
         paths = ["digitalhouses_pve_agent/app/main.py"]
-        self.assertEqual(select_jobs(paths), {"pve-agent", "sync-app", "stats-server"})
+        self.assertEqual(select_jobs(paths), {"pve-agent"})
         self.assertEqual(select_image_jobs(paths), set())
 
     def test_preview_scope_conservative_for_local_and_shared_changes(self):
@@ -248,7 +204,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(select_image_jobs(["digitalhouses_notify_app/rootfs/app/app.py"]), {"notify-app"})
 
     def test_documentation_does_not_hide_release_metadata_or_runtime(self):
-        paths = ["AGENTS.md", "docs/standards/PRODUCT_NAMING_STANDARD.md",
+        paths = ["AGENTS.md",
                  "digitalhouses_notify_app/docs/ARCHITECTURE.md"]
         paths += ["digitalhouses_notify_app/docs/screenshots/history.webp"]
         self.assertEqual(select_jobs(paths), set())

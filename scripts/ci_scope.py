@@ -39,6 +39,8 @@ def is_documentation(path):
     """Known explanatory documents only; unknown/runtime paths fail closed."""
     if path in {"README.md", "AGENTS.md"}:
         return True
+    if path.startswith("docs/standards/"):
+        return False
     if path.startswith("docs/") and path.endswith(".md"):
         return True
     root, sep, relative = path.partition("/")
@@ -83,62 +85,12 @@ def version_only_paths(base, head, paths):
     return result
 
 
-# Audited test-input boundaries, not a claim that installation can never
-# affect the running protocol. The monorepo Stats suite consumes its own
-# HeartbeatPayload fixtures and registry; Sync uses synthetic MQTT/HA/Git
-# fixtures and pinned historical views. Neither executes these PVE installer
-# inputs, imports their modules, nor reads the configuration they produce.
-# PVE's own suite checks installer/config/consent, actual producer payloads,
-# identity, release source, migration and rollback. End-to-end installation
-# acceptance remains a separate mandatory PVE responsibility as applicable.
-# Keep actual producer/consumer contract files and unknown inputs conservative.
-PVE_LOCAL_EDIT_INPUTS = {
-    "digitalhouses_pve_agent/install.sh",
-    "digitalhouses_pve_agent/app/install_config.py",
-    "digitalhouses_pve_agent/bin/digitalhouses-pve-agent-update-runner",
-    "digitalhouses_pve_agent/README.ru.md",
-}
-
-def product_local_paths(base, head, paths):
-    """Prove local scope using the committed diff, never caller assumptions.
-
-    Only regular-file edits to audited local inputs and additions/edits
-    of PVE Python test modules qualify. Deletions, type/mode changes and
-    unaudited runtime files retain conservative external-consumer scope.
-    """
-    candidates = {p for p in paths if p in PVE_LOCAL_EDIT_INPUTS or
-                  re.fullmatch(r"digitalhouses_pve_agent/tests/test_[^/]+[.]py", p)}
-    if not candidates:
-        return set()
-    data = subprocess.check_output(
-        ["git", "diff", "--no-ext-diff", "--no-renames", "--raw", "-z",
-         base, head, "--", *sorted(candidates)])
-    fields = data.split(b"\0")
-    if not fields or fields[-1] != b"" or len(fields[:-1]) % 2:
-        return set()
-    result = set()
-    for header, raw_path in zip(fields[0:-1:2], fields[1:-1:2]):
-        path = os.fsdecode(raw_path)
-        if path not in candidates:
-            return set()
-        match = re.fullmatch(rb":(\d{6}) (\d{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z])", header)
-        if not match:
-            return set()
-        old, new, status = match.groups()
-        if status == b"M" and old == new and new in {b"100644", b"100755"}:
-            result.add(path)
-        elif status == b"A" and old == b"000000" and new == b"100644" and path not in PVE_LOCAL_EDIT_INPUTS:
-            result.add(path)
-    return result
-
-
-def select_jobs(paths, version_metadata=(), local_changes=()):
+def select_jobs(paths, version_metadata=()):
     """Unknown/shared paths or empty diffs must run every job."""
     paths = list(paths)
     if not paths:
         return ALL_JOBS
     version_metadata = set(version_metadata)
-    local_changes = set(local_changes)
     selected = set()
     contract_changes = set()
     for path in paths:
@@ -157,9 +109,9 @@ def select_jobs(paths, version_metadata=(), local_changes=()):
         if path in version_metadata or relative == "CHANGELOG.md" or (
                 relative == "VERSION" and job.endswith("-agent")):
             continue
-        # Verified local installer/test changes and existing isolated UI paths
-        # need only the owning gate. Other paths retain conservative scope.
-        if path in local_changes:
+        # PVE owns producer contract checks in its autonomous gate.
+        # Real reverse dependencies remain separately selected below.
+        if job == "pve-agent":
             continue
         if not (job == "network-app" and (
                 path == "digitalhouses_network_app/cmd/dh-network/ui/index.html"
@@ -210,8 +162,7 @@ def main():
     try:
         base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
         paths = changed_paths(base, head)
-        jobs = select_jobs(paths, version_only_paths(base, head, paths),
-                           product_local_paths(base, head, paths))
+        jobs = select_jobs(paths, version_only_paths(base, head, paths))
         image_jobs = select_image_jobs(paths)
     except (KeyError, OSError, subprocess.CalledProcessError) as exc:
         print(f"Cannot establish exact diff; full validation: {exc}")

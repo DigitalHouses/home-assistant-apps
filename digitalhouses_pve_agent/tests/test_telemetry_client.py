@@ -9,7 +9,7 @@ import pytest
 from app import main
 from app.config import load_config, POLICY3_ACCEPTANCE, LEGACY_RUNTIME
 from app.install_config import prepare
-from app.telemetry import DEFAULT_TELEMETRY_STATE_FILE, TelemetryClient, TelemetryRunner, is_released_build, PRODUCT
+from app.telemetry import TelemetryClient, TelemetryRunner, is_released_build
 from dh_lib_telemetry import derive_identity, linux_machine_id
 
 MACHINE = "0123456789abcdef0123456789abcdef"
@@ -57,9 +57,9 @@ def test_migration_preserves_credentials_until_204(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch, transport=transport, monotonic=lambda: clock[0])
     assert c.tick() is False
     assert state.read_bytes() == original
-    identifier, token = derive_identity(MACHINE, PRODUCT)
+    identifier, token = derive_identity(MACHINE, "digitalhouses_pve_agent")
     payload, actual_token, file_token = transport.call_args.args
-    assert payload == {"schema": 2, "telemetry_policy_version": 3, "product": PRODUCT,
+    assert payload == {"schema": 2, "telemetry_policy_version": 3, "product": "digitalhouses_pve_agent",
                        "version": VERSION, "generated_id": identifier, "file_id": OLD_ID}
     assert actual_token == token and file_token == OLD_TOKEN
     assert uuid.UUID(identifier).version == 8
@@ -132,7 +132,7 @@ def test_canonical_release_gate_and_provider(tmp_path, monkeypatch):
     raw = tmp_path / "machine-id"
     raw.write_text(MACHINE.upper() + "\n")
     assert linux_machine_id(raw) == MACHINE
-    assert str(DEFAULT_TELEMETRY_STATE_FILE) == "/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json"
+    assert main._telemetry_state_file(main.DEFAULT_STATE_DIR) == Path("/var/lib/digitalhouses/digitalhouses_pve_agent/telemetry.json")
 
 
 @pytest.mark.parametrize("non_interactive", [False, True])

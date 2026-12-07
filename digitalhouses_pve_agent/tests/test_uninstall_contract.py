@@ -58,6 +58,7 @@ def test_uninstaller_requires_disable_success_when_service_was_enabled():
 def test_uninstaller_preserves_config_state_by_default_and_purges_only_after_cleanup():
     text = _text()
 
+    assert 'APP_NAME="digitalhouses_pve_agent"' in text
     assert 'CONFIG_DIR="/etc/${APP_NAME}"' in text
     assert 'STATE_DIR="/var/lib/${APP_NAME}"' in text
     assert 'if [[ "${purge}" -eq 1 ]]; then' in text
