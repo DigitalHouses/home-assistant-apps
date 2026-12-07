@@ -40,7 +40,7 @@ for launcher in install.sh uninstall.sh hardware/beelink/install.sh hardware/bee
     bash -n "$launcher"
 done
 "${run[@]}" "$py" -m compileall -q app tests
-"${run[@]}" "$py" -m pytest -q -o cache_dir="$scratch/pytest-cache" --junitxml="$scratch/results.xml" tests
+"${run[@]}" "$py" -m pytest -q --durations=12 -o cache_dir="$scratch/pytest-cache" --junitxml="$scratch/results.xml" tests
 # Native pytest returns success for skipped tests; the gate must not.
 "${run[@]}" "$py" - "$scratch/results.xml" "${required_tests[@]}" <<'PY'
 import sys

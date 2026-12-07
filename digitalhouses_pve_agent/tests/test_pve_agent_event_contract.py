@@ -7,6 +7,26 @@ import yaml
 
 APP = Path(__file__).resolve().parents[1]
 
+# Previously published event IDs must not silently disappear from both ends.
+PUBLIC_EVENT_IDS = {
+    'cpu_temperature_high', 'cpu_temperature_normal', 'cpu_throttling_started',
+    'cpu_throttling_cleared', 'storage_usage_high', 'storage_usage_normal',
+    'storage_nfs_unavailable', 'storage_nfs_restored', 'disk_temperature_high',
+    'disk_temperature_normal', 'gpu_temperature_high', 'gpu_temperature_normal',
+    'fan_control_restore_failed', 'fan_control_restored', 'disk_smart_failed',
+    'disk_smart_restored', 'nut_unavailable', 'nut_restored',
+    'power_state_unknown', 'power_state_restored', 'line_power_lost',
+    'line_power_restored', 'low_battery_started', 'low_battery_cleared',
+    'high_battery_started', 'high_battery_cleared', 'replace_battery_started',
+    'replace_battery_cleared', 'bypass_started', 'bypass_ended',
+    'calibration_started', 'calibration_ended', 'output_off',
+    'output_restored', 'overload_started', 'overload_cleared',
+    'trim_started', 'trim_ended', 'boost_started',
+    'boost_ended', 'forced_shutdown_started', 'forced_shutdown_cleared',
+    'alarm_started', 'alarm_cleared', 'battery_discharge_level_crossed',
+    'battery_fully_charged', 'shutdown_committed', 'config_changed',
+}
+
 
 class PveEventContract(unittest.TestCase):
     def test_producer_discovery_notification_parity(self):
@@ -44,6 +64,7 @@ class PveEventContract(unittest.TestCase):
             "storage_nfs_unavailable", "storage_nfs_restored"}
         ups_types = {e for pair in _STATUS_USER_EVENTS.values() for e in pair} | set(_PROBLEM_EVENTS.values()) | {
             "battery_discharge_level_crossed", "battery_fully_charged", "shutdown_committed", "config_changed"}
+        self.assertTrue(PUBLIC_EVENT_IDS <= pve_types | ups_types)
         backup_types = {"backup_job_completed", "backup_job_failed"}
         expected = {
             "event.dh_pve_agent_diagnostic": pve_types,

@@ -1,52 +1,8 @@
-from pathlib import Path
-
 from app.problems import ProblemState, ProblemTransition
 from app.ups_status_events import semantic_status_events
 from app.ups_event_context import ups_snapshot_event_context
 from app.ups_nut import parse_upsc_output
 from app.ups_problem_events import semantic_ups_problem_event
-
-
-ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = (
-    ROOT / "examples/packages/dh_pve_agent_notification_local_package.yaml",
-    ROOT / "examples/packages/locales/ru/dh_pve_agent_notification_local_package.yaml",
-)
-
-UPS_USER_EVENT_TYPES = (
-    "nut_unavailable",
-    "nut_restored",
-    "power_state_unknown",
-    "power_state_restored",
-    "line_power_lost",
-    "line_power_restored",
-    "low_battery_started",
-    "low_battery_cleared",
-    "high_battery_started",
-    "high_battery_cleared",
-    "replace_battery_started",
-    "replace_battery_cleared",
-    "bypass_started",
-    "bypass_ended",
-    "calibration_started",
-    "calibration_ended",
-    "output_off",
-    "output_restored",
-    "overload_started",
-    "overload_cleared",
-    "trim_started",
-    "trim_ended",
-    "boost_started",
-    "boost_ended",
-    "forced_shutdown_started",
-    "forced_shutdown_cleared",
-    "alarm_started",
-    "alarm_cleared",
-    "battery_discharge_level_crossed",
-    "battery_fully_charged",
-    "shutdown_committed",
-    "config_changed",
-)
 
 
 def _types(previous, current):
@@ -127,24 +83,6 @@ def test_non_status_ups_problems_have_explicit_user_events():
         assert event is not None
         _key, payload = event
         assert payload["event_type"] == expected
-
-
-def test_local_packages_expose_every_user_event_as_a_named_trigger():
-    for path in PACKAGES:
-        text = path.read_text(encoding="utf-8")
-        for event_type in UPS_USER_EVENT_TYPES:
-            assert f"- {event_type}" in text, f"{path}: missing event {event_type}"
-            assert f"id: {event_type}" in text, f"{path}: missing trigger id {event_type}"
-
-        assert "id: ups_status_changed" not in text
-
-
-def test_pve_generic_problem_triggers_are_not_user_facing():
-    for path in PACKAGES:
-        text = path.read_text(encoding="utf-8")
-        assert "id: problem_started" not in text
-        assert "id: problem_recovered" not in text
-        assert "id: ups_status_changed" not in text
 
 
 def test_ups_snapshot_context_contains_assessment_measurements():
