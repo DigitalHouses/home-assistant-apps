@@ -1,8 +1,8 @@
 "use strict";
 const $=id=>document.getElementById(id), rows=$("rows");
 const labels={
- ru:{back:"← Приложение",close:"Закрыть журнал",export:"Выгрузить .log",clear:"Очистить",search:"Поиск по журналу",follow:"Автопрокрутка",all:"Все уровни",confirm:"Очистить весь журнал?",unavailable:"SQLite недоступна. Журналирование остановлено до перезапуска приложения.",rejected:"Отклонено записей",clearUnavailable:"Очистка невозможна без SQLite. История сохранена.",lost:"Нет связи с приложением",copy:"Копировать",details:"Подробности",empty:"Нет записей",copied:"Скопировано",failed:"Не удалось выполнить операцию"},
- en:{back:"← App",close:"Close journal",export:"Download .log",clear:"Clear",search:"Search journal",follow:"Auto-scroll",all:"All levels",confirm:"Clear the entire journal?",unavailable:"SQLite unavailable. Logging suspended until App restart.",rejected:"Rejected entries",clearUnavailable:"Cannot clear without SQLite. History retained.",lost:"App connection lost",copy:"Copy",details:"Details",empty:"No entries",copied:"Copied",failed:"Operation failed"}
+ ru:{back:"← Приложение",close:"Закрыть журнал",export:"Выгрузить .log",clear:"Очистить",search:"Поиск по журналу",follow:"Автопрокрутка",all:"Все уровни",confirm:"Очистить журнал?",clearDescription:"Все записи журнала будут удалены без возможности восстановления.",cancel:"Отмена",clearConfirm:"Очистить журнал",unavailable:"SQLite недоступна. Журналирование остановлено до перезапуска приложения.",rejected:"Отклонено записей",clearUnavailable:"Очистка невозможна без SQLite. История сохранена.",lost:"Нет связи с приложением",copy:"Копировать",details:"Подробности",empty:"Нет записей",copied:"Скопировано",failed:"Не удалось выполнить операцию"},
+ en:{back:"← App",close:"Close journal",export:"Download .log",clear:"Clear",search:"Search journal",follow:"Auto-scroll",all:"All levels",confirm:"Clear journal?",clearDescription:"All journal entries will be permanently deleted. This action cannot be undone.",cancel:"Cancel",clearConfirm:"Clear journal",unavailable:"SQLite unavailable. Logging suspended until App restart.",rejected:"Rejected entries",clearUnavailable:"Cannot clear without SQLite. History retained.",lost:"App connection lost",copy:"Copy",details:"Details",empty:"No entries",copied:"Copied",failed:"Operation failed"}
 };
 const levels=["debug","info","success","pending","warning","error","lifecycle"];
 let lang="ru",generation=null,cursor=0,epoch=0,busy=false,entries=new Map(),status="",storage="sqlite",product="";
@@ -28,6 +28,7 @@ $("language").value=lang;
 function tr(){return labels[lang]}
 function localize(){
  document.documentElement.lang=lang;
+ for(const [id,key] of [["clear-title","confirm"],["clear-description","clearDescription"],["clear-cancel","cancel"],["clear-confirm","clearConfirm"]])$(id).textContent=tr()[key];
  for(const k of ["back","export","clear"])$(k).textContent=tr()[k];
  const close=$("dh-lib-journal-close");if(close){close.title=tr().close;close.setAttribute("aria-label",tr().close)}
  $("search").placeholder=tr().search;$("level").setAttribute("aria-label",tr().all);$("language").setAttribute("aria-label",lang==="ru"?"Язык":"Language");$("follow-label").textContent=tr().follow;
@@ -73,5 +74,23 @@ $("search").oninput=filter;$("level").onchange=filter;
 $("follow").onchange=()=>{if($("follow").checked)rows.scrollTop=rows.scrollHeight};
 rows.addEventListener("scroll",()=>{if(rows.scrollHeight-rows.scrollTop-rows.clientHeight>40)$("follow").checked=false});
 $("export").onclick=()=>{const a=document.createElement("a");a.href="./api/log/export?lang="+lang;a.click()};
-$("clear").onclick=async()=>{if(!confirm(tr().confirm))return;try{const r=await fetch("./api/log/clear",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"confirm":true}'});if(r.status===409){$("status").textContent=tr().clearUnavailable;return}if(!r.ok)throw Error();epoch++;reset();poll()}catch{$("status").textContent=tr().failed}};
+const clearDialog=$("clear-dialog"),clearCancel=$("clear-cancel"),clearConfirm=$("clear-confirm"),clearError=$("clear-error");
+let clearPending=false;
+function clearFailure(message){clearError.textContent=message;clearError.hidden=false}
+function clearBusy(value){clearPending=value;clearCancel.disabled=value;clearConfirm.disabled=value;clearDialog.setAttribute("aria-busy",String(value))}
+$("clear").onclick=()=>{if(clearPending||clearDialog.open||$("clear").disabled)return;clearError.hidden=true;clearError.textContent="";clearDialog.showModal();clearCancel.focus()};
+clearCancel.onclick=()=>{if(!clearPending)clearDialog.close()};
+clearDialog.addEventListener("cancel",e=>{e.preventDefault();if(!clearPending)clearDialog.close()});
+clearDialog.addEventListener("close",()=>{if(!$("clear").disabled)$("clear").focus();else rows.focus()});
+clearConfirm.onclick=async()=>{
+ if(clearPending||!clearDialog.open)return;
+ if($("clear").disabled){clearFailure(tr().clearUnavailable);return}
+ clearError.hidden=true;clearBusy(true);
+ try{
+  const r=await fetch("./api/log/clear",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"confirm":true}'});
+  if(r.status===409){clearFailure(tr().clearUnavailable);return}
+  if(!r.ok)throw Error();
+  clearDialog.close();epoch++;reset();poll();
+ }catch{clearFailure(tr().failed)}finally{clearBusy(false)}
+};
 localize();poll();setInterval(poll,2000);document.addEventListener("visibilitychange",poll);

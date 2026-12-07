@@ -348,3 +348,25 @@
 .dh-lib-ui-ha-field-message{color:var(--dh-lib-ui-error);font-size:.85em;overflow-wrap:anywhere}
 .dh-lib-ui-ha-field-dot[hidden],.dh-lib-ui-ha-field-message[hidden]{display:none}
 .dh-lib-ui-ha-state[data-tone]::before{content:"●";margin-inline-end:5px}
+
+/* Compact Status: full-width HA diagnostics, two columns on desktop. */
+.dh-lib-ui-status-summary{display:flex;flex-wrap:wrap;gap:8px 24px;padding:8px 12px;margin-bottom:8px;border:1px solid var(--dh-lib-ui-border);border-radius:6px;background:var(--dh-lib-ui-surface)}
+.dh-lib-ui-status-summary-item{display:flex;align-items:baseline;gap:8px;flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.dh-lib-ui-status-summary-item strong{font-weight:500}
+.dh-lib-ui-status-card[data-dh-lib-ui-compact-ha=true]{grid-column:1/-1;padding:10px 12px}
+.dh-lib-ui-status-card[data-dh-lib-ui-compact-ha=true] .dh-lib-ui-status-details{margin-top:6px}
+.dh-lib-ui-ha-top{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
+@media(max-width:760px){.dh-lib-ui-ha-top{grid-template-columns:minmax(0,1fr)}}
+.dh-lib-ui-ha-top .dh-lib-ui-settings-row{padding:3px 0;min-height:24px;gap:3px 8px}
+.dh-lib-ui-ha-top .dh-lib-ui-ha-group{margin:0 0 4px}
+.dh-lib-ui-ha-top .dh-lib-ui-actions{margin-top:4px}
+.dh-lib-ui-ha-top .dh-lib-ui-button{padding:4px 9px}
+.dh-lib-ui-ha-table-scroll{overflow-x:auto}
+.dh-lib-ui-ha-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.dh-lib-ui-ha-table :is(th,td){padding:4px 8px;border-top:1px solid var(--dh-lib-ui-border);text-align:right;font-weight:400;white-space:nowrap}
+.dh-lib-ui-ha-table :is(th,td):first-child{text-align:left}
+.dh-lib-ui-ha-table thead th{color:var(--dh-lib-ui-muted)}
+.dh-lib-ui-ha-table td:last-child{white-space:normal;min-width:90px}
+.dh-lib-ui-status-panel:not([hidden]):has(>.dh-lib-ui-status-summary:not([hidden])){display:flex;flex-direction:column}
+.dh-lib-ui-status-summary{order:-1}
+.dh-lib-ui-dialog .dh-lib-ui-button.dh-lib-ui-danger{background:#a32b38;border-color:#a32b38;color:#fff}
