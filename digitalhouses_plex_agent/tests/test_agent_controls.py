@@ -87,11 +87,20 @@ def test_discovery_exposes_controls_in_existing_mqtt_device(tmp_path):
     )
     components = discovery["components"]
     assert components["agent_card"]["default_entity_id"] == "sensor.dh_plex_agent_card"
-    assert components["agent_card"]["state_topic"] == topics.agent_card_state
-    assert components["check_updates"]["command_topic"] == topics.update_check
-    assert components["restart_agent"]["command_topic"] == topics.restart_agent
-    assert components["update"]["command_topic"] == topics.update_install
-    assert components["update"]["retain"] is False
+    for key, topic in {
+        "agent_card": topics.agent_card_state,
+        "latest_version": topics.update_state,
+        "update_status": topics.update_state,
+        "update_available": topics.update_state,
+    }.items():
+        assert components[key]["state_topic"] == topic, key
+    for key, topic in {
+        "check_updates": topics.update_check,
+        "update": topics.update_install,
+        "restart_agent": topics.restart_agent,
+    }.items():
+        assert components[key]["command_topic"] == topic, key
+        assert components[key]["retain"] is False, key
     assert components["update_available"]["default_entity_id"] == "binary_sensor.dh_plex_agent_update_available"
     assert components["latest_version"]["default_entity_id"] == "sensor.dh_plex_agent_latest_version"
     assert discovery["device"]["identifiers"] == [topics.device_id]

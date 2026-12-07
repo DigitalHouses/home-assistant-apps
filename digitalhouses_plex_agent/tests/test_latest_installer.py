@@ -54,7 +54,8 @@ class LatestBootstrapTests(unittest.TestCase):
         self.assertEqual(self.ns["latest_release"](opener=opener),
                          "digitalhouses_plex_agent-v0.8.6")
         self.assertEqual(len(requests), 1)
-        self.assertTrue(requests[0][0].endswith("per_page=100&page=1"))
+        self.assertEqual(requests[0][0],
+                         "https://api.github.com/repos/DigitalHouses/home-assistant-apps/releases?per_page=100&page=1")
         self.assertEqual(requests[0][1], 12)
 
     def test_selects_highest_version_across_pages(self):

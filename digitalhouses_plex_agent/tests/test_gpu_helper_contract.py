@@ -18,6 +18,13 @@ INSTALLER = (ROOT / "install.sh").read_text(encoding="utf-8")
 
 
 def test_main_service_does_not_receive_gpu_privilege():
+    assert "User=digitalhouses_plex_agent" in MAIN_UNIT
+    assert "Group=digitalhouses_plex_agent" in MAIN_UNIT
+    assert (
+        "ExecStart=/opt/digitalhouses/digitalhouses_plex_agent/.venv/bin/python"
+        " -m app.app --config /etc/digitalhouses_plex_agent/digitalhouses_plex_agent.conf"
+    ) in MAIN_UNIT
+    assert "ReadWritePaths=/var/lib/digitalhouses_plex_agent" in MAIN_UNIT
     assert "CAP_SYS_ADMIN" not in MAIN_UNIT
     assert "AmbientCapabilities=" not in MAIN_UNIT
     assert "NoNewPrivileges=true" in MAIN_UNIT

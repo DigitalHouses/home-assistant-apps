@@ -21,14 +21,29 @@ def test_existing_entities_are_routed_to_semantic_state_groups():
         BuildInfo("0.3.0", "digitalhouses_plex_agent-v0.3.0", "abcdef"),
     )["components"]
 
-    assert components["activity"]["state_topic"] == state_group_topic(topics, "activity")
-    assert components["current_item"]["state_topic"] == state_group_topic(topics, "activity")
-    assert components["cpu"]["state_topic"] == state_group_topic(topics, "cpu")
-    assert components["playback_count"]["state_topic"] == state_group_topic(topics, "playback")
-    assert components["playback_started_at"]["state_topic"] == state_group_topic(topics, "playback")
-    assert components["libraries"]["state_topic"] == state_group_topic(topics, "libraries")
-    assert components["collector_status"]["state_topic"] == state_group_topic(topics, "diagnostics")
-    assert components["api_status"]["state_topic"] == state_group_topic(topics, "diagnostics")
+    expected = {
+        'hostname': 'host',
+        'ip': 'host',
+        'activity': 'activity',
+        'cpu': 'cpu',
+        'agent_process_cpu_usage': 'agent/process_cpu',
+        'agent_cpu_overload': 'agent/process_cpu',
+        'playback_count': 'playback',
+        'playback_started_at': 'playback',
+        'hardware_transcode_active': 'playback',
+        'libraries': 'libraries',
+        'gpu_video': 'gpu',
+        'gpu_render': 'gpu',
+        'collector_status': 'diagnostics',
+        'agent_version': 'diagnostics',
+        'agent_uptime': 'diagnostics',
+        'agent_started_at': 'diagnostics',
+        'last_boot': 'diagnostics',
+        'current_item': 'activity',
+        'api_status': 'diagnostics',
+    }
+    for key, group in expected.items():
+        assert components[key]["state_topic"] == state_group_topic(topics, group), key
 
 
 def test_discovery_exposes_agent_diagnostics_without_commit_sensor():
