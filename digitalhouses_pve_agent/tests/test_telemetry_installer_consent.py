@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 SOURCE = (Path(__file__).resolve().parents[1] / "install.sh").read_text()
-BLOCK = SOURCE[SOURCE.index("# Product Telemetry Policy 3: consent"):SOURCE.index("need_apt=0")]
+BLOCK = SOURCE[SOURCE.index("# Product Telemetry Policy 3: consent"):SOURCE.index('tmp_dir="$(mktemp -d)"')]
 
 
 def run_consent(tmp_path, *, response=None, non_interactive=False, existing=False, accepted=False, enabled=True, explicit=()):

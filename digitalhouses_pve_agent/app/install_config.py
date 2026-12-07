@@ -38,7 +38,7 @@ def prepare_telemetry(path: Path, mode: str, *, pairs: list[str]) -> None:
 
 
 def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
-            telemetry_mode: str | None = None) -> None:
+            telemetry_mode: str | None = None, confirm_mqtt: bool = True) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     parser.read(path, encoding='utf-8')
     host = parser.get('mqtt', 'host', fallback='').strip()
@@ -57,12 +57,14 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
             raise CliError('mqtt.host is required for non-interactive installation')
         # The stdin stream belongs to secret automation flags. Interactive
         # questions use the controlling terminal, never consume those lines.
+        # A tty is not seekable: Python's buffered text r+ mode cannot open it.
+        # Separate one-way streams also avoid read/write buffer repositioning.
         try:
-            with open('/dev/tty', 'r+') as tty:
+            with open('/dev/tty', 'r') as tty_in, open('/dev/tty', 'w', buffering=1) as tty_out:
                 def prompt(label):
-                    tty.write(label)
-                    tty.flush()
-                    answer = tty.readline()
+                    tty_out.write(label)
+                    tty_out.flush()
+                    answer = tty_in.readline()
                     if not answer:
                         raise CliError('terminal input ended')
                     return answer.rstrip('\r\n')
@@ -77,17 +79,16 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
                     try:
                         with warnings.catch_warnings():
                             warnings.simplefilter('error', getpass.GetPassWarning)
-                            secret = getpass.getpass('MQTT password [optional]: ', stream=tty)
+                            secret = getpass.getpass('MQTT password [optional]: ', stream=tty_out)
                     except (getpass.GetPassWarning, EOFError) as exc:
                         raise CliError('unable to read hidden MQTT password from terminal') from exc
                     hidden_values[('mqtt', 'password')] = secret
                     pairs.append('mqtt_password')
-                tty.write('Confirm MQTT settings (password hidden)? [y/N]: ')
-                tty.flush()
-                if tty.readline().strip().lower() not in ('y', 'yes'):
+                if confirm_mqtt and prompt('Confirm MQTT settings (password hidden)? [y/N]: ').strip().lower() not in ('y', 'yes'):
                     raise CliError('MQTT configuration was not confirmed')
         except OSError as exc:
-            raise CliError('MQTT host required; supply --set mqtt_host=HOST with --non-interactive') from exc
+            raise CliError('Cannot read/write the controlling terminal; use a PVE Shell or SSH with PTY, '
+                           'or --non-interactive with --set mqtt_host=HOST') from exc
     if pairs:
         set_config(path, pairs, prepare=True, hidden_values=hidden_values)
     else:
@@ -95,6 +96,88 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
     if telemetry_mode is not None:
         prepare_telemetry(path, telemetry_mode, pairs=pairs)
 
+
+def mqtt_probe(path: Path) -> bool:
+    """One bounded, read-only MQTT login, no subscriptions/will/publications."""
+    import time
+    import paho.mqtt.client as mqtt
+    config = _validate(path).mqtt
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, reconnect_on_failure=False)
+    client.connect_timeout = 5
+    if config.username:
+        client.username_pw_set(config.username, config.password)
+    result = []
+    client.on_connect = lambda _client, _userdata, _flags, reason, _props: result.append(not reason.is_failure)
+    try:
+        client.connect(config.host, config.port, config.keepalive_seconds)
+        deadline = time.monotonic() + 5
+        while not result and time.monotonic() < deadline:
+            if client.loop(timeout=min(0.25, max(0, deadline - time.monotonic()))) != mqtt.MQTT_ERR_SUCCESS:
+                break
+        return bool(result and result[0])
+    except (OSError, ValueError, RuntimeError):
+        return False
+    finally:
+        try:
+            client.disconnect()
+        except (OSError, ValueError, RuntimeError):
+            pass
+
+
+def current_installation(path: Path, version: str, expected_commit: str) -> bool:
+    from .cli import APP_ROOT, RUNTIME_STATUS, service_info
+    from .runtime_status import load_build_info, read_status
+    import re
+    import subprocess
+    try:
+        config = _validate(path)
+        build = load_build_info(APP_ROOT)
+        if not config.telemetry.activation_allowed or build.version != version or not re.fullmatch(r"[0-9a-f]{40}", expected_commit) or build.commit != expected_commit:
+            return False
+        runtime, live = read_status(RUNTIME_STATUS, service_info())
+        return live and runtime.get('version') == version and runtime.get('commit') == build.commit
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return False
+
+
+def report_runtime(state_dir: Path, version: str, commit_sha: str) -> None:
+    """Read only the existing runtime evidence; never infer an MQTT ACK."""
+    from .auto_update import AutoUpdatePreference
+    from .cli import RUNTIME_STATUS, service_info
+    from .runtime_status import read_status
+    import subprocess
+    import time
+    try:
+        service = service_info()
+    except (OSError, subprocess.SubprocessError):
+        service = {}
+    active = service.get('ActiveState')
+    print('Service: ' + ('RUNNING' if active == 'active' else (active or 'UNKNOWN').upper()))
+    runtime = {}
+    deadline = time.monotonic() + 8
+    while active == 'active':
+        candidate, live = read_status(RUNTIME_STATUS, service)
+        if live and candidate.get('version') == version and candidate.get('commit') == commit_sha:
+            runtime = candidate
+            mqtt = candidate.get('mqtt') or {}
+            if not isinstance(mqtt, dict):
+                mqtt = {}
+            if mqtt.get('state') == 'CONNECTED' and mqtt.get('last_ack') and mqtt.get('publication_state') == 'acknowledged':
+                break
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.25)
+    mqtt = runtime.get('mqtt') or {}
+    if not isinstance(mqtt, dict):
+        mqtt = {}
+    state = mqtt.get('state')
+    print('MQTT: ' + (state if state in {'CONNECTED', 'DISCONNECTED', 'CONNECTING'} else 'NOT VERIFIED'))
+    print('MQTT publication: ' + ('ACKNOWLEDGED' if state == 'CONNECTED' and mqtt.get('last_ack') and mqtt.get('publication_state') == 'acknowledged' else 'NOT VERIFIED'))
+    try:
+        enabled = AutoUpdatePreference(state_dir).enabled()
+        print('Auto-update: ' + ('ENABLED' if enabled else 'DISABLED'))
+    except (OSError, ValueError, RuntimeError):
+        print('Auto-update: UNKNOWN (invalid preference)')
 
 def commit(prepared: Path, target: Path, expected_sha256: str | None = None) -> None:
     _validate(prepared)
@@ -118,7 +201,13 @@ def main() -> int:
         if os.geteuid() != 0:
             raise CliError('installer configuration requires root')
         args = sys.argv[1:]
-        if len(args) in (3, 4) and args[0] == '--commit':
+        if len(args) == 2 and args[0] == '--mqtt-probe':
+            return 0 if mqtt_probe(Path(args[1])) else 1
+        if len(args) == 4 and args[0] == '--check-current':
+            return 0 if current_installation(Path(args[1]), args[2], args[3]) else 1
+        if len(args) == 4 and args[0] == '--report':
+            report_runtime(Path(args[1]), args[2], args[3])
+        elif len(args) in (3, 4) and args[0] == '--commit':
             commit(Path(args[1]), Path(args[2]), args[3] if len(args) == 4 and args[3] != '-' else None)
         else:
             path = Path(args.pop(0))
@@ -126,7 +215,8 @@ def main() -> int:
             if non_interactive:
                 args.pop(0)
             prepare(path, args, non_interactive=non_interactive,
-                    telemetry_mode=os.environ.get('DH_INSTALL_TELEMETRY_MODE'))
+                    telemetry_mode=os.environ.get('DH_INSTALL_TELEMETRY_MODE'),
+                    confirm_mqtt=os.environ.get('DH_INSTALL_FINAL_CONFIRM') != '1')
         return 0
     except CliError as exc:
         print("ERROR: " + str(exc), file=sys.stderr)

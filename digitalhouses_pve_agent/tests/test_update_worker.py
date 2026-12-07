@@ -275,3 +275,49 @@ def test_retire_only_verified_old_product_guide(tmp_path, monkeypatch, kind):
         assert legacy.read_text() == content
     else:
         assert legacy.read_text() == content
+
+
+def test_current_manual_install_noop_and_explicit_repair(tmp_path, monkeypatch, capsys):
+    values, scope, paths = sandbox(tmp_path)
+    setup_runtime(paths, consent=True)
+    version = "0.5.107"
+    tag = "digitalhouses_pve_agent-v" + version
+    write(paths["ROOT"] / ".venv/bin/python", "fixture")
+    calls = []
+    scope["stable_tag_commit"] = lambda tag: "a"*40
+    def fake(cmd, **kw):
+        calls.append(cmd)
+        assert "--check-current" in cmd and cmd[-1] == "a"*40
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(subprocess, "run", fake)
+    scope["execute"] = lambda *args: pytest.fail("healthy same version must not mutate")
+    assert values["manual_update"](tag, tmp_path / "install.sh", []) == 0
+    assert "ALREADY CURRENT" in capsys.readouterr().out
+    assert len(calls) == 1
+    scope["execute"] = lambda tag, version, script, lock, args: 0 if args == ["--reinstall"] else 2
+    assert values["manual_update"](tag, tmp_path / "install.sh", ["--reinstall"]) == 0
+    assert len(calls) == 1
+
+@pytest.mark.parametrize("lines, expected", [
+    ([("a"*40, "")], "a"*40),
+    ([("a"*40, ""), ("b"*40, "^{}")], "b"*40),
+    ([("b"*40, "^{}")], None),
+    ([("invalid", "")], None),
+    ([("a"*40, ""), ("b"*40, "")], None),
+])
+def test_stable_tag_commit_requires_exact_remote_provenance(tmp_path, lines, expected):
+    values, scope, _ = sandbox(tmp_path)
+    tag = "digitalhouses_pve_agent-v0.7.2"
+    ref = "refs/tags/" + tag
+    scope["run"] = lambda *args, **kw: SimpleNamespace(
+        stdout="".join(f"{sha}\t{ref}{suffix}\n" for sha, suffix in lines))
+    assert values["stable_tag_commit"](tag) == expected
+
+
+def test_unverified_tag_never_skips_protected_repair(tmp_path):
+    values, scope, paths = sandbox(tmp_path)
+    setup_runtime(paths, consent=True)
+    write(paths["ROOT"] / ".venv/bin/python", "fixture")
+    scope["stable_tag_commit"] = lambda tag: None
+    scope["execute"] = lambda *args: 37
+    assert values["manual_update"]("digitalhouses_pve_agent-v0.5.107", tmp_path / "install.sh", []) == 37

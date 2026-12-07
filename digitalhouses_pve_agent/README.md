@@ -40,7 +40,7 @@ Before installation, read the [Product Telemetry Policy](../docs/standards/PRODU
    bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
    ```
 
-   Follow the installer prompts for MQTT configuration and consent. The installer selects the latest published stable release, not main-branch runtime code.
+   Follow the installer prompts for telemetry consent, MQTT configuration and automatic updates (default ON). An existing auto-update preference is preserved; unattended first installs can specify `--auto-update on|off`. Change it later with `dh-pve-agent auto-update on|off`. If MQTT cannot be verified, an interactive first install asks whether to proceed. The installer selects the latest published stable release, not main-branch runtime code. A verified current version is not reinstalled by a plain manual invocation; use `--reinstall` for explicit repair.
 
 2. Check `dh-pve-agent status`. Confirm the service and MQTT connection. MQTT Discovery creates HA entities automatically.
 
@@ -128,7 +128,7 @@ Unattended Ansible deployment, version selection and protected secret input are 
 
 ## Documentation
 
-Current source version: `VERSION` is `0.7.1`. [Published stable release](https://github.com/DigitalHouses/home-assistant-apps/releases/tag/digitalhouses_pve_agent-v0.7.1).
+See [VERSION](VERSION) for the source version and [published releases](https://github.com/DigitalHouses/home-assistant-apps/releases?q=digitalhouses_pve_agent) for stable delivery.
 
 <details>
 <summary>Runtime identity and integration contracts</summary>

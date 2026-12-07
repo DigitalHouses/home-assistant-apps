@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Fix interactive installer access to the controlling terminal on PVE and SSH; keep MQTT password input hidden and preserve protected stdin.
+- Prepare and confirm first-install settings before system package changes, check MQTT authentication when available, and let the operator choose automatic updates (default ON). Preserve the existing update preference.
+- Report verified service and MQTT evidence, preserve the transactional update/rollback path, and avoid reinstalling a verified current version unless explicitly requested.
+- Keep monitoring collectors, MQTT contracts, telemetry, UPS/NUT behavior and bundled library versions unchanged.
+
 ## 0.7.1
 
 - Route agent CPU self-monitoring through the existing adaptive publication mechanism: NORMAL 15-minute averages, DETAIL 5-minute averages, independent 60-second rolling decision average with strict 5% entry / 3% recovery hysteresis.

@@ -32,17 +32,26 @@ LEGACY_TOPIC_PREFIX="DigitalHouses/Global/dh_pve_app"
 # Values stay in the native INI. Password flags add stdin sentinels, never
 # password contents to argv. Both secrets are read in flag/--set order.
 NON_INTERACTIVE=0
+AUTO_UPDATE_MODE=""
 CONFIG_SETTINGS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --non-interactive) NON_INTERACTIVE=1; shift ;;
+        --reinstall) shift ;; # Explicit repair; the manual update runner handles this flag.
+        --auto-update)
+            if [[ $# -lt 2 || ( "$2" != on && "$2" != off ) || -n "${AUTO_UPDATE_MODE}" ]]; then
+                echo "ERROR: --auto-update requires on or off (once)." >&2
+                exit 2
+            fi
+            AUTO_UPDATE_MODE="$2"; shift 2 ;;
         --set)
             if [[ $# -lt 2 ]]; then echo "ERROR: --set requires key=value" >&2; exit 2; fi
             CONFIG_SETTINGS+=("$2"); shift 2 ;;
         --mqtt-password-stdin) CONFIG_SETTINGS+=("mqtt_password=-"); shift ;;
         --ups-command-password-stdin) CONFIG_SETTINGS+=("ups_command_password=-"); shift ;;
         --help|-h)
-            echo 'Usage: install.sh [--non-interactive] [--set key=value ...] [--mqtt-password-stdin] [--ups-command-password-stdin]'
+            echo 'Usage: install.sh [--non-interactive] [--reinstall] [--auto-update on|off] [--set key=value ...] [--mqtt-password-stdin] [--ups-command-password-stdin]'
+            echo 'Auto-update: first install default ON. Repeated matching values are allowed; an existing preference is never overwritten. Use dh-pve-agent auto-update on|off to change it later.'
             echo 'Secrets: one stdin line per password flag, in argument order. Native INI keys/aliases: /usr/local/bin/dh-pve-agent --help'
             exit 0 ;;
         *) echo "ERROR: unknown installer argument" >&2; exit 2 ;;
@@ -229,6 +238,20 @@ PYRELEASE
         ;;
 esac
 
+# Report the selected target in the pinned installer, not the resolver.
+printf '\nDigitalHouses PVE Agent\n'
+printf '%s\n' '----------------------------------------'
+if [[ -f "${APP_DIR}/VERSION" && -f "${CONFIG_FILE}" && -f "${UNIT_FILE}" ]]; then
+    printf 'Installation mode: UPDATE / REINSTALL\n'
+    printf 'Installed version: %s\n' "$(tr -d '[:space:]' <"${APP_DIR}/VERSION")"
+elif [[ -f "${LEGACY_CONFIG_FILE}" ]]; then
+    printf 'Installation mode: LEGACY MIGRATION\n'
+else
+    printf 'Installation mode: FIRST INSTALL / REPAIR\n'
+fi
+printf 'Target source: %s\n' "${SOURCE_REF}"
+printf '✓ Root privileges\n✓ Proxmox VE detected\n✓ Host identity available\n\n'
+
 # Product Telemetry Policy 3: consent before any package, file or service mutation.
 # The automatic updater has no terminal and passes no explicit acceptance flag.
 TELEMETRY_MODE=accept
@@ -291,47 +314,45 @@ for setting in "${CONFIG_SETTINGS[@]}"; do
     esac
 done
 
-need_apt=0
-for command_name in git curl tar python3 smartctl ipmitool lspci dmidecode; do
-    command -v "${command_name}" >/dev/null 2>&1 || need_apt=1
-done
-if ! dpkg-query -W -f='${Status}\n' python3-venv 2>/dev/null \
-    | grep -q 'install ok installed'; then
-    need_apt=1
-fi
-
-if [[ -n "${DH_UPDATE_LOCK_FD:-}" && "${need_apt}" -eq 1 ]]; then
-    echo "ERROR: existing agent dependencies missing; repair required before update" >&2
-    exit 1
-fi
-if [[ "${need_apt}" -eq 1 ]]; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y \
-        ca-certificates \
-        git \
-        curl \
-        tar \
-        python3 \
-        python3-venv \
-        smartmontools \
-        ipmitool \
-        pciutils \
-        dmidecode
-fi
-
-if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]] && ! command -v intel_gpu_top >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y intel-gpu-tools >/dev/null 2>&1 || true
-fi
-
 tmp_dir="$(mktemp -d)"
 cleanup() {
     rm -rf "${tmp_dir}"
 }
 trap cleanup EXIT
 
-echo "Получение DigitalHouses source ref: ${SOURCE_REF}"
+printf 'Downloading DigitalHouses source: %s\n' "${SOURCE_REF}"
 
-if [[ "${SOURCE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+# Resolve source before installing packages. On a minimal PVE without Git,
+# resolve the ref to its commit and download the same immutable archive.
+ARCHIVE_REF="${SOURCE_REF}"
+if ! command -v git >/dev/null 2>&1 && [[ ! "${ARCHIVE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    if ! ARCHIVE_REF="$(python3 - "${SOURCE_REF}" "${INSTALL_MODE}" <<'PYCOMMIT'
+import json
+import re
+import sys
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+try:
+    ref = "refs/tags/" + sys.argv[1] if sys.argv[2] == "production" else sys.argv[1]
+    url = "https://api.github.com/repos/DigitalHouses/home-assistant-apps/commits/" + quote(ref, safe="")
+    with urlopen(Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "DigitalHouses-PVE-Agent"}), timeout=15) as reply:
+        sha = json.load(reply)["sha"]
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("invalid commit")
+    print(sha)
+except Exception:
+    sys.exit(1)
+PYCOMMIT
+    )"; then
+        echo "ERROR: cannot resolve source commit without Git." >&2
+        exit 2
+    fi
+fi
+if [[ "${ARCHIVE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    if ! command -v tar >/dev/null 2>&1; then
+        echo "ERROR: required Debian base utility tar is missing; restore it before installation." >&2
+        exit 2
+    fi
     archive="${tmp_dir}/source.tar.gz"
     install -d -m 0755 "${tmp_dir}/repo"
 
@@ -341,11 +362,11 @@ if [[ "${SOURCE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
         --retry-delay 2 \
         --connect-timeout 10 \
         --max-time 120 \
-        "https://codeload.github.com/DigitalHouses/home-assistant-apps/tar.gz/${SOURCE_REF}" \
+        "https://codeload.github.com/DigitalHouses/home-assistant-apps/tar.gz/${ARCHIVE_REF}" \
         -o "${archive}"
 
     tar -xzf "${archive}" --strip-components=1 -C "${tmp_dir}/repo"
-    SOURCE_SHA="${SOURCE_REF}"
+    SOURCE_SHA="${ARCHIVE_REF}"
 else
     git clone --quiet --filter=blob:none --no-checkout "${REPO_URL}" "${tmp_dir}/repo"
     FETCH_REF="${SOURCE_REF}"
@@ -378,6 +399,8 @@ if [[ "${INSTALL_MODE}" == "production" ]]; then
     fi
 fi
 
+printf '✓ Release source selected: %s (%s)\n' "${SOURCE_VERSION}" "${SOURCE_SHA}"
+
 # Preflight before replacing the installed app, native config or services.
 PREPARED_CONFIG="${tmp_dir}/native.conf"
 CONFIG_BASE_SHA="-"
@@ -394,9 +417,133 @@ else
 fi
 PREPARE_FLAGS=()
 [[ "${NON_INTERACTIVE}" -eq 1 ]] && PREPARE_FLAGS+=(--non-interactive)
-DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" \
+DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" DH_INSTALL_FINAL_CONFIRM=1 \
     PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config \
     "${PREPARED_CONFIG}" "${PREPARE_FLAGS[@]}" "${CONFIG_SETTINGS[@]}"
+printf '✓ Configuration prepared and validated\n'
+
+# Broker login before system changes where the native dependency is available.
+# No retained state or discovery messages are sent by this probe.
+if [[ ! -f "${CONFIG_FILE}" && ! -f "${LEGACY_CONFIG_FILE}" ]]; then
+    # Confirm the actual staged destination before any MQTT credential leaves
+    # the host. Do not print or pass the password as a shell argument.
+    if [[ "${NON_INTERACTIVE}" -eq 0 ]]; then
+        PYTHONPATH="${SOURCE_APP}" python3 -c \
+            'import sys; from pathlib import Path; from app.config import load_config; c=load_config(Path(sys.argv[1])).mqtt; print(f"MQTT destination: {c.host!r}:{c.port}")' \
+            "${PREPARED_CONFIG}" >/dev/tty
+        printf 'Confirm MQTT destination and check connection? [y/N]: ' >/dev/tty
+        if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)$ ]]; then
+            echo "Installation cancelled before MQTT connection or system changes." >&2
+            exit 21
+        fi
+    fi
+    probe_python=python3
+    if ! "$probe_python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
+        if [[ -x "${APP_DIR}/.venv/bin/python" ]] && "${APP_DIR}/.venv/bin/python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
+            probe_python="${APP_DIR}/.venv/bin/python"
+        elif timeout 25s python3 -m venv "${tmp_dir}/probe-venv" >/dev/null 2>&1 \
+            && timeout 30s "${tmp_dir}/probe-venv/bin/python" -m pip install --quiet --disable-pip-version-check --timeout 8 --retries 0 -r "${SOURCE_APP}/requirements.txt" </dev/null; then
+            probe_python="${tmp_dir}/probe-venv/bin/python"
+        else
+            probe_python=""
+        fi
+    fi
+    if [[ -n "$probe_python" ]] && PYTHONPATH="${SOURCE_APP}" timeout 12s "$probe_python" -m app.install_config --mqtt-probe "${PREPARED_CONFIG}" </dev/null; then
+        printf '✓ MQTT connection and authentication successful\n'
+    else
+        printf 'WARNING: MQTT connection/authentication could not be verified. The agent can reconnect after installation.\n'
+        if [[ "${NON_INTERACTIVE}" -eq 0 ]]; then
+            printf 'Continue without verified MQTT connection? [y/N]: ' >/dev/tty
+            if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)$ ]]; then
+                echo "Installation cancelled before system changes." >&2
+                exit 21
+            fi
+        fi
+    fi
+fi
+
+# First-install auto-update preference: keep the existing state store as the
+# single source of truth. Never reset the choice during update or repair.
+AUTO_UPDATE_CHOICE=""
+if [[ -f "${CONFIG_FILE}" || -f "${LEGACY_CONFIG_FILE}" || -e "${STATE_DIR}/auto_update.json" ]]; then
+    if [[ -n "${AUTO_UPDATE_MODE}" ]]; then
+        preference_dir="${STATE_DIR}"
+        [[ -f "${LEGACY_CONFIG_FILE}" && ! -f "${CONFIG_FILE}" ]] && preference_dir="${LEGACY_STATE_DIR}"
+        existing_choice="$(PYTHONPATH="${SOURCE_APP}" python3 -c \
+            'import sys; from pathlib import Path; from app.auto_update import AutoUpdatePreference; print("on" if AutoUpdatePreference(Path(sys.argv[1])).enabled() else "off")' \
+            "$preference_dir")"
+        if [[ "$existing_choice" != "${AUTO_UPDATE_MODE}" ]]; then
+            echo "ERROR: existing auto-update preference is preserved; use dh-pve-agent auto-update on|off to change it." >&2
+            exit 2
+        fi
+    fi
+else
+    AUTO_UPDATE_CHOICE="${AUTO_UPDATE_MODE:-on}"
+    if [[ "${NON_INTERACTIVE}" -eq 0 && -z "${AUTO_UPDATE_MODE}" ]]; then
+        while true; do
+            printf 'Enable automatic updates? [Y/n]: ' >/dev/tty
+            if ! IFS= read -r answer </dev/tty; then
+                echo "Installation cancelled: terminal input ended." >&2
+                exit 21
+            fi
+            case "${answer,,}" in
+                ""|y|yes) AUTO_UPDATE_CHOICE=on; break ;;
+                n|no) AUTO_UPDATE_CHOICE=off; break ;;
+                *) printf 'Please enter y or n.\n' >/dev/tty ;;
+            esac
+        done
+    fi
+    printf 'Automatic updates: %s\n' "${AUTO_UPDATE_CHOICE^^}"
+fi
+
+# An automatic systemd updater has no controlling terminal. Interactive
+# install/update must be explicitly confirmed before package/service changes.
+if [[ "${NON_INTERACTIVE}" -eq 0 ]] && { : </dev/tty; } 2>/dev/null; then
+    if [[ -f "${CONFIG_FILE}" ]]; then
+        printf 'Update DigitalHouses PVE Agent? [Y/n]: ' >/dev/tty
+    else
+        printf 'Install DigitalHouses PVE Agent? [Y/n]: ' >/dev/tty
+    fi
+    if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)?$ ]]; then
+        echo "Installation cancelled before system changes." >&2
+        exit 21
+    fi
+fi
+
+need_apt=0
+for command_name in git curl tar python3 smartctl ipmitool lspci dmidecode; do
+    command -v "${command_name}" >/dev/null 2>&1 || need_apt=1
+done
+if ! dpkg-query -W -f='${Status}\n' python3-venv 2>/dev/null \
+    | grep -q 'install ok installed'; then
+    need_apt=1
+fi
+
+if [[ -n "${DH_UPDATE_LOCK_FD:-}" && "${need_apt}" -eq 1 ]]; then
+    echo "ERROR: existing agent dependencies missing; repair required before update" >&2
+    exit 1
+fi
+if [[ "${need_apt}" -eq 1 ]]; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        ca-certificates \
+        git \
+        curl \
+        tar \
+        python3 \
+        python3-venv \
+        smartmontools \
+        ipmitool \
+        pciutils \
+        dmidecode
+fi
+
+if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]] && ! command -v intel_gpu_top >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y intel-gpu-tools >/dev/null 2>&1 || true
+fi
+
+printf '✓ Required system dependencies available\n'
+
 
 # On a locally managed UPS, prefer the loopback NUT server and repair
 # a stale PVE IPv4 netserver listener (only with confirmed utility power).
@@ -491,6 +638,7 @@ find "${APP_DIR}" \
     -exec rm -rf -- {} +
 cp -a "${SOURCE_APP}/." "${APP_DIR}/"
 chown -R root:root "${APP_DIR}"
+printf '✓ Agent files installed\n'
 chmod 0755 "${APP_DIR}/bin/digitalhouses-pve-agent-ups-policy-cmd"
 chmod 0755 "${APP_DIR}/uninstall.sh"
 
@@ -513,15 +661,23 @@ fi
     --disable-pip-version-check \
     -r "${APP_DIR}/requirements.txt"
 
+if [[ -n "${AUTO_UPDATE_CHOICE}" ]]; then
+    PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -c \
+        'import sys; from pathlib import Path; from app.auto_update import AutoUpdatePreference; AutoUpdatePreference(Path(sys.argv[1])).set(sys.argv[2] == "on")' \
+        "${STATE_DIR}" "${AUTO_UPDATE_CHOICE}"
+fi
+
+
 PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.install_config \
     --commit "${PREPARED_CONFIG}" "${CONFIG_FILE}" "${CONFIG_BASE_SHA}"
+printf '✓ Configuration saved\n'
 
 if ! PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.main \
     --config "${CONFIG_FILE}" \
     --state-dir "${STATE_DIR}" \
     --check-config; then
     echo
-    echo "Конфигурация DigitalHouses PVE Agent некорректна. Файл не был перезаписан."
+    echo "ERROR: installed DigitalHouses PVE Agent configuration check failed."
     echo "Исправьте его командой:"
     echo "nano /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf"
     exit 1
@@ -596,6 +752,7 @@ fi
 PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -c \
     'from app.config import load_config; from app.restart_safety import guard_restart; from app.main import DEFAULT_CONFIG; guard_restart(load_config(DEFAULT_CONFIG), allow_nut_unavailable=True)'
 systemctl daemon-reload
+printf '✓ systemd services registered\n'
 if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]]; then
     systemctl enable "${SERVICE_NAME}" >/dev/null
     systemctl restart "${SERVICE_NAME}"
@@ -650,10 +807,12 @@ chmod 0600 "${guide_tmp}"
 mv -fT -- "${guide_tmp}" "${ROOT_GUIDE}"
 
 echo
-echo "DigitalHouses PVE Agent установлен."
-echo "Версия: ${VERSION}"
-echo "Source: ${SOURCE_REF}"
-echo "Commit: ${SOURCE_SHA}"
-echo "Config: ${CONFIG_FILE}"
-echo "Status: systemctl status ${APP_NAME} --no-pager"
-echo "Guide: ${ROOT_GUIDE}"
+echo "DigitalHouses PVE Agent: installation steps completed."
+printf '%s\n' '----------------------------------------'
+printf 'Version: %s\nSource: %s\nCommit: %s\n' "${VERSION}" "${SOURCE_REF}" "${SOURCE_SHA}"
+if ! PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.install_config \
+    --report "${STATE_DIR}" "${VERSION}" "${SOURCE_SHA}"; then
+    printf 'WARNING: runtime summary unavailable; use dh-pve-agent status.\n' >&2
+fi
+printf 'Config: %s\nGuide: %s\n' "${CONFIG_FILE}" "${ROOT_GUIDE}"
+printf 'Check status: dh-pve-agent status\nHelp: dh-pve-agent --help\n'

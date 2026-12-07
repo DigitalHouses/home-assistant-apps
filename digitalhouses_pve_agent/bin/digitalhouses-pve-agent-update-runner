@@ -328,6 +328,9 @@ def execute(tag: str, version: str, script: Path, lock, args: list[str]) -> int:
     if result.returncode == 20 and not (BACKUP / "pending").exists():
         status("consent_required", "Policy 3 acceptance required", target=tag)
         return 20
+    if result.returncode == 21 and not (BACKUP / "pending").exists():
+        status("cancelled", "Installation cancelled before changes", target=tag)
+        return 21
     result.check_returncode()
     if not (BACKUP / "pending").exists():
         raise RuntimeError("Installer did not enter the protected transaction")
@@ -372,6 +375,24 @@ def fail_transaction(exc: Exception, tag: str | None) -> int:
     return 1
 
 
+def stable_tag_commit(tag: str) -> str | None:
+    """Resolve exact stable tag (including annotated tags), or do not skip repair."""
+    ref = "refs/tags/" + tag
+    try:
+        result = run(["git", "ls-remote", "--exit-code",
+                      "https://github.com/DigitalHouses/home-assistant-apps.git",
+                      ref, ref + "^{}"], timeout=15)
+        values = {}
+        for line in result.stdout.splitlines():
+            sha, name = line.split("\t", 1)
+            if name not in (ref, ref + "^{}") or name in values or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                return None
+            values[name] = sha
+        return values.get(ref + "^{}", values.get(ref)) if ref in values else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def manual_update(tag: str, script: Path, args: list[str]) -> int:
     lock = acquire_lock()
     if lock is None:
@@ -390,6 +411,27 @@ def manual_update(tag: str, script: Path, args: list[str]) -> int:
         try:
             version = tag.removeprefix(PRODUCT + "-v")
             verify_version(tag, version, reinstall=True)
+            # Only a plain manual install request can be a no-op. Explicit
+            # repair or configuration arguments retain the protected transaction.
+            if all(arg == "--non-interactive" for arg in args) and (
+                ROOT / "VERSION"
+            ).read_text(encoding="utf-8").strip() == version:
+                interpreter = ROOT / ".venv/bin/python"
+                expected_commit = stable_tag_commit(tag) if interpreter.is_file() else None
+                if expected_commit:
+                    try:
+                        check = subprocess.run(
+                            [str(interpreter), "-m", "app.install_config", "--check-current",
+                             str(CONFIG), version, expected_commit],
+                            cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+                            timeout=10, capture_output=True,
+                        )
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass  # An unverified runtime needs the protected repair path.
+                    else:
+                        if check.returncode == 0:
+                            print(f"ALREADY CURRENT: {version}; service runtime verified. Use --reinstall to repair.")
+                            return 0
             return execute(tag, version, script, lock, args)
         except Exception as exc:
             return fail_transaction(exc, tag)
