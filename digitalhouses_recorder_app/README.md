@@ -2,9 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE) · [Releases](https://github.com/DigitalHouses/home-assistant-apps/releases) · [Русский](README.ru.md)
 
-**See what fills your Home Assistant database and whether Recorder is working.**
+**Continuous health and performance monitoring for your Home Assistant Recorder database.**
 
-Monitor database growth, disk space, retained history and the entities generating the most state records — directly from Home Assistant. SQLite, MariaDB and PostgreSQL.
+Monitor whether Recorder is still writing, how fast the database grows and whether storage is running low — with historical trends, periodic state-record rankings and diagnostic events for your automations. Supports SQLite, MariaDB and PostgreSQL.
 
 Free · Open source · Read-only database monitoring · English and Russian dashboards
 
@@ -26,6 +26,10 @@ Free · Open source · Read-only database monitoring · English and Russian dash
 | Using SQLite? | Main database and WAL sizes separately, automatic local filesystem monitoring |
 
 Recorder App monitors your database; it does not purge history, change Recorder settings, add indexes or modify Recorder tables. It monitors state records, not every kind of Home Assistant event or long-term statistic.
+
+### How it complements Home Assistant 2026.12
+
+Home Assistant 2026.12 introduced a built-in [database usage report](https://github.com/home-assistant/core/pull/190600) under Settings → System → Storage. It analyzes table sizes and estimates storage usage by entity and statistic on demand. DH Recorder complements that report with scheduled monitoring, growth and recording-activity history, rolling 24-hour state-record rankings and diagnostic events. Its rankings count state rows, not estimated storage bytes. The current app uses its own read-only database queries; it does not use the new report API.
 
 ## Quick start
 
@@ -61,7 +65,7 @@ Select the actual Recorder database; a leftover SQLite file may not be the activ
 
 SQLite uses read-only connections, query-only mode, live WAL access and a best-effort two-second query budget. It does not create a missing database. Large queries may time out; full live HAOS and large production database acceptance remains pending. See [SQLite details](DOCS.md#sqlite-read-only-operation) and [storage configuration](DOCS.md#storage-monitoring).
 
-## Find the entities filling your database
+## Track the entities generating the most state records
 
 Both rankings show exact state row counts and their share of the corresponding state history, rather than just the percentage among displayed rows. The 24-hour ranking uses a rolling window; all-history covers retained rows.
 
@@ -115,7 +119,7 @@ Database monitoring is read-only. Use a least-privileged database account for ex
 
 ## Why I built this app
 
-I wanted to answer everyday Recorder questions without repeatedly opening SQL tools: why the database was growing, which entities generated so much history, and whether recording was still working. This dashboard makes those answers available directly in Home Assistant.
+I wanted to know how Recorder was behaving over time, without repeatedly opening SQL tools: whether recording was still working, how quickly the database was growing, and which entities generated the most state records. This dashboard makes those observations available directly in Home Assistant.
 
 ## Documentation and support
 
