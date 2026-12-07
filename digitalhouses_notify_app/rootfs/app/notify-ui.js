@@ -56,6 +56,8 @@ async function initialize() {
   const shell = DHLibUI.mount({
     target: $("chrome"), title: "DH Notify", locale, theme, onRefresh: poll,
     active: activePage, statusTarget: $("service-status"), onNavigate: showPage,
+    haStatus:initial?.ha_status??{},haTimeZone:initial?.ha_timezone,
+    onHAReconnect:async()=>{if(!await notifyCommand("internal/ha/retry",{}))throw Error("HA retry failed")},
     items: [
       {id: "messages", label: messagesLabel},
       {id: "settings", labelKey: "settings"},
@@ -79,7 +81,8 @@ async function initialize() {
     shell.setVersion(value.version);
     management.update({installed_version: value.version});
     management.setTimeZone(value.ha_timezone);
-    shell.setStatuses({ha: value.ha_ready ? "ok" : "error", telemetry: value.telemetry_status});
+    shell.setStatuses({telemetry: value.telemetry_status});
+    shell.setHAStatus(value.ha_status,value.ha_timezone);
     renderNotifications(value.notifications);
     syncMessages();
     const n=value.notifications,rt=n?.runtime;
@@ -111,7 +114,9 @@ async function initialize() {
     } catch {
       if (request === stateRequest && !pending) {
         stateFresh=false;
+        shell.setHAStatus(null);
         shell.setStatuses({ha: "unknown", telemetry: "unknown"});
+        fieldHealth?.update(null,fieldHasValue());
         notifyStatus(latest?.notifications);
         $("manager-health").hidden=false;$("manager-health").textContent = locale.language === "ru" ? "Связь с приложением потеряна" : "App connection lost";
       }
@@ -151,7 +156,14 @@ async function initialize() {
   const rootId="dh_notify_app";
   const groupId="default";
   let recipientTree, treeState, treeModel, selectedKey=null, groupExpanded=true;
-  let editorTarget, editedRecipient, sensorValue;
+  let editorTarget, editedRecipient, sensorValue, fieldHealth;
+  const fieldHasValue=()=>selectedParameter==="internet"?!!notificationDraft?.internet_sensor:!!editedRecipient;
+  function disposeFieldHealth(){fieldHealth?.destroy();fieldHealth=null}
+  function mountFieldHealth(indicatorTarget,messageTarget,hasLastValue){
+    disposeFieldHealth();
+    fieldHealth=DHLibUI.mountHAFieldStatus({indicatorTarget,messageTarget,locale,
+      resources:["states","entities","devices","areas"],status:latest?.ha_status,hasLastValue});
+  }
   let recipientSplit, recipientExplorer, recipientEditor, recipientBreadcrumbs;
   let selectedParameter=null, editedParameter=null, paramsExpanded=true, rootExpanded=true, splitWidth=520;
   const paramsId="parameters";
@@ -179,6 +191,7 @@ async function initialize() {
     if(stored>=160&&stored<=1200)splitWidth=stored;
   }catch{}
   function disposeRecipientLayout(){
+    disposeFieldHealth();
     $("settings-library-parking").append($("toast-settings"));
     if(recipientTree){treeState=recipientTree.getState();recipientTree.destroy();recipientTree=null}
     if(recipientSplit){splitWidth=recipientSplit.getState().width;recipientBreadcrumbs?.destroy();recipientExplorer?.destroy();recipientEditor?.destroy();recipientSplit.destroy()}
@@ -225,10 +238,14 @@ async function initialize() {
   }
   function picker(domain,onConfirm){
     const state=catalogState(latest?.notifications);
-    if(!state?.catalog_fresh)return;
+    if(!stateFresh||!state?.catalog_fresh)return;
     const items=state.catalog.filter(x=>x.entity_id.startsWith(domain+"."));
     DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
-      locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
+      locale,onConfirm:ids=>{
+        const current=catalogState(latest?.notifications);
+        if(!stateFresh||!current.catalog_fresh)return;
+        onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(x=>x&&current.catalog.some(y=>y.entity_id===x.entity_id&&y.key===x.key)));
+      }});
   }
   // Product recommendations, not provider-enforced quotas. Only new recipients
   // receive these defaults; existing or explicitly unlimited values are unchanged.
@@ -390,7 +407,7 @@ async function initialize() {
     });
     const addPersistent=()=>addRecipients([newRecipient(np,np,false)]);
     const groupActions=()=>[
-      {id:"add",label:nt("add"),disabled:notificationBusy||!notificationDraft.enabled||!catalogState(latest?.notifications).catalog_fresh,run:addNotify},
+      {id:"add",label:nt("add"),disabled:notificationBusy||!stateFresh||!notificationDraft.enabled||!catalogState(latest?.notifications).catalog_fresh,run:addNotify},
       {id:"persistent",label:nt("persistent"),disabled:notificationBusy||!notificationDraft.enabled||!latest?.notifications?.config||notificationDraft.recipients.some(r=>r.key===np),run:addPersistent}
     ];
     const treeTarget=notifyNode("div",undefined,"notify-tree");
@@ -502,9 +519,11 @@ async function initialize() {
       use.id="internet-use-dh";box.append(use);
       const sensor=notifyNode("div",undefined,"notify-header");
       sensorValue=notifyNode("small");sensorValue.id="internet-source";
-      sensor.append(notifyNode("span",nt("internet")),sensorValue);
+      const sensorLabel=notifyNode("span",nt("internet"));sensor.append(sensorLabel,sensorValue);
       const choose=notifyButton(nt("choose"),()=>picker("binary_sensor",items=>{if(items.length){notificationDraft.internet_sensor=items[0].entity_id;notifyChange()}}));choose.dataset.catalog="true";
       sensor.append(choose,notifyButton(nt("clear"),()=>{notificationDraft.internet_sensor=null;notifyChange()}));box.append(sensor);
+      const healthMessage=notifyNode("div");box.append(healthMessage);
+      mountFieldHealth(sensorLabel,healthMessage,!!notificationDraft.internet_sensor);
       const state=notifyNode("p");state.id="internet-state";box.append(state);
       const warning=notifyNode("p",pt("warning"),"notify-muted");warning.id="internet-warning";box.append(warning);
     }
@@ -601,7 +620,7 @@ async function initialize() {
     const matches=(c.catalog??[]).filter(x=>x.dh_internet);
     $("internet-discovery").textContent=!c.catalog_fresh?nt("fresh"):candidate?pt("detected"):matches.length>1?pt("ambiguous"):pt("notDetected");
     $("internet-discovery").dataset.tone=candidate?"ok":"warning";
-    $("internet-install").hidden=!!candidate;
+    $("internet-install").hidden=!!candidate||!c.catalog_fresh;
     const use=$("internet-use-dh");use.hidden=!candidate;use.disabled=notificationBusy||!candidate||notificationDraft.internet_sensor===candidate.entity_id;
     if(candidate)use.title=candidate.entity_id;
     sensorValue.textContent=notificationDraft.internet_sensor||"—";
@@ -617,7 +636,11 @@ async function initialize() {
     integration.dataset.recipientIntegration="";
     const heading=notifyNode("h3");
     heading.dataset.recipientTitle="";
-    info.append(heading,notifyNode("small",r.target,"notify-muted"),integration);
+    const headingText=notifyNode("span");headingText.dataset.recipientTitle="";
+    delete heading.dataset.recipientTitle;heading.append(headingText);
+    const healthMessage=notifyNode("div");
+    info.append(heading,notifyNode("small",r.target,"notify-muted"),integration,healthMessage);
+    if(r.target!==np)mountFieldHealth(heading,healthMessage,true);
     title.append(info);
     const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));
     test.dataset.test="true";test.dataset.key=r.key;
@@ -720,6 +743,7 @@ async function initialize() {
       }
       const selected=notificationDraft.enabled?notificationDraft.recipients.find(r=>r.key===selectedKey):undefined;
       if(selected!==editedRecipient||selectedParameter!==editedParameter){
+        disposeFieldHealth();
         $("settings-library-parking").append($("toast-settings"));
         editorTarget.replaceChildren(selectedParameter?buildParameterEditor(selectedParameter):selected?buildRecipientEditor(selected):notifyNode("p",pt("select"),"notify-muted"));
         editedRecipient=selected;editedParameter=selectedParameter;
@@ -737,6 +761,7 @@ async function initialize() {
         updateRateRecommendation(editorTarget,selected,value);
       }
       updateInternet(value);
+      fieldHealth?.update(stateFresh?latest?.ha_status:null,fieldHasValue());
     }
     notifyStatus(value);
   }
@@ -749,7 +774,7 @@ async function initialize() {
         ...(runtime.orphaned?[nt("orphaned")+": "+runtime.orphaned]:[]),
         nt("rejected")+": "+runtime.rejected,...(runtime.capacity_rejected?[nt("queueFull")+": "+runtime.capacity_rejected]:[]),nt("dropped")+": "+(runtime.event_dispatch?.dropped||0),...(!runtime.catalog_fresh?[nt("fresh")]:[]));
       box.textContent=text.join(" · ")}
-    for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=notificationBusy||!catalogState(value).catalog_fresh;
+    for(const e of notifyPanel.querySelectorAll("[data-catalog]"))e.disabled=unavailable||!catalogState(value).catalog_fresh;
     for(const e of notifyPanel.querySelectorAll("[data-test]"))e.disabled=unavailable||isDirty||!runtime||!!runtime.error||!cfg.recipients.some(r=>r.enabled&&(!e.dataset.key||e.dataset.key===r.key));
     for(const input of notifyPanel.querySelectorAll(".notify-recipient input,.notify-recipient select,.notify-recipient textarea"))input.disabled=notificationBusy;
     const remove=notifyPanel.querySelector("[data-remove-recipient]");

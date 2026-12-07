@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import sqlite3
 import threading
+from collections import deque
 
 from dh_lib_ha import HAClient, HAError, HATimezone
 from dh_lib_journal import Journal
@@ -30,6 +31,33 @@ class Service:
         self.language = language
         self.notifications.ha_language=language
         self.stopping = False
+        # Transfer meaningful ordered transitions to the existing lifecycle
+        # thread, never perform journal disk I/O on the HA reader.
+        self.status_wake = threading.Event()
+        self.status_lock = threading.Lock()
+        self.status_pending = deque()
+        self.status_signature = None
+
+    def capture_ha_status(self, snapshot):
+        signature = (snapshot.get("phase"),snapshot.get("connected"),snapshot.get("reason"),
+                     snapshot.get("cache_ready"),snapshot.get("subscriptions_ready"),
+                     tuple(sorted((k,v.get("fresh"),v.get("error")) for k,v in snapshot.get("resources",{}).items())),
+                     tuple(sorted((k,v.get("state"),v.get("error")) for k,v in snapshot.get("events",{}).items())))
+        with self.status_lock:
+            if signature == self.status_signature:
+                return
+            self.status_signature=signature
+            self.status_pending.append(snapshot)
+            self.status_wake.set()
+
+    def drain_ha_status(self):
+        with self.status_lock:
+            items=list(self.status_pending)
+            self.status_pending.clear()
+            self.status_wake.clear()
+        if self.journal:
+            for snapshot in items:
+                self.journal.ha_status(snapshot)
 
     def update_ha_config(self, _status):
         try:
@@ -43,12 +71,14 @@ class Service:
 
     def view(self):
         ha = self.notifications.ha
+        status = ha.status() if ha else {}
         return {
             "version": self.version,
             "ha_language": self.language,
             "notification_language": self.notifications.ui_language,
             "ha_timezone": timezone_value(self.ha_timezone),
-            "ha_ready": bool(ha and ha.ready),
+            "ha_ready": status.get("ha_ready") is True,
+            "ha_status": status,
             "telemetry_status": self.telemetry.client.delivery_status if self.telemetry else "unknown",
             "notifications": self.notifications.view(),
         }
@@ -59,7 +89,12 @@ class Service:
                 raise NotificationError("App is stopping")
             vacuum=None
             try:
-                if topic == "internal/notifications/config":
+                if topic == "internal/ha/retry":
+                    if payload != {}:
+                        raise NotificationError("Invalid HA retry request")
+                    if self.notifications.ha:
+                        self.notifications.ha.retry_now()
+                elif topic == "internal/notifications/config":
                     if not isinstance(payload,dict) or set(payload)!={"config","revision"} or not isinstance(payload["revision"],str):
                         raise NotificationError("Settings revision required; reload the app")
                     self.notifications.configure(payload["config"],expected_revision=payload["revision"])
@@ -105,16 +140,19 @@ def main():
         return
     version = os.environ["APP_VERSION"]
     zone = HATimezone(data / "ha_timezone")
-    ha = HAClient(timeout=3, registries=True)
+    ha = HAClient(timeout=3, registries=True, reconnect_max=30)
     journal = Journal(data / "journal.sqlite3", product=PRODUCT, product_name="DH Notify",
                       locales=LOCALES, debug=opts.get("journal_debug", False))
     notifications = Notifications(ha, data, journal, lambda: timezone_value(zone))
     telemetry = TelemetryRunner(enabled=True, version=version)
     service = Service(notifications, version, ha_timezone=zone, journal=journal, telemetry=telemetry)
     stopped = threading.Event()
+    def stop_signal(*_):
+        stopped.set()
+        service.status_wake.set()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: stopped.set())
-    unsubscribe = ha.on_status(service.update_ha_config)
+        signal.signal(sig, stop_signal)
+    unsubscribe = ha.on_status(service.capture_ha_status)
     server = None
     try:
         journal.start(version)
@@ -122,17 +160,22 @@ def main():
         notifications.start()
         server = serve(service, host="0.0.0.0", port=8099, allowed={"172.30.32.2"})
         telemetry.start()
-        stopped.wait()
+        while not stopped.is_set():
+            service.status_wake.wait()
+            service.drain_ha_status()
+            service.update_ha_config(None)
     except BaseException:
         journal.error("app_failed")
         raise
     finally:
+        if stopped.is_set():journal.stopping()
         if server:
             server.shutdown()
             server.server_close()
         service.close()
-        unsubscribe()
         ha.stop()
+        unsubscribe()
+        service.drain_ha_status()
         telemetry.stop()
         if stopped.is_set():
             journal.stop()

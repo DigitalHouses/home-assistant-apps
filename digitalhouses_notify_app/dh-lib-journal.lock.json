@@ -1,20 +1,20 @@
 {
   "repository": "https://github.com/DigitalHouses/dh-app-libraries",
-  "tag": "dh-lib-journal-v2.5.0",
-  "commit": "fcb03e38257fc7d8d0f7da0c11aec5db77a889a8",
-  "version": "2.5.0",
+  "tag": "dh-lib-journal-v2.6.0",
+  "commit": "708789621b055952429cc4b8e405df7375bbb096",
+  "version": "2.6.0",
   "files": {
+    "__init__.py": "196a8c3a1f43c2f392a991c907a0b6e26a54725aee6f19816f60a10e3a41ead5",
     "http.py": "c86433c989bc3d65a9ff5ba61055ee5622db6eb34fd7755e134c3698f28fd668",
-    "__init__.py": "e8c65b4ee9280af96bc0f95552420b68759f89df5c9ce6f83f8dddebfdc29e48",
+    "locales/en.json": "276a302d2dc8799037dab1b27a1e31631c2d5529922595ee0c807db9b11f2a5a",
+    "locales/ru.json": "906b5a1a6f39dd9af0baf29967f449ae4523035d0b0b3b98b4d9df20dc75a07e",
     "viewer.py": "4bb042f7f776484af85dc2aafd2bf64bd59aba5a48b96cd9a8f8b9e570d68097",
-    "locales/en.json": "c407fa520439441868332cd1a34f1e1c8cf05a67d0ab99a52edcdd4a95b8d25e",
-    "locales/ru.json": "42fae6c88028be5a01ef4c596e0a524c5d12d7bccf657d614220e51c072f876c",
-    "web/dh-lib-journal-toast.js": "74f8cbeaa360f4c9093733260e9a7ec863e36b38efa16d4bdf14ee2da130d399",
-    "web/messages.html": "ef2bdaf66560bc4c20646ccb66adb847256e3ea8c2c59a5b9b731e90198e3f3c",
     "web/dh-lib-journal-toast.css": "1c9976f6ef86c527026de5bfe2479f26b136130de3bf955cb6a0303ef4a88076",
+    "web/dh-lib-journal-toast.js": "74f8cbeaa360f4c9093733260e9a7ec863e36b38efa16d4bdf14ee2da130d399",
     "web/dh-lib-journal-viewer.js": "1ae901b996b7edfacaf2c6cd7b34a913a45b71a58f780eb0b0c94beebda6482b",
-    "web/dh-lib-journal.js": "bd836dab721fae82a288cefff4ad3c37b165b6cbb210805bd39b3ae3af9dc727",
     "web/dh-lib-journal.css": "f3f4b3588e1431995fc381e4240150afecf4bf34d9e6bb0d0f09f254885add7a",
-    "web/index.html": "465ec884e1486bbc2fe0e34c1ef7cd00113377576789187a9adddafeb43a01df"
+    "web/dh-lib-journal.js": "bd836dab721fae82a288cefff4ad3c37b165b6cbb210805bd39b3ae3af9dc727",
+    "web/index.html": "465ec884e1486bbc2fe0e34c1ef7cd00113377576789187a9adddafeb43a01df",
+    "web/messages.html": "ef2bdaf66560bc4c20646ccb66adb847256e3ea8c2c59a5b9b731e90198e3f3c"
   }
 }

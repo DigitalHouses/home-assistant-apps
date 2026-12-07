@@ -193,10 +193,16 @@ async function until(check,timeout=10000){
   await page.getByRole("menuitem",{name:"Добавить постоянное уведомление HA",exact:true}).click();
   await parameter("internet").click();
   assert.equal(await page.locator("#internet-discovery").textContent(),"Не обнаружено");
-  let fakeDiscovery=true;
+  let fakeDiscovery=true,cacheFailed=false;
   await page.route("**/api/state",async route=>{
     const response=await route.fetch(),data=await response.json(),c=data.notifications.runtime??data.notifications;
     if(fakeDiscovery)c.catalog.push({entity_id:"binary_sensor.renamed_internet",key:"d".repeat(32),name:"Internet",integration:"mqtt",state:"on",dh_internet:true});
+    if(cacheFailed){
+      c.catalog=[];c.catalog_fresh=false;data.ha_ready=false;
+      data.ha_status.ha_ready=false;data.ha_status.cache_ready=false;
+      data.ha_status.resources.areas={fresh:false,error:"Resource timeout"};
+      data.ha_status.retry_in=20;
+    }
     await route.fulfill({response,json:data});
   });
   await page.getByRole("button",{name:"Обновить данные"}).click();
@@ -204,6 +210,27 @@ async function until(check,timeout=10000){
   await page.locator("#internet-use-dh").click();
   assert.equal(await page.locator("#internet-source").textContent(),"binary_sensor.renamed_internet");
   assert.match(await page.locator("#internet-state").textContent(),/Доступен/);
+  cacheFailed=true;
+  await page.getByRole("button",{name:"Обновить данные"}).click();
+  await until(()=>panel.getByRole("button",{name:"Выбрать",exact:true}).isDisabled());
+  assert.equal(await page.locator("#internet-source").textContent(),"binary_sensor.renamed_internet");
+  assert.equal(await page.locator(".dh-lib-ui-ha-field-dot").isVisible(),false);
+  assert.match(await page.locator(".dh-lib-ui-ha-field-message").textContent(),/Кеш Home Assistant недоступен/);
+  await page.getByRole("button",{name:/^Статус/}).click();
+  const retry=page.getByRole("button",{name:"Подключить",exact:true});
+  await retry.waitFor({state:"visible"});
+  assert.equal(await retry.isEnabled(),true);
+  // Actual Ingress command (not a mocked API response).
+  const requested=page.waitForRequest(r=>r.method()==="POST"&&r.url().endsWith("/api/command")&&r.postDataJSON().topic==="internal/ha/retry");
+  await retry.click();
+  const req=await requested;assert.deepEqual(req.postDataJSON().payload,{});
+  assert.equal((await req.response()).ok(),true);
+  cacheFailed=false;
+  await settings.click();
+  await page.getByRole("button",{name:"Обновить данные"}).click();
+  await until(()=>panel.getByRole("button",{name:"Выбрать",exact:true}).isEnabled());
+  assert.equal(await page.locator("#internet-source").textContent(),"binary_sensor.renamed_internet");
+  assert.equal(await page.locator(".dh-lib-ui-ha-field-dot").isVisible(),true);
   fakeDiscovery=false;
   await page.unroute("**/api/state");
   await panel.getByRole("button",{name:"Выбрать",exact:true}).click();

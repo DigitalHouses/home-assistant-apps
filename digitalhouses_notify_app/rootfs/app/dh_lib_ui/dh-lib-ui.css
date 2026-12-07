@@ -339,3 +339,12 @@
 .dh-lib-ui-tree-grid-tail{padding-block:0;min-width:0}
 .dh-lib-ui-tree-grid-tail .dh-lib-ui-tree-value{flex:0 1 auto;min-width:0}
 @media(max-width:520px){.dh-lib-ui-tree-grid-header{min-height:36px}.dh-lib-ui-tree-grid-sort{min-height:35px}}
+
+/* Shared HA diagnostics and field availability. No healthy explanatory text. */
+.dh-lib-ui-ha-group{display:flex;justify-content:space-between;gap:8px;font-size:1em;margin:14px 0 5px}
+.dh-lib-ui-ha-state[data-tone=success]{color:var(--dh-lib-ui-success)}
+.dh-lib-ui-ha-state[data-tone=error]{color:var(--dh-lib-ui-error)}
+.dh-lib-ui-ha-field-dot{display:inline-block;width:8px;height:8px;margin-inline-start:6px;border-radius:50%;background:var(--dh-lib-ui-success);vertical-align:middle}
+.dh-lib-ui-ha-field-message{color:var(--dh-lib-ui-error);font-size:.85em;overflow-wrap:anywhere}
+.dh-lib-ui-ha-field-dot[hidden],.dh-lib-ui-ha-field-message[hidden]{display:none}
+.dh-lib-ui-ha-state[data-tone]::before{content:"●";margin-inline-end:5px}
