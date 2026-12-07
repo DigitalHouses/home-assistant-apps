@@ -3,8 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "digitalhouses_pve_agent"
+APP = Path(__file__).resolve().parents[1]
 PACKAGES = APP / "examples" / "packages"
 EN = PACKAGES / "dh_pve_agent_notification_local_package.yaml"
 RU = PACKAGES / "locales" / "ru" / "dh_pve_agent_notification_local_package.yaml"
@@ -62,7 +61,7 @@ TRIGGER_IDS = (
 
 
 def _read(path: Path) -> str:
-    assert path.is_file(), f"missing: {path.relative_to(ROOT)}"
+    assert path.is_file(), f"missing: {path.relative_to(APP)}"
     return path.read_text(encoding="utf-8")
 
 

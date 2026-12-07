@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-APP = Path(__file__).resolve().parents[2] / "digitalhouses_pve_agent"
+APP = Path(__file__).resolve().parents[1]
 
 
 class PveEventContract(unittest.TestCase):

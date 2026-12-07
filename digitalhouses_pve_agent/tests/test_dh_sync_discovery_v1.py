@@ -1,6 +1,5 @@
 """DH Sync 0.6.0 MQTT source metadata; no changes to existing PVE topics."""
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -13,9 +12,6 @@ from app.mqtt_bridge import MqttBridge, build_lwt
 from app.runtime_settings import RuntimeSettings
 from app.sync_discovery import PRODUCT_ID, PRODUCT_PATH, REPOSITORY, build_sync_payload
 from app.topics import build_topics, build_ups_topics
-
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 class MockClient:
@@ -103,12 +99,9 @@ def test_sync_topic_remains_canonical_with_legacy_topic_override():
     assert topics.sync == "DigitalHouses/Global/digitalhouses_pve_agent/node_a/sync"
 
 
-def test_payload_schema_identity_from_registry_and_running_version():
-    registry = json.loads(
-        (ROOT / "digitalhouses-stats/digitalhouses_stats/product_registry.json")
-        .read_text(encoding="utf-8")
-    )
-    product = next(p for p in registry["products"] if p["id"] == PRODUCT_ID)
+def test_payload_schema_identity_and_running_version():
+    # DH Sync Developer Standard 0.6.0, section 2: producer wire contract.
+    # Repository registry consistency is a separate repository-level check.
     version = main._version()
     payload = json.loads(build_sync_payload(version))
     assert payload == {
@@ -121,8 +114,6 @@ def test_payload_schema_identity_from_registry_and_running_version():
     }
     assert type(payload["schema"]) is int
     assert payload["schema"] == 1
-    assert product["type"] == payload["type"]
-    assert product["repository_directory"] == payload["product_path"]
     assert payload["product_path"] == payload["product_id"]
 
 

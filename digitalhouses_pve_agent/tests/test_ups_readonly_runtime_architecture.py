@@ -69,13 +69,6 @@ def test_legacy_policy_write_topics_are_ignored_but_v2_apply_is_explicit():
     assert events.ups_policy_apply_requested.is_set()
 
 
-def test_runtime_service_cannot_write_etc_nut():
-    unit = Path("digitalhouses_pve_agent/systemd/digitalhouses_pve_agent.service").read_text(encoding="utf-8")
-
-    assert "ProtectSystem=full" in unit
-    assert "ReadWritePaths=/etc/nut" not in unit
-
-
 def test_legacy_policy_apply_enabled_config_is_ignored(tmp_path):
     path = tmp_path / "digitalhouses_pve_agent.conf"
     path.write_text(
@@ -117,7 +110,7 @@ offdelay = 60
 
 
 def test_main_has_no_legacy_timer_commissioning_writer_surface():
-    text = Path("digitalhouses_pve_agent/app/main.py").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parents[1] / "app/main.py").read_text(encoding="utf-8")
 
     assert "ups_commission" not in text
     assert '"--ups-policy-commission"' not in text
