@@ -10,8 +10,8 @@ trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/home" "$scratch/tmp"
 python3 -m venv "$scratch/venv"
 py=$scratch/venv/bin/python
-"$py" -m pip install --disable-pip-version-check -r tests/requirements.txt
-"$py" -m pip check
+env -i PATH="/usr/bin:/bin" HOME="$scratch/home" TMPDIR="$scratch/tmp" LANG=C.UTF-8 PIP_CACHE_DIR="$scratch/pip-cache" "$py" -m pip install --disable-pip-version-check -r tests/requirements.txt
+env -i PATH="/usr/bin:/bin" HOME="$scratch/home" TMPDIR="$scratch/tmp" LANG=C.UTF-8 "$py" -m pip check
 export PYTHONPYCACHEPREFIX="$scratch/pycache"
 bash -n install.sh
 "$py" -m compileall -q app tests
@@ -25,6 +25,10 @@ required = {
     "test_pbs_agent.PBSAgentTests.test_mqtt_connect_disconnect_updates_status_immediately",
     "test_telemetry.PBSTelemetryTests.test_canonical_minimal_payload_and_persistent_identity",
     "test_telemetry.PBSTelemetryTests.test_native_single_switch_and_invalid_config",
+    "test_cli_pve_parity.PBSPVECLIGoldenTests.test_pve_source_contains_exact_common_text_tokens",
+    "test_cli_pve_parity.PBSPVEHAGoldenTests.test_operation_label_script_is_verbatim_pve_with_entity_rename_only",
+    "test_cli_pve_parity.PBSPVEHAGoldenTests.test_identical_operational_chip_text_order_and_ids",
+    "test_usage_history.PBSHistoryTests.test_native_statistics_graph_is_constructed_only_with_an_entity",
 }
 suite = unittest.defaultTestLoader.discover("tests")
 
