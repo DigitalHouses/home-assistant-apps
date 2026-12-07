@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.18
+
+- Reliability audit: recover transient storage/startup errors; preserve accepted queue, uncertain delivery outcomes and internet transitions.
+- Save settings without interrupting event subscription; reject stale revisions, protect damaged configuration and guard retention transactions.
+- Protect storage admission with a 256 MiB live SQLite page budget and 64 MiB free-space reserve; existing accepted deliveries are preserved.
+- Optimize pending indexes, presentation-only HA catalog cache and UI requests; preserve recipient identity checks.
+- Correct message ID deduplication and retry deadlines after backward clock changes; expose runtime health and duplicate risk.
+- Integration-specific recipient rate recommendations with short localized reasons; existing limits remain unchanged.
+- Render recipient-specific icons, shared tree expansion controls, localized operation toasts and readable VACUUM sizes.
+- Simplify English queued-message wording, show installed Stable version in Status, and content-version UI resources to prevent stale scripts after updates.
+- Center the disabled manager screen, keep read-only history access, and use native persistent notification titles.
+- English Supervisor configuration and absolute HTTPS artwork links. Adopt verified DH Lib UI 0.9.2.
+- No new transport, no new database schema version; existing queue/history retained.
+
 ## 0.1.17
 
 - Fix notification consolidation: only messages delayed by an observed internet outage are consolidated after recovery. Normal online queues, rate limits and retries keep notifications separate. Existing frozen retry payloads and history are preserved.

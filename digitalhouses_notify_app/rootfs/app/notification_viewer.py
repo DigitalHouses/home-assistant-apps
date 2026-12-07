@@ -52,8 +52,8 @@ def is_system(row):
 
 SYSTEM_LABELS={
     "en":{"internet_disconnected":"Internet disconnected","internet_restored":"Internet restored",
-          "backlog_completed":"Backlog delivery completed","backlog_cancelled":"Backlog delivery cancelled",
-          "backlog_interrupted":"Backlog tracking interrupted","accumulate":"Internet-dependent messages will accumulate in the queue.",
+          "backlog_completed":"Queued messages delivered","backlog_cancelled":"Queued message delivery cancelled",
+          "backlog_interrupted":"Queued message tracking interrupted","accumulate":"Internet-dependent messages will accumulate in the queue.",
           "downtime":"Observed downtime","messages":"Queued original messages","deliveries":"Queued recipient deliveries",
           "confirmed":"Confirmed recipient deliveries","consolidated":"Consolidated messages confirmed by HA",
           "batches":"Confirmed outgoing batches","uncertain":"Batches with possible duplicates","sensor":"Internet sensor",
@@ -247,6 +247,7 @@ class NotificationViewer:
             t["pending"]+" · "+str(pending) if pending else
             t["sent"] if states and all(s=="sent" for s in states) else t["cancelled"] if states and all(s=="cancelled" for s in states) else
             str(states.count("sent"))+"/"+str(len(states)))
+        if any(d[3] for d in deliveries):summary+=" · "+t["duplicate"]
         return {"group":t["default_group"],"delivery":"\n".join(lines),"summary":summary}
 
     def latest(self,db,query):

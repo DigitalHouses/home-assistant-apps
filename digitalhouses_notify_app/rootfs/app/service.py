@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import threading
 
 from dh_lib_ha import HAClient, HAError, HATimezone
@@ -59,7 +60,9 @@ class Service:
             vacuum=None
             try:
                 if topic == "internal/notifications/config":
-                    self.notifications.configure(payload)
+                    if not isinstance(payload,dict) or set(payload)!={"config","revision"} or not isinstance(payload["revision"],str):
+                        raise NotificationError("Settings revision required; reload the app")
+                    self.notifications.configure(payload["config"],expected_revision=payload["revision"])
                 elif topic == "internal/notifications/language":
                     if not isinstance(payload,dict) or set(payload)!={"language"} or not isinstance(payload["language"],str):
                         raise NotificationError("Invalid notification language")
@@ -81,7 +84,7 @@ class Service:
                     self.notifications.test(payload["key"])
                 else:
                     raise NotificationError("Invalid command")
-            except OSError:
+            except (OSError,sqlite3.Error):
                 raise NotificationError("Notification storage failure") from None
             result=self.view()
             if vacuum is not None:result["vacuum"]=vacuum
