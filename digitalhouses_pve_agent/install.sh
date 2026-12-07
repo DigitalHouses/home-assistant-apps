@@ -256,6 +256,26 @@ printf '✓ Root privileges\n✓ Proxmox VE detected\n✓ Host identity availabl
 # The automatic updater has no terminal and passes no explicit acceptance flag.
 TELEMETRY_MODE=accept
 
+# All terminal choices retry invalid input, but EOF and explicit refusal
+# are not mistakes. Policy 3 still requires a literal y/Y acceptance.
+ask_yes_no() {
+    local label=$1 default=$2 short=${3:-0} answer
+    while true; do
+        printf '%s' "$label" >/dev/tty
+        if ! IFS= read -r answer </dev/tty; then return 2; fi
+        answer="${answer%$'\r'}"
+        case "${answer,,}" in
+            y) return 0 ;;
+            n) return 1 ;;
+            "") [[ "$default" == y ]] && return 0; return 1 ;;
+            yes) [[ "$short" == 0 ]] && return 0 ;;
+            no) [[ "$short" == 0 ]] && return 1 ;;
+        esac
+        printf 'Please enter y or n.\n' >/dev/tty
+    done
+}
+
+
 telemetry_notice() {
     cat <<'NOTICE'
 DigitalHouses Product Telemetry Policy 3 / Protocol 2
@@ -291,13 +311,7 @@ elif [[ "${NON_INTERACTIVE}" -eq 1 ]]; then
     telemetry_notice
 elif { : </dev/tty; } 2>/dev/null; then
     telemetry_notice >/dev/tty
-    printf 'Accept telemetry Policy 3? [y/N]: ' >/dev/tty
-    answer=""
-    if ! IFS= read -r answer </dev/tty; then
-        answer=""
-    fi
-    answer="${answer%$'\r'}"
-    if [[ "${answer}" != y && "${answer}" != Y ]]; then
+    if ! ask_yes_no 'Accept telemetry Policy 3? [y/N]: ' n 1; then
         echo "Telemetry Policy 3 not accepted; installation cancelled before changes." >&2
         exit 20
     fi
@@ -417,7 +431,7 @@ else
 fi
 PREPARE_FLAGS=()
 [[ "${NON_INTERACTIVE}" -eq 1 ]] && PREPARE_FLAGS+=(--non-interactive)
-DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" DH_INSTALL_FINAL_CONFIRM=1 \
+PYTHONUTF8=1 DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" DH_INSTALL_FINAL_CONFIRM=1 \
     PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config \
     "${PREPARED_CONFIG}" "${PREPARE_FLAGS[@]}" "${CONFIG_SETTINGS[@]}"
 printf '✓ Configuration prepared and validated\n'
@@ -425,41 +439,73 @@ printf '✓ Configuration prepared and validated\n'
 # Broker login before system changes where the native dependency is available.
 # No retained state or discovery messages are sent by this probe.
 if [[ ! -f "${CONFIG_FILE}" && ! -f "${LEGACY_CONFIG_FILE}" ]]; then
-    # Confirm the actual staged destination before any MQTT credential leaves
-    # the host. Do not print or pass the password as a shell argument.
-    if [[ "${NON_INTERACTIVE}" -eq 0 ]]; then
-        PYTHONPATH="${SOURCE_APP}" python3 -c \
-            'import sys; from pathlib import Path; from app.config import load_config; c=load_config(Path(sys.argv[1])).mqtt; print(f"MQTT destination: {c.host!r}:{c.port}")' \
-            "${PREPARED_CONFIG}" >/dev/tty
-        printf 'Confirm MQTT destination and check connection? [y/N]: ' >/dev/tty
-        if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)$ ]]; then
-            echo "Installation cancelled before MQTT connection or system changes." >&2
-            exit 21
+    confirm_destination=1
+    probe_prepared=0
+    while true; do
+        # Confirm the actual staged destination before any credential leaves
+        # the host, including after an explicit edit. Password stays hidden.
+        if [[ "${NON_INTERACTIVE}" -eq 0 && "$confirm_destination" -eq 1 ]]; then
+            PYTHONPATH="${SOURCE_APP}" python3 -c \
+                'import sys; from pathlib import Path; from app.config import load_config; c=load_config(Path(sys.argv[1])).mqtt; print(f"MQTT destination: {c.host!r}:{c.port}")' \
+                "${PREPARED_CONFIG}" >/dev/tty
+            while true; do
+                printf 'Confirm MQTT destination: connect [y], edit [e], or cancel [q]? [y/e/q]: ' >/dev/tty
+                if ! IFS= read -r answer </dev/tty; then
+                    echo "Installation cancelled: terminal input ended." >&2
+                    exit 21
+                fi
+                case "${answer,,}" in
+                    y|yes) confirm_destination=0; break ;;
+                    e|n|no)
+                        PYTHONUTF8=1 PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config --edit-mqtt "${PREPARED_CONFIG}"
+                        break ;;
+                    q) echo "Installation cancelled before MQTT connection or system changes." >&2; exit 21 ;;
+                    *) printf 'Please enter y, e or q.\n' >/dev/tty ;;
+                esac
+            done
+            [[ "$confirm_destination" -eq 0 ]] || continue
         fi
-    fi
-    probe_python=python3
-    if ! "$probe_python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
-        if [[ -x "${APP_DIR}/.venv/bin/python" ]] && "${APP_DIR}/.venv/bin/python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
-            probe_python="${APP_DIR}/.venv/bin/python"
-        elif timeout 25s python3 -m venv "${tmp_dir}/probe-venv" >/dev/null 2>&1 \
-            && timeout 30s "${tmp_dir}/probe-venv/bin/python" -m pip install --quiet --disable-pip-version-check --timeout 8 --retries 0 -r "${SOURCE_APP}/requirements.txt" </dev/null; then
-            probe_python="${tmp_dir}/probe-venv/bin/python"
-        else
-            probe_python=""
+        if [[ "$probe_prepared" -eq 0 ]]; then
+            probe_python=python3
+            if ! "$probe_python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
+                if [[ -x "${APP_DIR}/.venv/bin/python" ]] && "${APP_DIR}/.venv/bin/python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
+                    probe_python="${APP_DIR}/.venv/bin/python"
+                elif timeout 25s python3 -m venv "${tmp_dir}/probe-venv" >/dev/null 2>&1 \
+                    && timeout 30s "${tmp_dir}/probe-venv/bin/python" -m pip install --quiet --disable-pip-version-check --timeout 8 --retries 0 -r "${SOURCE_APP}/requirements.txt" </dev/null; then
+                    probe_python="${tmp_dir}/probe-venv/bin/python"
+                else
+                    probe_python=""
+                fi
+            fi
+            probe_prepared=1
         fi
-    fi
-    if [[ -n "$probe_python" ]] && PYTHONPATH="${SOURCE_APP}" timeout 12s "$probe_python" -m app.install_config --mqtt-probe "${PREPARED_CONFIG}" </dev/null; then
-        printf '✓ MQTT connection and authentication successful\n'
-    else
+        if [[ -n "$probe_python" ]] && PYTHONPATH="${SOURCE_APP}" timeout 12s "$probe_python" -m app.install_config --mqtt-probe "${PREPARED_CONFIG}" </dev/null; then
+            printf '✓ MQTT connection and authentication successful\n'
+            break
+        fi
         printf 'WARNING: MQTT connection/authentication could not be verified. The agent can reconnect after installation.\n'
-        if [[ "${NON_INTERACTIVE}" -eq 0 ]]; then
-            printf 'Continue without verified MQTT connection? [y/N]: ' >/dev/tty
-            if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)$ ]]; then
-                echo "Installation cancelled before system changes." >&2
+        [[ "${NON_INTERACTIVE}" -eq 0 ]] || break
+        while true; do
+            printf 'Edit MQTT settings [e], retry [r], continue offline [c], or cancel [q]? [e/r/c/q]: ' >/dev/tty
+            if ! IFS= read -r answer </dev/tty; then
+                echo "Installation cancelled: terminal input ended." >&2
                 exit 21
             fi
-        fi
-    fi
+            case "${answer,,}" in
+                e)
+                    PYTHONUTF8=1 PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config --edit-mqtt "${PREPARED_CONFIG}"
+                    confirm_destination=1
+                    break ;;
+                r)
+                    [[ -n "$probe_python" ]] || probe_prepared=0
+                    break ;;
+                c) break 2 ;;
+                q) echo "Installation cancelled before system changes." >&2; exit 21 ;;
+                *) printf 'Please enter e, r, c or q.\n' >/dev/tty ;;
+            esac
+        done
+    done
+
 fi
 
 # First-install auto-update preference: keep the existing state store as the
@@ -480,18 +526,14 @@ if [[ -f "${CONFIG_FILE}" || -f "${LEGACY_CONFIG_FILE}" || -e "${STATE_DIR}/auto
 else
     AUTO_UPDATE_CHOICE="${AUTO_UPDATE_MODE:-on}"
     if [[ "${NON_INTERACTIVE}" -eq 0 && -z "${AUTO_UPDATE_MODE}" ]]; then
-        while true; do
-            printf 'Enable automatic updates? [Y/n]: ' >/dev/tty
-            if ! IFS= read -r answer </dev/tty; then
-                echo "Installation cancelled: terminal input ended." >&2
-                exit 21
-            fi
-            case "${answer,,}" in
-                ""|y|yes) AUTO_UPDATE_CHOICE=on; break ;;
-                n|no) AUTO_UPDATE_CHOICE=off; break ;;
-                *) printf 'Please enter y or n.\n' >/dev/tty ;;
+        if ask_yes_no 'Enable automatic updates? [Y/n]: ' y; then
+            AUTO_UPDATE_CHOICE=on
+        else
+            case $? in
+                1) AUTO_UPDATE_CHOICE=off ;;
+                *) echo "Installation cancelled: terminal input ended." >&2; exit 21 ;;
             esac
-        done
+        fi
     fi
     printf 'Automatic updates: %s\n' "${AUTO_UPDATE_CHOICE^^}"
 fi
@@ -500,11 +542,11 @@ fi
 # install/update must be explicitly confirmed before package/service changes.
 if [[ "${NON_INTERACTIVE}" -eq 0 ]] && { : </dev/tty; } 2>/dev/null; then
     if [[ -f "${CONFIG_FILE}" ]]; then
-        printf 'Update DigitalHouses PVE Agent? [Y/n]: ' >/dev/tty
+        install_question='Update DigitalHouses PVE Agent? [Y/n]: '
     else
-        printf 'Install DigitalHouses PVE Agent? [Y/n]: ' >/dev/tty
+        install_question='Install DigitalHouses PVE Agent? [Y/n]: '
     fi
-    if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)?$ ]]; then
+    if ! ask_yes_no "$install_question" y; then
         echo "Installation cancelled before system changes." >&2
         exit 21
     fi

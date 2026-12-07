@@ -42,7 +42,7 @@ def run_consent(tmp_path, *, response=None, non_interactive=False, existing=Fals
                           start_new_session=True)
 
 
-@pytest.mark.parametrize("response", ["N\n", "n\n", "\n", "yes\n", "Y \n"])
+@pytest.mark.parametrize("response", ["N\n", "n\n", "\n", "yes\nn\n", "Y \nn\n"])
 def test_interactive_refusal_before_changes(tmp_path, response):
     result = run_consent(tmp_path, response=response)
     assert result.returncode != 0
@@ -83,3 +83,12 @@ def test_consent_precedes_mutations():
     start = SOURCE.index("# Product Telemetry Policy 3: consent")
     for operation in ("apt-get update", 'tmp_dir="$(mktemp -d)"', "systemctl stop", 'install -d -o root'):
         assert start < SOURCE.index(operation)
+
+
+@pytest.mark.parametrize("response", ["garbage\ny\n", "yes\nY\n", "Y \ny\n"])
+def test_invalid_telemetry_answer_retries_without_implicit_consent(tmp_path, response):
+    result = run_consent(tmp_path, response=response)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("Accept telemetry Policy 3?") == 2
+    assert "Please enter y or n." in result.stdout
+    assert "RESULT=accept" in result.stdout
