@@ -57,12 +57,14 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
             raise CliError('mqtt.host is required for non-interactive installation')
         # The stdin stream belongs to secret automation flags. Interactive
         # questions use the controlling terminal, never consume those lines.
+        # A tty is not seekable: Python's buffered text r+ mode cannot open it.
+        # Separate one-way streams also avoid read/write buffer repositioning.
         try:
-            with open('/dev/tty', 'r+') as tty:
+            with open('/dev/tty', 'r') as tty_in, open('/dev/tty', 'w', buffering=1) as tty_out:
                 def prompt(label):
-                    tty.write(label)
-                    tty.flush()
-                    answer = tty.readline()
+                    tty_out.write(label)
+                    tty_out.flush()
+                    answer = tty_in.readline()
                     if not answer:
                         raise CliError('terminal input ended')
                     return answer.rstrip('\r\n')
@@ -77,17 +79,16 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
                     try:
                         with warnings.catch_warnings():
                             warnings.simplefilter('error', getpass.GetPassWarning)
-                            secret = getpass.getpass('MQTT password [optional]: ', stream=tty)
+                            secret = getpass.getpass('MQTT password [optional]: ', stream=tty_out)
                     except (getpass.GetPassWarning, EOFError) as exc:
                         raise CliError('unable to read hidden MQTT password from terminal') from exc
                     hidden_values[('mqtt', 'password')] = secret
                     pairs.append('mqtt_password')
-                tty.write('Confirm MQTT settings (password hidden)? [y/N]: ')
-                tty.flush()
-                if tty.readline().strip().lower() not in ('y', 'yes'):
+                if prompt('Confirm MQTT settings (password hidden)? [y/N]: ').strip().lower() not in ('y', 'yes'):
                     raise CliError('MQTT configuration was not confirmed')
         except OSError as exc:
-            raise CliError('MQTT host required; supply --set mqtt_host=HOST with --non-interactive') from exc
+            raise CliError('Cannot read/write the controlling terminal; use a PVE Shell or SSH with PTY, '
+                           'or --non-interactive with --set mqtt_host=HOST') from exc
     if pairs:
         set_config(path, pairs, prepare=True, hidden_values=hidden_values)
     else:
