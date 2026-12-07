@@ -57,16 +57,13 @@ async function initialize() {
     target: $("chrome"), title: "DH Notify", locale, theme, onRefresh: poll,
     active: activePage, statusTarget: $("service-status"), onNavigate: showPage,
     haStatus:initial?.ha_status??{},haTimeZone:initial?.ha_timezone,
+    statusSummary:{installed_version:initial?.version,timezone:initial?.ha_timezone},
     onHAReconnect:async()=>{if(!await notifyCommand("internal/ha/retry",{}))throw Error("HA retry failed")},
     items: [
       {id: "messages", label: messagesLabel},
       {id: "settings", labelKey: "settings"},
       {id: "log", href: "./log"}
     ]
-  });
-
-  const management = DHLibUI.mountAppManagement({
-    target: $("app-management"), product: PRODUCT, locale
   });
 
   function option(value, label) {
@@ -79,8 +76,7 @@ async function initialize() {
   function render(value) {
     latest = value;stateFresh=true;
     shell.setVersion(value.version);
-    management.update({installed_version: value.version});
-    management.setTimeZone(value.ha_timezone);
+    shell.setStatusSummary({installed_version:value.version,timezone:value.ha_timezone});
     shell.setStatuses({telemetry: value.telemetry_status});
     shell.setHAStatus(value.ha_status,value.ha_timezone);
     renderNotifications(value.notifications);
