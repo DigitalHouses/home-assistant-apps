@@ -15,7 +15,11 @@ required_tests=(
     tests/test_dh_sync_discovery_v1.py tests/test_pve_agent_event_contract.py
     tests/test_ups_policy_service_sandbox.py tests/test_ups_shutdown_executor_v2.py
     tests/test_ups_trigger_runtime_v2.py tests/test_update_worker.py
-    tests/test_uninstall_cleanup.py tests/test_ups_canonical_guide.py
+    tests/test_installer_bootstrap.py tests/test_installer_contract.py
+    tests/test_installer_flow.py tests/test_installer_pty.py
+    tests/test_uninstall_cleanup.py tests/test_uninstall_contract.py
+    tests/test_uninstall_cleanup_cli.py tests/test_ups_setup_guided.py
+    tests/test_ups_canonical_guide.py
     tests/test_pve_ups_dashboard_render.py
 )
 for required in "$verify" "$(dirname "$verify")/validators/common.py" \

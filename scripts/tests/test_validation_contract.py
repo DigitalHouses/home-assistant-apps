@@ -94,6 +94,9 @@ class ProductScopeTests(unittest.TestCase):
                 path.unlink()
                 with self.assertRaisesRegex(ValidationError, "Missing required files:.*" + path.name):
                     validate_repository(fixture, {product.name})
+                path.write_text(" \n")
+                with self.assertRaisesRegex(ValidationError, "Empty required gate inputs:.*" + path.name):
+                    validate_repository(fixture, {product.name})
                 path.write_bytes(source)
 
     def test_registry_only_still_rejects_duplicate_product(self):

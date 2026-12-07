@@ -287,6 +287,10 @@ def validate_repository(
         if entry["type"] == "app" and entry.get("lifecycle") != "deprecated":
             required.append(app / "tests/release-smoke.Dockerfile")
         require_files(root, required)
+        empty = [str(path.relative_to(root)) for path in required
+                 if not path.read_text(encoding="utf-8").strip()]
+        if empty:
+            raise ValidationError("Empty required gate inputs: " + ", ".join(empty))
 
         results.append(
             {

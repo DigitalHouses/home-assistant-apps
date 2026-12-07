@@ -27,7 +27,26 @@ class DevCheckTests(unittest.TestCase):
         with patch.object(gate, "run") as run:
             gate.product_checks(Path("."), {}, "pve-agent", Path("."))
         run.assert_called_once_with(Path("."), {}, "bash",
-                                    "digitalhouses_pve_agent/tests/gate.sh")
+                                    "digitalhouses_pve_agent/tests/gate.sh", require_product_pass=True)
+
+    def test_native_gate_requires_real_completion_marker_and_exit_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "gate.sh"
+            for source in ("", "# comment only\n", "exit 0\n",
+                           "echo DH_PRODUCT_GATE_PASS\necho DH_PRODUCT_GATE_PASS\n"):
+                with self.subTest(source=source):
+                    script.write_text(source)
+                    with self.assertRaisesRegex(gate.Blocked, "exactly one PASS marker"):
+                        gate.run(root, {"PATH": "/usr/bin:/bin"}, "bash", str(script),
+                                 require_product_pass=True)
+            script.write_text("echo DH_PRODUCT_GATE_PASS\nexit 1\n")
+            with self.assertRaises(subprocess.CalledProcessError):
+                gate.run(root, {"PATH": "/usr/bin:/bin"}, "bash", str(script),
+                         require_product_pass=True)
+            script.write_text("echo DH_PRODUCT_GATE_PASS\n")
+            gate.run(root, {"PATH": "/usr/bin:/bin"}, "bash", str(script),
+                     require_product_pass=True)
 
     def test_unknown_product_job_is_blocked(self):
         with self.assertRaisesRegex(gate.Blocked, "Unknown product job"):

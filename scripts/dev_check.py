@@ -43,9 +43,24 @@ def require_modules(*names):
         raise Blocked("Missing DEV Python modules: " + ", ".join(missing))
 
 
-def run(root, env, *args):
+def run(root, env, *args, require_product_pass=False):
     print("+", *args, flush=True)
-    subprocess.run(args, cwd=root, env=env, check=True)
+    if not require_product_pass:
+        subprocess.run(args, cwd=root, env=env, check=True)
+        return
+    # All existing native gates emit this marker only after mandatory checks.
+    # Stream their actual output, and require both evidence and exit success.
+    markers = 0
+    with subprocess.Popen(args, cwd=root, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace") as process:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            markers += line.rstrip("\r\n") == "DH_PRODUCT_GATE_PASS"
+        status = process.wait()
+    if status:
+        raise subprocess.CalledProcessError(status, args)
+    if markers != 1:
+        raise Blocked("Native product gate did not emit exactly one PASS marker")
 
 
 def clean(root):
@@ -141,7 +156,8 @@ def product_checks(root, env, job, scratch):
                 ["skopeo", "inspect", "--raw", "docker://ghcr.io/home-assistant/base:latest"],
                 cwd=root, env=env)
             args.append("sha256:" + hashlib.sha256(manifest).hexdigest())
-        run(root, env, "bash", str(root / PRODUCT_DIRS[job] / "tests" / "gate.sh"), *args)
+        run(root, env, "bash", str(root / PRODUCT_DIRS[job] / "tests" / "gate.sh"), *args,
+            require_product_pass=True)
         return
     if job == "stats-server":
         stats_checks(root, env, scratch)
