@@ -14,7 +14,7 @@ async function initialize() {
   const theme = DHLibUI.createTheme({product: PRODUCT});
   const messagesTarget = $("messages-workspace");
   const messagesLabel = () => locale.language === "ru" ? "СООБЩЕНИЯ" : "MESSAGES";
-  let activePage = "messages";
+  let activePage = "messages", showDisabledHistory = false;
 
   function mountMessages() {
     const frame = document.createElement("iframe");
@@ -39,13 +39,14 @@ async function initialize() {
   }
 
   function showPage(id) {
+    if(id!==activePage)showDisabledHistory=false;
     activePage = id;
     messagesTarget.hidden = id !== "messages";
     $("workspace").hidden = id === "messages";
     $("workspace-settings").hidden = id !== "settings";
     $("status-workspace").hidden = id !== "status";
     if (id === "messages") {
-      if (!messagesTarget.firstElementChild) mountMessages();
+      syncMessages();
     } else {
       messagesTarget.replaceChildren();
     }
@@ -61,7 +62,6 @@ async function initialize() {
       {id: "log", href: "./log"}
     ]
   });
-  showPage(activePage);
 
   const management = DHLibUI.mountAppManagement({
     target: $("app-management"), product: PRODUCT, locale
@@ -81,6 +81,7 @@ async function initialize() {
     management.setTimeZone(value.ha_timezone);
     shell.setStatuses({ha: value.ha_ready ? "ok" : "error", telemetry: value.telemetry_status});
     renderNotifications(value.notifications);
+    syncMessages();
   }
 
   function setBusy(value) {
@@ -105,7 +106,7 @@ async function initialize() {
 
   const notifyPanel=$("notification-settings");
   const notifyText={
-    en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
+    en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and deliver notifications.",disabledTitle:"Notification Manager is disabled",viewHistory:"View history",
       recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
@@ -116,7 +117,7 @@ async function initialize() {
       unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
       limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?",discardAction:"Discard",confirmTitle:"Confirm action",enableWarning:"Confirm that the DH System Globals notification dispatcher is disabled."},
-    ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
+    ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Включите диспетчер, чтобы настроить получателей и отправлять уведомления.",disabledTitle:"Notification Manager не запущен",viewHistory:"Просмотреть историю",
       recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
@@ -244,6 +245,49 @@ async function initialize() {
     }
     return box;
   }
+  function changeManager(enabled){
+    const cfg=latest?.notifications?.config;
+    if(!cfg||notificationBusy||pending||cfg.enabled===enabled)return;
+    const apply=()=>notifyCommand("internal/notifications/config",{...structuredClone(cfg),enabled});
+    const isDirty=dirty.has("notifications");
+    const prompts=[...(isDirty?[nt("discard")]:[]),...(enabled?[nt("enableWarning")]:[])];
+    if(prompts.length){
+      const body=notifyNode("div");
+      for(const text of prompts)body.append(notifyNode("p",text));
+      confirmAction(body,apply,{destructive:isDirty,confirmLabel:()=>nt(enabled?"enable":"disable")});
+    }else return apply();
+  }
+  function disabledScreen(messages=false){
+    const surface=notifyNode("div",undefined,"notify-disabled-screen");
+    surface.dataset.language=locale.language;
+    const card=notifyNode("div",undefined,"notify-disabled-content");
+    const symbol=notifyNode("span","⏻","notify-disabled-symbol");symbol.setAttribute("aria-hidden","true");
+    const heading=notifyNode("h2",nt("disabledTitle"));
+    if(!messages)heading.id="notification-title";
+    const enable=notifyButton(nt("enable"),()=>changeManager(true),true);
+    enable.id=messages?"messages-enable":"notifications-enabled";
+    enable.disabled=notificationBusy||pending;
+    const actions=notifyNode("div",undefined,"notify-disabled-actions");actions.append(enable);
+    if(messages)actions.append(notifyButton(nt("viewHistory"),()=>{showDisabledHistory=true;syncMessages()}));
+    card.append(symbol,heading,notifyNode("p",nt("inactive"),"notify-muted"),actions);
+    surface.append(card);return surface;
+  }
+  function syncMessages(){
+    if(activePage!=="messages")return;
+    const cfg=latest?.notifications?.config;
+    if(cfg?.enabled===true)showDisabledHistory=false;
+    if(cfg?.enabled===true||showDisabledHistory){
+      if(!messagesTarget.querySelector("iframe"))mountMessages();
+      return;
+    }
+    if(cfg?.enabled===false){
+      const old=messagesTarget.querySelector(".notify-disabled-screen");
+      if(!old||old.dataset.language!==locale.language)messagesTarget.replaceChildren(disabledScreen(true));
+      const button=$("messages-enable");if(button)button.disabled=notificationBusy||pending;
+    }else{
+      messagesTarget.replaceChildren(notifyNode("p",nt(latest?"missing":"loading"),"notify-disabled-screen"));
+    }
+  }
   function buildNotifications(value){
     if(!value||!notificationDraft)return;
     notificationLanguage=locale.language;
@@ -251,23 +295,14 @@ async function initialize() {
     editorTarget=editedRecipient=sensorValue=editedParameter=null;
     const d=notificationDraft;
     notifyPanel.replaceChildren();
+    if(!d.enabled){notifyPanel.append(disabledScreen());notifyStatus(value);return;}
     const header=notifyNode("div",undefined,"notify-header");
     const heading=notifyNode("h2",nt("title"),"dh-lib-ui-settings-title");heading.id="notification-title";
     const badge=notifyNode("span",nt(d.enabled?"enabled":"disabled"),"notify-state");
     badge.dataset.tone=d.enabled?"ok":"off";
-    const toggle=notifyButton(nt(d.enabled?"disable":"enable"),async()=>{
-      const isDirty=dirty.has("notifications");
-      const apply=()=>notifyCommand("internal/notifications/config",{...structuredClone(latest.notifications.config),enabled:!d.enabled});
-      const prompts=[...(isDirty?[nt("discard")]:[]),...(!d.enabled?[nt("enableWarning")]:[])];
-      if(prompts.length){
-        const body=notifyNode("div");
-        for(const text of prompts)body.append(notifyNode("p",text));
-        confirmAction(body,apply,{destructive:isDirty,confirmLabel:()=>nt(d.enabled?"disable":"enable")});
-      }else await apply();
-    },!d.enabled);toggle.id="notifications-enabled";
+    const toggle=notifyButton(nt("disable"),()=>changeManager(false));toggle.id="notifications-enabled";
     header.append(heading,badge,toggle);notifyPanel.append(header);
     const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
-    if(!d.enabled)notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));
     const splitHost=notifyNode("div",undefined,"notify-recipient-workbench");
     notifyPanel.append(splitHost);
     recipientSplit=DHLibUI.mountSplitView({target:splitHost,width:splitWidth,locale,onChange:state=>{
@@ -633,6 +668,7 @@ async function initialize() {
     if(countLimit&&daysLimit){countLimit.disabled=notificationBusy||!daysLimit.checked;daysLimit.disabled=notificationBusy||!countLimit.checked;$("history-max-records").disabled=notificationBusy;$("history-retention-days").disabled=notificationBusy;}
     const vacuum=$("history-vacuum");if(vacuum)vacuum.disabled=unavailable||isDirty||vacuum.dataset.available!=="1"||!runtime||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
     const toggle=$("notifications-enabled");if(toggle)toggle.disabled=unavailable||pending;
+    const messageEnable=$("messages-enable");if(messageEnable)messageEnable.disabled=unavailable||pending;
     const result=$("notification-test-result");
     if(result){
       if(isDirty)result.textContent=nt("dirty");
@@ -698,11 +734,14 @@ async function initialize() {
   }
   locale.subscribe(language => {
     syncLanguage(language);
-    if (activePage === "messages") mountMessages();
+    if (activePage === "messages") {
+      if(messagesTarget.querySelector("iframe"))mountMessages();else syncMessages();
+    }
     renderNotifications(latest?.notifications);
     toast?.setLanguage(language);
   });
   syncLanguage(locale.language);
+  showPage(activePage);
   if (initial) render(initial);
   else poll();
   setInterval(poll, 3000);

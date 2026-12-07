@@ -264,7 +264,10 @@ class Runtime:
             if self.closing.is_set() or self.stop_event.is_set():
                 raise HAUnavailable("Stopping")
             if r.target == PERSISTENT:
-                self.ha.call_service("persistent_notification","create",{"message":batch.text})
+                data={"message":batch.text}
+                if batch.native_message is not None:
+                    data={"title":batch.native_title,"message":batch.native_message}
+                self.ha.call_service("persistent_notification","create",data)
             else:
                 # Native HA script action resolves immutable registry UUID
                 # server-side. Never pass mutable entity_id or interpolate

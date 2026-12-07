@@ -127,6 +127,8 @@ class Batch:
     attempts: int
     duplicate_possible: bool
     requires_internet: bool = False
+    native_title: str = ""
+    native_message: str | None = None
 
 
 _SCHEMA = (
@@ -307,7 +309,9 @@ class NotificationQueue:
                     else:
                         body = (local_time + " " + message) if show_time else message
                         rendered = "\n".join(filter(None,(head,title,body)))
-                    return rendered, json.dumps([prefix,show_time,r.layout])
+                    fmt=[prefix,show_time]
+                    if r.target==PERSISTENT:fmt.append("persistent-title-v1")
+                    return rendered, json.dumps([*fmt,r.layout])
                 seq = self.db.execute("""INSERT INTO messages
                     (id,fingerprint,title,message,event_at,accepted_at,source,severity)
                     VALUES (?,?,?,?,?,?,?,?)""",
@@ -567,6 +571,38 @@ class NotificationQueue:
             ON CONFLICT(recipient) DO UPDATE SET next_at=excluded.next_at""",
             (recipient.key,now+interval))
 
+    def _persistent_fields(self, head, parts, payload):
+        """Project only new immutable snapshots into native HA fields.
+
+        Old snapshots/frozen retries, consolidated batches and fragments which
+        cannot contain the complete title and some body retain their exact text.
+        """
+        if head["target"]!=PERSISTENT or len(parts)!=1 or parts[0][1]!=0:
+            return "",None
+        fmt=json.loads(head["format_key"])
+        if len(fmt)!=4 or fmt[2]!="persistent-title-v1":
+            return "",None
+        prefix,show_time,_,layout=fmt
+        title=self.db.execute("SELECT title FROM messages WHERE seq=?",(head["message_id"],)).fetchone()[0]
+        if not title:return "",None
+        home="["+prefix+"]" if prefix else ""
+        marker=OFFLINE_MARKER if payload==OFFLINE_MARKER+head["rendered"][:parts[0][2]] else ""
+        text=payload[len(marker):]
+        if layout=="single_line":
+            flatten=lambda v:" ".join(v.splitlines()).strip()
+            title=flatten(title)
+            start=len(flatten(home))+1 if home else 0
+            if show_time:start+=18 # dd/mm/yy hh:mm:ss followed by space
+            sep=" | "
+        else:
+            start=len(home)+1 if home else 0
+            sep="\n"
+        expected=title+sep
+        if not title or not text[start:].startswith(expected):return "",None
+        body=text[:start]+text[start+len(expected):]
+        if not body.strip():return "",None
+        return title,marker+body
+
     def claim(self, recipient, *, ha_ready, internet_online, language="en"):
         """Durably claim at most one batch. Current recipient must match snapshot.
 
@@ -604,7 +640,8 @@ class NotificationQueue:
                 self._reserve_interval(recipient,now)
                 return Batch(batch["id"],recipient.key,batch["target"],batch["payload"],
                              batch["attempts"]+1,bool(batch["duplicate_possible"]),
-                             bool(head["requires_internet"] or recipient.requires_internet))
+                             bool(head["requires_internet"] or recipient.requires_internet),
+                             *self._persistent_fields(head,json.loads(batch["parts"]),batch["payload"]))
             limit = min(head["max_length"], recipient.max_length)
             # Marker belongs to the outgoing batch, not the original event.
             # A deliberately tiny length limit may leave no room for it.
@@ -651,7 +688,8 @@ class NotificationQueue:
                 (ident,recipient.key,recipient.target,payload,json.dumps(parts)))
             self._reserve_interval(recipient,now)
             return Batch(ident,recipient.key,recipient.target,payload,1,False,
-                         bool(head["requires_internet"] or recipient.requires_internet))
+                         bool(head["requires_internet"] or recipient.requires_internet),
+                         *self._persistent_fields(head,parts,payload))
 
     def _inflight(self, batch):
         row = self.db.execute("SELECT * FROM batches WHERE id=?", (batch.id,)).fetchone()

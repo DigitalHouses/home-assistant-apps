@@ -140,7 +140,7 @@ class RuntimeTest(unittest.TestCase):
         self.until(lambda:len(self.ha.calls)==2)
         self.until(lambda:not self.ctrl.runtime.queue.pending())
         self.assertEqual(next(c for c in self.ha.calls if c[0]=="notify"),("notify","send_message",{"message":"test\nhello"},{"entity_id":"notify.telegram"}))
-        self.assertEqual(next(c for c in self.ha.calls if c[0]=="persistent_notification"),("persistent_notification","create",{"message":"test\nhello"},None))
+        self.assertEqual(next(c for c in self.ha.calls if c[0]=="persistent_notification"),("persistent_notification","create",{"title":"test","message":"hello"},None))
     def test_legacy_house_name_removed_without_rewriting_queue(self):
         import json
         import sqlite3
@@ -252,11 +252,11 @@ class RuntimeTest(unittest.TestCase):
         self.ctrl.configure(self.cfg)
         self.ctrl.test(PERSISTENT)
         self.until(lambda:len(self.ha.calls)==1)
-        self.assertEqual(self.ha.calls[0][2]["message"],"DH Notify\nNotification delivery test")
+        self.assertEqual(self.ha.calls[0][2],{"title":"DH Notify","message":"Notification delivery test"})
         self.ctrl.test()
         self.until(lambda:len(self.ha.calls)==3)
         for domain,_,data,_ in self.ha.calls:
-            self.assertEqual(data["message"],"DH Notify\nNotification delivery test")
+            self.assertEqual(data,{"title":"DH Notify","message":"Notification delivery test"} if domain=="persistent_notification" else {"message":"DH Notify\nNotification delivery test"})
 
     def test_test_message_and_validation(self):
         self.ctrl.configure(self.cfg)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18-dev.2
+
+- Center the disabled Notification Manager state on Messages and Settings; keep explicit read-only history access, Status and LOG.
+- Use native HA persistent notification title and message fields for new individual deliveries when the title fits, preserving queued/frozen text, other recipients and database compatibility.
+
 ## 0.1.18-dev.1
 
 - DEV-only build of PR #930: DH Lib UI 0.9.0, shared Expand All / Collapse All with preserved root.

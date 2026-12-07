@@ -34,6 +34,23 @@ class QueueTests(unittest.TestCase):
     def claim(self, recipient=None, online=True, ready=True, language="en"):
         return self.q.claim(recipient or self.tg,ha_ready=ready,internet_online=online,language=language)
 
+    def test_persistent_native_title_retry_and_legacy(self):
+        from dataclasses import replace
+        r=replace(self.local,messages_per_minute=0,include_time=True)
+        self.q.enqueue("native","Body",[r],title="Title",event_at="2026-12-07T12:34:56+00:00")
+        b=self.claim(r); self.assertEqual((b.native_title,b.native_message),("Title","07/12/26 12:34:56 Body"))
+        self.q.fail(b);self.restart();self.now+=5
+        retry=self.claim(r);self.assertEqual((retry.text,retry.native_title,retry.native_message),(b.text,b.native_title,b.native_message));self.q.complete(retry)
+        r=replace(r,layout="single_line",home="HOME")
+        self.q.enqueue("single","Body\nsecond",[r],title="Title\nnext",event_at="2026-12-07T12:34:56+00:00")
+        b=self.claim(r);self.assertEqual((b.native_title,b.native_message),("Title next","[HOME] 07/12/26 12:34:56 Body second"));self.q.complete(b)
+        self.enqueue("legacy","body",[r],title="old")
+        self.q.db.execute("UPDATE deliveries SET format_key=? WHERE sent=0",('["HOME",false,"single_line"]',))
+        b=self.claim(r);self.assertIsNone(b.native_message);self.assertIn("old",b.text);self.q.complete(b)
+        self.enqueue("untitled","body",[r]);b=self.claim(r);self.assertIsNone(b.native_message);self.q.complete(b)
+        r=replace(r,max_length=5,home="",layout="multiline")
+        self.enqueue("fragment","body",[r],title="long title");b=self.claim(r);self.assertIsNone(b.native_message);self.assertEqual(b.text,"long ")
+
     def test_per_recipient_rate_limit_attempts_restart_and_unlimited(self):
         from dataclasses import replace
         r=replace(self.tg,messages_per_minute=2,consolidate=True)
