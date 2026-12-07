@@ -16,6 +16,19 @@ class DevCheckTests(unittest.TestCase):
     def test_scope_covers_all_existing_product_jobs(self):
         self.assertEqual(set(gate.PRODUCT_DIRS), gate.ALL_JOBS)
 
+    def test_repository_contract_is_selected_for_product_local_jobs(self):
+        with patch.object(gate, "require_modules"), patch.object(gate, "run") as run:
+            gate.repository_checks(Path("."), {}, {"notify-app", "stats-server"})
+        run.assert_called_once_with(Path("."), {}, gate.PYTHON,
+                                    "scripts/validate_repository.py", "--product",
+                                    "digitalhouses_notify_app")
+
+    def test_shared_scope_retains_full_repository_checks(self):
+        with patch.object(gate, "require_modules"), patch.object(gate, "run") as run:
+            gate.repository_checks(Path("."), {}, gate.ALL_JOBS)
+        self.assertEqual(len(run.call_args_list), 2)
+        self.assertEqual(run.call_args_list[-1].args[-1], "scripts/validate_repository.py")
+
     def test_isolated_environment_does_not_inherit_runtime_credentials(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
             "DATABASE_URL": "production", "SUPERVISOR_TOKEN": "secret",

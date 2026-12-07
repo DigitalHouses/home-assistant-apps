@@ -1,4 +1,6 @@
 import sys
+import json
+from unittest.mock import patch
 import shutil
 import tempfile
 import unittest
@@ -35,6 +37,53 @@ class DocumentationIndependenceTests(unittest.TestCase):
             config.rename(config.with_suffix(".missing"))
             with self.assertRaisesRegex(ValidationError, "Missing required files:.*config.yaml"):
                 validate_repository(fixture)
+
+
+class ProductScopeTests(unittest.TestCase):
+    def test_selected_product_ignores_unrelated_product_contract_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "repo"
+            shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            config = fixture / "digitalhouses_actions_app/config.yaml"
+            original = config.read_text()
+            self.assertIn("stage: experimental", original)
+            config.write_text(original.replace("stage: experimental", "stage: stable", 1))
+            result = validate_repository(fixture, {"digitalhouses_notify_app"})
+            self.assertEqual([entry["name"] for entry in result], ["digitalhouses_notify_app"])
+            with self.assertRaisesRegex(ValidationError, "Actions App must stay experimental"):
+                validate_repository(fixture, {"digitalhouses_actions_app"})
+            # Selected product packaging must still fail closed.
+            config = fixture / "digitalhouses_notify_app/config.yaml"
+            config.unlink()
+            with self.assertRaisesRegex(ValidationError, "Missing required files:.*config.yaml"):
+                validate_repository(fixture, {"digitalhouses_notify_app"})
+
+    def test_unknown_product_fails_closed(self):
+        with self.assertRaisesRegex(ValidationError, "Unknown or external product"):
+            validate_repository(ROOT, {"typo"})
+
+    def test_selected_product_does_not_import_unrelated_validators(self):
+        import importlib
+        original = importlib.import_module
+        def guarded(name):
+            if name.startswith("validators.products.") and name != "validators.products.actions_app":
+                raise AssertionError("unrelated product imported: " + name)
+            return original(name)
+        with patch("validate_repository.importlib.import_module", side_effect=guarded) as imported:
+            self.assertEqual(len(validate_repository(ROOT, {"digitalhouses_actions_app"})), 1)
+            imported.assert_called_once_with("validators.products.actions_app")
+
+    def test_registry_only_still_rejects_duplicate_product(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "repo"
+            shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            self.assertEqual(validate_repository(fixture, set()), [])
+            registry = fixture / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            payload = json.loads(registry.read_text())
+            payload["products"].append(payload["products"][0])
+            registry.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValidationError, "duplicate product registry id"):
+                validate_repository(fixture, set())
 
 
 class MetadataTests(unittest.TestCase):

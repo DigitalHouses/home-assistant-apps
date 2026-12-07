@@ -75,10 +75,18 @@ def isolated_environment(scratch):
     }
 
 
-def repository_checks(root, env):
-    require_modules("yaml", "paho", "websocket", "jinja2")
-    run(root, env, PYTHON, "-m", "unittest", "discover", "-s", "scripts/tests", "-v")
-    run(root, env, PYTHON, "scripts/validate_repository.py")
+def repository_checks(root, env, jobs):
+    require_modules("yaml")
+    # Shared/unknown changes keep the full shared suite and audit. Product-local
+    # changes execute only selected product contracts, not unrelated fixtures.
+    if jobs == ALL_JOBS:
+        require_modules("paho", "websocket", "jinja2")
+        run(root, env, PYTHON, "-m", "unittest", "discover", "-s", "scripts/tests", "-v")
+        run(root, env, PYTHON, "scripts/validate_repository.py")
+        return
+    products = sorted(PRODUCT_DIRS[job] for job in jobs if job != "stats-server")
+    scope = [item for product in products for item in ("--product", product)]
+    run(root, env, PYTHON, "scripts/validate_repository.py", *(scope or ["--registry-only"]))
 
 
 def verify_systemd(root, env, product, scratch):
@@ -147,8 +155,16 @@ def stats_checks(root, env, scratch):
 
 
 def product_checks(root, env, job, scratch):
-    if job == "notify-app":
-        run(root, env, "bash", str(root / PRODUCT_DIRS[job] / "tests" / "gate.sh"))
+    if job in {"notify-app", "system-globals-app"}:
+        args = []
+        if job == "system-globals-app":
+            require_command("skopeo")
+            import hashlib
+            manifest = subprocess.check_output(
+                ["skopeo", "inspect", "--raw", "docker://ghcr.io/home-assistant/base:latest"],
+                cwd=root, env=env)
+            args.append("sha256:" + hashlib.sha256(manifest).hexdigest())
+        run(root, env, "bash", str(root / PRODUCT_DIRS[job] / "tests" / "gate.sh"), *args)
         return
     if job == "stats-server":
         stats_checks(root, env, scratch)
@@ -213,7 +229,7 @@ def evaluate(root, env, base, head, tree, jobs, scratch):
         try:
             verify_revision(root, head, tree)
             if name == "repository-contract":
-                repository_checks(root, env)
+                repository_checks(root, env, jobs)
             elif name == "release-readiness":
                 run(root, env, PYTHON, "scripts/release_candidates.py",
                     "--base", base, "--head", head, "--validate")
