@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17
+
+- Fix notification consolidation: only messages delayed by an observed internet outage are consolidated after recovery. Normal online queues, rate limits and retries keep notifications separate. Existing frozen retry payloads and history are preserved.
+
 ## 0.1.16
 
 - Promote the Home Assistant catalog stage from Experimental to Stable; no runtime or storage changes.
