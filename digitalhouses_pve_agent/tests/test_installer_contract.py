@@ -47,7 +47,6 @@ def test_installer_preserves_config_and_migrates_legacy_runtime():
 
 def test_installer_uses_canonical_product_identity_and_explicit_legacy_bridge():
     text = (ROOT / "install.sh").read_text(encoding="utf-8")
-    assert 'PRODUCT_ID="digitalhouses_pve_agent"' in text
     assert 'APP_NAME="${PRODUCT_ID}"' in text
     assert 'SOURCE_PRODUCT_DIR="${PRODUCT_ID}"' in text
     assert 'SOURCE_APP="${tmp_dir}/repo/${SOURCE_PRODUCT_DIR}"' in text

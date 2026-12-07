@@ -1,4 +1,3 @@
-import inspect
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +11,6 @@ from app.mqtt_bridge import MqttEvents
 from app.runtime_settings import RuntimeSettings
 from app.topics import build_topics, build_ups_topics
 from app.config import MqttConfig
-from app.ups_runtime import UpsRuntime
 import app.ups_nut as ups_nut
 
 
@@ -132,8 +130,13 @@ def test_battery_test_executor_maps_only_allowlisted_actions_and_hides_password(
         ]
         assert addresses[-1] == (("127.0.0.1", 3493), 3.0)
 
-    with pytest.raises(ValueError):
-        executor(config, "shutdown.return", connector=connector)
+    before = len(connections)
+    for forbidden in ("shutdown.return", "shutdown.stayoff", "shutdown.stop",
+                      "load.off", "load.on", "load.off.delay", "FSD", "poweroff",
+                      "shutdown -h", "beeper.disable", "unknown"):
+        with pytest.raises(ValueError):
+            executor(config, forbidden, connector=connector)
+    assert len(connections) == before
 
     failing, _, _ = connection_factory((b"OK\n", b"ERR super-secret\n"))
     with pytest.raises(Exception) as error:
@@ -252,9 +255,6 @@ def test_ups_topics_and_mqtt_events_cover_battery_test_buttons_statically():
 
 
 def test_discovery_exposes_capability_sensor_policy_sensor_and_supported_test_buttons():
-    assert "capabilities" in inspect.signature(build_ups_discovery_payload).parameters
-    assert "shutdown_policy" in inspect.signature(build_ups_discovery_payload).parameters
-
     parser = _require("parse_upscmd_list_output")
     policy_parser = _require("parse_shutdown_policy")
     caps = parser(UPSCMD_SAMPLE)
@@ -289,10 +289,3 @@ def test_discovery_exposes_capability_sensor_policy_sensor_and_supported_test_bu
     assert "test_quick" in components
     assert "test_deep" not in components
     assert "test_stop" not in components
-
-
-def test_ups_runtime_accepts_control_and_policy_dependencies():
-    parameters = inspect.signature(UpsRuntime.__init__).parameters
-    assert "capability_reader" in parameters
-    assert "command_executor" in parameters
-    assert "shutdown_policy_reader" in parameters

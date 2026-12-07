@@ -1,5 +1,4 @@
 """Check actual producer catalogs, MQTT Discovery, and parsed HA automations."""
-import sys
 import unittest
 from pathlib import Path
 
@@ -30,35 +29,30 @@ PUBLIC_EVENT_IDS = {
 
 class PveEventContract(unittest.TestCase):
     def test_producer_discovery_notification_parity(self):
-        sys.path.insert(0, str(APP))
-        try:
-            from app.config import AppConfig, GeneralConfig, MqttConfig
-            from app.identity import HostIdentity
-            from app.production_v1 import DISK_EVENT_TYPES
-            from app.memory_diagnostics import MEMORY_EVENT_TYPES
-            from app.pve_problem_events import PVE_USER_EVENT_TYPES
-            from app.ups_status_events import _STATUS_USER_EVENTS
-            from app.ups_problem_events import _PROBLEM_EVENTS
-            from app.shutdown_discovery import (
-                build_shutdown_aware_pve_discovery_payload,
-                build_shutdown_aware_ups_discovery_payload,
-            )
-            from app.ups_nut import parse_upsc_output
-
-            mqtt = MqttConfig(host="broker", port=1883, username="", password="",
-                              topic_prefix="DigitalHouses/Global/digitalhouses_pve_agent",
-                              discovery_prefix="homeassistant", keepalive_seconds=60)
-            config = AppConfig(general=GeneralConfig(instance_id="", node_name="PVE", log_level="info"),
-                               mqtt=mqtt)
-            identity = HostIdentity(machine_id="0123456789abcdef0123456789abcdef",
-                                    instance_id="node_a", hostname="pve", node_name="PVE")
-            pve = build_shutdown_aware_pve_discovery_payload(config, identity, version="0.6.1")
-            ups = build_shutdown_aware_ups_discovery_payload(
-                mqtt, identity, version="0.6.1",
-                snapshot=parse_upsc_output("ups.status: OL\nbattery.charge: 100\n"),
-                capabilities=None, shutdown_policy=None)
-        finally:
-            sys.path.remove(str(APP))
+        from app.config import AppConfig, GeneralConfig, MqttConfig
+        from app.identity import HostIdentity
+        from app.production_v1 import DISK_EVENT_TYPES
+        from app.memory_diagnostics import MEMORY_EVENT_TYPES
+        from app.pve_problem_events import PVE_USER_EVENT_TYPES
+        from app.ups_status_events import _STATUS_USER_EVENTS
+        from app.ups_problem_events import _PROBLEM_EVENTS
+        from app.shutdown_discovery import (
+            build_shutdown_aware_pve_discovery_payload,
+            build_shutdown_aware_ups_discovery_payload,
+        )
+        from app.ups_nut import parse_upsc_output
+        mqtt = MqttConfig(host="broker", port=1883, username="", password="",
+                          topic_prefix="DigitalHouses/Global/digitalhouses_pve_agent",
+                          discovery_prefix="homeassistant", keepalive_seconds=60)
+        config = AppConfig(general=GeneralConfig(instance_id="", node_name="PVE", log_level="info"),
+                           mqtt=mqtt)
+        identity = HostIdentity(machine_id="0123456789abcdef0123456789abcdef",
+                                instance_id="node_a", hostname="pve", node_name="PVE")
+        pve = build_shutdown_aware_pve_discovery_payload(config, identity, version="0.6.1")
+        ups = build_shutdown_aware_ups_discovery_payload(
+            mqtt, identity, version="0.6.1",
+            snapshot=parse_upsc_output("ups.status: OL\nbattery.charge: 100\n"),
+            capabilities=None, shutdown_policy=None)
 
         pve_types = set(PVE_USER_EVENT_TYPES) | set(DISK_EVENT_TYPES) | set(MEMORY_EVENT_TYPES) | {
             "storage_nfs_unavailable", "storage_nfs_restored"}
@@ -84,7 +78,14 @@ class PveEventContract(unittest.TestCase):
         expected_pairs = {(entity, e) for entity, types in expected.items() for e in types}
         expected_pairs.remove(("event.dh_pve_agent_backup", "backup_job_completed"))
         def read_automations(path):
-            data = yaml.safe_load((APP / path).read_text())
+            source = (APP / path).read_text()
+            data = yaml.safe_load(source)
+            if "backup_write2admins" not in path:
+                self.assertEqual(list(data), ["dh_pve_agent_notification_local_package"])
+            self.assertNotIn("Дом Асыл", source)
+            self.assertNotIn("script.write2log", source)
+            if "write2admins" in path:
+                self.assertNotIn("persistent_notification.create", source)
             return [a for package in data.values() for a in package["automation"]]
         def check(automations, delivery):
             pairs, ids = set(), set()
@@ -94,11 +95,19 @@ class PveEventContract(unittest.TestCase):
                 ids.add(a["id"])
                 if a["id"] == "dh_pve_agent_replace_battery_reminder":
                     reminder = True
-                    self.assertEqual(a["triggers"][0]["minutes"], "0")
+                    self.assertEqual(a["triggers"], [{"trigger": "time_pattern", "minutes": "0"}])
+                    self.assertEqual(len(a["conditions"]), 1)
+                    self.assertEqual(len(a["actions"]), 1)
                     self.assertEqual(a["conditions"][0]["entity_id"],
                                      "binary_sensor.dh_pve_agent_ups_replace_battery_problem")
                     self.assertEqual(a["conditions"][0]["state"], "on")
                     self.assertEqual(a["actions"][0]["action"], delivery)
+                    data = a["actions"][0]["data"]
+                    for entity in ("sensor.dh_pve_agent_ups_battery_charge",
+                                   "sensor.dh_pve_agent_ups_battery_voltage"):
+                        self.assertIn(entity, data["message"])
+                    if delivery == "persistent_notification.create":
+                        self.assertEqual(data["notification_id"], "dh_pve_agent_ups_replace_battery")
                     continue
                 triggers = {}
                 for t in a["triggers"]:
@@ -109,16 +118,28 @@ class PveEventContract(unittest.TestCase):
                     pairs.add(pair)
                     triggers[t["id"]] = pair
                 if a["id"] == "dh_pve_agent_notifications":
+                    self.assertEqual(a["alias"], "DH PVE Agent · Notifications")
+                    self.assertEqual(a["mode"], "queued")
+                    self.assertFalse(a.get("conditions"))
+                    self.assertEqual(len(a["actions"]), 1)
                     branches = a["actions"][0]["choose"]
                     handled = []
                     for branch in branches:
+                        self.assertEqual(len(branch["conditions"]), 1)
+                        self.assertEqual(len(branch["sequence"]), 1)
                         condition = branch["conditions"][0]
                         self.assertEqual(condition["condition"], "trigger")
+                        self.assertEqual(len(condition["id"]), 1)
                         handled.extend(condition["id"])
                         self.assertEqual(branch["sequence"][0]["action"], delivery)
-                        self.assertIn("message", branch["sequence"][0]["data"])
+                        data = branch["sequence"][0]["data"]
+                        self.assertTrue(data["title"])
+                        self.assertTrue(data["message"])
                     self.assertEqual(len(handled), len(set(handled)))
                     self.assertEqual(set(handled), set(triggers))
+                    if delivery == "script.write2admins":
+                        self.assertEqual(handled, list(triggers))
+                    self.assertIn("trigger.to_state.attributes", str(branches))
                 else:
                     self.assertEqual(a["actions"][0]["action"], delivery)
             self.assertTrue(reminder)

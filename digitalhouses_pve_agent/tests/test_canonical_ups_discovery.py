@@ -61,6 +61,7 @@ def test_canonical_ups_device_identity_and_migration_discovery_topics():
         "homeassistant/device/dh_pve_ups_node_a/config",
         "homeassistant/device/dh_ups_node_a/config",
     )
+    assert topics.legacy_discovery == "homeassistant/device/dh_ups_node_a/config"
     assert payload["device"]["identifiers"] == ["dh_pve_agent_ups_node_a"]
     for component in payload["components"].values():
         if "unique_id" not in component:

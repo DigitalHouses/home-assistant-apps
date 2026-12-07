@@ -13,7 +13,10 @@ required_tests=(
     tests/test_telemetry_client.py tests/test_telemetry_installer_consent.py
     tests/test_cli_offline_runtime.py tests/test_main_contract.py
     tests/test_dh_sync_discovery_v1.py tests/test_dh_sync_canonical_resources.py
-    tests/test_pve_agent_event_contract.py
+    tests/test_pve_agent_event_contract.py tests/test_notification_locales.py
+    tests/test_ups_control_policy.py tests/test_ups_standard_battery_test.py
+    tests/test_ups_safety_contract.py tests/test_ups_policy_discovery.py
+    tests/test_ups_policy_mqtt.py tests/test_ups_nut.py tests/test_canonical_ups_discovery.py
     tests/test_ups_policy_service_sandbox.py tests/test_ups_shutdown_executor_v2.py
     tests/test_ups_trigger_runtime_v2.py tests/test_update_worker.py
     tests/test_installer_bootstrap.py tests/test_installer_contract.py

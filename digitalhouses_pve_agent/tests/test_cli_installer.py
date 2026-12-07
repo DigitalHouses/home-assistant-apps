@@ -61,6 +61,7 @@ class InstallerManagementTests(unittest.TestCase):
         for flag in ('--non-interactive', '--set', '--mqtt-password-stdin', '--ups-command-password-stdin'):
             self.assertIn(flag, script)
         self.assertLess(script.index('-m app.install_config'), script.index('systemctl stop'))
+        self.assertIn('--commit "${PREPARED_CONFIG}" "${CONFIG_FILE}"', script)
         self.assertIn('bin/dh-pve-agent', script)
         self.assertIn('-m 0750', script)
         self.assertIn('-m app.nut_local_setup', script)

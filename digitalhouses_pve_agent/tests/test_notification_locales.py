@@ -22,7 +22,7 @@ def test_local_packages_use_simple_direct_event_flow() -> None:
     en = _read(EN_PACKAGE)
     ru = _read(RU_PACKAGE)
 
-    for text in (en, ru):
+    for text in (en, ru, _read(APP_ROOT / "packages/locales/ru/dh_pve_agent_notification_local_package.yaml")):
         assert "trigger: event.received" in text
         assert "condition: trigger" in text
         assert "trigger.to_state.attributes" in text
@@ -38,6 +38,7 @@ def test_local_packages_use_simple_direct_event_flow() -> None:
             "failure_class",
             "source_schema_version",
             "startup_problem_reconciliation",
+            "binary_sensor.bs_global_system_boot_completed",
             "attrs.schema_version",
             "schema_version ==", "is mapping", "is string",
         ):
@@ -55,6 +56,10 @@ def test_local_packages_keep_language_in_local_yaml() -> None:
     assert "UPS Trigger configuration changed" in en
     assert re.search(r"[А-Яа-яЁё]", en) is None
 
+    for phrase in ("высокая температура CPU", "CPU throttling",
+                   "заполнение хранилища", "Вход: ", "old = a.old_values",
+                   "new = a.new_values"):
+        assert phrase in ru
     assert "батарея заряжена" in ru
     assert "UPS: параметры отключения изменены" in ru
 

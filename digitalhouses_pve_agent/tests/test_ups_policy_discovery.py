@@ -107,6 +107,9 @@ def test_trigger_v2_discovery_exposes_draft_numbers_and_explicit_apply_button():
 def test_legacy_onbatt_timer_controls_are_not_exposed():
     components = _components()
 
+    for key in ("policy_on_battery_delay_observed", "policy_power_restore_delay_observed"):
+        assert components[key]["platform"] == "sensor"
+        assert "command_topic" not in components[key]
     assert "policy_on_battery_delay" not in components
     assert "policy_power_restore_delay" not in components
     for component in components.values():
@@ -114,10 +117,13 @@ def test_legacy_onbatt_timer_controls_are_not_exposed():
         if command_topic is None:
             continue
         assert "/ups/policy/on_battery_delay/" not in command_topic
+        assert "/ups/policy/power_restore_delay/" not in command_topic
 
 
 def test_shutdown_policy_keeps_native_nut_state_read_only():
     component = _components()["shutdown_policy"]
+    assert component["platform"] == "sensor"
+    assert "command_topic" not in component
     template = component["json_attributes_template"]
 
     assert "hostsync_seconds" in template

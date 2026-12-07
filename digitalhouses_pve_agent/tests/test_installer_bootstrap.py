@@ -31,11 +31,6 @@ def test_installer_uses_codeload_for_exact_commit_without_git_clone():
     assert 'tar -xzf "${archive}" --strip-components=1 -C "${tmp_dir}/repo"' in text
     assert 'SOURCE_SHA="${ARCHIVE_REF}"' in text
 
-def test_installer_prepares_native_configuration_before_services():
-    text = _installer_text()
-    assert '-m app.install_config' in text
-    assert text.index('-m app.install_config') < text.index('systemctl stop')
-    assert '--commit "${PREPARED_CONFIG}" "${CONFIG_FILE}"' in text
 
 
 def test_installer_uses_native_port_validation():

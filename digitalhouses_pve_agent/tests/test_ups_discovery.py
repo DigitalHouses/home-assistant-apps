@@ -39,14 +39,6 @@ def test_ups_topics_are_separate_from_pve_topics():
     assert ups.state == f"{pve.base}/ups/state"
     assert ups.availability == f"{pve.base}/ups/availability"
     assert ups.refresh == f"{pve.base}/ups/refresh"
-    assert ups.discovery == "homeassistant/device/dh_pve_agent_ups_node_a/config"
-    assert ups.legacy_discoveries == (
-        "homeassistant/device/dh_app_pve_ups_node_a/config",
-        "homeassistant/device/dh_pve_ups_node_a/config",
-        "homeassistant/device/dh_ups_node_a/config",
-    )
-    assert ups.legacy_discovery == "homeassistant/device/dh_ups_node_a/config"
-    assert ups.device_id == "dh_pve_agent_ups_node_a"
     assert pve.state != ups.state
     assert pve.discovery != ups.discovery
 

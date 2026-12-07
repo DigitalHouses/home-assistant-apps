@@ -62,6 +62,10 @@ def test_trigger_v2_policy_topics_reject_invalid_backend_values():
     with pytest.raises(PolicyValidationError):
         events.handle_message(ups.policy_runtime_reserve_set, b"61")
     assert events.handle_message(ups.policy_apply, b"NO") is False
+    for suffix in ("on_battery_delay/set", "power_restore_delay/set"):
+        assert events.handle_message(f"{ups.base}/policy/{suffix}", b"30") is False
+    assert events.ups_policy_updates.empty()
+    assert not events.ups_policy_apply_requested.is_set()
 
 
 class _PublishInfo:

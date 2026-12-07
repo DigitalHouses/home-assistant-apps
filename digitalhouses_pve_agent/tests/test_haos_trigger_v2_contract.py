@@ -4,15 +4,6 @@ ROOT = Path(__file__).parents[1]
 DASHBOARD = ROOT / "examples" / "dh_pve_agent_ups_dashboard.yaml"
 UI_PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_package.yaml"
 LEGACY_UI_PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_ui_package.yaml"
-NOTIFICATION_PACKAGE = ROOT / "examples" / "packages" / "dh_pve_agent_notification_local_package.yaml"
-RU_NOTIFICATION_PACKAGE = (
-    ROOT
-    / "examples"
-    / "packages"
-    / "locales"
-    / "ru"
-    / "dh_pve_agent_notification_local_package.yaml"
-)
 
 
 def test_trigger_dashboard_has_view_edit_confirm_apply_flow():
@@ -97,66 +88,10 @@ def test_ui_open_and_cancel_wait_for_app_owned_draft_ack_before_state_transition
     assert "delay:" not in cancel_section
 
 
-def test_notification_package_uses_simple_event_trigger_flow():
-    assert NOTIFICATION_PACKAGE.exists()
-    text = NOTIFICATION_PACKAGE.read_text(encoding="utf-8")
-    live_text = text.split(
-        "\n    - id: dh_pve_agent_replace_battery_reminder",
-        1,
-    )[0]
-
-    for token in (
-        "event.dh_pve_agent_diagnostic",
-        "event.dh_pve_agent_ups_diagnostic",
-        "trigger: event.received",
-        "condition: trigger",
-        "trigger.to_state.attributes",
-        "id: cpu_temperature_high",
-        "id: cpu_temperature_normal",
-        "id: cpu_throttling_started",
-        "id: storage_usage_high",
-        "id: disk_smart_failed",
-        "id: line_power_lost",
-        "id: boost_started",
-        "id: config_changed",
-    ):
-        assert token in text
-
-    for forbidden in (
-        "event: dh_pve_agent_notification",
-        "notification_schema_version",
-        "contract_error",
-        "startup_problem_reconciliation",
-        "binary_sensor.bs_global_system_boot_completed",
-        "time_pattern",
-    ):
-        assert forbidden not in live_text
-
-    assert "id: dh_pve_agent_replace_battery_reminder" in text
-    assert "trigger: time_pattern" in text
-    assert "binary_sensor.dh_pve_agent_ups_replace_battery_problem" in text
 
 
-def test_russian_notification_package_uses_public_direct_action():
-    assert RU_NOTIFICATION_PACKAGE.exists()
-    text = RU_NOTIFICATION_PACKAGE.read_text(encoding="utf-8")
-
-    assert "action: persistent_notification.create" in text
-    assert "высокая температура CPU" in text
-    assert "CPU throttling" in text
-    assert "заполнение хранилища" in text
-    assert "Вход: " in text
-    assert "батарея заряжена" in text
 
 
-def test_config_changed_notification_is_direct_and_localized():
-    assert RU_NOTIFICATION_PACKAGE.exists()
-    text = RU_NOTIFICATION_PACKAGE.read_text(encoding="utf-8")
-
-    assert "id: config_changed" in text
-    assert "UPS: параметры отключения изменены" in text
-    assert "old = a.old_values" in text
-    assert "new = a.new_values" in text
 
 
 def test_ui_closes_trigger_editor_only_for_valid_v2_config_changed_contract():

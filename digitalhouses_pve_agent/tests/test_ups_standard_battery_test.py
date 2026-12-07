@@ -1,5 +1,6 @@
 import subprocess
-from types import SimpleNamespace
+
+import pytest
 
 from app.config import MqttConfig, UpsConfig
 from app.discovery_ups import build_ups_discovery_payload
@@ -7,7 +8,6 @@ from app.identity import HostIdentity
 from app.ups_control import (
     list_ups_commands,
     parse_upscmd_list_output,
-    run_ups_battery_test,
 )
 
 
@@ -67,35 +67,24 @@ def test_ietf_separate_commands_remain_separate():
         assert key in _components(caps)
 
 
-def test_standard_button_requires_nut_credentials():
+@pytest.mark.parametrize("actions", [("standard",), ("standard", "quick", "deep", "stop")])
+def test_battery_test_buttons_require_capabilities_and_credentials(actions):
+    commands = {"standard": "test.battery.start", "quick": "test.battery.start.quick",
+                "deep": "test.battery.start.deep", "stop": "test.battery.stop"}
+
     def runner(cmd, **kwargs):
-        return subprocess.CompletedProcess(
-            cmd, 0, stdout="test.battery.start - Battery test\n", stderr="",
-        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="".join(
+            f"{commands[action]} - Battery test\n" for action in actions), stderr="")
 
-    caps = list_ups_commands(UpsConfig(name="ups"), runner=runner)
-    assert caps.commands == ("test.battery.start",)
-    assert not caps.supports_test("standard")
-    assert "test_standard" not in _components(caps)
-    assert caps.as_dict()["standard_test_supported"] is False
-
-    caps = list_ups_commands(
-        UpsConfig(name="ups", command_username="operator", command_password="secret"),
-        runner=runner,
-    )
-    assert caps.supports_test("standard")
-    assert caps.as_dict()["standard_test_supported"] is True
-    assert "test_standard" in _components(caps)
-
-
-def test_executor_uses_only_allowlisted_standard_command():
-    from nut_socket_fixture import connection_factory
-    connector, connections, addresses = connection_factory()
-    config = SimpleNamespace(
-        name="ups", host="127.0.0.1", port=3493,
-        command_username="operator", command_password="hidden",
-        command_timeout_seconds=3,
-    )
-    run_ups_battery_test(config, "standard", connector=connector)
-    assert connections[0].writes[-1] == b"INSTCMD ups test.battery.start\n"
-    assert addresses == [(("127.0.0.1", 3493), 3)]
+    for authorized in (False, True):
+        config = UpsConfig(name="ups", command_username="operator" if authorized else "",
+                           command_password="secret" if authorized else "")
+        caps = list_ups_commands(config, runner=runner)
+        assert set(caps.commands) == {commands[action] for action in actions}
+        components = _components(caps)
+        assert "capabilities" in components
+        for action in commands:
+            expected = authorized and action in actions
+            assert caps.supports_test(action) is expected
+            assert (f"test_{action}" in components) is expected
+        assert caps.as_dict()["standard_test_supported"] is authorized
