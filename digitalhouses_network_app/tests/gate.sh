@@ -19,7 +19,7 @@ COPY rootfs/app/monitoring.py ./rootfs/app/monitoring.py\
 ARG DH_TEST_RUN\
 RUN --network=none test -n "$DH_TEST_RUN" \&\& CGO_ENABLED=1 go test -count=1 -v ./...' "$recipe/Dockerfile"
     cat >> "$recipe/Dockerfile" <<'DOCKER'
-RUN apk add --no-cache nodejs
+RUN apk add --no-cache nodejs icu-data-full
 COPY . /test
 WORKDIR /test
 ENV PYTHONPATH=/test/rootfs/app:/test/tests PYTHONDONTWRITEBYTECODE=1
