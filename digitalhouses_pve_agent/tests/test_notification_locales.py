@@ -69,6 +69,8 @@ def _trigger_ids(text: str) -> set[str]:
 
 
 def test_local_packages_use_simple_direct_event_flow() -> None:
+    assert not (PACKAGES / "dh_pve_agent_notification_package.yaml").exists()
+    assert not (PACKAGES / "locales/ru/dh_pve_agent_notification_package.yaml").exists()
     en = _read(EN_PACKAGE)
     ru = _read(RU_PACKAGE)
 

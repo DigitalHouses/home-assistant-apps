@@ -53,13 +53,6 @@ def is_documentation(path):
             (relative.startswith("images/") and relative.lower().endswith((".png", ".webp", ".md"))))
 
 
-def validator_job(path):
-    prefix = "scripts/validators/products/"
-    if path.startswith(prefix) and path.endswith(".py"):
-        return PRODUCT_JOBS.get("digitalhouses_" + path[len(prefix):-3])
-    return None
-
-
 def version_only_paths(base, head, paths):
     """A config/Dockerfile edit is metadata-only only for a sole version line."""
     patterns = {
@@ -95,10 +88,6 @@ def select_jobs(paths, version_metadata=()):
     contract_changes = set()
     for path in paths:
         if is_documentation(path):
-            continue
-        validator = validator_job(path)
-        if validator:
-            selected.add(validator)
             continue
         root, sep, relative = path.partition("/")
         if not sep or root not in PRODUCT_JOBS or path in SHARED_PATHS:
@@ -139,7 +128,7 @@ def select_image_jobs(paths):
         return IMAGE_JOBS
     selected = set()
     for path in paths:
-        if is_documentation(path) or validator_job(path):
+        if is_documentation(path):
             continue
         root, sep, _ = path.partition("/")
         if not sep or root not in PRODUCT_JOBS or path in SHARED_PATHS:

@@ -1,7 +1,6 @@
 """UPS front-page summary must reflect shutdown readiness, not UPS power alone."""
 from __future__ import annotations
 
-from importlib.util import find_spec
 from pathlib import Path
 
 CARD = Path(__file__).parents[1] / "examples" / "dh_pve_agent_ups_protection_status_card.yaml"
@@ -21,8 +20,6 @@ def test_ups_overview_uses_separate_ups_and_shutdown_readiness_inputs():
 
 
 def test_ups_overview_color_and_text_match_operational_and_protection_states():
-    if find_spec("yaml") is None or find_spec("jinja2") is None:
-        return
 
     import jinja2
     import yaml

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import re
 from pathlib import Path
@@ -29,23 +28,6 @@ TYPE_VALIDATORS = {
 PRODUCT_TYPE_TO_APPLICATION_TYPE = {
     "app": "haos_addon",
     "agent": "linux_agent",
-}
-
-PRODUCT_VALIDATORS = {
-    "digitalhouses_actions_app": None,
-    "digitalhouses_backblaze_app": None,
-    "digitalhouses_internet_app": None,
-    "digitalhouses_network_app": None,
-    "digitalhouses_notify_app": None,
-    "digitalhouses_presence_app": None,
-    "digitalhouses_plex_agent": None,
-    "digitalhouses_pbs_agent": None,
-    "digitalhouses_pve_agent": 'validators.products.pve_agent:validate_digitalhouses_pve_agent',
-    "digitalhouses_recorder_app": None,
-    "digitalhouses_speedtest_app": None,
-    "digitalhouses_sync_app": None,
-    "digitalhouses_system_globals_app": None,
-    "digitalhouses_zigbee_monitor_app": None,
 }
 
 _PRODUCT_ID_RE = re.compile(
@@ -300,21 +282,11 @@ def validate_repository(
                     f"{identifier}: active App must not use config stage 'deprecated'"
                 )
 
-        if identifier not in PRODUCT_VALIDATORS:
-            raise ValidationError(
-                f"{identifier}: registered implementation has no product validator"
-            )
-        product_validator = PRODUCT_VALIDATORS[identifier]
-        if product_validator is None:
-            # Explicitly migrated products execute their contracts in their
-            # native gate. Missing gate inputs must fail before release.
-            required = [app / "tests/gate.sh", app / "tests/test_package_contract.py"]
-            if entry["type"] == "app" and entry.get("lifecycle") != "deprecated":
-                required.append(app / "tests/release-smoke.Dockerfile")
-            require_files(root, required)
-        else:
-            module, function = product_validator.split(":", 1)
-            getattr(importlib.import_module(module), function)(root, app, context)
+        # Registered local products own their native gate and packaging checks.
+        required = [app / "tests/gate.sh", app / "tests/test_package_contract.py"]
+        if entry["type"] == "app" and entry.get("lifecycle") != "deprecated":
+            required.append(app / "tests/release-smoke.Dockerfile")
+        require_files(root, required)
 
         results.append(
             {

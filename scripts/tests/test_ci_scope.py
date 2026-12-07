@@ -132,12 +132,9 @@ class ScopeTests(unittest.TestCase):
                                       "digitalhouses_pbs_agent/VERSION"]),
                          {"plex-agent", "pbs-agent"})
 
-    def test_product_validator_scope(self):
-        self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py"]), {"pve-agent"})
-        self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py",
-                                      "digitalhouses_pve_agent/app/main.py"]),
-                         {"pve-agent"})
-        self.assertEqual(select_jobs(["scripts/validators/common.py"]), ALL_JOBS)
+    def test_retired_validator_path_is_unknown_and_conservative(self):
+        self.assertEqual(select_jobs(["scripts/validators/products/pve_agent.py"]), ALL_JOBS)
+
 
     def test_network_ui_release_metadata(self):
         paths = ["digitalhouses_network_app/config.yaml", "digitalhouses_network_app/Dockerfile",
@@ -170,7 +167,7 @@ class ScopeTests(unittest.TestCase):
     def test_preview_scope_conservative_for_local_and_shared_changes(self):
         for path in ("rootfs/run.sh", "Dockerfile", "requirements.txt", ".dockerignore", "tests/test_example.py"):
             self.assertEqual(select_image_jobs(["digitalhouses_sync_app/" + path]), {"sync-app"})
-        self.assertEqual(select_image_jobs(["README.md", "scripts/validators/products/network_app.py"]), set())
+        self.assertEqual(select_image_jobs(["README.md", "scripts/validators/products/network_app.py"]), IMAGE_JOBS)
         for paths in ([], [".github/workflows/validate.yml"], ["unknown/file"],
                       ["digitalhouses-stats/digitalhouses_stats/product_registry.json"]):
             self.assertEqual(select_image_jobs(paths), IMAGE_JOBS)

@@ -6,7 +6,23 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 product=$PWD
 verify="$(dirname "$product")/scripts/verify_agent_units.py"
-[[ -f "$verify" ]]
+# Core safety and public contract entrypoints cannot silently disappear while
+# unrelated tests still pass. The ordinary suite remains native pytest discovery.
+required_tests=(
+    tests/test_package_contract.py
+    tests/test_telemetry_client.py tests/test_telemetry_installer_consent.py
+    tests/test_dh_sync_discovery_v1.py tests/test_pve_agent_event_contract.py
+    tests/test_ups_policy_service_sandbox.py tests/test_ups_shutdown_executor_v2.py
+    tests/test_ups_trigger_runtime_v2.py tests/test_update_worker.py
+    tests/test_uninstall_cleanup.py
+)
+for required in "$verify" "$(dirname "$verify")/validators/common.py" \
+    tests/requirements.txt "${required_tests[@]}"; do
+    if [[ ! -s "$required" ]]; then
+        echo "DH_PRODUCT_GATE_BLOCKED: missing or empty input $required" >&2
+        exit 1
+    fi
+done
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/home" "$scratch/tmp"
@@ -22,13 +38,18 @@ done
 "${run[@]}" "$py" -m compileall -q app tests
 "${run[@]}" "$py" -m pytest -q -o cache_dir="$scratch/pytest-cache" --junitxml="$scratch/results.xml" tests
 # Native pytest returns success for skipped tests; the gate must not.
-"${run[@]}" "$py" - "$scratch/results.xml" <<'PY'
+"${run[@]}" "$py" - "$scratch/results.xml" "${required_tests[@]}" <<'PY'
 import sys
+from pathlib import Path
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
 assert sum(int(s.get("tests", "0")) for s in suites) > 0, "No tests executed"
 assert not any(int(s.get("skipped", "0")) for s in suites), "Tests skipped"
+executed = {part for case in root.iter("testcase")
+            for part in case.get("classname", "").split(".")}
+missing = {Path(path).stem for path in sys.argv[2:]} - executed
+assert not missing, f"Mandatory suites did not execute: {sorted(missing)}"
 PY
 "${run[@]}" "$py" "$verify" "$product"
 echo DH_PRODUCT_GATE_PASS

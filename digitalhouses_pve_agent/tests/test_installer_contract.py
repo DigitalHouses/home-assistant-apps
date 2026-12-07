@@ -29,7 +29,11 @@ def test_installer_preserves_config_and_migrates_legacy_runtime():
     assert 'LEGACY_APP_NAME="dh_pve_app"' in text
     assert 'LEGACY_TOPIC_PREFIX="DigitalHouses/Global/dh_pve_app"' in text
     assert 'CANONICAL_TOPIC_PREFIX="DigitalHouses/Global/digitalhouses_pve_agent"' in text
+    assert 'PREPARED_CONFIG="${tmp_dir}/native.conf"' in text
     assert 'cp -p "${CONFIG_FILE}" "${PREPARED_CONFIG}"' in text
+    assert "--migration-mqtt-cleanup" in text
+    assert "--uninstall-mqtt-cleanup" not in text
+    assert "canonical_clean_reinstall" not in text
     assert "nano /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf" in text
     assert "/etc/machine-id" in text
     for token in (
@@ -46,7 +50,10 @@ def test_installer_uses_canonical_product_identity_and_explicit_legacy_bridge():
     assert 'PRODUCT_ID="digitalhouses_pve_agent"' in text
     assert 'APP_NAME="${PRODUCT_ID}"' in text
     assert 'SOURCE_PRODUCT_DIR="${PRODUCT_ID}"' in text
-    assert 'SOURCE_APP="${tmp_dir}/repo/${SOURCE_PRODUCT_DIR}"'.replace("\\", "") in text
+    assert 'SOURCE_APP="${tmp_dir}/repo/${SOURCE_PRODUCT_DIR}"' in text
+    assert 'INSTALL_MODE="${DIGITALHOUSES_INSTALL_MODE:-production}"' in text
+    assert 'SOURCE_REF="${DIGITALHOUSES_SOURCE_REF:-}"' in text
+    assert 'install -o root -g root -m 0750 "${APP_DIR}/bin/dh-pve-agent" /usr/local/bin/dh-pve-agent' in text
 
 def test_installer_does_not_echo_mqtt_password_after_entry():
     text = (ROOT / "install.sh").read_text()
@@ -98,6 +105,9 @@ def test_installer_deploys_root_quick_reference_with_build_metadata():
 
     assert 'ROOT_GUIDE="/root/dh-pve-agent.txt"' in installer_text
     assert 'cat "${APP_DIR}/dh-pve-agent.txt"' in installer_text
+    assert 'mv -fT -- "${guide_tmp}" "${ROOT_GUIDE}"' in installer_text
+    assert "main/digitalhouses_pve_agent/install.sh" in guide_text
+    assert "TAG=digitalhouses_pve_agent-v" not in guide_text
     assert "Version : %s" in installer_text
     assert "Source  : %s" in installer_text
     assert "Commit  : %s" in installer_text

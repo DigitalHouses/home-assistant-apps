@@ -8,7 +8,7 @@ SENSOR = "sensor.dh_pve_agent_ups_setup"
 
 
 def cards(locale):
-    yaml = pytest.importorskip("yaml")
+    import yaml
     path = ROOT / "dashboards" / locale / "11_pve_ups.yaml"
     block = path.read_text().split("# BEGIN UPS GUIDED SETUP\n", 1)[1].split("# END UPS GUIDED SETUP", 1)[0]
     return yaml.safe_load(block)
@@ -64,7 +64,7 @@ def test_canonical_guide_uses_only_discovered_stage_actions(locale):
 
 @pytest.mark.parametrize("locale", ["ru", "en"])
 def test_templates_render_unknown_external_busy_and_ready(locale):
-    jinja2 = pytest.importorskip("jinja2")
+    import jinja2
     _, summary, blocked = cards(locale)
     env = jinja2.Environment()
     # HA's int filter accepts the same default as Jinja's built-in.

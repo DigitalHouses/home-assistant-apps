@@ -44,6 +44,8 @@ def test_ups_dashboard_shows_refresh_and_scan_progress():
         assert token in text
 
     assert text.count("button.dh_pve_agent_scan_ups") >= 2
+    for forbidden in ("delay:", "timer.", "input_boolean."):
+        assert forbidden not in text
 
 
 def test_ups_dashboard_uses_app_owned_problem_state():

@@ -61,6 +61,8 @@ def test_dashboard_refresh_card_has_live_operation_feedback():
         "button.dh_pve_agent_refresh",
     ):
         assert token in refresh
+    for forbidden in ("delay:", "timer.", "input_boolean."):
+        assert forbidden not in text
 
 
 def test_dashboard_shows_app_version_in_system_card_and_hides_unknown_values():

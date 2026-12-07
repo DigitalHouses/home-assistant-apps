@@ -82,16 +82,19 @@ class ProductScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError, "Unknown or external product"):
             validate_repository(ROOT, {"typo"})
 
-    def test_selected_product_does_not_import_unrelated_validators(self):
-        import importlib
-        original = importlib.import_module
-        def guarded(name):
-            if name.startswith("validators.products.") and name != "validators.products.pve_agent":
-                raise AssertionError("unrelated product imported: " + name)
-            return original(name)
-        with patch("validate_repository.importlib.import_module", side_effect=guarded) as imported:
-            self.assertEqual(len(validate_repository(ROOT, {"digitalhouses_pve_agent"})), 1)
-            imported.assert_called_once_with("validators.products.pve_agent")
+    def test_pve_native_gate_is_required_without_product_validator(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "repo"
+            shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            product = fixture / "digitalhouses_pve_agent"
+            self.assertEqual(len(validate_repository(fixture, {product.name})), 1)
+            for relative in ("tests/gate.sh", "tests/test_package_contract.py"):
+                path = product / relative
+                source = path.read_bytes()
+                path.unlink()
+                with self.assertRaisesRegex(ValidationError, "Missing required files:.*" + path.name):
+                    validate_repository(fixture, {product.name})
+                path.write_bytes(source)
 
     def test_registry_only_still_rejects_duplicate_product(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from importlib.util import find_spec
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).parents[1]
@@ -36,8 +35,6 @@ def test_four_status_cards_no_browser_poller_and_no_new_entities():
 
 
 def test_four_cards_match_dashboard_without_extra_layout_wrappers():
-    if find_spec("yaml") is None:
-        return
     import yaml
     fragment = _cards()
     full = yaml.safe_load(DASHBOARD.read_text())["sections"][0]["cards"]
@@ -57,8 +54,6 @@ def test_four_cards_match_dashboard_without_extra_layout_wrappers():
 
 
 def test_conditional_visibility_tracks_operations_without_timers():
-    if find_spec("yaml") is None:
-        return
     updates, refresh, restart = _cards()[1:4]
     conditions = updates["conditions"]
     assert conditions[0]["condition"] == "or"
@@ -75,8 +70,6 @@ def test_conditional_visibility_tracks_operations_without_timers():
 
 
 def test_problems_fallback_and_remedies():
-    if find_spec("yaml") is None or find_spec("jinja2") is None:
-        return
     import jinja2
     problems = _cards()[0]
     env = jinja2.Environment()
@@ -135,8 +128,6 @@ def test_problems_fallback_and_remedies():
 
 
 def test_time_since_uses_native_ha_template_function_only_for_running_cards():
-    if find_spec("yaml") is None or find_spec("jinja2") is None:
-        return
     import jinja2
     updates, refresh, restart = _cards()[1:4]
     env = jinja2.Environment()

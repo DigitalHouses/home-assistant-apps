@@ -207,3 +207,25 @@ curl() {
     assert "ARG=--mqtt-password-stdin" in result.stdout
     assert "STDIN_OK" in result.stdout
     assert config.read_text() == "existing"
+
+
+@pytest.mark.parametrize("mode,ref,version,expected", [
+    ("production", "digitalhouses_pve_agent-v0.7.3", "0.7.3", 0),
+    ("production", "digitalhouses_pve_agent-v0.7.2", "0.7.3", 1),
+    ("production", "digitalhouses_pbs_agent-v0.7.3", "0.7.3", 1),
+    ("production", "digitalhouses_pve_agent-v0.7.3", "", 1),
+    ("development", "a" * 40, "0.7.3", 0),
+])
+def test_release_source_version_matches_requested_tag(tmp_path, mode, ref, version, expected):
+    # Execute only the read-only source validation block, not the installer.
+    import subprocess
+    source = _installer_text()
+    block = source[source.index('SOURCE_VERSION="$(tr'):source.index('# Preflight before replacing')]
+    (tmp_path / "VERSION").write_text(version)
+    result = subprocess.run(["bash", "-euc", block], env={
+        "PATH": "/usr/bin:/bin", "SOURCE_APP": str(tmp_path),
+        "PRODUCT_ID": "digitalhouses_pve_agent", "INSTALL_MODE": mode,
+        "SOURCE_REF": ref, "SOURCE_SHA": "a" * 40,
+    }, capture_output=True, text=True, timeout=5)
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert ("Release source selected:" in result.stdout) == (expected == 0)

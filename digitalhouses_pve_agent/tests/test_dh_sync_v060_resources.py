@@ -1,10 +1,7 @@
 """PVE Agent resources are source-only, standalone and portable under DH Sync 0.6.0."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
-
-from app.sync_discovery import build_sync_payload
 
 
 PRODUCT = Path(__file__).resolve().parents[1]
@@ -16,17 +13,6 @@ def _top_level_keys(text: str) -> list[str]:
         for line in text.splitlines()
         if line and not line[0].isspace() and not line.startswith("#") and ":" in line
     ]
-
-
-def test_mqtt_sync_payload_has_identity_and_no_dashboard_policy():
-    version = (PRODUCT / "VERSION").read_text(encoding="utf-8").strip()
-    payload = json.loads(build_sync_payload(version))
-    assert set(payload) == {
-        "schema", "product_id", "type", "version", "repository", "product_path"
-    }
-    assert payload["product_id"] == "digitalhouses_pve_agent"
-    assert payload["version"] == version
-    assert payload["product_path"] == "digitalhouses_pve_agent"
 
 
 def test_pve_and_ups_canonical_views_are_standalone():
