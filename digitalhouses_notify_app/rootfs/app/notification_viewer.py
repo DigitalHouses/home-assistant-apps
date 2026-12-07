@@ -247,6 +247,7 @@ class NotificationViewer:
             t["pending"]+" · "+str(pending) if pending else
             t["sent"] if states and all(s=="sent" for s in states) else t["cancelled"] if states and all(s=="cancelled" for s in states) else
             str(states.count("sent"))+"/"+str(len(states)))
+        if any(d[3] for d in deliveries):summary+=" · "+t["duplicate"]
         return {"group":t["default_group"],"delivery":"\n".join(lines),"summary":summary}
 
     def latest(self,db,query):

@@ -1,5 +1,5 @@
 name: DigitalHouses Notify App DEV
-version: 0.1.18-dev.6
+version: 0.1.18-dev.7
 slug: digitalhouses_notify_app
 description: DEV test build; separate data. Do not run alongside another enabled Notify dispatcher.
 url: https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_notify_app

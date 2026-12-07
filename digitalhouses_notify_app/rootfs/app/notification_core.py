@@ -3,7 +3,7 @@
 One instance per database. All mutations are serialized and committed before
 return. The caller owns scheduling, recipient authorization and transport.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -25,7 +25,13 @@ class NotificationError(ValueError):
 
 
 class QueueCapacityError(NotificationError):
-    """Pending delivery count limit exceeded."""
+    """Pending delivery count or storage admission limit exceeded."""
+
+
+# Admission guard only: never prune pending records to meet a byte budget.
+# Account for allocated live pages, incoming UTF-8 copies and shared free disk.
+STORAGE_BUDGET_BYTES = 256 * 1024 * 1024
+DISK_RESERVE_BYTES = 64 * 1024 * 1024
 
 
 RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
@@ -144,7 +150,7 @@ _SCHEMA = (
       duplicate_possible INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
       offline_wait INTEGER NOT NULL DEFAULT 0,
       UNIQUE(message_id, recipient))""",
-    """CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq)""",
+    """CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq) WHERE sent=0""",
     """CREATE TABLE batches (
       id TEXT PRIMARY KEY, recipient TEXT NOT NULL UNIQUE, target TEXT NOT NULL,
       payload TEXT NOT NULL, parts TEXT NOT NULL, state TEXT NOT NULL,
@@ -170,11 +176,14 @@ def history_stats(db, path):
 
 
 class NotificationQueue:
-    def __init__(self, path, *, clock=time.time, pending_limit=10000):
+    def __init__(self, path, *, clock=time.time, pending_limit=10000, storage_budget=STORAGE_BUDGET_BYTES, disk_reserve=DISK_RESERVE_BYTES):
         if type(pending_limit) is not int or pending_limit < 1:
             raise NotificationError("Invalid pending limit")
         self.clock = clock
+        self._last_clock=clock()
         self.pending_limit = pending_limit
+        self.storage_budget=storage_budget
+        self.disk_reserve=disk_reserve
         self.lock = threading.RLock()
         path = Path(path)
         self.path = path
@@ -213,10 +222,19 @@ class NotificationQueue:
                     self.db.execute("PRAGMA user_version=4")
                 elif version not in (0,4):
                     raise NotificationError("Unsupported queue schema")
+                # Index-only migration: keep schema v4 and all records intact.
+                # The former full index included every terminal delivery.
+                index=self.db.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='pending_by_recipient'").fetchone()
+                if index is None or "WHERE sent=0" not in index[0]:
+                    self.db.execute("DROP INDEX IF EXISTS pending_by_recipient")
+                    self.db.execute("CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq) WHERE sent=0")
                 # An external action might have succeeded before its commit.
                 self.db.execute("""UPDATE batches SET state='unknown',
                     duplicate_possible=1, reason='interrupted', next_at=?
                     WHERE state='sending'""", (self.clock() + RETRY_DELAYS[0],))
+                # Persisted absolute deadlines may refer to a previous wall clock.
+                self._bound_deadlines(self._last_clock,0)
+            self.page_size=self.db.execute("PRAGMA page_size").fetchone()[0]
             self.record_count=self.db.execute("SELECT count(*) FROM messages").fetchone()[0]
             recovery=self.db.execute("SELECT state FROM internet_recovery WHERE id=1").fetchone()
             self.internet_state=json.loads(recovery["state"]) if recovery else {}
@@ -245,6 +263,32 @@ class NotificationQueue:
             finally:
                 self.owner.close()
 
+    def _bound_deadlines(self, now, shift):
+        self.db.execute("UPDATE channel_progress SET next_at=max(?,min(next_at-?,?)) WHERE next_at>?",(now,shift,now+60,now))
+        self.db.execute("UPDATE batches SET next_at=max(?,min(next_at-?,?)) WHERE state IN ('retry','unknown') AND next_at>?",(now,shift,now+max(RETRY_DELAYS),now))
+
+    def reconcile_clock(self):
+        with self.lock:
+            now=self.clock()
+            if now<self._last_clock:
+                with self.transaction():self._bound_deadlines(now,self._last_clock-now)
+            self._last_clock=now
+            return now
+
+    def live_bytes(self):
+        return self.page_size*(self.db.execute("PRAGMA page_count").fetchone()[0]-self.db.execute("PRAGMA freelist_count").fetchone()[0])
+
+    def recover_interrupted(self):
+        # Only the sole dispatch worker calls this after its previous attempt
+        # returned or failed. Sending could already have external side effects.
+        with self.transaction():
+            self.db.execute("""UPDATE batches SET state='unknown', duplicate_possible=1,
+                reason='interrupted', next_at=? WHERE state='sending'""",(self.clock()+RETRY_DELAYS[0],))
+        with self.lock:
+            self.record_count=self.db.execute("SELECT count(*) FROM messages").fetchone()[0]
+            row=self.db.execute("SELECT state FROM internet_recovery WHERE id=1").fetchone()
+            self.internet_state=json.loads(row["state"]) if row else {}
+
     def enqueue(self, message_id, message, recipients, *, title="", group_id="default",
                 event_at=None, source=None, severity=None, timezone_name=None, home=None, include_time=None,
                 internet_online=None):
@@ -267,10 +311,12 @@ class NotificationQueue:
             separators=(",", ":")).encode("utf-8")).hexdigest()
         with self.lock:
             with self.transaction():
-                old = self.db.execute("SELECT fingerprint FROM messages WHERE id=?",
+                old = self.db.execute("SELECT title,message,source,severity FROM messages WHERE id=?",
                                       (message_id,)).fetchone()
                 if old:
-                    if old["fingerprint"] != fingerprint:
+                    # The HA event timestamp is transport metadata, not the
+                    # semantic identity of a producer's explicitly retried ID.
+                    if tuple(old) != (title,message,source,severity):
                         raise NotificationError("Message ID conflict")
                     return False  # Identical retry: never fan out to new recipients.
                 selected = {}
@@ -291,6 +337,13 @@ class NotificationQueue:
                     "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
                 if pending + len(selected) > self.pending_limit:
                     raise QueueCapacityError("Pending queue capacity exceeded")
+                # Bound storage before inserting: conservative UTF-8 copies,
+                # page/row overhead and transaction headroom. Existing accepted
+                # deliveries remain eligible for retry/drain at all times.
+                incoming=(len(title.encode("utf-8"))+len(message.encode("utf-8"))+2048)*(len(selected)+1)
+                if (self.live_bytes()+incoming>self.storage_budget or
+                        shutil.disk_usage(self.path.parent).free<self.disk_reserve+2*incoming):
+                    raise QueueCapacityError("Notification storage admission limit exceeded")
                 accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
                 try:
                     zone = ZoneInfo(timezone_name) if timezone_name else timezone.utc
@@ -322,6 +375,8 @@ class NotificationQueue:
                     [(seq,r.key,r.target,r.requires_internet,r.requires_internet and r.consolidate,r.max_length,*render(r),
                       int(r.requires_internet and internet_online is False))
                      for r in selected.values()])
+                if self.live_bytes()>self.storage_budget:
+                    raise QueueCapacityError("Notification storage admission limit exceeded")
             self.record_count+=1
         return True
 
@@ -465,7 +520,7 @@ class NotificationQueue:
             self.record_count+=inserted
             return count
 
-    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True):
+    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True, guard=None):
         """Bound terminal history; pending, sending and uncertain deliveries survive."""
         if type(max_records) is not int or not 0<=max_records<=MAX_HISTORY_RECORDS:
             raise NotificationError("Invalid history record limit")
@@ -476,12 +531,17 @@ class NotificationQueue:
         max_records=max_records or MAX_HISTORY_RECORDS
         cutoff=datetime.fromtimestamp(self.clock()-retention_days*86400,timezone.utc).isoformat()
         count=0
+        # Optional caller-owned policy guard linearizes each destructive batch
+        # against settings changes without holding the runtime lock across
+        # the whole maintenance pass. Acquire it before the queue lock.
+        guard=guard or (lambda:nullcontext(True))
         # Each batch commits independently to bound lock time and WAL growth.
         for age in (True,False):
             if age and (not check_age or not retention_days):
                 continue
             while True:
-                with self.lock:
+                with guard() as current, self.lock:
+                    if not current:return count
                     excess=max(0,self.record_count-max_records)
                     if not age and not excess:
                         break
@@ -506,8 +566,10 @@ class NotificationQueue:
                 if removed<limit:
                     break
         if check_age:
-            with self.transaction():
-                self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
+            with guard() as current:
+                if not current:return count
+                with self.transaction():
+                    self.db.execute("""DELETE FROM channel_progress WHERE NOT EXISTS
                     (SELECT 1 FROM deliveries d WHERE d.recipient=channel_progress.recipient AND d.sent=0)
                     AND next_at<=?""",(self.clock(),))
         return count
@@ -612,7 +674,7 @@ class NotificationQueue:
         recipient.validate()
         if ha_ready is not True or not recipient.enabled:
             return None
-        now = self.clock()
+        now = self.reconcile_clock()
         with self.transaction():
             head = self.db.execute("""SELECT * FROM deliveries WHERE recipient=?
                 AND sent=0 ORDER BY seq LIMIT 1""",(recipient.key,)).fetchone()
@@ -743,6 +805,7 @@ class NotificationQueue:
         """No raw transport errors or notification content in diagnostic reason."""
         if outcome not in ("retry","unknown","blocked"):
             raise NotificationError("Invalid outcome")
+        self.reconcile_clock()
         with self.transaction():
             row=self._inflight(batch)
             delay=RETRY_DELAYS[min(row["attempts"]-1,len(RETRY_DELAYS)-1)]

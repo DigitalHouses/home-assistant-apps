@@ -30,8 +30,9 @@ LOCALES = {
         "notification_subscription_restored": "Подписка на уведомления восстановлена",
         "notification_sent": "HA подтвердил отправку уведомления",
         "notification_queue_cancelled": "Неотправленные уведомления отменены администратором",
-        "notification_queue_full": "Очередь уведомлений заполнена; новое уведомление отклонено",
+        "notification_queue_full": "Достигнут лимит очереди или хранилища; новое уведомление отклонено",
         "notification_storage_failure": "Ошибка хранилища уведомлений",
+        "notification_storage_restored": "Хранилище уведомлений восстановлено",
     },
     "en": {
         "notification_manager_enabled": "Notification Manager enabled",
@@ -55,7 +56,8 @@ LOCALES = {
         "notification_subscription_restored": "Notification subscription restored",
         "notification_sent": "HA confirmed notification action",
         "notification_queue_cancelled": "Pending notifications cancelled by administrator",
-        "notification_queue_full": "Notification queue full; new notification rejected",
+        "notification_queue_full": "Queue or storage limit reached; new notification rejected",
         "notification_storage_failure": "Notification storage failure",
+        "notification_storage_restored": "Notification storage recovered",
     },
 }

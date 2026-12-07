@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.18-dev.7 — stabilization (#935)
+
+- Retry transient SQLite startup failures with one cancellable delayed retry; preserve the backlog and stop retrying when disabled or closed. Permanent corruption remains fail-closed.
+
+- Serialize retention policy cutover with individual cleanup transactions; obsolete cleanup stops after settings change.
+- Partial pending index and presentation-only HA catalog cache reduce repeated scans; preserve uncertain delivery and uncommitted internet transitions.
+
+- English Supervisor configuration labels and absolute HTTPS README images.
+- Preserve enabled event subscription on settings edits; revision-checked saves and preserve invalid configuration files.
+- Recover transient storage errors, mark interrupted delivery outcomes unknown, show dispatcher health and protect queue admission with storage budget.
+- Deduplicate identical message IDs across HA transport timestamps; bound retry deadlines on backward wall-clock changes.
+- Coalesce state reads, bound timeouts, validate length settings and reuse shared clipboard helper; expose duplicate risk in message summary.
+
 ## 0.1.18-dev.6
 
 - Render product-owned SVG recipient icons through the existing TreeTable renderIcon callback. Select by confirmed HA registry integration platform; use a neutral message icon when unknown. Pin DH Lib UI 0.9.2 (rollback of 0.9.1). DEV.5 was never exposed in the catalog.

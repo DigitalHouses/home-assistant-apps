@@ -2,12 +2,12 @@
 const PRODUCT = "digitalhouses_notify_app";
 const $ = id => document.getElementById(id);
 const dirty = new Set();
-let latest, pending = false, stateRequest = 0;
+let latest, pending = false, stateRequest = 0, stateFresh=false, polling=false;
 
 async function initialize() {
   let initial;
   try {
-    const response = await fetch("./api/state", {cache: "no-store"});
+    const response = await fetch("./api/state", {cache: "no-store",signal:AbortSignal.timeout(10000)});
     if (response.ok) initial = await response.json();
   } catch {}
   const locale = DHLibUI.createLocale({product: PRODUCT, haLanguage: initial?.notification_language??initial?.ha_language, languages: ["en", "ru"]});
@@ -75,13 +75,25 @@ async function initialize() {
   }
 
   function render(value) {
-    latest = value;
+    latest = value;stateFresh=true;
     shell.setVersion(value.version);
     management.update({installed_version: value.version});
     management.setTimeZone(value.ha_timezone);
     shell.setStatuses({ha: value.ha_ready ? "ok" : "error", telemetry: value.telemetry_status});
     renderNotifications(value.notifications);
     syncMessages();
+    const n=value.notifications,rt=n?.runtime;
+    const failure=n?.error||rt?.error||(n?.config?.enabled&&(!rt?.worker_alive||rt?.subscription?.state!=="active")?"runtime_unavailable":null);
+    const health=$("manager-health");health.hidden=!failure;
+    const descriptions={
+      invalid_settings:["Invalid settings file; restore a valid backup.","Повреждены настройки; восстановите исправную резервную копию."],
+      settings_commit_uncertain:["Settings write uncertain; restart and verify configuration.","Сохранение настроек не подтверждено; перезапустите приложение и проверьте конфигурацию."],
+      storage_or_queue_failure:["Queue storage unavailable.","Хранилище очереди недоступно."],
+      runtime_start_failed:["Dispatcher failed to start.","Не удалось запустить диспетчер."],
+      runtime_unavailable:["Dispatcher or event subscription unavailable.","Диспетчер или подписка на события недоступны."],
+      ha_unavailable:["Home Assistant unavailable.","Home Assistant недоступен."]
+    };
+    health.textContent=failure?(descriptions[failure]?.[locale.language==="ru"?1:0]||failure):"";
   }
 
   function setBusy(value) {
@@ -89,19 +101,21 @@ async function initialize() {
   }
 
   async function poll() {
-    if (document.hidden || pending) return;
-    const request = ++stateRequest;
+    if (document.hidden || pending || polling) return;
+    polling=true;const request = ++stateRequest;
     try {
-      const response = await fetch("./api/state", {cache: "no-store"});
+      const response = await fetch("./api/state", {cache: "no-store",signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw Error("HTTP " + response.status);
       const value = await response.json();
       if (request === stateRequest && !pending) render(value);
     } catch {
       if (request === stateRequest && !pending) {
+        stateFresh=false;
         shell.setStatuses({ha: "unknown", telemetry: "unknown"});
-        $("result").textContent = locale.language === "ru" ? "Связь с приложением потеряна" : "App connection lost";
+        notifyStatus(latest?.notifications);
+        $("manager-health").hidden=false;$("manager-health").textContent = locale.language === "ru" ? "Связь с приложением потеряна" : "App connection lost";
       }
-    }
+    } finally { polling=false; }
   }
 
   const notifyPanel=$("notification-settings");
@@ -131,7 +145,7 @@ async function initialize() {
   };
   const lastLimitedRate=new WeakMap();
   let lastHistoryRecords=10000,lastHistoryDays=90;
-  let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
+  let notificationDraft=null, notificationBase=null, notificationRevision=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
   const np="persistent_notification.create";
   const rootId="dh_notify_app";
@@ -172,7 +186,7 @@ async function initialize() {
   }
   const recipientId=key=>"recipient:"+key;
   function notifyNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
-  function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy&&latest?.notifications?.config)fn()};return b}
+  function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy&&stateFresh&&latest?.notifications?.config)fn()};return b}
   function notifyChange(){
     dirty.add("notifications");
     updateNotifications(latest?.notifications);
@@ -186,7 +200,7 @@ async function initialize() {
     retry:"retry",unknown:"retry",recipient_unavailable:"changed",recipient_changed:"changed",ha_unavailable:"unavailable",
     recipient_disabled:"disabledRecipient",rate_limit:"rate",sending:"sending",frozen_batch_exceeds_limit:"limitBlocked"})[reason]||"waiting")}
   async function notifyCommand(topic,payload){
-    if(notificationBusy||pending)return false;
+    if(notificationBusy||pending||!stateFresh)return false;
     const focused=editorTarget?.contains(document.activeElement)?document.activeElement:null;
     notificationBusy=true;pending=true;setBusy(true);notifyStatus(latest?.notifications);
     try{
@@ -202,10 +216,11 @@ async function initialize() {
         queueMicrotask(()=>$("history-refresh")?.click());
       }
       return true;
-    }catch(e){$("result").textContent=e.message;return false}
+    }catch(e){stateFresh=false;$("result").textContent=e.message;return false}
     finally{
       notificationBusy=false;pending=false;setBusy(false);notifyStatus(latest?.notifications);
       if(focused?.isConnected&&document.activeElement===document.body)focused.focus({preventScroll:true});
+      if(!stateFresh)void poll();
     }
   }
   function picker(domain,onConfirm){
@@ -260,13 +275,8 @@ async function initialize() {
       const h=notifyNode("div",undefined,"notify-header");h.append(notifyNode("span",label));
       const pre=notifyNode("pre",yaml,"notify-yaml");pre.tabIndex=0;
       const copy=notifyButton(nt("copy"),async()=>{
-        try{await navigator.clipboard.writeText(yaml);copy.textContent=nt("copied")}
-        catch{
-          const range=document.createRange();range.selectNodeContents(pre);
-          const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-          try{copy.textContent=document.execCommand("copy")?nt("copied"):nt("copyFailed")}
-          catch{copy.textContent=nt("copyFailed")}
-        }
+        const result=await DHLibUI.copyText(yaml,{locale});
+        copy.textContent=nt(result.ok?"copied":"copyFailed");
       });
       h.append(copy);box.append(h,pre);
     }
@@ -275,7 +285,8 @@ async function initialize() {
   function changeManager(enabled){
     const cfg=latest?.notifications?.config;
     if(!cfg||notificationBusy||pending||cfg.enabled===enabled)return;
-    const apply=()=>notifyCommand("internal/notifications/config",{...structuredClone(cfg),enabled});
+    const revision=latest.notifications.config_revision;
+    const apply=()=>notifyCommand("internal/notifications/config",{config:{...structuredClone(cfg),enabled},revision});
     const isDirty=dirty.has("notifications");
     const prompts=[...(isDirty?[nt("discard")]:[]),...(enabled?[nt("enableQuestion")]:[])];
     if(prompts.length){
@@ -293,10 +304,14 @@ async function initialize() {
     if(!messages)heading.id="notification-title";
     const enable=notifyButton(nt("enable"),()=>changeManager(true),true);
     enable.id=messages?"messages-enable":"notifications-enabled";
-    enable.disabled=notificationBusy||pending;
+    enable.disabled=notificationBusy||pending||["invalid_settings","settings_commit_uncertain"].includes(latest?.notifications?.error);
     const actions=notifyNode("div",undefined,"notify-disabled-actions");actions.append(enable);
     if(messages)actions.append(notifyButton(nt("viewHistory"),()=>{showDisabledHistory=true;syncMessages()}));
-    card.append(symbol,heading,notifyNode("p",nt("inactive"),"notify-muted"),actions);
+    if(["invalid_settings","settings_commit_uncertain"].includes(latest?.notifications?.error)){
+      heading.textContent=locale.language==="ru"?"Повреждены настройки уведомлений":"Notification settings are invalid";
+      card.append(symbol,heading,notifyNode("p",locale.language==="ru"?"Исходный файл сохранён. Восстановите исправную резервную копию настроек.":"Original file preserved. Restore a valid settings backup.","notify-muted"));
+      if(messages)card.append(actions);
+    }else card.append(symbol,heading,notifyNode("p",nt("inactive"),"notify-muted"),actions);
     surface.append(card);return surface;
   }
   function syncMessages(){
@@ -310,7 +325,7 @@ async function initialize() {
     if(cfg?.enabled===false){
       const old=messagesTarget.querySelector(".notify-disabled-screen");
       if(!old||old.dataset.language!==locale.language)messagesTarget.replaceChildren(disabledScreen(true));
-      const button=$("messages-enable");if(button)button.disabled=notificationBusy||pending;
+      const button=$("messages-enable");if(button)button.disabled=notificationBusy||pending||["invalid_settings","settings_commit_uncertain"].includes(latest?.notifications?.error);
     }else{
       messagesTarget.replaceChildren(notifyNode("p",nt(latest?"missing":"loading"),"notify-disabled-screen"));
     }
@@ -387,7 +402,10 @@ async function initialize() {
     treeModel=undefined;
     const footer=notifyNode("div",undefined,"notify-header");
     const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
-    const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(notificationDraft)),true);save.id="notifications-save";footer.append(all,save);
+    const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",{config:structuredClone(notificationDraft),revision:notificationRevision}),true);save.id="notifications-save";
+    const reload=notifyButton(locale.language==="ru"?"Загрузить актуальные настройки":"Reload saved settings",()=>{
+      confirmAction(nt("discard"),()=>{dirty.delete("notifications");notificationBase=null;render(latest);$("result").textContent=""},{destructive:true,confirmLabel:()=>nt("discardAction")});
+    });reload.id="notifications-conflict-reload";reload.hidden=true;footer.append(all,reload,save);
     recipientEditor.actions.append(footer);
     const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";recipientEditor.actions.append(result);
     updateNotifications(value);
@@ -682,7 +700,7 @@ async function initialize() {
   }
   function notifyStatus(value){
     const runtime=value?.runtime, cfg=value?.config, isDirty=dirty.has("notifications");
-    const unavailable=notificationBusy||!cfg;
+    const unavailable=notificationBusy||!stateFresh||!cfg||["invalid_settings","settings_commit_uncertain"].includes(value?.error);
     const box=$("notification-runtime-status");
     if(box){const text=[];if(!cfg)text.push(nt("missing"));if(value?.error||runtime?.error)text.push(nt("error")+" · "+(value.error||runtime.error));
       if(runtime)text.push(nt("subscription")+": "+(runtime.subscription?.state||"waiting"),nt("pending")+": "+runtime.pending.reduce((n,x)=>n+x.count,0),
@@ -695,7 +713,9 @@ async function initialize() {
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
     const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
-    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<0||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||(!notificationDraft.history_max_records&&!notificationDraft.history_retention_days)||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
+    const conflict=isDirty&&!!value?.config_revision&&notificationRevision!==value.config_revision;
+    const reload=$("notifications-conflict-reload");if(reload){reload.hidden=!conflict;reload.disabled=unavailable}
+    const save=$("notifications-save");if(save)save.disabled=unavailable||conflict||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<0||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||(!notificationDraft.history_max_records&&!notificationDraft.history_retention_days)||notificationDraft?.recipients.some(r=>!Number.isInteger(r.max_length)||r.max_length<2||r.max_length>4000||!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
     const countLimit=$("history-limit-count"),daysLimit=$("history-limit-days");
     if(countLimit&&daysLimit){countLimit.disabled=notificationBusy||!daysLimit.checked;daysLimit.disabled=notificationBusy||!countLimit.checked;$("history-max-records").disabled=notificationBusy;$("history-retention-days").disabled=notificationBusy;}
     const vacuum=$("history-vacuum");if(vacuum)vacuum.disabled=unavailable||isDirty||vacuum.dataset.available!=="1"||!runtime||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
@@ -732,7 +752,7 @@ async function initialize() {
         return prior&&Object.keys(r).every(field=>r[field]===prior[field])?prior:r;
       });
       notificationDraft=draft;
-      notificationBase=key;
+      notificationBase=key;notificationRevision=value.config_revision;
       if(!draft.enabled||!draft.recipients.some(r=>r.key===selectedKey))selectedKey=null;
       if(previous?.enabled!==draft.enabled||notificationLanguage!==locale.language)buildNotifications(value);
       else updateNotifications(value);
@@ -772,7 +792,6 @@ async function initialize() {
     renderNotifications(latest?.notifications);
     toast?.setLanguage(language);
   });
-  syncLanguage(locale.language);
   showPage(activePage);
   if (initial) render(initial);
   else poll();

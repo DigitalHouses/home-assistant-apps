@@ -147,6 +147,282 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(codes().count("notification_manager_disabled"),1)
         self.assertNotIn("notification_sent",codes())
 
+    def test_live_settings_preserve_subscription_and_queue(self):
+        self.ha.sensor="off"
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        self.ha.event("old")
+        self.until(lambda:len(self.ha.calls)==1)
+        listener=self.ha.listeners[0]
+        self.ctrl.configure(copy.deepcopy(self.cfg))
+        changed=copy.deepcopy(self.cfg);changed["recipients"][0]["note"]="new note"
+        self.ctrl.configure(changed)
+        self.assertIs(self.ctrl.runtime,rt)
+        self.assertIs(self.ha.listeners[0],listener)
+        self.assertEqual(self.ha.subscription_calls,1)
+        self.ha.event("new")
+        self.until(lambda:rt.queue.pending()==[{"recipient":"a"*32,"count":2}])
+        self.assertEqual(rt.accepted,2)
+
+    def test_stale_settings_revision_rejected_without_mutation(self):
+        from service import Service
+        svc=Service(self.ctrl,"test")
+        base=svc.view()["notifications"]["config_revision"]
+        changed=copy.deepcopy(self.cfg);changed["history_max_records"]=5
+        svc.submit("internal/notifications/config",{"config":changed,"revision":base})
+        before=svc.view()["notifications"]
+        with self.assertRaisesRegex(NotificationError,"another session"):
+            svc.submit("internal/notifications/config",{"config":self.cfg,"revision":base})
+        self.assertEqual(self.ctrl.config,changed)
+        self.assertEqual(svc.view()["notifications"]["config_revision"],before["config_revision"])
+
+    def test_corrupt_settings_are_never_overwritten_by_enable(self):
+        path=self.root/"notification-settings.json";path.write_bytes(b"{corrupt")
+        broken=Notifications(self.ha,self.root)
+        self.addCleanup(broken.close)
+        self.assertEqual(broken.view()["error"],"invalid_settings")
+        with self.assertRaisesRegex(NotificationError,"valid backup"):
+            broken.configure(self.cfg)
+        self.assertEqual(path.read_bytes(),b"{corrupt")
+        self.assertIsNone(broken.runtime)
+
+    def test_transient_storage_error_recovers_existing_worker(self):
+        from unittest.mock import patch
+        import sqlite3
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        original=rt.queue.claim
+        failed=threading.Event()
+        def flaky(*args,**kwargs):
+            if not failed.is_set():
+                failed.set();exc=sqlite3.OperationalError("disk I/O error");exc.sqlite_errorcode=sqlite3.SQLITE_IOERR
+                raise exc
+            return original(*args,**kwargs)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"claim",side_effect=flaky):
+            self.ha.event("after recovery")
+            self.assertTrue(failed.wait(3))
+            self.until(lambda:rt.last_error is None and rt.worker.is_alive())
+            self.until(lambda:len(self.ha.calls)==2)
+        self.assertIs(self.ctrl.runtime,rt)
+        self.assertEqual(self.ha.subscription_calls,1)
+
+    def test_live_cutover_during_reserved_delivery_and_event_acceptance(self):
+        from unittest.mock import patch
+        # Pause between the durable claim and actual handoff. The settings
+        # cutover must invalidate that reservation but not the accepted event.
+        self.ha.sensor="off"
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        claimed, release=threading.Event(),threading.Event()
+        self.addCleanup(release.set)
+        original=rt.dispatch
+        def hold(r,batch,generation):
+            if r.key=="a"*32 and not claimed.is_set():
+                claimed.set()
+                if not release.wait(3):raise AssertionError("test barrier timeout")
+            return original(r,batch,generation)
+        with patch.object(rt,"dispatch",side_effect=hold):
+            self.ha.event("original")
+            self.until(lambda:len(self.ha.calls)==1)
+            self.ha.sensor="on";self.ha.change()
+            self.assertTrue(claimed.wait(3))
+            new=copy.deepcopy(self.cfg);new["recipients"][0]["enabled"]=False
+            self.ctrl.configure(new)
+            self.ha.event("after cutover")
+            release.set()
+            self.until(lambda:len(self.ha.calls)==2)
+            self.until(lambda:rt.queue.status("a"*32)["state"]=="retry")
+        self.assertIs(self.ctrl.runtime,rt)
+        self.assertEqual(self.ha.subscription_calls,1)
+        self.assertEqual(rt.accepted,2)
+        self.assertTrue(all(c[0]=="persistent_notification" for c in self.ha.calls))
+        self.assertEqual(rt.queue.pending(),[{"recipient":"a"*32,"count":1}])
+
+    def test_storage_fault_after_ha_success_preserves_frozen_uncertain_retry(self):
+        from unittest.mock import patch
+        import sqlite3
+        cfg=copy.deepcopy(self.cfg);cfg["recipients"]=cfg["recipients"][1:]
+        cfg["recipients"][0]["messages_per_minute"]=0
+        self.ctrl.configure(cfg);rt=self.ctrl.runtime
+        failed=threading.Event();original=rt.queue.complete
+        def fail_once(batch):
+            if not failed.is_set():
+                failed.set()
+                exc=sqlite3.OperationalError("simulated failed commit");exc.sqlite_errorcode=sqlite3.SQLITE_IOERR
+                raise exc
+            return original(batch)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"complete",side_effect=fail_once):
+            self.ha.event("confirmed externally")
+            self.assertTrue(failed.wait(3))
+            self.until(lambda:(rt.queue.status(PERSISTENT) or {}).get("state")=="unknown")
+            self.assertEqual(len(self.ha.calls),1)
+            self.assertTrue(rt.queue.status(PERSISTENT)["duplicate_possible"])
+            with rt.queue.transaction():
+                rt.queue.db.execute("UPDATE batches SET next_at=0")
+            rt.wake.set()
+            self.until(lambda:len(self.ha.calls)==2 and not rt.queue.pending())
+        self.assertEqual(self.ha.calls[0],self.ha.calls[1])
+        self.assertEqual(rt.queue.db.execute("SELECT duplicate_possible FROM deliveries").fetchone()[0],1)
+        self.assertIsNone(rt.last_error)
+
+    def test_failed_internet_transition_retained_until_commit(self):
+        from unittest.mock import patch
+        import sqlite3
+        self.ctrl.configure(self.cfg);rt=self.ctrl.runtime
+        self.until(lambda:rt.queue.internet_state.get("online") is True)
+        original=rt.queue.observe_internet
+        failed=threading.Event()
+        def fail_once(sensor,online,recipients,**kw):
+            if online is False and not failed.is_set():
+                failed.set()
+                exc=sqlite3.OperationalError("simulated I/O error");exc.sqlite_errorcode=sqlite3.SQLITE_IOERR
+                raise exc
+            return original(sensor,online,recipients,**kw)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"observe_internet",side_effect=fail_once):
+            with rt.lock:
+                self.ha.sensor="off"
+                rt.changed("binary_sensor.internet",{"state":"on"},{"state":"off"})
+                self.ha.sensor="on"
+                rt.changed("binary_sensor.internet",{"state":"off"},{"state":"on"})
+            self.assertTrue(failed.wait(3))
+            self.until(lambda:rt.last_error is None and not rt.internet_changes and rt.queue.record_count==2)
+        titles=[r[0] for r in rt.queue.db.execute("SELECT title FROM messages ORDER BY seq")]
+        self.assertEqual(titles,["internet_disconnected","internet_restored"])
+
+    def test_settings_rename_without_durable_directory_sync_fails_closed(self):
+        from unittest.mock import patch
+        from notifications import SettingsCommitUncertain
+        import errno,json,os
+        self.ctrl.configure(self.cfg)
+        changed=copy.deepcopy(self.cfg);changed["recipients"][0]["enabled"]=False
+        real=os.fsync
+        def sync(fd):
+            import stat
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO,"simulated directory sync failure")
+            return real(fd)
+        with patch("notifications.os.fsync",side_effect=sync):
+            with self.assertRaises(SettingsCommitUncertain):self.ctrl.configure(changed)
+        self.assertIsNone(self.ctrl.runtime)
+        self.assertFalse(self.ha.listeners)
+        self.assertEqual(self.ctrl.view()["error"],"settings_commit_uncertain")
+        self.assertEqual(json.loads(self.ctrl.path.read_text()),changed)
+        with self.assertRaises(NotificationError):self.ctrl.configure(self.cfg)
+
+    def test_catalog_cache_is_presentation_only_and_invalidates(self):
+        from unittest.mock import patch
+        self.ctrl.configure(self.cfg);rt=self.ctrl.runtime
+        with patch.object(self.ha,"catalog",wraps=self.ha.catalog) as fetch:
+            self.until(lambda:rt.presentation_catalog(self.ha.status())[1])
+            calls=fetch.call_count
+            for _ in range(20):self.ctrl.view()
+            self.assertEqual(fetch.call_count,calls)
+            self.ha.identity="b"*32;self.ha.change()
+            self.assertTrue(any(r["key"]=="b"*32 for r in self.ctrl.view()["runtime"]["catalog"]))
+            self.assertEqual(fetch.call_count,calls+1)
+            self.ha.ready=False
+            self.assertFalse(self.ctrl.view()["runtime"]["catalog_fresh"])
+            self.ha.ready=True;self.ha.identity="a"*32;self.ha.change()
+            self.assertTrue(self.ctrl.view()["runtime"]["catalog_fresh"])
+
+    def test_transient_startup_storage_fault_recovers_existing_backlog(self):
+        from unittest.mock import patch
+        import sqlite3
+        from notification_core import NotificationQueue,Recipient
+        q=NotificationQueue(self.root/"notifications.sqlite3")
+        r=Recipient(PERSISTENT,PERSISTENT,messages_per_minute=0)
+        q.enqueue("existing","before failed startup",[r])
+        with q.transaction():
+            q.db.execute("DROP INDEX pending_by_recipient")
+            q.db.execute("CREATE INDEX pending_by_recipient ON deliveries(recipient,sent,seq)")
+        q.close()
+        failing=threading.Event();failing.set()
+        def open_queue(*args,**kwargs):
+            if failing.is_set():
+                exc=sqlite3.OperationalError("simulated full database during startup")
+                exc.sqlite_errorcode=sqlite3.SQLITE_FULL
+                raise exc
+            return NotificationQueue(*args,**kwargs)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch("notifications.NotificationQueue",side_effect=open_queue):
+            self.ctrl.configure(self.cfg)
+            self.assertIsNone(self.ctrl.runtime)
+            self.assertEqual(self.ctrl.view()["error"],"runtime_start_failed")
+            self.assertFalse(self.ha.listeners)
+            self.assertIsNotNone(self.ctrl._startup_retry)
+            failing.clear()
+            self.until(lambda:self.ctrl.runtime is not None and len(self.ha.calls)==1)
+            self.until(lambda:not self.ctrl.runtime.queue.pending())
+            self.assertEqual(self.ctrl.runtime.queue.record_count,1)
+            self.assertEqual(self.ha.subscription_calls,1)
+            self.assertIsNone(self.ctrl.error)
+            self.assertIsNone(self.ctrl._startup_retry)
+
+    def test_startup_retry_cancelled_on_disable_or_close_and_permanent_failure(self):
+        from unittest.mock import patch
+        import sqlite3
+        for action in ("disable","close","permanent"):
+            with self.subTest(action=action):
+                self.ctrl.close()
+                exc=sqlite3.OperationalError("simulated startup failure")
+                exc.sqlite_errorcode=sqlite3.SQLITE_CORRUPT if action=="permanent" else sqlite3.SQLITE_BUSY
+                with patch("notifications.RECOVERY_DELAY",60),patch("notifications.NotificationQueue",side_effect=exc) as opener:
+                    self.ctrl.configure(self.cfg)
+                    timer=self.ctrl._startup_retry
+                    if action=="permanent":
+                        self.assertIsNone(timer)
+                    else:
+                        self.assertIsNotNone(timer)
+                        if action=="disable":
+                            changed=copy.deepcopy(self.cfg);changed["enabled"]=False
+                            self.ctrl.configure(changed)
+                        else:self.ctrl.close()
+                        # Simulate a cancelled timer already entering its callback.
+                        timer.function()
+                    self.assertIsNone(self.ctrl._startup_retry)
+                    self.assertIsNone(self.ctrl.runtime)
+                    self.assertFalse(self.ha.listeners)
+                    self.assertEqual(opener.call_count,1)
+
+    def test_retention_cutover_cancels_obsolete_cleanup(self):
+        from unittest.mock import patch
+        from notification_core import Recipient
+        cfg=copy.deepcopy(self.cfg);cfg["recipients"]=cfg["recipients"][1:]
+        cfg["recipients"][0]["messages_per_minute"]=0
+        cfg["history_max_records"]=1;cfg["history_retention_days"]=0
+        self.ctrl.configure(cfg);rt=self.ctrl.runtime
+        self.until(lambda:rt.next_cleanup>0)
+        entered,release=threading.Event(),threading.Event()
+        self.addCleanup(release.set)
+        original=rt.queue.prune_history
+        def delayed(*args,**kw):
+            if args[0]==1 and not entered.is_set():
+                entered.set()
+                if not release.wait(3):raise AssertionError("test barrier timeout")
+            return original(*args,**kw)
+        r=Recipient(**cfg["recipients"][0])
+        with patch.object(rt.queue,"prune_history",side_effect=delayed):
+            with rt.lock:
+                for i in range(3):
+                    rt.queue.enqueue("history:"+str(i),"already sent",[r])
+                    rt.queue.complete(rt.queue.claim(r,ha_ready=True,internet_online=True))
+                rt.next_cleanup=0;rt.wake.set()
+            self.assertTrue(entered.wait(3))
+            changed=copy.deepcopy(cfg);changed["history_max_records"]=100
+            self.ctrl.configure(changed)
+            release.set()
+            self.until(lambda:rt.next_cleanup>0 and not rt.history_dirty.is_set())
+        self.assertEqual(rt.queue.record_count,3)
+        self.assertIsNone(rt.last_error)
+        self.assertTrue(rt.worker.is_alive())
+        self.assertIs(self.ctrl.runtime,rt)
+
+    def test_event_timestamp_overflow_is_sanitized(self):
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        rt.receive({"event_type":EVENT,"time_fired":"0001-01-01T00:00:00+14:00","data":{"message":"bad timestamp"}})
+        self.assertEqual(rt.rejected,1)
+        self.assertTrue(rt.worker.is_alive())
+
     def test_legacy_rate_default_and_validation(self):
         old=copy.deepcopy(self.cfg)
         for item in old["recipients"]:item.pop("messages_per_minute",None)

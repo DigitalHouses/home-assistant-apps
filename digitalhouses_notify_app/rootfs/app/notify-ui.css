@@ -85,3 +85,5 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-disabled-symbol{font-size:2.6rem;color:var(--dh-lib-ui-muted);line-height:1}
 .notify-disabled-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .notify-disabled-actions button{min-height:36px;min-width:110px}
+
+#manager-health:not([hidden]){flex:none;margin:0;padding:6px 12px;color:var(--dh-lib-ui-error);overflow-wrap:anywhere}
