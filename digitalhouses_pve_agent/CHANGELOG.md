@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- Retry invalid interactive installer fields and answers instead of aborting; handle malformed UTF-8 terminal input and preserve hidden password input.
+- Let the operator correct staged MQTT settings, retry authentication, explicitly continue offline or cancel without downloading the source again. Reconfirm the actual destination before sending credentials.
+- Preserve explicit telemetry refusal, protected stdin, unattended installation, update preference and existing monitoring/UPS behavior.
+
 ## 0.7.2
 
 - Fix interactive installer access to the controlling terminal on PVE and SSH; keep MQTT password input hidden and preserve protected stdin.

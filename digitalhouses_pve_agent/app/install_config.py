@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import configparser
 import fcntl
-import getpass
 import hashlib
-import warnings
+import ipaddress
+import re
 import os
 from pathlib import Path
 import sys
+import termios
 
 from .cli import KEYS, SECRETS, CliError, _atomic_write, _validate, set_config, telemetry_acceptance_text
 from .config import LEGACY_RUNTIME
@@ -37,8 +38,57 @@ def prepare_telemetry(path: Path, mode: str, *, pairs: list[str]) -> None:
         raise CliError('Policy 3 acceptance required before activation')
 
 
+def _mqtt_text(value: str) -> str:
+    # Native INI cannot round-trip surrounding whitespace or control chars.
+    # MQTT strings also have a 16-bit UTF-8 length field.
+    if (value != value.strip() or any(ord(c) < 32 or ord(c) == 127 for c in value)
+            or len(value.encode('utf-8')) > 65535):
+        raise ValueError('Enter single-line text without control characters or surrounding whitespace.')
+    return value
+
+
+def _mqtt_host(value: str) -> str:
+    value = value.strip()
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError('Enter an IP address or hostname without whitespace or control characters.')
+    try:
+        ipaddress.ip_address(value)
+        return value
+    except ValueError:
+        pass
+    # Allow normal DNS names and local service labels (including underscores).
+    # A malformed dotted decimal address, URL or host:port is not a hostname.
+    try:
+        ascii_name = value.removesuffix('.').encode('idna').decode('ascii')
+    except UnicodeError:
+        ascii_name = ''
+    labels = ascii_name.split('.')
+    if (not ascii_name or len(ascii_name) > 253 or
+            (len(labels) > 1 and all(label.isdigit() for label in labels)) or
+            not all(re.fullmatch(r'[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?', label) for label in labels)):
+        raise ValueError('Enter an IP address or hostname, without a scheme or port.')
+    return value
+
+
+def _mqtt_port(value: str) -> str:
+    value = value.strip() or '1883'
+    if not re.fullmatch(r'[0-9]{1,5}', value) or not 1 <= int(value) <= 65535:
+        raise ValueError('Port must be an integer from 1 to 65535.')
+    return str(int(value))
+
+
+def _yes_no(value: str) -> bool:
+    value = value.strip().lower()
+    if value in ('y', 'yes'):
+        return True
+    if value in ('', 'n', 'no'):
+        return False
+    raise ValueError('Please enter y or n.')
+
+
 def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
-            telemetry_mode: str | None = None, confirm_mqtt: bool = True) -> None:
+            telemetry_mode: str | None = None, confirm_mqtt: bool = True,
+            edit_mqtt: bool = False) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     parser.read(path, encoding='utf-8')
     host = parser.get('mqtt', 'host', fallback='').strip()
@@ -52,41 +102,61 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
         if target == ('mqtt', 'host') and sep:
             host = value.strip()
     hidden_values: dict[tuple[str, str], str] = {}
-    if not host:
+    if not host or edit_mqtt:
         if non_interactive:
             raise CliError('mqtt.host is required for non-interactive installation')
-        # The stdin stream belongs to secret automation flags. Interactive
-        # questions use the controlling terminal, never consume those lines.
-        # A tty is not seekable: Python's buffered text r+ mode cannot open it.
-        # Separate one-way streams also avoid read/write buffer repositioning.
+        # Use a line-at-a-time binary reader: one malformed UTF-8 line must not
+        # poison the text decoder or consume later input, including secrets.
+        # The separate stdin stream remains reserved for automation flags.
         try:
-            with open('/dev/tty', 'r') as tty_in, open('/dev/tty', 'w', buffering=1) as tty_out:
-                def prompt(label):
-                    tty_out.write(label)
-                    tty_out.flush()
-                    answer = tty_in.readline()
-                    if not answer:
+            with open('/dev/tty', 'rb', buffering=0) as tty_in, open('/dev/tty', 'w', encoding='utf-8', buffering=1) as tty_out:
+                if not termios.tcgetattr(tty_in)[3] & termios.ICANON:
+                    raise CliError('Interactive installation requires a canonical terminal.')
+                def read_line(label, *, hidden=False):
+                    previous = termios.tcgetattr(tty_in) if hidden else None
+                    try:
+                        if previous is not None:
+                            silent = previous[:]
+                            silent[3] &= ~(termios.ECHO | termios.ECHONL)
+                            # Fail closed: never fall back to an echoed password.
+                            termios.tcsetattr(tty_in, termios.TCSAFLUSH, silent)
+                        tty_out.write(label)
+                        tty_out.flush()
+                        # Linux canonical terminal reads return a single
+                        # record, including a partial record ended by Ctrl+D.
+                        raw = tty_in.read(4096)
+                    finally:
+                        if previous is not None:
+                            termios.tcsetattr(tty_in, termios.TCSAFLUSH, previous)
+                            tty_out.write('\n')
+                    if not raw or not raw.endswith(b'\n'):
                         raise CliError('terminal input ended')
-                    return answer.rstrip('\r\n')
+                    return raw.decode('utf-8').rstrip('\r\n')
+
+                def prompt(label, validate, *, hidden=False):
+                    while True:
+                        try:
+                            return validate(read_line(label, hidden=hidden))
+                        except CliError:
+                            raise
+                        except (UnicodeError, ValueError) as exc:
+                            message = 'Enter valid UTF-8 text.' if isinstance(exc, UnicodeError) else str(exc)
+                            tty_out.write('ERROR: ' + message + '\n')
+
                 if ('mqtt', 'host') in supplied:
                     raise CliError('mqtt.host must not be empty')
-                pairs = list(pairs) + ['mqtt_host=' + prompt('MQTT host: ')]
+                pairs = list(pairs) + ['mqtt_host=' + prompt('MQTT host: ', _mqtt_host)]
                 if ('mqtt', 'port') not in supplied:
-                    pairs.append('mqtt_port=' + (prompt('MQTT port [1883]: ') or '1883'))
+                    pairs.append('mqtt_port=' + prompt('MQTT port [1883]: ', _mqtt_port))
                 if ('mqtt', 'username') not in supplied:
-                    pairs.append('mqtt_username=' + prompt('MQTT username [optional]: '))
+                    pairs.append('mqtt_username=' + prompt('MQTT username [optional]: ', _mqtt_text))
                 if ('mqtt', 'password') not in supplied:
-                    try:
-                        with warnings.catch_warnings():
-                            warnings.simplefilter('error', getpass.GetPassWarning)
-                            secret = getpass.getpass('MQTT password [optional]: ', stream=tty_out)
-                    except (getpass.GetPassWarning, EOFError) as exc:
-                        raise CliError('unable to read hidden MQTT password from terminal') from exc
-                    hidden_values[('mqtt', 'password')] = secret
+                    hidden_values[('mqtt', 'password')] = prompt(
+                        'MQTT password [optional]: ', _mqtt_text, hidden=True)
                     pairs.append('mqtt_password')
-                if confirm_mqtt and prompt('Confirm MQTT settings (password hidden)? [y/N]: ').strip().lower() not in ('y', 'yes'):
+                if confirm_mqtt and not prompt('Confirm MQTT settings (password hidden)? [y/N]: ', _yes_no):
                     raise CliError('MQTT configuration was not confirmed')
-        except OSError as exc:
+        except (OSError, termios.error) as exc:
             raise CliError('Cannot read/write the controlling terminal; use a PVE Shell or SSH with PTY, '
                            'or --non-interactive with --set mqtt_host=HOST') from exc
     if pairs:
@@ -201,6 +271,9 @@ def main() -> int:
         if os.geteuid() != 0:
             raise CliError('installer configuration requires root')
         args = sys.argv[1:]
+        if len(args) == 2 and args[0] == '--edit-mqtt':
+            prepare(Path(args[1]), [], non_interactive=False, confirm_mqtt=False, edit_mqtt=True)
+            return 0
         if len(args) == 2 and args[0] == '--mqtt-probe':
             return 0 if mqtt_probe(Path(args[1])) else 1
         if len(args) == 4 and args[0] == '--check-current':

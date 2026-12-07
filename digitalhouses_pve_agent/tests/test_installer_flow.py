@@ -12,6 +12,7 @@ from app.auto_update import AutoUpdatePreference
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "install.sh").read_text()
+YES_NO = SOURCE[SOURCE.index("ask_yes_no() {"):SOURCE.index("telemetry_notice() {")]
 CHOICE = SOURCE[SOURCE.index("# First-install auto-update preference:"):SOURCE.index("need_apt=0")]
 
 
@@ -33,7 +34,7 @@ def run_choice(tmp_path, *, input_text=None, explicit="", existing=False, saved=
             "LEGACY_STATE_DIR": old_state, "SOURCE_APP": ROOT,
             "AUTO_UPDATE_MODE": explicit, "NON_INTERACTIVE": int(input_text is None),
         }.items()
-    ) + "\n" + CHOICE + '\nprintf "CHOICE=%s\\n" "$AUTO_UPDATE_CHOICE"\n')
+    ) + "\n" + YES_NO + CHOICE + '\nprintf "CHOICE=%s\\n" "$AUTO_UPDATE_CHOICE"\n')
     command = ["bash", str(script)]
     if input_text is not None:
         command = ["script", "-qefc", shlex.join(command), "/dev/null"]
@@ -159,25 +160,86 @@ def test_installer_persists_explicit_off_before_service_start(tmp_path):
     assert result.returncode == 0, result.stderr
     assert not AutoUpdatePreference(state).enabled()
 
-def test_mqtt_destination_confirmed_before_any_probe(tmp_path):
-    # Execute the actual confirmation block, with a real PTY. The probe
-    # sentinel must never run when the user declines the staged destination.
-    start = SOURCE.index('    # Confirm the actual staged destination')
-    end = SOURCE.index('    probe_python=python3', start)
-    block = SOURCE[start:end]
+def run_broker_flow(tmp_path, response, *, non_interactive=False, succeed_after=1):
+    # Run the real shell decision block, substituting only network and edit I/O.
     config = tmp_path / "config"
     config.write_text("[mqtt]\nhost=fixture-broker\nport=1884\nusername=fixture-user\npassword=secret-fixture\n")
-    script = tmp_path / "confirm.sh"
-    script.write_text("set -euo pipefail\nNON_INTERACTIVE=0\n" +
-                      f"SOURCE_APP={shlex.quote(str(ROOT))}\nPREPARED_CONFIG={shlex.quote(str(config))}\n" +
-                      block + "\nprintf 'PROBE_ALLOWED\\n'\n")
-    for reply, expected in [("n\n", 21), ("y\n", 0)]:
-        result = subprocess.run(["script", "-qefc", shlex.join(["bash", str(script)]), "/dev/null"],
-                                input=reply, capture_output=True, text=True, start_new_session=True, timeout=10)
-        assert result.returncode == expected, result.stdout + result.stderr
-        assert "fixture-broker" in result.stdout and "1884" in result.stdout
-        assert "secret-fixture" not in result.stdout
-        assert ("PROBE_ALLOWED" in result.stdout) == (expected == 0)
+    block = SOURCE[SOURCE.index("# Broker login before system changes"):SOURCE.index("# First-install auto-update preference:")]
+    script = tmp_path / "probe.sh"
+    assignments = {
+        "CONFIG_FILE": tmp_path / "absent", "LEGACY_CONFIG_FILE": tmp_path / "legacy",
+        "SOURCE_APP": ROOT, "PREPARED_CONFIG": config, "APP_DIR": tmp_path,
+        "tmp_dir": tmp_path, "NON_INTERACTIVE": int(non_interactive), "succeed_after": succeed_after,
+    }
+    script.write_text("set -euo pipefail\n" + "\n".join(
+        f"{k}={shlex.quote(str(v))}" for k, v in assignments.items()
+    ) + "\n" + """
+probe_count=0
+python3() {
+    if [[ "$1" == -c && "$2" == 'from paho.mqtt.client import CallbackAPIVersion' ]]; then
+        return 0
+    elif [[ "$1" == -m && "$3" == --edit-mqtt ]]; then
+        printf 'EDIT_ALLOWED\\n'
+        sed -i 's/fixture-broker/edited-broker/' "$4"
+        return 0
+    fi
+    command python3 "$@"
+}
+timeout() {
+    ((probe_count+=1))
+    printf 'PROBE_ALLOWED %s\\n' "$probe_count"
+    [[ "$probe_count" -ge "$succeed_after" ]]
+}
+""" + block + "\nprintf 'FINISHED\\n'\n")
+    command = ["bash", str(script)]
+    if not non_interactive:
+        command = ["script", "-qefc", shlex.join(command), "/dev/null"]
+    return subprocess.run(command, input=response, capture_output=True, text=True,
+                          start_new_session=True, timeout=10)
+
+
+@pytest.mark.parametrize("reply, expected", [("q\n", 21), ("n\n", 21), ("no\n", 21), ("bad\n\ny\n", 0)])
+def test_mqtt_destination_confirmed_before_any_probe(tmp_path, reply, expected):
+    result = run_broker_flow(tmp_path, reply)
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert "fixture-broker" in result.stdout and "1884" in result.stdout
+    assert "secret-fixture" not in result.stdout
+    assert ("PROBE_ALLOWED" in result.stdout) == (expected == 0)
+
+
+def test_edit_destination_before_first_probe(tmp_path):
+    result = run_broker_flow(tmp_path, "e\ny\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.index("EDIT_ALLOWED") < result.stdout.index("edited-broker") < result.stdout.index("PROBE_ALLOWED")
+
+
+@pytest.mark.parametrize("answer, expected, probes, edits", [
+    ("bad\n\nr\n", 0, 2, 0), ("e\ny\n", 0, 2, 1),
+    ("c\n", 0, 1, 0), ("q\n", 21, 1, 0),
+])
+def test_failed_mqtt_probe_choices(tmp_path, answer, expected, probes, edits):
+    result = run_broker_flow(tmp_path, "y\n" + answer, succeed_after=2)
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert result.stdout.count("PROBE_ALLOWED") == probes
+    assert result.stdout.count("EDIT_ALLOWED") == edits
+    assert "secret-fixture" not in result.stdout
+    if edits:
+        assert result.stdout.index("edited-broker") < result.stdout.rindex("PROBE_ALLOWED")
+
+
+def test_noninteractive_failed_probe_does_not_prompt(tmp_path):
+    result = run_broker_flow(tmp_path, "", non_interactive=True, succeed_after=2)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PROBE_ALLOWED 1" in result.stdout
+    assert "Edit MQTT settings" not in result.stdout
+    assert "FINISHED" in result.stdout
+
+
+def test_invalid_install_confirmation_retries(tmp_path):
+    result = run_choice(tmp_path, input_text="n\ninvalid\ny\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("Install DigitalHouses PVE Agent?") == 2
+    assert "CHOICE=off" in result.stdout
 
 
 def test_same_version_dev_commit_is_not_stable_current(tmp_path):
@@ -193,3 +255,10 @@ def test_same_version_dev_commit_is_not_stable_current(tmp_path):
          patch.object(app.cli, "service_info", return_value={}):
         assert not install_config.current_installation(path, "0.7.2", "a"*40)
         assert install_config.current_installation(path, "0.7.2", local)
+
+
+def test_invalid_update_confirmation_retries(tmp_path):
+    result = run_choice(tmp_path, input_text="invalid\ny\n", existing=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("Update DigitalHouses PVE Agent?") == 2
+    assert "Enable automatic updates?" not in result.stdout
