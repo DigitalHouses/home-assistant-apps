@@ -1720,8 +1720,14 @@ async function showJSON(){
 document.querySelector("#view-json").onclick=async()=>{try{await showJSON()}catch(e){notice.textContent=e.message}};
 document.querySelector("#json-close").onclick=()=>jsonDialog.close();
 document.querySelector("#json-copy").onclick=async()=>{
-  try{await navigator.clipboard.writeText(jsonText.value);jsonStatus.textContent="Скопировано"}
-  catch(_){jsonText.focus();jsonText.select();jsonStatus.textContent="Нажмите Ctrl+C / Cmd+C"}
+  // HA Ingress can be an ordinary HTTP origin or deny Clipboard API access.
+  if(navigator.clipboard?.writeText){
+    try{await navigator.clipboard.writeText(jsonText.value);jsonStatus.textContent="Скопировано";return}
+    catch(_){/* Try the selection-based browser copy fallback. */}
+  }
+  jsonText.focus();jsonText.select();
+  try{if(document.execCommand("copy")){jsonStatus.textContent="Скопировано";return}}catch(_){}
+  jsonStatus.textContent="Нажмите Ctrl+C / Cmd+C";
 };
 document.querySelector("#export").onclick=async()=>{
   try{const doc=await api("bindings"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
