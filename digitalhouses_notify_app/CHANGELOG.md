@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — recipient rate recommendations
+## 0.1.18-dev.8 — recipient rate recommendations
 
 - Pre-fill new recipient rates from the confirmed integration type and display a localized reason next to the numeric field, including when unlimited. Preserve existing and manually edited values.
 
