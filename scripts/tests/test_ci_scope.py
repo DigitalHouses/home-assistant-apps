@@ -111,6 +111,42 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(select_jobs(["digitalhouses_network_app/README.ru.md"]),
                          {"network-app", "sync-app", "stats-server"})
 
+    def test_pve_ups_sync_scope_does_not_select_http_stats(self):
+        from ci_scope import PVE_SYNC_INPUTS
+        paths = sorted(PVE_SYNC_INPUTS)
+        added = "digitalhouses_pve_agent/app/ups_nut_settings.py"
+        raw = b"".join(
+            ((f":000000 100644 0000000 bbbbbbb A" if p == added else
+              ":100644 100644 aaaaaaa bbbbbbb M") + "\0" + p + "\0").encode()
+            for p in paths)
+        with patch("ci_scope.subprocess.check_output", return_value=raw):
+            local = product_local_paths("base", "head", paths)
+        self.assertEqual(local, set(paths))
+        self.assertEqual(select_jobs(paths, local_changes=local), {"pve-agent", "sync-app"})
+        self.assertEqual(select_jobs(paths), {"pve-agent", "sync-app", "stats-server"})
+        for extra in ("app/main.py", "app/telemetry.py", "app/config.py", "app/topics.py",
+                      "app/sync_discovery.py", "dh-lib-telemetry.lock.json",
+                      "requirements.txt", "app/unknown.py"):
+            self.assertEqual(select_jobs(paths + ["digitalhouses_pve_agent/" + extra],
+                                         local_changes=local),
+                             {"pve-agent", "sync-app", "stats-server"})
+        self.assertEqual(select_jobs(paths + ["digitalhouses-stats/digitalhouses_stats/product_registry.json"],
+                                     local_changes=local), ALL_JOBS)
+        self.assertEqual(select_jobs(paths + ["scripts/dev_check.py"], local_changes=local), ALL_JOBS)
+
+    def test_ups_scope_rejects_deletions_and_type_mode_changes(self):
+        path = "digitalhouses_pve_agent/app/mqtt_bridge.py"
+        for header in (":100644 000000 aaaaaaa 0000000 D",
+                       ":100644 100755 aaaaaaa bbbbbbb M",
+                       ":100644 120000 aaaaaaa bbbbbbb T",
+                       ":000000 100644 0000000 bbbbbbb A"):
+            with self.subTest(header=header), patch(
+                    "ci_scope.subprocess.check_output", return_value=f"{header}\0{path}\0".encode()):
+                local = product_local_paths("base", "head", [path])
+                self.assertFalse(local)
+                self.assertEqual(select_jobs([path], local_changes=local),
+                                 {"pve-agent", "sync-app", "stats-server"})
+
     def test_stats(self):
         self.assertEqual(select_jobs(["digitalhouses-stats/tests/test_api.py"]),
                          {"stats-server"})

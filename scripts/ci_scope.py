@@ -99,14 +99,33 @@ PVE_LOCAL_EDIT_INPUTS = {
     "digitalhouses_pve_agent/README.ru.md",
 }
 
+# PVE UPS configuration, discovery and Views are HA/MQTT contracts.
+# The Stats consumer uses HTTP heartbeat payloads, release metadata and
+# the registry; it neither subscribes to these MQTT topics nor loads these
+# modules or Views. Keep Sync selected for the audited UPS inputs. Any
+# change to telemetry, main, config, topics, dependency pins, registry,
+# other/unknown inputs still takes the existing conservative route.
+PVE_SYNC_INPUTS = {
+    "digitalhouses_pve_agent/app/discovery_ups_setup.py",
+    "digitalhouses_pve_agent/app/mqtt_bridge.py",
+    "digitalhouses_pve_agent/app/ups_nut_settings.py",
+    "digitalhouses_pve_agent/app/ups_policy_preflight.py",
+    "digitalhouses_pve_agent/app/ups_setup.py",
+    "digitalhouses_pve_agent/app/ups_setup_apply.py",
+    "digitalhouses_pve_agent/app/ups_setup_runtime.py",
+    "digitalhouses_pve_agent/dashboards/en/11_pve_ups.yaml",
+    "digitalhouses_pve_agent/dashboards/ru/11_pve_ups.yaml",
+}
+
+
 def product_local_paths(base, head, paths):
     """Prove local scope using the committed diff, never caller assumptions.
 
-    Only regular-file edits to audited local inputs and additions/edits
-    of PVE Python test modules qualify. Deletions, type/mode changes and
+    Only regular-file edits to audited local or Sync inputs and
+    explicit additions or edits of PVE Python test modules qualify. Deletions, type/mode changes and
     unaudited runtime files retain conservative external-consumer scope.
     """
-    candidates = {p for p in paths if p in PVE_LOCAL_EDIT_INPUTS or
+    candidates = {p for p in paths if p in PVE_LOCAL_EDIT_INPUTS or p in PVE_SYNC_INPUTS or
                   re.fullmatch(r"digitalhouses_pve_agent/tests/test_[^/]+[.]py", p)}
     if not candidates:
         return set()
@@ -127,7 +146,9 @@ def product_local_paths(base, head, paths):
         old, new, status = match.groups()
         if status == b"M" and old == new and new in {b"100644", b"100755"}:
             result.add(path)
-        elif status == b"A" and old == b"000000" and new == b"100644" and path not in PVE_LOCAL_EDIT_INPUTS:
+        elif (status == b"A" and old == b"000000" and new == b"100644" and
+              (path == "digitalhouses_pve_agent/app/ups_nut_settings.py" or
+               re.fullmatch(r"digitalhouses_pve_agent/tests/test_[^/]+[.]py", path))):
             result.add(path)
     return result
 
@@ -160,6 +181,8 @@ def select_jobs(paths, version_metadata=(), local_changes=()):
         # Verified local installer/test changes and existing isolated UI paths
         # need only the owning gate. Other paths retain conservative scope.
         if path in local_changes:
+            if path in PVE_SYNC_INPUTS:
+                selected.add("sync-app")
             continue
         if not (job == "network-app" and (
                 path == "digitalhouses_network_app/cmd/dh-network/ui/index.html"
