@@ -253,3 +253,173 @@ def test_active_legacy_monitor_missing_flag_requires_manual_audit(setup):
     with pytest.raises(apply.UpsSetupError, match="ручного аудита"):
         setup.execute("activate")
     assert path.read_text() == original
+
+
+@pytest.fixture
+def tuning(setup):
+    from app.ups_nut_settings import driver_values
+    setup.prepare_monitor()
+    setup.units.update({"nut-driver-enumerator.path": "active",
+                        "nut-driver-enumerator.service": "inactive"})
+    original_runner = setup.runner
+    setup.reject_new_delays = False
+
+    def runner(command, **kwargs):
+        if command == ["systemctl", "reload", "nut-monitor.service"]:
+            setup.commands.append(tuple(command))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        result = original_runner(command, **kwargs)
+        if command == ["systemctl", "restart", "nut-driver@ups.service"] and not setup.reject_new_delays:
+            values = driver_values((setup.nut / "ups.conf").read_text(), "ups")
+            setup.report["ups.delay.shutdown"] = values["offdelay"]
+            setup.report["ups.delay.start"] = values["ondelay"]
+        return result
+
+    setup.runner = runner
+    setup.commands.clear()
+    return setup
+
+
+def _request(setup, changes):
+    from app.ups_nut_settings import read_files, revision, save_request
+    save_request(setup.state, revision(read_files(setup.nut)), changes)
+
+
+def test_monitor_timing_tuning_preserves_all_other_directives(tuning):
+    from app.ups_nut_settings import REQUEST_FILE
+    original = _directive_map((tuning.nut / "upsmon.conf").read_text())
+    _request(tuning, {"pollfreq": 6, "pollfreqalert": 4, "deadtime": 18, "hostsync": 90})
+    tuning.execute("configure")
+    applied = _directive_map((tuning.nut / "upsmon.conf").read_text())
+    assert applied == {**original, "POLLFREQ": [["6"]], "POLLFREQALERT": [["4"]],
+                       "DEADTIME": [["18"]], "HOSTSYNC": [["90"]]}
+    assert ("systemctl", "reload", "nut-monitor.service") in tuning.commands
+    assert not any(c[1] in ("restart", "stop") for c in tuning.commands if c[0] == "systemctl")
+    assert not (tuning.state / REQUEST_FILE).exists()
+    with pytest.raises(apply.UpsSetupError, match="fresh"):
+        tuning.execute("configure")
+
+
+def test_active_driver_tuning_explicit_maintenance_and_readback(tuning):
+    tuning.execute("activate")
+    tuning.commands.clear()
+    before_monitor = (tuning.nut / "upsmon.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError, match="явного"):
+        tuning.execute("configure")
+    assert not any(c[1] in ("stop", "restart") for c in tuning.commands if c[0] == "systemctl")
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    tuning.execute("configure_maintenance")
+    assert "offdelay = 120" in (tuning.nut / "ups.conf").read_text()
+    assert "ondelay = 180" in (tuning.nut / "ups.conf").read_text()
+    assert tuning.report["ups.delay.shutdown"] == "120"
+    assert tuning.report["ups.delay.start"] == "180"
+    assert (tuning.nut / "upsmon.conf").read_bytes() == before_monitor
+    assert tuning.units["nut-monitor.service"] == tuning.units["nut-driver-enumerator.path"] == "active"
+    assert ("systemctl", "stop", "nut-monitor.service") not in tuning.commands
+    assert ("systemctl", "restart", "nut-driver@ups.service") in tuning.commands
+
+
+def test_failed_delay_readback_restores_prior_file_and_watcher(tuning):
+    tuning.execute("activate")
+    tuning.reject_new_delays = True
+    tuning.commands.clear()
+    old = (tuning.nut / "ups.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == old
+    assert tuning.units["nut-monitor.service"] == tuning.units["nut-driver-enumerator.path"] == "active"
+    assert ("systemctl", "stop", "nut-monitor.service") not in tuning.commands
+
+
+@pytest.mark.parametrize("case", ["stale", "invalid-delay", "invalid-timing", "unknown-field", "unsafe", "enumerator-busy"])
+def test_tuning_rejects_unsafe_or_stale_request_without_config_writes(tuning, case):
+    from app.ups_nut_settings import REQUEST_FILE
+    changes = {"offdelay": 120, "ondelay": 180}
+    if case == "invalid-delay":
+        changes = {"offdelay": 61, "ondelay": 120}
+    elif case == "invalid-timing":
+        changes = {"pollfreq": 30, "deadtime": 15}
+    elif case == "unknown-field":
+        changes = {"powerdownflag": 1}
+    _request(tuning, changes)
+    if case == "stale":
+        path = tuning.nut / "ups.conf"
+        path.write_text(path.read_text() + "# external edit\n")
+    elif case == "unsafe":
+        tuning.report["ups.status"] = "OB"
+    elif case == "enumerator-busy":
+        tuning.units["nut-driver-enumerator.service"] = "active"
+    before = {key: (tuning.nut / key).read_bytes() for key in tuning.original}
+    with pytest.raises(apply.UpsSetupError):
+        tuning.execute("configure_maintenance")
+    assert {key: (tuning.nut / key).read_bytes() for key in tuning.original} == before
+    assert tuning.units["nut-monitor.service"] == "active"
+    assert tuning.units["nut-driver-enumerator.path"] == "active"
+    assert ("systemctl", "restart", "nut-driver@ups.service") not in tuning.commands
+    # A request rejected before the root guard consumes it is not replayed
+    # by the manager; the root side also checks boot/expiry/revision.
+    if case != "unsafe":
+        assert not (tuning.state / REQUEST_FILE).exists()
+
+
+@pytest.mark.parametrize("directive", ["offdelay = 90", "vendorid = 051d", "ignorelb"])
+def test_activation_refuses_changed_disk_config_even_if_old_driver_still_reports_ok(setup, directive):
+    setup.prepare_monitor()
+    path = setup.nut / "ups.conf"
+    text = path.read_text()
+    if directive.startswith("offdelay"):
+        text = text.replace("offdelay = 60", directive)
+    elif directive.startswith("vendorid"):
+        text = text.replace("vendorid = 0764", directive)
+    else:
+        text += "    ignorelb\n"
+    path.write_text(text)
+    with pytest.raises(apply.UpsSetupError):
+        setup.execute("activate")
+    assert "POWERDOWNFLAG" not in (setup.nut / "upsmon.conf").read_text()
+
+
+def test_package_hook_requires_matching_manifest_and_native_gate(tmp_path):
+    import hashlib
+    rel = "usr/lib/systemd/system-shutdown/nutshutdown"
+    hook = tmp_path / rel
+    hook.parent.mkdir(parents=True)
+    data = b"#!/bin/sh\nif /usr/sbin/upsmon -K >/dev/null 2>&1; then\n    /usr/sbin/upsdrvctl shutdown\nfi\n"
+    hook.write_bytes(data)
+    hook.chmod(0o755)
+    manifest = tmp_path / "var/lib/dpkg/info/nut-server.md5sums"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(hashlib.md5(data, usedforsecurity=False).hexdigest() + "  " + rel + "\n")
+    assert apply._native_powerdown_hook(tmp_path, which=lambda cmd: cmd)
+    hook.write_bytes(b"#!/bin/sh\n# upsmon -K\n/usr/sbin/upsdrvctl shutdown\n")
+    assert not apply._native_powerdown_hook(tmp_path, which=lambda cmd: cmd)
+
+
+def test_snapshot_reads_actual_local_files_not_stale_selection_or_draft(tuning):
+    from app.ups_setup import setup_snapshot
+    from app.ups_nut import parse_upsc_output
+    from app.ups_policy_preflight import UpsPolicyPreflight, PreflightCheck
+    # Retained commissioning driver selection must not override the config.
+    StateStore(tuning.state / "ups_setup_driver.json").save({"driver": "blazer_usb"})
+    path = tuning.nut / "ups.conf"
+    path.write_text(path.read_text().replace("ondelay = 120\n", ""))
+    snap = setup_snapshot(load_config(tuning.app), state_dir=tuning.state,
+                          nut_dir=tuning.nut, sysfs_root=tuning.usb,
+                          which=lambda cmd: cmd, runner=tuning.runner,
+                          ups_reader=lambda cfg: parse_upsc_output("".join(
+                              f"{k}: {v}\n" for k,v in tuning.report.items())),
+                          preflight=lambda cfg: UpsPolicyPreflight("Blocked",False,(
+                              PreflightCheck("primary_role",True,""),
+                              PreflightCheck("nut_primary_role",True,""),
+                              PreflightCheck("credentials_consistent",True,""),
+                              PreflightCheck("monitor_active",True,""),
+                              PreflightCheck("shutdown_enabled",False,""),
+                          ),100))
+    assert snap["configured"]["offdelay"] == 60
+    assert snap["configured"]["ondelay"] is None
+    assert snap["actual"]["ondelay"] == 120
+    assert snap["driver"]["selected"] == "usbhid-ups"
+    assert set(snap["editable"]) >= {"offdelay","ondelay","hostsync"}
+    assert load_config(tuning.app).ups.command_password not in str(snap)

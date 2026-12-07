@@ -51,6 +51,43 @@ POWERDOWNFLAG "/etc/killpower" and restart the monitor. The flag file must
 not exist during normal operation: NUT creates it during emergency shutdown.
 The Agent never creates it or executes the late-shutdown hook.
 
+### NUT settings in Home Assistant
+
+The NUT configuration card is shown independently of the guided protection
+wizard. It reports the explicit local file values (Configured), the values
+published by the running NUT driver where available (Actual), and a separate
+Pending edit. Missing values remain unknown, not invented NUT defaults.
+Actual delay readback is driver evidence, not measured physical switching
+time. The existing setup MQTT JSON carries the allowlisted fields; it never
+carries MONITOR credentials or arbitrary configuration text.
+
+The MQTT Number controls can tune offdelay/ondelay (USB HID only), HOSTSYNC,
+FINALDELAY, POLLFREQ, POLLFREQALERT, and DEADTIME. Driver selection is retained
+for commissioning; port, USB IDs/serial, MODE, MINSUPPLIES and POWERDOWNFLAG
+are read-only once configured. A single managed UPS requires MINSUPPLIES=1.
+Do not attempt to edit arbitrary drivers, monitor targets, paths or shell
+commands through MQTT.
+
+Draft values remain in the running agent, never automatically written.
+Apply checks that the exact local configuration has not changed since it
+was read, revalidates all changed values and confirms safe line power.
+Monitor timing changes use the native NUT reload without restarting the
+monitor. NUT 2.8.1 usbhid-ups delay options are read at startup; use the
+separate explicitly confirmed Apply with driver restart during a maintenance
+window. The active emergency monitor is not stopped, but UPS communications
+may briefly be unavailable. The native Debian configuration watcher is
+temporarily quiesced to prevent a duplicate restart, then restored.
+A failed readback restores the previous files and attempts recovery;
+an unconfirmed recovery is reported as an error, not a success.
+
+CyberPower HID delay tuning is limited to whole minutes, with at least
+60 s off and 120 s on, and ondelay greater than offdelay. The monitor
+polling interval is at least 2 s; POLLFREQALERT cannot exceed POLLFREQ;
+DEADTIME must be at least three times the larger poll interval. Increasing
+the total HOSTSYNC/FINALDELAY wait budget requires a separate manual review.
+Native monitor timing reload does not expose a separate live numeric
+readback, so those Actual values remain unknown.
+
 Existing USB configurations are preserved; an active monitor missing
 the directive requires a separate manual maintenance review. Remote,
 SNMP and multi-UPS configurations remain outside the guided write path.

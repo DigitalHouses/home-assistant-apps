@@ -18,8 +18,8 @@ HEADERS = {
     ),
     "11_pve_ups.yaml": (
         "# DH-View: dh_pve_agent\n"
-        "# DH-View-Version: 1.0.2\n"
-        "# DH-View-Date: 2026-11-30\n"
+        "# DH-View-Version: 1.0.3\n"
+        "# DH-View-Date: 2026-12-07\n"
         "\n"
     ),
 }
@@ -109,6 +109,13 @@ class DhSyncCanonicalPveResourcesTests(unittest.TestCase):
                     # Preserve all of the accepted UPS view outside the additive guide.
                     start = body.index("      # BEGIN UPS GUIDED SETUP\n")
                     end = body.index("      # END UPS GUIDED SETUP\n", start) + len("      # END UPS GUIDED SETUP\n")
+                    body = body[:start] + body[end:]
+                    start = body.index("      # BEGIN NUT CONFIGURATION\n")
+                    end = body.index("      # END NUT CONFIGURATION\n", start) + len("      # END NUT CONFIGURATION\n")
+                    fragment = body[start:end]
+                    self.assertIn("binary_sensor.dh_pve_agent_ups_nut_settings_available", fragment)
+                    self.assertIn("number.dh_pve_agent_ups_nut_offdelay", fragment)
+                    self.assertIn("button.dh_pve_agent_ups_setup_configure_maintenance", fragment)
                     body = body[:start] + body[end:]
                 self.assertEqual(body.count("show_icon_and_title: false"), 1)
                 restored = body.replace(

@@ -129,7 +129,10 @@ def test_mqtt_setup_commands_are_fixed_and_driver_selection_validated():
     events=MqttEvents(topics,RuntimeSettings())
     for action in VALID_STAGES:
         assert events.handle_message(f"{topics.base}/ups/setup/{action}",b"PRESS")
-        assert events.ups_setup_requests.get_nowait()==action
+        if action in {"configure", "configure_maintenance"}:
+            assert events.ups_nut_setting_updates.get_nowait() == (action, None)
+        else:
+            assert events.ups_setup_requests.get_nowait()==action
     assert not events.handle_message(f"{topics.base}/ups/setup/fake",b"PRESS")
     assert not events.handle_message(f"{topics.base}/ups/setup/activate",b"bash")
     assert events.ups_setup_requests.empty()

@@ -109,3 +109,62 @@ def test_apply_permissions_hidden_until_fresh_post_apply_snapshot(setup):
     manager.tick()
     assert publications[-1]["actions"] == {"primary": True}
     assert len(manager.worker.calls) == 3
+
+
+def _settings_snapshot(rev="a" * 64, off=60):
+    return {"configured": {"offdelay": off, "ondelay": 120},
+            "actual": {"offdelay": off, "ondelay": 120},
+            "editable": ["offdelay", "ondelay"],
+            "_config_revision": rev,
+            "actions": {"configure": True, "configure_maintenance": True}}
+
+
+def test_mqtt_draft_is_separate_from_config_and_private_revision(setup):
+    from app.ups_nut_settings import REQUEST_FILE, consume_request
+    manager, bridge, clock = setup
+    bridge.ups_nut_setting_updates = Queue()
+    publications = []
+    bridge.publish_ups_setup_state = publications.append
+    manager.tick()
+    manager.future.set_result(_settings_snapshot())
+    manager.tick()
+    bridge.ups_nut_setting_updates.put(("offdelay", 90))
+    manager.tick()
+    assert publications[-1]["configured"]["offdelay"] == 60
+    assert publications[-1]["pending"]["offdelay"] == 90
+    assert "_config_revision" not in publications[-1]
+    assert not (manager.state_dir / REQUEST_FILE).exists()
+    assert not publications[-1]["actions"]["configure"]
+    assert publications[-1]["actions"]["configure_maintenance"]
+    bridge.ups_nut_setting_updates.put(("configure_maintenance", None))
+    bridge.ups_nut_setting_updates.put(("offdelay", 120))
+    manager.tick()
+    assert manager.kind == "apply"
+    assert consume_request(manager.state_dir) == ("a" * 64, {"offdelay": 90})
+    manager.tick()
+    assert manager.pending == {"offdelay": 90}
+    manager.future.set_result(None)
+    manager.tick()
+    assert manager.kind == "inspect" and manager.pending == {}
+    manager.future.set_result(_settings_snapshot(rev="b"*64, off=90))
+    manager.tick()
+    assert publications[-1]["configured"]["offdelay"] == 90
+    assert not publications[-1]["pending"]
+
+
+def test_external_config_change_discards_pending_edits(setup):
+    manager, bridge, clock = setup
+    bridge.ups_nut_setting_updates = Queue()
+    manager.tick()
+    manager.future.set_result(_settings_snapshot())
+    manager.tick()
+    bridge.ups_nut_setting_updates.put(("offdelay", 90))
+    manager.tick()
+    assert manager.pending == {"offdelay": 90}
+    clock.now = REFRESH_SECONDS
+    manager.tick()
+    manager.future.set_result(_settings_snapshot(rev="b"*64, off=120))
+    manager.tick()
+    assert manager.pending == {}
+    assert manager.latest["configured"]["offdelay"] == 120
+    assert manager.operation["state"] == "error"
