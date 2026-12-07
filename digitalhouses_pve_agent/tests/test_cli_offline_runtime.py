@@ -57,6 +57,12 @@ class OfflineRuntimeTests(unittest.TestCase):
         self.assertIn('OB', json.dumps(bridge.groups))
 
     def test_main_boot_with_mqtt_down_starts_local_and_ups_runtime(self):
+        self._exercise_main_offline(scan=False)
+
+    def test_main_offline_scan_configures_previously_unconfigured_ups(self):
+        self._exercise_main_offline(scan=True)
+
+    def _exercise_main_offline(self, *, scan):
         from app import main
         from contextlib import ExitStack
         config_file = self.root / 'config'
@@ -70,6 +76,8 @@ class OfflineRuntimeTests(unittest.TestCase):
             getattr(bridge, name).is_set.return_value = False
         # This is a runtime orchestration test, not a real host monitor.
         # All host/network/service I/O is replaced, including journal followers.
+        if scan:
+            bridge.ups_scan_requested.is_set.side_effect = [True, False, False]
         timeline = MagicMock()
         telemetry = MagicMock()
         timeline.attach_mock(bridge, "bridge")
@@ -113,13 +121,32 @@ class OfflineRuntimeTests(unittest.TestCase):
             monitor.return_value.healthy = False
             client_factory = stack.enter_context(patch.object(main, '_telemetry_client'))
             runner_factory = stack.enter_context(patch.object(main, 'TelemetryRunner', return_value=telemetry))
-            stack.enter_context(patch.object(main, 'build_ups_scanner')).return_value.selected_name.return_value = 'ups'
-            stack.enter_context(patch.object(main, 'build_runtime', return_value=(bridge, runtime)))
-            stack.enter_context(patch.object(main, 'build_ups_runtime', return_value=ups))
+            scanner = stack.enter_context(patch.object(main, 'build_ups_scanner')).return_value
+            scanner.selected_name.return_value = None if scan else "ups"
+            scanner.scan.return_value = SimpleNamespace(
+                selected_name="ups", selection_changed=True, count=1, error=None,
+                result="selected", payload=lambda: {"selected_name": "ups"})
+            build_pve = stack.enter_context(patch.object(main, 'build_runtime', return_value=(bridge, runtime)))
+            build_ups = stack.enter_context(patch.object(main, 'build_ups_runtime',
+                side_effect=lambda *args, **kwargs: ups if kwargs["selected_name"] else None))
             stack.enter_context(patch.object(main.signal, 'signal', side_effect=lambda sig, fn: handlers.update({sig: fn})))
             stack.enter_context(patch.object(main, 'RuntimeStatus'))
             stack.enter_context(patch.object(main, 'HostIdentity'))
             self.assertEqual(main.run(config, state_dir=self.root, config_path=config_file), 0)
+            build_pve.assert_called_once()
+            self.assertIs(build_pve.call_args.kwargs["ups_configured"], not scan)
+            self.assertEqual([c.kwargs["selected_name"] for c in build_ups.call_args_list],
+                             [None, "ups"] if scan else ["ups"])
+            if scan:
+                scanner.scan.assert_called_once_with()
+                runtime.set_ups_configured.assert_called_once_with(True)
+                bridge.publish_ups_scan_state.assert_called_once_with({"selected_name": "ups"})
+                self.assertEqual([c.args[0]["state"] for c in bridge.publish_ups_scan_operation.call_args_list],
+                                 ["updating", "idle"])
+                bridge.ups_scan_in_progress.set.assert_called_once_with()
+                bridge.ups_scan_in_progress.clear.assert_called_once_with()
+            else:
+                scanner.scan.assert_not_called()
             client_factory.assert_called_once_with(config, self.root)
             runner_factory.assert_called_once_with(client_factory.return_value)
             monitor.return_value.start.assert_called_once_with()

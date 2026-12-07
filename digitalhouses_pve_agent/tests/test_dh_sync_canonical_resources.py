@@ -66,6 +66,13 @@ def test_canonical_packages_have_unique_keys_and_no_site_delivery():
 def test_english_views_keep_localized_equivalent_behavior(filename):
     ru, _ = _view("ru", filename)
     en, _ = _view("en", filename)
+    # PVE publishes informational revision headers in both locales.
+    # Sync does not use these for admission; the actual revision is not frozen.
+    def revision(source):
+        match = re.search(r"(?m)^# DH-View-Version: ([0-9]+\.[0-9]+\.[0-9]+)\s*$", source)
+        assert match, filename
+        return match.group(1)
+    assert revision(ru) == revision(en)
     assert ru != en
     assert not re.search(r"[А-Яа-яЁё]", en)
     assert ENTITY.findall(ru) == ENTITY.findall(en)
