@@ -32,7 +32,22 @@ python3 - <<'TEST'
 import sys
 import unittest
 
-required = {'test_haos_contract.TelemetryTests.test_deletion_rotates_installation_id_and_token', 'test_haos_contract.PackageTests.test_consent_is_mandatory_before_runtime', 'test_package_contract.PackageContractTests.test_required_product_resources', 'test_service.ServiceTests.test_discovery_history_sensors_have_no_dynamic_attributes', 'test_package_contract.PackageContractTests.test_config_translation_contract', 'test_haos_contract.PackageTests.test_store_images_have_valid_geometry', 'test_haos_contract.TelemetryTests.test_policy_v2_payload_only_allowed_fields', 'test_haos_contract.PackageTests.test_package_identity_and_immutable_image', 'test_service.ServiceTests.test_reconnect_does_not_reuse_cached_state', 'test_service.ServiceTests.test_failed_sqlite_commit_preserves_counters_for_retry'}
+required = {
+    'test_autodiscovery.DiscoveryTests.test_retained_devices_are_authoritative_discovery_fallback',
+    'test_autodiscovery.DiscoveryTests.test_rogue_or_unvalidated_topics_do_not_create_network',
+    'test_autodiscovery.ServiceDiscoveryTests.test_automatically_find_two_networks_and_keep_device_history',
+    'test_haos_contract.PackageTests.test_consent_is_mandatory_before_runtime',
+    'test_haos_contract.PackageTests.test_package_identity_and_immutable_image',
+    'test_haos_contract.PackageTests.test_store_images_have_valid_geometry',
+    'test_haos_contract.TelemetryTests.test_deletion_rotates_installation_id_and_token',
+    'test_haos_contract.TelemetryTests.test_policy_v2_payload_only_allowed_fields',
+    'test_package_contract.PackageContractTests.test_config_translation_contract',
+    'test_package_contract.PackageContractTests.test_required_product_resources',
+    'test_service.ServiceTests.test_discovery_history_sensors_have_no_dynamic_attributes',
+    'test_service.ServiceTests.test_failed_sqlite_commit_preserves_counters_for_retry',
+    'test_service.ServiceTests.test_reconnect_does_not_reuse_cached_state',
+    'test_zigbee_monitor_ui_design.ZigbeeMonitorUiDesignTests.test_recorder_is_bounded_to_recorder_safe_history_metrics',
+}
 suite = unittest.defaultTestLoader.discover("tests")
 
 def cases(group):
