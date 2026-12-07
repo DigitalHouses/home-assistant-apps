@@ -136,7 +136,7 @@ def stats_checks(root, env, scratch):
 def product_checks(root, env, job, scratch):
     if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app",
                "pbs-agent", "speedtest-app", "network-app", "presence-app",
-               "sync-app", "backblaze-app", "internet-app"}:
+               "sync-app", "backblaze-app", "internet-app", "recorder-app"}:
         args = []
         if job == "system-globals-app":
             require_command("skopeo")
@@ -173,8 +173,6 @@ def product_checks(root, env, job, scratch):
     else:
         run(root, product_env, PYTHON, "-m", "unittest", "discover", "-s", str(tests), "-v")
     launchers = [app / ("install.sh" if agent else "rootfs/run.sh")]
-    if job == "recorder-app":
-        launchers.append(app / "scripts/create_storage_ssh_user.sh")
     if job == "pve-agent":
         launchers += [app / p for p in ("uninstall.sh", "hardware/beelink/install.sh",
                                         "hardware/beelink/uninstall.sh")]
