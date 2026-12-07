@@ -33,6 +33,7 @@ TOAST_LEVELS = {
     "notification_queue_full":"warning",
 }
 RECOVERY_DELAY = 5
+CATALOG_PRESENTATION_TTL = 10
 RECOVERABLE_SQLITE = {sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED,sqlite3.SQLITE_FULL,sqlite3.SQLITE_IOERR,sqlite3.SQLITE_CANTOPEN}
 
 
@@ -94,6 +95,10 @@ def validate(config):
     return deepcopy(config)
 
 
+class SettingsCommitUncertain(NotificationError):
+    """Atomic rename succeeded, but directory durability was not confirmed."""
+
+
 def save_config(path, value):
     fd, name = tempfile.mkstemp(prefix=".notify-", dir=path.parent)
     try:
@@ -102,11 +107,14 @@ def save_config(path, value):
             f.flush()
             os.fsync(f.fileno())
         os.replace(name, path)
-        fd = os.open(path.parent, os.O_DIRECTORY)
         try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+            fd = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            raise SettingsCommitUncertain("Settings commit uncertain; restart and verify the saved configuration") from None
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -145,6 +153,10 @@ class Runtime:
         self.internet_notice = internet_notice
         self.recipients = [Recipient(**r) for r in config["recipients"]]
         self.generation=0
+        self._catalog_dirty=threading.Event()
+        self._catalog_dirty.set()
+        self._catalog_items=[]
+        self._catalog_until=0.0
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
         self.closing = threading.Event()
@@ -165,7 +177,7 @@ class Runtime:
         self.internet_changes_lock=threading.Lock()
         try:
             self.event_unsub = ha.subscribe_event(EVENT, self.receive)
-            self.unsub.append(ha.on_status(lambda _:self.wake.set()))
+            self.unsub.append(ha.on_status(self.status_changed))
             self.unsub.append(ha.subscribe(self.changed))
             self.worker = threading.Thread(target=self.run, name="dh-notify", daemon=True)
             self.worker.start()
@@ -173,7 +185,35 @@ class Runtime:
             self.close()
             raise
 
+    def status_changed(self, _status):
+        # HA's reader must not wait on the runtime/queue locks.
+        self._catalog_dirty.set()
+        self.wake.set()
+
+    def presentation_catalog(self, status):
+        # Only UI projection is cached. Configure and dispatch always consult
+        # the fresh HA registry directly and use immutable target UUIDs.
+        resources=status.get("resources")
+        if not self.ha.ready or resources is not None and not all(
+                resources.get(key,{}).get("fresh") for key in ("entities","devices","areas")):
+            self._catalog_dirty.set()
+            return [],False
+        now=time.monotonic()
+        if self._catalog_dirty.is_set() or now>=self._catalog_until:
+            self._catalog_dirty.clear()
+            try:
+                self._catalog_items=catalog(self.ha)
+            except HAError:
+                self._catalog_dirty.set()
+                return [],False
+            self._catalog_until=now+CATALOG_PRESENTATION_TTL
+        return deepcopy(self._catalog_items),True
+
     def changed(self, entity, old, new):
+        if entity.startswith(("notify.","binary_sensor.")):
+            def projection(value):
+                return None if value is None else (value.get("state"),value.get("attributes",{}).get("friendly_name"))
+            if projection(old)!=projection(new):self._catalog_dirty.set()
         with self.internet_changes_lock:
             if self.closing.is_set():return
             if entity == self.config["internet_sensor"]:
@@ -190,7 +230,13 @@ class Runtime:
         # In-flight HA action may finish; no new reservation uses the old generation.
         with self.dispatch_lock, self.lock:
             self.observe_internet()
-            persist()
+            try:
+                persist()
+            except SettingsCommitUncertain:
+                # Do not send under an ambiguous persisted configuration.
+                self.closing.set()
+                self.wake.set()
+                raise
             with self.internet_changes_lock:
                 if config["internet_sensor"]!=self.config["internet_sensor"]:
                     self.internet_changes.clear()
@@ -209,12 +255,15 @@ class Runtime:
             with self.internet_changes_lock:
                 online=self.internet()
                 changes=list(self.internet_changes)
-                self.internet_changes.clear()
             before=self.queue.record_count
             for value,at in changes:
+                # Remove each observation only after the SQLite transaction
+                # commits. An error must not discard the remaining transitions.
                 self.queue.observe_internet(sensor,value,self.recipients,observed_at=at)
+                with self.internet_changes_lock:self.internet_changes.popleft()
                 self.internet_notice(sensor,value)
-            # Reconcile cache on startup/reconnect; no synthetic OFF for unknown.
+            # Reconcile the cache snapshot taken before processing changes.
+            # Later callbacks remain queued and wake the worker.
             self.queue.observe_internet(sensor,online,self.recipients)
             self.internet_notice(sensor,online)
             if self.queue.record_count>before:self.history_dirty.set()
@@ -369,21 +418,22 @@ class Runtime:
             deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
             self.check_subscription()
             if self.ha.ready:
-                try:
-                    items = catalog(self.ha)
-                except HAError:
-                    items = []
+                pending_keys={row["recipient"] for row in self.queue.pending()}
+                items=None
                 for r in recipients:
                     if self.closing.is_set():
                         break
-                    if not r.enabled:
+                    if not r.enabled or r.key not in pending_keys:
                         continue
                     with self.lock:
                         if generation!=self.generation:break
                         if online is False:self.queue.note_internet_offline(r)
-                    if not self.available(r, items):
-                        continue
                     if r.requires_internet and online is not True:
+                        continue
+                    if r.target!=PERSISTENT and items is None:
+                        try:items=catalog(self.ha)
+                        except HAError:items=[]
+                    if not self.available(r, items or []):
                         continue
                     with self.lock:
                         if self.closing.is_set() or generation!=self.generation:
@@ -427,11 +477,8 @@ class Runtime:
     def snapshot(self):
         with self.lock:
             pending = self.queue.pending()
-            try:
-                items = catalog(self.ha)
-                fresh = True
-            except HAError:
-                items, fresh = [], False
+            ha_status=self.ha.status()
+            items,fresh=self.presentation_catalog(ha_status)
             online = self.internet()
             statuses = {}
             for r in self.recipients:
@@ -446,8 +493,8 @@ class Runtime:
                     "internet_online":online,"accepted":self.accepted,"rejected":self.rejected,
                     "capacity_rejected":self.capacity_rejected,
                     "error":self.last_error,"worker_alive":bool(self.worker and self.worker.is_alive()),
-                    "subscription":self.ha.status().get("events",{}).get(EVENT,{}),
-                    "event_dispatch":self.ha.status().get("event_dispatch",{}),
+                    "subscription":ha_status.get("events",{}).get(EVENT,{}),
+                    "event_dispatch":ha_status.get("event_dispatch",{}),
                     "test": self.queue.message_status(self.last_test) if self.last_test else None}
 
     def close(self):
@@ -556,13 +603,18 @@ class Notifications:
         with self.lock:
             # New destinations must be explicitly selected from fresh registry.
             previous=self.config
-            if self.error=="invalid_settings":
-                raise NotificationError("Invalid settings file; restore a valid backup before enabling")
+            if self.error in ("invalid_settings","settings_commit_uncertain"):
+                raise NotificationError("Invalid or uncertain settings file; restore a valid backup before enabling")
             if expected_revision is not None and expected_revision!=config_revision(previous):
                 raise NotificationError("Settings changed in another session; reload before saving")
             if config==previous and (not config["enabled"] or self.runtime is not None and not self.runtime.last_error):
                 if self._needs_normalized_save:
-                    save_config(self.path,config)
+                    try:save_config(self.path,config)
+                    except SettingsCommitUncertain:
+                        self.close()
+                        self.error="settings_commit_uncertain"
+                        self.report("notification_storage_failure")
+                        raise
                     self._needs_normalized_save=False
                 return
             old = {(r["key"],r["target"]) for r in previous["recipients"]}
@@ -577,18 +629,24 @@ class Notifications:
                     available = set()
                 if not new <= available:
                     raise NotificationError("Recipient registry identity not confirmed")
-            if config["enabled"] and self.runtime is not None and not self.runtime.last_error:
-                self.runtime.reconfigure(config,lambda:save_config(self.path,config))
-                self.config=config
-            else:
-                save_config(self.path, config)
+            try:
+                if config["enabled"] and self.runtime is not None and not self.runtime.last_error:
+                    self.runtime.reconfigure(config,lambda:save_config(self.path,config))
+                    self.config=config
+                else:
+                    save_config(self.path, config)
+                    self.close()
+                    self.config = config
+                    self.error = None
+                    if not config["enabled"]:
+                        self._internet_notice=None
+                        self._last_known_internet=None
+                    self.start()
+            except SettingsCommitUncertain:
                 self.close()
-                self.config = config
-                self.error = None
-                if not config["enabled"]:
-                    self._internet_notice=None
-                    self._last_known_internet=None
-                self.start()
+                self.error="settings_commit_uncertain"
+                self.report("notification_storage_failure")
+                raise
             self._needs_normalized_save=False
             if previous["enabled"]!=config["enabled"]:
                 if not config["enabled"]:self.report("notification_manager_disabled")

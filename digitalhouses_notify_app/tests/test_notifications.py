@@ -199,13 +199,131 @@ class RuntimeTest(unittest.TestCase):
                 raise exc
             return original(*args,**kwargs)
         with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"claim",side_effect=flaky):
-            rt.wake.set()
+            self.ha.event("after recovery")
             self.assertTrue(failed.wait(3))
             self.until(lambda:rt.last_error is None and rt.worker.is_alive())
-            self.ha.event("after recovery")
             self.until(lambda:len(self.ha.calls)==2)
         self.assertIs(self.ctrl.runtime,rt)
         self.assertEqual(self.ha.subscription_calls,1)
+
+    def test_live_cutover_during_reserved_delivery_and_event_acceptance(self):
+        from unittest.mock import patch
+        # Pause between the durable claim and actual handoff. The settings
+        # cutover must invalidate that reservation but not the accepted event.
+        self.ha.sensor="off"
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        claimed, release=threading.Event(),threading.Event()
+        self.addCleanup(release.set)
+        original=rt.dispatch
+        def hold(r,batch,generation):
+            if r.key=="a"*32 and not claimed.is_set():
+                claimed.set()
+                if not release.wait(3):raise AssertionError("test barrier timeout")
+            return original(r,batch,generation)
+        with patch.object(rt,"dispatch",side_effect=hold):
+            self.ha.event("original")
+            self.until(lambda:len(self.ha.calls)==1)
+            self.ha.sensor="on";self.ha.change()
+            self.assertTrue(claimed.wait(3))
+            new=copy.deepcopy(self.cfg);new["recipients"][0]["enabled"]=False
+            self.ctrl.configure(new)
+            self.ha.event("after cutover")
+            release.set()
+            self.until(lambda:len(self.ha.calls)==2)
+            self.until(lambda:rt.queue.status("a"*32)["state"]=="retry")
+        self.assertIs(self.ctrl.runtime,rt)
+        self.assertEqual(self.ha.subscription_calls,1)
+        self.assertEqual(rt.accepted,2)
+        self.assertTrue(all(c[0]=="persistent_notification" for c in self.ha.calls))
+        self.assertEqual(rt.queue.pending(),[{"recipient":"a"*32,"count":1}])
+
+    def test_storage_fault_after_ha_success_preserves_frozen_uncertain_retry(self):
+        from unittest.mock import patch
+        import sqlite3
+        cfg=copy.deepcopy(self.cfg);cfg["recipients"]=cfg["recipients"][1:]
+        cfg["recipients"][0]["messages_per_minute"]=0
+        self.ctrl.configure(cfg);rt=self.ctrl.runtime
+        failed=threading.Event();original=rt.queue.complete
+        def fail_once(batch):
+            if not failed.is_set():
+                failed.set()
+                exc=sqlite3.OperationalError("simulated failed commit");exc.sqlite_errorcode=sqlite3.SQLITE_IOERR
+                raise exc
+            return original(batch)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"complete",side_effect=fail_once):
+            self.ha.event("confirmed externally")
+            self.assertTrue(failed.wait(3))
+            self.until(lambda:(rt.queue.status(PERSISTENT) or {}).get("state")=="unknown")
+            self.assertEqual(len(self.ha.calls),1)
+            self.assertTrue(rt.queue.status(PERSISTENT)["duplicate_possible"])
+            with rt.queue.transaction():
+                rt.queue.db.execute("UPDATE batches SET next_at=0")
+            rt.wake.set()
+            self.until(lambda:len(self.ha.calls)==2 and not rt.queue.pending())
+        self.assertEqual(self.ha.calls[0],self.ha.calls[1])
+        self.assertEqual(rt.queue.db.execute("SELECT duplicate_possible FROM deliveries").fetchone()[0],1)
+        self.assertIsNone(rt.last_error)
+
+    def test_failed_internet_transition_retained_until_commit(self):
+        from unittest.mock import patch
+        import sqlite3
+        self.ctrl.configure(self.cfg);rt=self.ctrl.runtime
+        self.until(lambda:rt.queue.internet_state.get("online") is True)
+        original=rt.queue.observe_internet
+        failed=threading.Event()
+        def fail_once(sensor,online,recipients,**kw):
+            if online is False and not failed.is_set():
+                failed.set()
+                exc=sqlite3.OperationalError("simulated I/O error");exc.sqlite_errorcode=sqlite3.SQLITE_IOERR
+                raise exc
+            return original(sensor,online,recipients,**kw)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"observe_internet",side_effect=fail_once):
+            with rt.lock:
+                self.ha.sensor="off"
+                rt.changed("binary_sensor.internet",{"state":"on"},{"state":"off"})
+                self.ha.sensor="on"
+                rt.changed("binary_sensor.internet",{"state":"off"},{"state":"on"})
+            self.assertTrue(failed.wait(3))
+            self.until(lambda:rt.last_error is None and not rt.internet_changes and rt.queue.record_count==2)
+        titles=[r[0] for r in rt.queue.db.execute("SELECT title FROM messages ORDER BY seq")]
+        self.assertEqual(titles,["internet_disconnected","internet_restored"])
+
+    def test_settings_rename_without_durable_directory_sync_fails_closed(self):
+        from unittest.mock import patch
+        from notifications import SettingsCommitUncertain
+        import errno,json,os
+        self.ctrl.configure(self.cfg)
+        changed=copy.deepcopy(self.cfg);changed["recipients"][0]["enabled"]=False
+        real=os.fsync
+        def sync(fd):
+            import stat
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO,"simulated directory sync failure")
+            return real(fd)
+        with patch("notifications.os.fsync",side_effect=sync):
+            with self.assertRaises(SettingsCommitUncertain):self.ctrl.configure(changed)
+        self.assertIsNone(self.ctrl.runtime)
+        self.assertFalse(self.ha.listeners)
+        self.assertEqual(self.ctrl.view()["error"],"settings_commit_uncertain")
+        self.assertEqual(json.loads(self.ctrl.path.read_text()),changed)
+        with self.assertRaises(NotificationError):self.ctrl.configure(self.cfg)
+
+    def test_catalog_cache_is_presentation_only_and_invalidates(self):
+        from unittest.mock import patch
+        self.ctrl.configure(self.cfg);rt=self.ctrl.runtime
+        with patch.object(self.ha,"catalog",wraps=self.ha.catalog) as fetch:
+            self.until(lambda:rt.presentation_catalog(self.ha.status())[1])
+            calls=fetch.call_count
+            for _ in range(20):self.ctrl.view()
+            self.assertEqual(fetch.call_count,calls)
+            self.ha.identity="b"*32;self.ha.change()
+            self.assertTrue(any(r["key"]=="b"*32 for r in self.ctrl.view()["runtime"]["catalog"]))
+            self.assertEqual(fetch.call_count,calls+1)
+            self.ha.ready=False
+            self.assertFalse(self.ctrl.view()["runtime"]["catalog_fresh"])
+            self.ha.ready=True;self.ha.identity="a"*32;self.ha.change()
+            self.assertTrue(self.ctrl.view()["runtime"]["catalog_fresh"])
 
     def test_event_timestamp_overflow_is_sanitized(self):
         self.ctrl.configure(self.cfg)

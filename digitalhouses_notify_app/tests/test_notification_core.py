@@ -70,6 +70,24 @@ class QueueTests(unittest.TestCase):
         self.now+=300;self.q.complete(self.claim(self.local))
         self.assertFalse(self.q.pending())
 
+    def test_partial_pending_index_migrates_existing_v4_queue(self):
+        self.enqueue("sent","terminal",[self.local])
+        self.q.complete(self.claim(self.local))
+        self.enqueue("waiting","pending",[self.local])
+        before=self.q.db.execute("SELECT * FROM deliveries ORDER BY seq").fetchall()
+        with self.q.transaction():
+            self.q.db.execute("DROP INDEX pending_by_recipient")
+            self.q.db.execute("CREATE INDEX pending_by_recipient ON deliveries(recipient,sent,seq)")
+        self.restart()
+        self.assertEqual(self.q.db.execute("PRAGMA user_version").fetchone()[0],4)
+        self.assertEqual(self.q.db.execute("SELECT * FROM deliveries ORDER BY seq").fetchall(),before)
+        self.assertEqual(self.q.pending(),[{"recipient":self.local.key,"count":1}])
+        sql=self.q.db.execute("SELECT sql FROM sqlite_master WHERE name='pending_by_recipient'").fetchone()[0]
+        self.assertIn("WHERE sent=0",sql)
+        for query in ("SELECT count(*) FROM deliveries WHERE sent=0","SELECT recipient,count(*) FROM deliveries WHERE sent=0 GROUP BY recipient ORDER BY recipient"):
+            plans=[r[3] for r in self.q.db.execute("EXPLAIN QUERY PLAN "+query)]
+            self.assertTrue(any("pending_by_recipient" in plan for plan in plans),plans)
+
     def test_same_id_replayed_with_different_transport_timestamp(self):
         self.assertTrue(self.enqueue("event:stable","same",event_at="2026-12-07T10:00:00+00:00"))
         self.assertFalse(self.enqueue("event:stable","same",event_at="2026-12-07T10:01:00+00:00"))

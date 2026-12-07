@@ -150,7 +150,7 @@ _SCHEMA = (
       duplicate_possible INTEGER NOT NULL DEFAULT 0, sent_at TEXT,
       offline_wait INTEGER NOT NULL DEFAULT 0,
       UNIQUE(message_id, recipient))""",
-    """CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq)""",
+    """CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq) WHERE sent=0""",
     """CREATE TABLE batches (
       id TEXT PRIMARY KEY, recipient TEXT NOT NULL UNIQUE, target TEXT NOT NULL,
       payload TEXT NOT NULL, parts TEXT NOT NULL, state TEXT NOT NULL,
@@ -222,6 +222,12 @@ class NotificationQueue:
                     self.db.execute("PRAGMA user_version=4")
                 elif version not in (0,4):
                     raise NotificationError("Unsupported queue schema")
+                # Index-only migration: keep schema v4 and all records intact.
+                # The former full index included every terminal delivery.
+                index=self.db.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='pending_by_recipient'").fetchone()
+                if index is None or "WHERE sent=0" not in index[0]:
+                    self.db.execute("DROP INDEX IF EXISTS pending_by_recipient")
+                    self.db.execute("CREATE INDEX pending_by_recipient ON deliveries(recipient, sent, seq) WHERE sent=0")
                 # An external action might have succeeded before its commit.
                 self.db.execute("""UPDATE batches SET state='unknown',
                     duplicate_possible=1, reason='interrupted', next_at=?

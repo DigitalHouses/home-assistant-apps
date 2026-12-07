@@ -385,6 +385,21 @@ async function until(check,timeout=10000){
   assert.equal(persisted.recipients[1].consolidate,false);
   assert.equal(persisted.recipients[0].messages_per_minute,30);
   assert.equal(persisted.recipients[1].messages_per_minute,0);
+  // A different authenticated session changes settings while this draft is dirty.
+  await note.fill("local unsaved edit");
+  const state=(await (await page.request.get(appUrl+"api/state")).json()).notifications;
+  const newer=structuredClone(state.config);newer.recipients[0].note="remote edit";
+  const remote=await page.request.post(appUrl+"api/command",{data:{topic:"internal/notifications/config",payload:{config:newer,revision:state.config_revision}}});
+  assert.equal(remote.ok(),true);
+  await page.getByRole("button",{name:"Обновить данные"}).click();
+  const conflict=page.locator("#notifications-conflict-reload");
+  await conflict.waitFor({state:"visible"});
+  assert.equal(await note.inputValue(),"local unsaved edit");
+  assert.equal(await panel.locator("#notifications-save").isDisabled(),true);
+  await conflict.click();await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
+  await until(async()=>await note.inputValue()==="remote edit");
+  await note.fill("Telegram updated");await panel.locator("#notifications-save").click();
+  await until(()=>panel.getByRole("button",{name:"Тест всем"}).isEnabled());
   const language=page.locator(".dh-lib-ui-language");
   await language.selectOption("en");
   await until(async()=>(await (await page.request.get(appUrl+"api/state")).json()).notification_language==="en");
