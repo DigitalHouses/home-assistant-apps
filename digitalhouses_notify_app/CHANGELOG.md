@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18-dev.5
+
+- Pin DH Lib UI 0.9.1 and choose neutral recipient icons from confirmed HA integration platform; native persistent notifications use bell and unknown integrations use messageSquare. Default group uses folder.
+
 ## 0.1.18-dev.4
 
 - Show VACUUM Toast and History sizes in decimal KB or MB with two decimals; raw API bytes and existing journal records are preserved.

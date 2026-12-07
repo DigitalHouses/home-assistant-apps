@@ -216,9 +216,16 @@ async function initialize() {
       locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
   }
   function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:60,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
+  const recipientPlatform=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+  const recipientIcons=Object.freeze({telegram_bot:"send",smtp:"mail",file:"fileText",mobile_app:"smartphone",mqtt:"network",rest:"globe"});
+  function recipientIcon(recipient,catalog){
+    if(recipient.target===np)return "bell";
+    const platform=recipientPlatform(recipient,catalog);
+    return Object.hasOwn(recipientIcons,platform)?recipientIcons[platform]:"messageSquare";
+  }
   function integrationLabel(recipient,catalog){
     if(recipient.target===np)return "Home Assistant";
-    const platform=catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+    const platform=recipientPlatform(recipient,catalog);
     if(!platform)return nt("integrationUnknown");
     const names={telegram_bot:"Telegram",file:"File",mobile_app:"Mobile App",smtp:"SMTP",notify:"Notify",rest:"REST",mqtt:"MQTT"};
     const name=Object.hasOwn(names,platform)?names[platform]:platform;
@@ -338,7 +345,7 @@ async function initialize() {
       hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":(node.id===parameterId("queue")||node.id===parameterId("history"))?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:node=>DHLibUI.createIcon(node.icon??(node.id===rootId?"dashboard":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":"calendar"),{size:16}),
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -380,12 +387,12 @@ async function initialize() {
     const runtime=value?.runtime;
     const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
     return [{id:rootId,label:rootId,selectable:false,children:[{
-      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,
+      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,icon:"folder",
       children:(notificationDraft.enabled?notificationDraft.recipients:[]).map(r=>{
         const status=runtime?.statuses?.[r.key];
         const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
         return {
-          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,
+          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,icon:recipientIcon(r,runtime?.catalog_fresh?runtime.catalog:undefined),
           cells:{enabled:nt(r.enabled?"enabled":"disabled"),pending:pendingCounts.get(r.key)??0},
           value:reason+(status?.batch?.duplicate_possible?" · ⚠":"")
         };

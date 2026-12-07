@@ -198,6 +198,33 @@ async function until(check,timeout=10000){
   await tg.click();
   const local=tree.locator('[aria-level="3"]').filter({hasText:"persistent_notification.create"});
   assert.equal(await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').count(),2);
+  const iconPath=async(name)=>page.evaluate(n=>DHLibUI.createIcon(n,{size:16}).querySelector("path").getAttribute("d"),name);
+  const rowIcon=row=>row.locator(".dh-lib-ui-tree-icon svg path").getAttribute("d");
+  assert.equal(await rowIcon(group),await iconPath("folder"));
+  assert.equal(await rowIcon(tg),await iconPath("send"));
+  assert.equal(await rowIcon(local),await iconPath("bell"));
+  const originalRow=await tg.elementHandle();
+  const originalNote=await editor.getByLabel("Заметка (необязательно)").inputValue();
+  let simulatedPlatform="smtp",matching=true,fresh=true;
+  await page.route("**/api/state",async route=>{
+    const response=await route.fetch(),data=await response.json(),c=data.notifications.runtime;
+    if(c){const entry=c.catalog.find(x=>x.entity_id==="notify.telegram");if(entry){entry.integration=simulatedPlatform;if(!matching)entry.key="f".repeat(32)}c.catalog_fresh=fresh;}
+    await route.fulfill({response,json:data});
+  });
+  for(const [platform,name] of [["smtp","mail"],["file","fileText"],["mobile_app","smartphone"],["mqtt","network"],["rest","globe"],["notify","messageSquare"],["constructor","messageSquare"],["telegram_bot","send"]]){
+    simulatedPlatform=platform;
+    await page.getByRole("button",{name:"Обновить данные"}).click();
+    const expected=await iconPath(name);await until(async()=>await rowIcon(tg)===expected);
+    assert.equal(await tg.getAttribute("aria-selected"),"true");
+    assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),originalNote);
+    assert.equal(await originalRow.evaluate(e=>e.isConnected),true);
+  }
+  matching=false;await page.getByRole("button",{name:"Обновить данные"}).click();
+  const generic=await iconPath("messageSquare");await until(async()=>await rowIcon(tg)===generic);
+  matching=true;fresh=false;await page.getByRole("button",{name:"Обновить данные"}).click();
+  await until(async()=>await rowIcon(tg)===generic);
+  await page.unroute("**/api/state");await page.getByRole("button",{name:"Обновить данные"}).click();
+  const send=await iconPath("send");await until(async()=>await rowIcon(tg)===send);
   const identities=await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId));
   assert.equal(new Set(identities).size,2);
   assert.equal(await tree.getByRole("columnheader",{name:"Статус"}).count(),1);
