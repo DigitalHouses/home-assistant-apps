@@ -456,10 +456,10 @@ if [[ ! -f "${CONFIG_FILE}" && ! -f "${LEGACY_CONFIG_FILE}" ]]; then
                 fi
                 case "${answer,,}" in
                     y|yes) confirm_destination=0; break ;;
-                    e|n|no)
+                    e)
                         PYTHONUTF8=1 PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config --edit-mqtt "${PREPARED_CONFIG}"
                         break ;;
-                    q) echo "Installation cancelled before MQTT connection or system changes." >&2; exit 21 ;;
+                    n|no|q) echo "Installation cancelled before MQTT connection or system changes." >&2; exit 21 ;;
                     *) printf 'Please enter y, e or q.\n' >/dev/tty ;;
                 esac
             done

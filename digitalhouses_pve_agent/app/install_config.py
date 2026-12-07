@@ -115,8 +115,11 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
                     while True:
                         tty_out.write(label)
                         tty_out.flush()
-                        raw = tty_in.readline()
-                        if not raw:
+                        # Linux canonical terminal reads return a single
+                        # record, including a partial record ended by Ctrl+D.
+                        # readline() instead waits for a further newline.
+                        raw = tty_in.read(4096)
+                        if not raw or not raw.endswith(b'\n'):
                             raise CliError('terminal input ended')
                         try:
                             return validate(raw.decode('utf-8').rstrip('\r\n'))

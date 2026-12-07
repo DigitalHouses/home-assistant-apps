@@ -198,7 +198,7 @@ timeout() {
                           start_new_session=True, timeout=10)
 
 
-@pytest.mark.parametrize("reply, expected", [("q\n", 21), ("bad\n\ny\n", 0)])
+@pytest.mark.parametrize("reply, expected", [("q\n", 21), ("n\n", 21), ("no\n", 21), ("bad\n\ny\n", 0)])
 def test_mqtt_destination_confirmed_before_any_probe(tmp_path, reply, expected):
     result = run_broker_flow(tmp_path, reply)
     assert result.returncode == expected, result.stdout + result.stderr

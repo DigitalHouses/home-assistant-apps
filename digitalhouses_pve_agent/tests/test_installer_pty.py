@@ -169,3 +169,14 @@ def test_edit_existing_staged_mqtt_preserves_other_sections(tmp_path):
     config = load_config(path)
     assert config.general.node_name == "keep-this"
     assert config.mqtt.host == "broker" and config.mqtt.password == "test-hidden-password"
+
+
+@pytest.mark.parametrize("reply", [b"\x04", b"partial-broker\x04"])
+def test_host_eof_cancels_without_waiting_for_newline(tmp_path, reply):
+    path = tmp_path / "config"
+    original = "[mqtt]\nhost=\n"
+    path.write_text(original)
+    code, transcript = run_pty(path, [(PROMPTS[0][0], reply)])
+    assert code != 0
+    assert b"terminal input ended" in transcript
+    assert path.read_text() == original
