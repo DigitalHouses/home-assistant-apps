@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.17
+
+- Test-only rehearsal candidate for Ansible-DEV #21; never publish or merge this draft.
+- Exercise the current offline-only notification consolidation fix.
+
 ## 0.1.16
 
 - Promote the Home Assistant catalog stage from Experimental to Stable; no runtime or storage changes.
