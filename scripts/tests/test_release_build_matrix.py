@@ -13,8 +13,7 @@ class NativeBuildMatrixTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        registry = self.root / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
-        registry.parent.mkdir(parents=True)
+        registry = self.root / "product_registry.json"
         registry.write_text(json.dumps({"products": [
             {"id": "test_app", "type": "app"},
             {"id": "test_agent", "type": "agent"},

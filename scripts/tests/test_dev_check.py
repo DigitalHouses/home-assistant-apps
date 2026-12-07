@@ -18,7 +18,7 @@ class DevCheckTests(unittest.TestCase):
 
     def test_repository_contract_is_selected_for_product_local_jobs(self):
         with patch.object(gate, "require_modules"), patch.object(gate, "run") as run:
-            gate.repository_checks(Path("."), {}, {"notify-app", "stats-server"})
+            gate.repository_checks(Path("."), {}, {"notify-app"})
         run.assert_called_once_with(Path("."), {}, gate.PYTHON,
                                     "scripts/validate_repository.py", "--product",
                                     "digitalhouses_notify_app")
@@ -219,27 +219,11 @@ class DevCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(gate.Blocked, "Missing DEV tool"):
                 gate.require_command("go")
 
-    def test_stats_never_accepts_external_db_environment(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(gate, "require_modules"), \
-                patch.object(gate, "require_command"), \
-                patch.object(Path, "is_file", return_value=True), \
-                patch.object(gate.os, "geteuid", return_value=1000), \
-                patch.object(gate, "run") as command, \
-                patch.object(gate.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
-            scratch = Path(tmp)
-            gate.stats_checks(Path("."), {"DATABASE_URL": "production",
-                                        "JOURNAL_PATH": "/production/journal"}, scratch)
-            calls = [c.args for c in command.call_args_list]
-            init = next(c for c in calls if c[2].endswith("/initdb"))
-            self.assertIn(str(scratch / "stats/db"), init)
-            start = next(c for c in calls if c[2].endswith("/pg_ctl") and c[-1] == "start")
-            self.assertIn(f"-h '' -k {scratch / 'stats/socket'} -p 5432", start)
-            pytest_call = next(c for c in calls if "pytest" in c)
-            self.assertIn(str(scratch / "stats/socket"), pytest_call[1]["DATABASE_URL"])
-            self.assertNotIn("production", pytest_call[1]["DATABASE_URL"])
-            self.assertEqual(pytest_call[1]["JOURNAL_PATH"], str(scratch / "stats/journal.sqlite3"))
-            self.assertTrue(any(c[2].endswith("/pg_ctl") and c[-1] == "stop" for c in calls))
+    def test_retired_stats_job_cannot_execute(self):
+        with patch.object(gate, "run") as run:
+            with self.assertRaisesRegex(gate.Blocked, "Unknown product job"):
+                gate.product_checks(Path("."), {}, "stats-server", Path("."))
+            run.assert_not_called()
 
     def test_aggregate_requires_exact_successful_check_set(self):
         self.assertEqual(gate.aggregate(["a"], {"a": {"status": "PASS"}}), "PASS")

@@ -63,11 +63,11 @@ class ScopeTests(unittest.TestCase):
 
     def test_local_readme_rule_does_not_extend_to_other_products(self):
         self.assertEqual(select_jobs(["digitalhouses_network_app/README.ru.md"]),
-                         {"network-app", "sync-app", "stats-server"})
+                         {"network-app", "sync-app"})
 
-    def test_stats(self):
-        self.assertEqual(select_jobs(["digitalhouses-stats/tests/test_api.py"]),
-                         {"stats-server"})
+    def test_retired_stats_path_is_unknown_and_conservative(self):
+        self.assertEqual(select_jobs(["digitalhouses-stats/tests/test_api.py"]), ALL_JOBS)
+        self.assertNotIn("stats-server", ALL_JOBS)
 
     def test_shared_day_night(self):
         for directory in ("digitalhouses_actions_app",
@@ -75,7 +75,7 @@ class ScopeTests(unittest.TestCase):
                           "digitalhouses_system_globals_app"):
             self.assertEqual(select_jobs([directory + "/config.yaml"]),
                              {"aqara-switch-app", "system-globals-app",
-                              "sync-app", "stats-server"})
+                              "sync-app"})
 
     def test_shared_and_unknown(self):
         for path in (".github/workflows/validate.yml",
@@ -85,7 +85,7 @@ class ScopeTests(unittest.TestCase):
                      "docs/standards/DH_SYNC_DEVELOPER_STANDARD.md",
                      "digitalhouses_new_app/config.yaml",
                      "digitalhouses_electrica_app/config.yaml",
-                     "digitalhouses-stats/digitalhouses_stats/product_registry.json"):
+                     "product_registry.json"):
             self.assertEqual(select_jobs([path]), ALL_JOBS)
         self.assertEqual(select_jobs([]), ALL_JOBS)
 
@@ -99,11 +99,11 @@ class ScopeTests(unittest.TestCase):
 
     def test_documentation_plus_runtime(self):
         self.assertEqual(select_jobs(["README.md", "digitalhouses_network_app/cmd/dh-network/main.go"]),
-                         {"network-app", "sync-app", "stats-server"})
+                         {"network-app", "sync-app"})
 
     def test_unclassified_assets_still_checked(self):
         self.assertEqual(select_jobs(["digitalhouses_network_app/cmd/dh-network/ui/icon.png"]),
-                         {"network-app", "sync-app", "stats-server"})
+                         {"network-app", "sync-app"})
         self.assertEqual(select_jobs(["unknown/README.md"]), ALL_JOBS)
 
     def test_network_ui_only(self):
@@ -119,7 +119,7 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(select_jobs([
                     "digitalhouses_network_app/cmd/dh-network/ui/index.html",
                     "digitalhouses_network_app/" + path,
-                ]), {"network-app", "sync-app", "stats-server"})
+                ]), {"network-app", "sync-app"})
 
     def test_network_ui_plus_other_product(self):
         self.assertEqual(select_jobs([
@@ -153,12 +153,12 @@ class ScopeTests(unittest.TestCase):
         ]):
             metadata = version_only_paths("base", "head", paths)
         self.assertEqual(metadata, {paths[1]})
-        self.assertEqual(select_jobs(paths, metadata), {"network-app", "sync-app", "stats-server"})
+        self.assertEqual(select_jobs(paths, metadata), {"network-app", "sync-app"})
 
     def test_unchanged_consumers_do_not_build_preview_images(self):
         paths = ["digitalhouses_actions_app/rootfs/app/runtime.py"]
         self.assertEqual(select_jobs(paths),
-                         {"aqara-switch-app", "system-globals-app", "sync-app", "stats-server"})
+                         {"aqara-switch-app", "system-globals-app", "sync-app"})
         self.assertEqual(select_image_jobs(paths), {"aqara-switch-app"})
         paths = ["digitalhouses_pve_agent/app/main.py"]
         self.assertEqual(select_jobs(paths), {"pve-agent"})
@@ -169,12 +169,12 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(select_image_jobs(["digitalhouses_sync_app/" + path]), {"sync-app"})
         self.assertEqual(select_image_jobs(["README.md", "scripts/validators/products/network_app.py"]), IMAGE_JOBS)
         for paths in ([], [".github/workflows/validate.yml"], ["unknown/file"],
-                      ["digitalhouses-stats/digitalhouses_stats/product_registry.json"]):
+                      ["product_registry.json"]):
             self.assertEqual(select_image_jobs(paths), IMAGE_JOBS)
 
     def test_image_scope_covers_registered_ha_products(self):
         # The disabled cloud workflow is not the source of current coverage.
-        registry = Path(__file__).resolve().parents[2] / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+        registry = Path(__file__).resolve().parents[2] / "product_registry.json"
         products = json.loads(registry.read_text())["products"]
         for product in products:
             directory = product.get("repository_directory")
@@ -189,7 +189,7 @@ class ScopeTests(unittest.TestCase):
             self.assertIn(job, select_jobs([directory + "/example"]))
 
     def test_registered_products_are_in_local_scope(self):
-        registry = Path(__file__).resolve().parents[2] / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+        registry = Path(__file__).resolve().parents[2] / "product_registry.json"
         products = json.loads(registry.read_text())["products"]
         for product in products:
             directory = product.get("repository_directory")
@@ -197,7 +197,7 @@ class ScopeTests(unittest.TestCase):
                 with self.subTest(product=directory):
                     self.assertIn(PRODUCT_JOBS[directory], select_jobs([directory + "/digitalhouses.app"]))
         self.assertEqual(select_jobs(["digitalhouses_notify_app/rootfs/app/app.py"]),
-                         {"notify-app", "sync-app", "stats-server"})
+                         {"notify-app", "sync-app"})
         self.assertEqual(select_image_jobs(["digitalhouses_notify_app/rootfs/app/app.py"]), {"notify-app"})
 
     def test_documentation_does_not_hide_release_metadata_or_runtime(self):

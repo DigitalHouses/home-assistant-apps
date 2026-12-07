@@ -153,7 +153,7 @@ class AutoMergeWorkflowTests(unittest.TestCase):
                 with self.subTest(name=name, status=status):
                     self.assertNotEqual(check({**results, name: {"result": status}}), 0)
         self.assertNotEqual(check(results, ("unknown-job",)), 0)
-        self.assertNotEqual(check({**results, "stats-server": {"result": "failure"}}), 0)
+        self.assertNotEqual(check({**results, "pbs-agent": {"result": "failure"}}), 0)
         self.assertEqual(check({**results, "release-readiness": {"result": "skipped"}}, pr=False), 0)
 
     def test_write_permissions_are_job_scoped(self):

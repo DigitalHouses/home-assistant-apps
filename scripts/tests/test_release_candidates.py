@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from release_contract import ReleaseContractError
 from release_candidates import (
     changed_release_candidates,
     pending_existing_release_candidates,
@@ -57,6 +58,7 @@ class ReleaseCandidatesTests(unittest.TestCase):
                 "digitalhouses_recorder_app/config.yaml",
                 "name: Recorder\nversion: 0.2.0\noptions:\n  x: 1\n",
             )
+            self._write(root, "product_registry.json", (ROOT / "product_registry.json").read_text())
             base = self._commit_all(root, "base")
 
             self._write(root, "digitalhouses_pve_agent/VERSION", "0.6.1\n")
@@ -106,7 +108,7 @@ class ReleaseCandidatesTests(unittest.TestCase):
             self._init_repo(root)
 
             registry_path = (
-                "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+                "product_registry.json"
             )
             base_registry = {
                 "schema": 1,
@@ -146,6 +148,30 @@ class ReleaseCandidatesTests(unittest.TestCase):
 
             candidates = changed_release_candidates(root, base=base, head=head)
             self.assertEqual(candidates, [])
+
+    def test_legacy_registry_move_does_not_create_release_and_head_requires_new_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._init_repo(root)
+            old_path = "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            self._write(root, old_path, (ROOT / "product_registry.json").read_text())
+            self._write(root, "digitalhouses_pve_agent/VERSION", "0.6.0\n")
+            base = self._commit_all(root, "historical base")
+            with self.assertRaisesRegex(ReleaseContractError, "missing product registry"):
+                changed_release_candidates(root, base=base, head=base)
+            (root / old_path).rename(root / "product_registry.json")
+            head = self._commit_all(root, "registry move")
+            self.assertEqual(changed_release_candidates(root, base=base, head=head), [])
+            self._write(root, "digitalhouses_pve_agent/VERSION", "0.6.1\n")
+            newer = self._commit_all(root, "actual version change")
+            self.assertEqual([(c.product,c.version) for c in
+                              changed_release_candidates(root, base=base, head=newer)],
+                             [("digitalhouses_pve_agent", "0.6.1")])
+            (root / "product_registry.json").unlink()
+            missing = self._commit_all(root, "missing canonical registry")
+            with self.assertRaisesRegex(ReleaseContractError, "missing product registry"):
+                changed_release_candidates(root, base=head, head=missing)
+
 
 if __name__ == "__main__":
     unittest.main()

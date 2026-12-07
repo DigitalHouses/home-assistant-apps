@@ -13,7 +13,7 @@ if [[ ${1:-} != --inside-build ]]; then
     recipe=$(mktemp -d)
     trap 'rm -rf "$recipe"' EXIT
     product=digitalhouses_sync_app
-    registry=digitalhouses-stats/digitalhouses_stats/product_registry.json
+    registry=product_registry.json
     # A direct checkout uses only its own registry. The common release
     # runner invokes this extracted product from the exact candidate root.
     # Bind that archived product to the caller's immutable Git tree before

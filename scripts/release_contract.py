@@ -46,12 +46,7 @@ class ReleaseMetadata:
     prerelease: bool
 
 
-PRODUCT_REGISTRY = (
-    ROOT
-    / "digitalhouses-stats"
-    / "digitalhouses_stats"
-    / "product_registry.json"
-)
+PRODUCT_REGISTRY = ROOT / "product_registry.json"
 PRODUCT_REGISTRY_RELATIVE = str(PRODUCT_REGISTRY.relative_to(ROOT))
 
 

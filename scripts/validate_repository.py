@@ -190,12 +190,12 @@ def validate_repository(
             root / "LICENSE",
             root / "scripts/release_contract.py",
             root / "scripts/release_candidates.py",
-            root / "digitalhouses-stats/digitalhouses_stats/product_registry.json",
+            root / "product_registry.json",
         ],
     )
 
     registry_path = (
-        root / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+        root / "product_registry.json"
     )
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
     validate_product_registry_naming(registry)

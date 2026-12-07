@@ -20,12 +20,11 @@ PRODUCT_JOBS = {
     "digitalhouses_sync_app": "sync-app",
     "digitalhouses_system_globals_app": "system-globals-app",
     "digitalhouses_notify_app": "notify-app",
-    "digitalhouses-stats": "stats-server",
 }
 ALL_JOBS = frozenset(PRODUCT_JOBS.values())
 IMAGE_JOBS = frozenset(job for job in ALL_JOBS if job.endswith("-app")) - {"speedtest-app"}
 SHARED_PATHS = {
-    "digitalhouses-stats/digitalhouses_stats/product_registry.json",
+    "product_registry.json",
 }
 # Actual PBS parity tests read these exact sibling files, not all sibling code.
 PBS_PARITY_INPUTS = {
@@ -107,8 +106,8 @@ def select_jobs(paths, version_metadata=()):
                 or (path.startswith("digitalhouses_network_app/tests/ui_")
                     and path.endswith(".test.cjs")))):
             contract_changes.add(job)
-    if contract_changes - {"stats-server"}:
-        selected.update(("sync-app", "stats-server"))
+    if contract_changes:
+        selected.add("sync-app")
     if PBS_PARITY_INPUTS.intersection(paths):
         selected.add("pbs-agent")
     # Actions and System Globals share the day/night protocol.

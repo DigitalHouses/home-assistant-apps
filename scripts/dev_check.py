@@ -168,46 +168,9 @@ def repository_checks(root, env, jobs):
                 "-m", "unittest", "discover", "-s", "scripts/tests", "-v")
         run(root, env, PYTHON, "scripts/validate_repository.py")
         return
-    products = sorted(PRODUCT_DIRS[job] for job in jobs if job != "stats-server")
+    products = sorted(PRODUCT_DIRS[job] for job in jobs)
     scope = [item for product in products for item in ("--product", product)]
     run(root, env, PYTHON, "scripts/validate_repository.py", *(scope or ["--registry-only"]))
-
-
-def stats_checks(root, env, scratch):
-    # API tests DELETE records. Always initialize a new private cluster;
-    # never accept an external or inherited DATABASE_URL.
-    require_modules("pytest", "fastapi", "sqlalchemy", "psycopg",
-                    "pydantic_settings", "alembic", "paho", "httpx")
-    require_command("node")
-    pg = Path("/usr/lib/postgresql/17/bin")
-    if not all((pg / name).is_file() for name in ("postgres", "initdb", "pg_ctl", "createdb")):
-        raise Blocked("Missing local PostgreSQL 17 test binaries")
-    if os.geteuid() == 0:
-        raise Blocked("PostgreSQL tests must run as an unprivileged DEV user")
-    area = scratch / "stats"
-    area.mkdir(mode=0o700)
-    data, sock = area / "db", area / "socket"
-    sock.mkdir(mode=0o700)
-    run(root, env, str(pg / "initdb"), "-D", str(data), "-A", "trust",
-        "--no-locale", "--encoding=UTF8", "-U", "dh_test")
-    try:
-        run(root, env, str(pg / "pg_ctl"), "-D", str(data), "-l", str(area / "postgres.log"),
-            "-o", f"-h '' -k {sock} -p 5432", "-w", "start")
-        run(root, env, str(pg / "createdb"), "-h", str(sock), "-p", "5432",
-            "-U", "dh_test", "digitalhouses_stats")
-        stats = root / "digitalhouses-stats"
-        stats_env = dict(env, DATABASE_URL=(
-            f"postgresql+psycopg://dh_test@/digitalhouses_stats?host={sock}&port=5432"),
-            JOURNAL_PATH=str(area / "journal.sqlite3"), PYTHONPATH=str(stats))
-        run(stats, stats_env, PYTHON, "-m", "compileall", "-q",
-            "digitalhouses_stats", "tests", "migrations")
-        run(stats, stats_env, PYTHON, "-m", "alembic", "upgrade", "head")
-        run(stats, stats_env, PYTHON, "-m", "pytest", "tests", "-q")
-    finally:
-        # pg_ctl status is read-only and checks only this newly created cluster.
-        if subprocess.run([str(pg / "pg_ctl"), "-D", str(data), "status"],
-                          env=env, capture_output=True).returncode == 0:
-            run(root, env, str(pg / "pg_ctl"), "-D", str(data), "-m", "fast", "-w", "stop")
 
 
 def product_checks(root, env, job, scratch):
@@ -224,9 +187,6 @@ def product_checks(root, env, job, scratch):
             args.append("sha256:" + hashlib.sha256(manifest).hexdigest())
         run(root, env, "bash", str(root / PRODUCT_DIRS[job] / "tests" / "gate.sh"), *args,
             require_product_pass=True)
-        return
-    if job == "stats-server":
-        stats_checks(root, env, scratch)
         return
     raise Blocked(f"Unknown product job: {job}")
 

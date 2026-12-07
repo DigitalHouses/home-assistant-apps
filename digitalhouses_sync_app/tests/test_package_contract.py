@@ -84,7 +84,7 @@ class PackageContractTests(unittest.TestCase):
     def test_registry_release_contract(self):
         registry = APP / ".dh-test-registry.json"
         if not registry.is_file():
-            registry = APP.parent / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            registry = APP.parent / "product_registry.json"
         entries = json.loads(registry.read_text())["products"]
         products = [e for e in entries if e.get("id") == "digitalhouses_sync_app"]
         self.assertEqual(len(products), 1)

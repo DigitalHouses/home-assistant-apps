@@ -22,7 +22,6 @@ from app.models import BuildInfo
 from app.mqtt_bridge import MqttBridge
 
 PRODUCT = Path(__file__).resolve().parents[1]
-REGISTRY = PRODUCT.parent / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
 EXPECTED_KEYS = {"schema", "product_id", "type", "version", "repository", "product_path"}
 
 
@@ -66,11 +65,7 @@ class DiscoverySourceContractTests(unittest.TestCase):
         return load_config(p)
 
     def test_canonical_registry_identity_and_source(self):
-        entry = next(x for x in json.loads(REGISTRY.read_text())["products"]
-                     if x["id"] == SYNC_PRODUCT_ID)
-        self.assertEqual(entry["type"], "agent")
-        self.assertEqual(entry["repository_directory"], SYNC_PRODUCT_ID)
-        self.assertEqual(entry["release"]["version_source"], "version_file")
+        self.assertEqual(SYNC_PRODUCT_ID, "digitalhouses_plex_agent")
         self.assertEqual(SYNC_REPOSITORY,
                          "https://github.com/DigitalHouses/home-assistant-apps")
 

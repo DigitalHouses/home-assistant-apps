@@ -69,7 +69,7 @@ class ProductScopeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             fixture = Path(temp) / "repo"
             shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-            registry = fixture / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            registry = fixture / "product_registry.json"
             payload = json.loads(registry.read_text())
             entry = next(e for e in payload["products"] if e["id"] == "digitalhouses_network_app")
             entry["telemetry_allowed"] = False
@@ -99,12 +99,29 @@ class ProductScopeTests(unittest.TestCase):
                     validate_repository(fixture, {product.name})
                 path.write_bytes(source)
 
+    def test_canonical_registry_preserves_required_telemetry_identities(self):
+        entries = json.loads((ROOT / "product_registry.json").read_text())["products"]
+        by_id = {entry["id"]: entry for entry in entries}
+        self.assertEqual(len(entries), len(by_id))
+        for identifier in ("digitalhouses_notify_app", "digitalhouses_plex_agent",
+                           "digitalhouses_actions_app", "digitalhouses_aqara_switch_app"):
+            self.assertIs(by_id[identifier]["telemetry_allowed"], True)
+        self.assertEqual(by_id["digitalhouses_aqara_switch_app"]["superseded_by"],
+                         "digitalhouses_actions_app")
+        self.assertEqual(by_id["digitalhouses_plex_agent"]["type"], "agent")
+        self.assertEqual(by_id["digitalhouses_plex_agent"]["repository_directory"],
+                         "digitalhouses_plex_agent")
+        self.assertEqual(by_id["digitalhouses_plex_agent"]["release"]["version_source"],
+                         "version_file")
+        self.assertNotIn("unknown_product", by_id)
+        self.assertNotIn("digitalhouses_stats", by_id)
+
     def test_registry_only_still_rejects_duplicate_product(self):
         with tempfile.TemporaryDirectory() as temp:
             fixture = Path(temp) / "repo"
             shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
             self.assertEqual(validate_repository(fixture, set()), [])
-            registry = fixture / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            registry = fixture / "product_registry.json"
             payload = json.loads(registry.read_text())
             payload["products"].append(payload["products"][0])
             registry.write_text(json.dumps(payload))

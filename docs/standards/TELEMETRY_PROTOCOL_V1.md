@@ -53,7 +53,7 @@ Statistics/reporting endpoints are not part of the public telemetry protocol.
 
 The canonical production protocol-v1 allowlist is derived from:
 
-`digitalhouses-stats/digitalhouses_stats/product_registry.json`
+`product_registry.json`
 
 Every registry entry with `telemetry_allowed: true` is accepted by the server, including known products whose client rollout is incomplete or whose lifecycle is deprecated. The server rejects identifiers that are absent from that allowlist.
 

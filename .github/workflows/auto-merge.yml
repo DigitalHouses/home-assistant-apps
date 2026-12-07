@@ -364,7 +364,7 @@ jobs:
           for index in $(seq 0 $((count - 1))); do
             product="$(jq -r ".[${index}].product" release-candidates.json)"
             version="$(jq -r ".[${index}].version" release-candidates.json)"
-            product_type="$(jq -r --arg product "$product" '.products[] | select(.id == $product) | .type' digitalhouses-stats/digitalhouses_stats/product_registry.json)"
+            product_type="$(jq -r --arg product "$product" '.products[] | select(.id == $product) | .type' product_registry.json)"
             if [ "$product_type" != "app" ]; then continue; fi
             config="$product/config.yaml"
             test -f "$config"

@@ -10,7 +10,7 @@ RUNNERS = {"amd64": "ubuntu-latest", "aarch64": "ubuntu-24.04-arm"}
 
 
 def build_matrix(root, candidates):
-    registry = json.loads((root / "digitalhouses-stats/digitalhouses_stats/product_registry.json").read_text())
+    registry = json.loads((root / "product_registry.json").read_text())
     products = {p["id"]: p for p in registry["products"]}
     jobs = []
     seen = set()

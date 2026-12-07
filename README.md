@@ -61,8 +61,7 @@ The current version and stage are defined in each app's `config.yaml` or agent's
 
 ## Project infrastructure
 
-- [DigitalHouses Stats](digitalhouses-stats/README.md) — backend for product installation statistics and telemetry.
-- [Canonical product registry](digitalhouses-stats/digitalhouses_stats/product_registry.json) — product identities, telemetry catalog and release metadata.
+- [Canonical product registry](product_registry.json) — product identities, telemetry catalog and release metadata.
 
 Telemetry requirements and consent behavior depend on the product and its current policy. Consult its README and the [Product Telemetry Policy](docs/standards/PRODUCT_TELEMETRY_POLICY.md). Review and redact diagnostic exports before sharing them publicly.
 

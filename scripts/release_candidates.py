@@ -91,15 +91,23 @@ def _git_show(root: Path, revision: str, path: str) -> str | None:
 def _release_products_at_revision(
     root: Path,
     revision: str,
-) -> dict[str, ProductSpec] | None:
-    registry_text = _git_show(root, revision, PRODUCT_REGISTRY_RELATIVE)
+    *,
+    historical_base: bool = False,
+) -> dict[str, ProductSpec]:
+    path = PRODUCT_REGISTRY_RELATIVE
+    registry_text = _git_show(root, revision, path)
+    if registry_text is None and historical_base:
+        # Read-only compatibility with immutable pre-retirement base revisions.
+        # Never accept the legacy path in an active candidate.
+        path = "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+        registry_text = _git_show(root, revision, path)
     if registry_text is None:
-        return None
+        raise ReleaseContractError(f"{revision}:{path}: missing product registry")
     try:
         raw = json.loads(registry_text)
     except json.JSONDecodeError as exc:
         raise ReleaseContractError(
-            f"{revision}:{PRODUCT_REGISTRY_RELATIVE}: invalid JSON: {exc}"
+            f"{revision}:{path}: invalid JSON: {exc}"
         ) from exc
     return load_release_products(raw, require_canonical_directory=False)
 
@@ -112,8 +120,8 @@ def changed_release_candidates(
 ) -> list[ReleaseCandidate]:
     candidates: list[ReleaseCandidate] = []
 
-    head_products = _release_products_at_revision(root, head) or PRODUCTS
-    base_products = _release_products_at_revision(root, base) or head_products
+    head_products = _release_products_at_revision(root, head)
+    base_products = _release_products_at_revision(root, base, historical_base=True)
 
     for product, after_spec in sorted(head_products.items()):
         before_spec = base_products.get(product)
