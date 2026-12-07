@@ -119,7 +119,8 @@ async function until(check,timeout=10000){
   await page.locator("#history-vacuum").click();
   await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
   await until(async()=>(await page.locator("#history-vacuum-result").textContent()).includes("После"));
-  await page.locator(".dh-lib-journal-toast-message").getByText(/VACUUM: размер до/).waitFor();
+  await page.locator(".dh-lib-journal-toast-message").getByText(/^VACUUM: размер до \d+\.\d{2} (KB|MB), после \d+\.\d{2} (KB|MB)$/).waitFor();
+  assert.match(await page.locator("#history-vacuum-result").textContent(),/\d+\.\d{2} (KB|MB)/);
   await dismissToasts();
   const historyCfg=await page.evaluate(async()=>(await (await fetch("./api/state")).json()).notifications.config);
   assert.equal(historyCfg.history_max_records,9999);

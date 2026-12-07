@@ -434,7 +434,12 @@ async function initialize() {
     }
     return box;
   }
-  function historyBytes(n){return Number.isFinite(n)?(n/1048576).toFixed(2)+" MiB":"—"}
+  function historyBytes(n){
+    if(!Number.isSafeInteger(n)||n<0)return "—";
+    const [divisor,unit]=n>=1000000?[10000,"MB"]:[10,"KB"];
+    const hundredths=Math.round(n/divisor);
+    return (hundredths/100).toFixed(2)+" "+unit;
+  }
   function buildHistoryEditor(box){
     const form=notifyNode("div",undefined,"notify-recipient-fields");
     const field=(label,control)=>{const e=notifyNode("label",undefined,"notify-field");e.append(notifyNode("span",label),control);return e};

@@ -343,6 +343,28 @@ class RuntimeTest(unittest.TestCase):
         self.ha.change()
         self.assertEqual(len(self.ha.calls),1)
 
+    def test_vacuum_toast_uses_readable_sizes_and_preserves_raw_api(self):
+        from dh_lib_journal import Journal
+        from journal_events import LOCALES, format_bytes
+        from unittest.mock import patch
+        for n, expected in [(0,"0.00 KB"),(4096,"4.10 KB"),(102400,"102.40 KB"),(999000,"999.00 KB"),(1000000,"1.00 MB"),(1234567,"1.23 MB")]:
+            self.assertEqual(format_bytes(n),expected)
+        journal=Journal(self.root/"journal.sqlite3",product="digitalhouses_notify_app",product_name="DH Notify",locales=LOCALES)
+        self.addCleanup(journal.close)
+        self.addCleanup(self.ctrl.close)
+        self.ctrl.journal=journal
+        self.ctrl.configure(self.cfg)
+        cursor=journal.toast_snapshot()["cursor"]
+        sizes={"before_bytes":1234567,"after_bytes":4096,"checkpoint_busy":False}
+        with patch.object(self.ctrl.runtime.queue,"vacuum",return_value=sizes):
+            self.assertEqual(self.ctrl.vacuum(),sizes)
+        row=journal.toast_snapshot(cursor)["rows"][-1]
+        self.assertEqual(row["code"],"notification_vacuum_size")
+        self.assertEqual(row["level"],"success")
+        self.assertEqual(journal.message(row,"en"),"VACUUM: size before 1.23 MB, after 4.10 KB")
+        self.assertEqual(journal.message(row,"ru"),"VACUUM: размер до 1.23 MB, после 4.10 KB")
+        self.assertEqual(journal.message({"code":"notification_vacuum","params":{"before":100,"after":50}},"en"),"VACUUM: size before 100 bytes, after 50 bytes")
+
     def test_history_settings_migration_and_manual_vacuum(self):
         from service import Service
         legacy=copy.deepcopy(self.cfg)

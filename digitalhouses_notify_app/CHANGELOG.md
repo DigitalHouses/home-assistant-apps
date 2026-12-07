@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18-dev.4
+
+- Show VACUUM Toast and History sizes in decimal KB or MB with two decimals; raw API bytes and existing journal records are preserved.
+
 ## 0.1.18-dev.3
 
 - Correct Enable Notification Manager confirmation question (RU/EN).

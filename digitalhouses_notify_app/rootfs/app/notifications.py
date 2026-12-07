@@ -13,6 +13,7 @@ import time
 import uuid
 
 from dh_lib_ha import HAError, HAUnavailable
+from journal_events import format_bytes
 from notification_core import (NotificationQueue, NotificationError, QueueCapacityError,
                                Recipient, PERSISTENT, text_value, HISTORY_CLEANUP_INTERVAL, history_stats,
                                DEFAULT_HISTORY_RECORDS, MAX_HISTORY_RECORDS, DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS)
@@ -567,7 +568,7 @@ class Notifications:
                 raise NotificationError("VACUUM failed; queue preserved") from None
             if self.journal:
                 try:
-                    self.journal.success("notification_vacuum",before=result["before_bytes"],after=result["after_bytes"],notify=True)
+                    self.journal.success("notification_vacuum_size",before=format_bytes(result["before_bytes"]),after=format_bytes(result["after_bytes"]),notify=True)
                 except Exception:
                     self.journal.report_failure()
             return result

@@ -1,5 +1,12 @@
 """Localized operational event codes without delivery content."""
 
+def format_bytes(size):
+    """Decimal KB/MB for presentation; stored/API sizes remain bytes."""
+    divisor, unit = (10000, "MB") if size >= 1000000 else (10, "KB")
+    hundredths = (size + divisor // 2) // divisor
+    return f"{hundredths // 100}.{hundredths % 100:02d} {unit}"
+
+
 LOCALES = {
     "ru": {
         "notification_manager_enabled": "Диспетчер уведомлений включён",
@@ -14,6 +21,7 @@ LOCALES = {
         "notification_internet_unknown": "Состояние интернета неизвестно",
         "notification_backlog_delivered": "Накопленные уведомления отправлены",
         "notification_vacuum": "VACUUM: размер до {before} байт, после {after} байт",
+        "notification_vacuum_size": "VACUUM: размер до {before}, после {after}",
         "notification_accepted": "Уведомление принято",
         "notification_rejected": "Уведомление отклонено",
         "notification_test_accepted": "Тестовое уведомление принято",
@@ -38,6 +46,7 @@ LOCALES = {
         "notification_internet_unknown": "Internet status unavailable",
         "notification_backlog_delivered": "Backlog delivered",
         "notification_vacuum": "VACUUM: size before {before} bytes, after {after} bytes",
+        "notification_vacuum_size": "VACUUM: size before {before}, after {after}",
         "notification_accepted": "Notification accepted",
         "notification_rejected": "Notification rejected",
         "notification_test_accepted": "Test notification accepted",
