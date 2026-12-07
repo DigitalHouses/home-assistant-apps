@@ -6,6 +6,7 @@ import pty
 import select
 import subprocess
 import sys
+import termios
 import time
 
 import pytest
@@ -73,7 +74,9 @@ def run_pty(path, prompts, *, pairs=(), stdin=b"", final_confirm=False, edit=Fal
             os.write(master, answer)
         while receive():
             pass
-        return child.wait(timeout=5), bytes(transcript)
+        code = child.wait(timeout=5)
+        assert termios.tcgetattr(master)[3] & termios.ECHO, "terminal echo must be restored"
+        return code, bytes(transcript)
     finally:
         os.close(master)
         if child.poll() is None:
@@ -171,12 +174,16 @@ def test_edit_existing_staged_mqtt_preserves_other_sections(tmp_path):
     assert config.mqtt.host == "broker" and config.mqtt.password == "test-hidden-password"
 
 
-@pytest.mark.parametrize("reply", [b"\x04", b"partial-broker\x04"])
-def test_host_eof_cancels_without_waiting_for_newline(tmp_path, reply):
+@pytest.mark.parametrize("field", range(len(PROMPTS)))
+@pytest.mark.parametrize("reply", [b"\x04", b"partial-input\x04"])
+def test_eof_at_any_mqtt_field_cancels_and_restores_echo(tmp_path, field, reply):
     path = tmp_path / "config"
     original = "[mqtt]\nhost=\n"
     path.write_text(original)
-    code, transcript = run_pty(path, [(PROMPTS[0][0], reply)])
+    code, transcript = run_pty(path, PROMPTS[:field] + [(PROMPTS[field][0], reply)])
     assert code != 0
     assert b"terminal input ended" in transcript
     assert path.read_text() == original
+    assert b"test-hidden-password" not in transcript
+    if field == 3:
+        assert b"partial-input" not in transcript

@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import configparser
 import fcntl
-import getpass
 import hashlib
 import ipaddress
 import re
-import warnings
 import os
 from pathlib import Path
 import sys
+import termios
 
 from .cli import KEYS, SECRETS, CliError, _atomic_write, _validate, set_config, telemetry_acceptance_text
 from .config import LEGACY_RUNTIME
@@ -111,21 +110,36 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
         # The separate stdin stream remains reserved for automation flags.
         try:
             with open('/dev/tty', 'rb', buffering=0) as tty_in, open('/dev/tty', 'w', encoding='utf-8', buffering=1) as tty_out:
-                def prompt(label, validate):
-                    while True:
+                if not termios.tcgetattr(tty_in)[3] & termios.ICANON:
+                    raise CliError('Interactive installation requires a canonical terminal.')
+                def read_line(label, *, hidden=False):
+                    previous = termios.tcgetattr(tty_in) if hidden else None
+                    try:
+                        if previous is not None:
+                            silent = previous[:]
+                            silent[3] &= ~(termios.ECHO | termios.ECHONL)
+                            # Fail closed: never fall back to an echoed password.
+                            termios.tcsetattr(tty_in, termios.TCSAFLUSH, silent)
                         tty_out.write(label)
                         tty_out.flush()
                         # Linux canonical terminal reads return a single
                         # record, including a partial record ended by Ctrl+D.
-                        # readline() instead waits for a further newline.
                         raw = tty_in.read(4096)
-                        if not raw or not raw.endswith(b'\n'):
-                            raise CliError('terminal input ended')
+                    finally:
+                        if previous is not None:
+                            termios.tcsetattr(tty_in, termios.TCSAFLUSH, previous)
+                            tty_out.write('\n')
+                    if not raw or not raw.endswith(b'\n'):
+                        raise CliError('terminal input ended')
+                    return raw.decode('utf-8').rstrip('\r\n')
+
+                def prompt(label, validate, *, hidden=False):
+                    while True:
                         try:
-                            return validate(raw.decode('utf-8').rstrip('\r\n'))
+                            return validate(read_line(label, hidden=hidden))
+                        except CliError:
+                            raise
                         except (UnicodeError, ValueError) as exc:
-                            # Validation errors are fixed messages, never the
-                            # original input (which may be sensitive).
                             message = 'Enter valid UTF-8 text.' if isinstance(exc, UnicodeError) else str(exc)
                             tty_out.write('ERROR: ' + message + '\n')
 
@@ -137,22 +151,12 @@ def prepare(path: Path, pairs: list[str], *, non_interactive: bool,
                 if ('mqtt', 'username') not in supplied:
                     pairs.append('mqtt_username=' + prompt('MQTT username [optional]: ', _mqtt_text))
                 if ('mqtt', 'password') not in supplied:
-                    while True:
-                        try:
-                            with warnings.catch_warnings():
-                                warnings.simplefilter('error', getpass.GetPassWarning)
-                                secret = getpass.getpass('MQTT password [optional]: ', stream=tty_out)
-                            secret = _mqtt_text(secret)
-                            break
-                        except (getpass.GetPassWarning, EOFError) as exc:
-                            raise CliError('unable to read hidden MQTT password from terminal') from exc
-                        except (UnicodeError, ValueError):
-                            tty_out.write('ERROR: Password must be valid single-line UTF-8 without control characters or surrounding whitespace. Try again.\n')
-                    hidden_values[('mqtt', 'password')] = secret
+                    hidden_values[('mqtt', 'password')] = prompt(
+                        'MQTT password [optional]: ', _mqtt_text, hidden=True)
                     pairs.append('mqtt_password')
                 if confirm_mqtt and not prompt('Confirm MQTT settings (password hidden)? [y/N]: ', _yes_no):
                     raise CliError('MQTT configuration was not confirmed')
-        except OSError as exc:
+        except (OSError, termios.error) as exc:
             raise CliError('Cannot read/write the controlling terminal; use a PVE Shell or SSH with PTY, '
                            'or --non-interactive with --set mqtt_host=HOST') from exc
     if pairs:
