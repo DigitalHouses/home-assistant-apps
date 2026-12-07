@@ -286,7 +286,28 @@ async function until(check,timeout=10000){
   const activeInput=await note.elementHandle();
   await page.waitForResponse(response => response.url().endsWith("/api/state") && response.ok());
   assert.equal(await activeInput.evaluate(e=>e===document.activeElement&&e.value==="Telegram updated"),true);
-  await group.locator(".dh-lib-ui-tree-toggle").click();
+  const collapseAll=panel.getByRole("button",{name:"Свернуть всё",exact:true});
+  const expandAll=panel.getByRole("button",{name:"Развернуть всё",exact:true});
+  const params=tree.locator('[data-dh-lib-ui-tree-id="parameters"]');
+  for(let i=0;i<2;i++){
+    await collapseAll.click();
+    assert.equal(await root.getAttribute("aria-expanded"),"true");
+    assert.equal(await group.getAttribute("aria-expanded"),"false");
+    assert.equal(await params.getAttribute("aria-expanded"),"false");
+    assert.equal(await tg.count(),0);
+    assert.equal(await note.inputValue(),"Telegram updated");
+    await group.locator(".dh-lib-ui-tree-toggle").click();
+    assert.equal(await tg.getAttribute("aria-selected"),"true");
+    await params.press("ArrowRight");
+    assert.equal(await parameter("history").count(),1);
+    await collapseAll.click();
+    await expandAll.click();
+    assert.equal(await group.getAttribute("aria-expanded"),"true");
+    assert.equal(await params.getAttribute("aria-expanded"),"true");
+    assert.equal(await tg.getAttribute("aria-selected"),"true");
+  }
+  assert.equal(await activeInput.evaluate(e=>e.isConnected&&e.value==="Telegram updated"),true);
+  await collapseAll.click();
   assert.equal(await group.getAttribute("aria-expanded"),"false");
   await Promise.all([
     page.waitForResponse(response=>response.url().endsWith("/api/state")&&response.ok()),
@@ -313,6 +334,10 @@ async function until(check,timeout=10000){
   const language=page.locator(".dh-lib-ui-language");
   await language.selectOption("en");
   await until(async()=>(await (await page.request.get(appUrl+"api/state")).json()).notification_language==="en");
+  await panel.getByRole("button",{name:"Collapse all",exact:true}).click();
+  assert.equal(await root.getAttribute("aria-expanded"),"true");
+  await panel.getByRole("button",{name:"Expand all",exact:true}).click();
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
   assert.match(await group.textContent(),/Default group/);
   assert.match(await group.textContent(),/Notification group/);
   assert.equal(await aligned(),true);
