@@ -177,9 +177,9 @@ def product_checks(root, env, job, scratch):
     product_env = dict(env, PYTHONPATH=str(app if agent else source))
     require_command("bash")
     if job in {"aqara-switch-app", "network-app", "presence-app",
-               "zigbee-monitor-app", "sync-app", "system-globals-app", "pve-agent"}:
+               "zigbee-monitor-app", "sync-app", "pve-agent"}:
         require_modules("yaml")
-    if job in {"presence-app", "zigbee-monitor-app", "sync-app", "system-globals-app"} or agent:
+    if job in {"presence-app", "zigbee-monitor-app", "sync-app"} or agent:
         require_modules("paho")
     if job in {"presence-app", "zigbee-monitor-app", "pve-agent"}:
         require_modules("jinja2")
@@ -190,8 +190,6 @@ def product_checks(root, env, job, scratch):
     if job == "network-app":
         require_command("go")
         require_command("node")
-    if job == "system-globals-app":
-        product_env["DH_TEST_MOSQUITTO"] = require_command("mosquitto")
     run(root, product_env, PYTHON, "-m", "compileall", "-q", str(source), str(tests))
     if job in {"pve-agent", "plex-agent"}:
         run(root, product_env, PYTHON, "-m", "pytest", str(tests), "-q")
