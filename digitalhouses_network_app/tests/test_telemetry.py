@@ -144,6 +144,7 @@ source "$1"
                         self.assertEqual(run.stdout.count(marker), 1, run.stdout)
 
     def test_launcher_and_consent_contract_preserved(self):
+        self.assertEqual(telemetry.PRODUCT, "digitalhouses_network_app")
         launcher = (APP / "rootfs/run.sh").read_text()
         gate = "if ! bashio::config.true 'telemetry_enabled'; then"
         self.assertIn(gate, launcher)
