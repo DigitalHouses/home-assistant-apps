@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.19-dev.2 — HA recovery and compact Status (#946)
+## 0.1.19-dev.3 — HA recovery and compact Status (#946)
+
+- Adopt UI 0.11.1 for aligned HA diagnostic headings, compact spacing, cache timestamps and ordered subscription rows.
 
 - Adopt published UI 0.11.0 and Journal 2.7.0: compact full-width HA Status, shared Application/Telemetry summary, DEV version display, HA-local timestamps and themed LOG clear confirmation.
 
