@@ -44,7 +44,7 @@ def is_documentation(path):
     root, sep, relative = path.partition("/")
     if not sep or root not in PRODUCT_JOBS:
         return False
-    return (relative in {"README.md", "README.ru.md", "AGENTS.md"} or
+    return (relative in {"README.md", "AGENTS.md"} or
             (relative.startswith("docs/") and relative.endswith(".md")) or
             relative == "hardware/beelink/README.md" or
             (relative.startswith("docs/screenshots/") and relative.lower().endswith((".png", ".webp"))) or
@@ -83,25 +83,30 @@ def version_only_paths(base, head, paths):
     return result
 
 
-# Installation/control-flow changes do not themselves change the telemetry
-# wire format or Sync resource contract. The owning PVE gate verifies
-# installation, configuration, migration, update and consent behavior.
-# Keep this deliberately narrow until the remaining consumer inputs are audited.
-PVE_INSTALLER_INPUTS = {
+# Audited test-input boundaries, not a claim that installation can never
+# affect the running protocol. The monorepo Stats suite consumes its own
+# HeartbeatPayload fixtures and registry; Sync uses synthetic MQTT/HA/Git
+# fixtures and pinned historical views. Neither executes these PVE installer
+# inputs, imports their modules, nor reads the configuration they produce.
+# PVE's own suite checks installer/config/consent, actual producer payloads,
+# identity, release source, migration and rollback. End-to-end installation
+# acceptance remains a separate mandatory PVE responsibility as applicable.
+# Keep actual producer/consumer contract files and unknown inputs conservative.
+PVE_LOCAL_EDIT_INPUTS = {
     "digitalhouses_pve_agent/install.sh",
     "digitalhouses_pve_agent/app/install_config.py",
     "digitalhouses_pve_agent/bin/digitalhouses-pve-agent-update-runner",
+    "digitalhouses_pve_agent/README.ru.md",
 }
-
 
 def product_local_paths(base, head, paths):
     """Prove local scope using the committed diff, never caller assumptions.
 
-    Only regular-file edits to audited installer inputs and additions/edits
+    Only regular-file edits to audited local inputs and additions/edits
     of PVE Python test modules qualify. Deletions, type/mode changes and
     unaudited runtime files retain conservative external-consumer scope.
     """
-    candidates = {p for p in paths if p in PVE_INSTALLER_INPUTS or
+    candidates = {p for p in paths if p in PVE_LOCAL_EDIT_INPUTS or
                   re.fullmatch(r"digitalhouses_pve_agent/tests/test_[^/]+[.]py", p)}
     if not candidates:
         return set()
@@ -118,11 +123,11 @@ def product_local_paths(base, head, paths):
             return set()
         match = re.fullmatch(rb":(\d{6}) (\d{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z])", header)
         if not match:
-            continue
+            return set()
         old, new, status = match.groups()
         if status == b"M" and old == new and new in {b"100644", b"100755"}:
             result.add(path)
-        elif status == b"A" and old == b"000000" and new == b"100644" and path not in PVE_INSTALLER_INPUTS:
+        elif status == b"A" and old == b"000000" and new == b"100644" and path not in PVE_LOCAL_EDIT_INPUTS:
             result.add(path)
     return result
 
