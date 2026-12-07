@@ -44,6 +44,13 @@ class TestDiscovery(unittest.TestCase):
         diff = with_cleanup(old, new)["components"]
         self.assertEqual(diff[next(k for k in diff if k.endswith("_gps_home"))], {"platform": "binary_sensor"})
 
+    def test_stable_mqtt_contract(self):
+        self.assertEqual(topic("state"), "DigitalHouses/Global/dh_presence_app/state")
+        self.assertEqual(DISCOVERY, "homeassistant/device/dh_presence_app/config")
+        components = discovery("1.0.0", [])["components"]
+        for key in ("residents_home", "event", "version", "started_at", "mode"):
+            self.assertEqual(components[key]["unique_id"], "dh_presence_app_" + key)
+
     def test_single_device_topic_and_component_contract(self):
         e = Engine()
         e.add("device_tracker.13promax_sky", "Phone")

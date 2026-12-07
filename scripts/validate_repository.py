@@ -267,6 +267,11 @@ def validate_repository(
 
         if entry["type"] == "app":
             config = context["config"]
+            if ("telemetry_enabled" in (config.get("schema") or {})
+                    and entry.get("telemetry_allowed") is not True):
+                raise ValidationError(
+                    f"{identifier}: declared telemetry consent requires registry admission"
+                )
             expected_slug = entry["haos_slug"]
             if config.get("slug") != expected_slug:
                 raise ValidationError(

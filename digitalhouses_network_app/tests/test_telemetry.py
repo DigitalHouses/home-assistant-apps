@@ -160,9 +160,7 @@ source "$1"
             loc = (APP / "translations" / f"{lang}.yaml").read_text()
             self.assertIn("Policy 3", loc)
             self.assertIn("PRODUCT_TELEMETRY_POLICY.md", loc)
-        registry = json.loads((APP.parent / "digitalhouses-stats/digitalhouses_stats/product_registry.json").read_text())
-        product = next(x for x in registry["products"] if x["id"] == telemetry.PRODUCT)
-        self.assertIs(product["telemetry_allowed"], True)
+
 
 
 if __name__ == "__main__":
