@@ -2,6 +2,8 @@
 
 ## Unreleased — stabilization (#935)
 
+- Retry transient SQLite startup failures with one cancellable delayed retry; preserve the backlog and stop retrying when disabled or closed. Permanent corruption remains fail-closed.
+
 - Serialize retention policy cutover with individual cleanup transactions; obsolete cleanup stops after settings change.
 - Partial pending index and presentation-only HA catalog cache reduce repeated scans; preserve uncertain delivery and uncommitted internet transitions.
 

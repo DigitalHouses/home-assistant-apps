@@ -325,6 +325,64 @@ class RuntimeTest(unittest.TestCase):
             self.ha.ready=True;self.ha.identity="a"*32;self.ha.change()
             self.assertTrue(self.ctrl.view()["runtime"]["catalog_fresh"])
 
+    def test_transient_startup_storage_fault_recovers_existing_backlog(self):
+        from unittest.mock import patch
+        import sqlite3
+        from notification_core import NotificationQueue,Recipient
+        q=NotificationQueue(self.root/"notifications.sqlite3")
+        r=Recipient(PERSISTENT,PERSISTENT,messages_per_minute=0)
+        q.enqueue("existing","before failed startup",[r])
+        with q.transaction():
+            q.db.execute("DROP INDEX pending_by_recipient")
+            q.db.execute("CREATE INDEX pending_by_recipient ON deliveries(recipient,sent,seq)")
+        q.close()
+        failing=threading.Event();failing.set()
+        def open_queue(*args,**kwargs):
+            if failing.is_set():
+                exc=sqlite3.OperationalError("simulated full database during startup")
+                exc.sqlite_errorcode=sqlite3.SQLITE_FULL
+                raise exc
+            return NotificationQueue(*args,**kwargs)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch("notifications.NotificationQueue",side_effect=open_queue):
+            self.ctrl.configure(self.cfg)
+            self.assertIsNone(self.ctrl.runtime)
+            self.assertEqual(self.ctrl.view()["error"],"runtime_start_failed")
+            self.assertFalse(self.ha.listeners)
+            self.assertIsNotNone(self.ctrl._startup_retry)
+            failing.clear()
+            self.until(lambda:self.ctrl.runtime is not None and len(self.ha.calls)==1)
+            self.until(lambda:not self.ctrl.runtime.queue.pending())
+            self.assertEqual(self.ctrl.runtime.queue.record_count,1)
+            self.assertEqual(self.ha.subscription_calls,1)
+            self.assertIsNone(self.ctrl.error)
+            self.assertIsNone(self.ctrl._startup_retry)
+
+    def test_startup_retry_cancelled_on_disable_or_close_and_permanent_failure(self):
+        from unittest.mock import patch
+        import sqlite3
+        for action in ("disable","close","permanent"):
+            with self.subTest(action=action):
+                self.ctrl.close()
+                exc=sqlite3.OperationalError("simulated startup failure")
+                exc.sqlite_errorcode=sqlite3.SQLITE_CORRUPT if action=="permanent" else sqlite3.SQLITE_BUSY
+                with patch("notifications.RECOVERY_DELAY",60),patch("notifications.NotificationQueue",side_effect=exc) as opener:
+                    self.ctrl.configure(self.cfg)
+                    timer=self.ctrl._startup_retry
+                    if action=="permanent":
+                        self.assertIsNone(timer)
+                    else:
+                        self.assertIsNotNone(timer)
+                        if action=="disable":
+                            changed=copy.deepcopy(self.cfg);changed["enabled"]=False
+                            self.ctrl.configure(changed)
+                        else:self.ctrl.close()
+                        # Simulate a cancelled timer already entering its callback.
+                        timer.function()
+                    self.assertIsNone(self.ctrl._startup_retry)
+                    self.assertIsNone(self.ctrl.runtime)
+                    self.assertFalse(self.ha.listeners)
+                    self.assertEqual(opener.call_count,1)
+
     def test_retention_cutover_cancels_obsolete_cleanup(self):
         from unittest.mock import patch
         from notification_core import Recipient

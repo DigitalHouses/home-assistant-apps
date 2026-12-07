@@ -553,6 +553,7 @@ class Notifications:
             pass
         self.lock = threading.RLock()
         self.runtime = None
+        self._startup_retry = None
         self._internet_notice = None
         self._last_known_internet = None
         self.error = None
@@ -605,19 +606,41 @@ class Notifications:
         if code in ("notification_rejected","notification_storage_failure","notification_queue_full"):
             LOG.warning("%s", code)
 
+    def _cancel_startup_retry(self):
+        timer=self._startup_retry
+        self._startup_retry=None
+        if timer is not None:timer.cancel()
+
+    def _schedule_startup_retry(self):
+        # Only exists during a transient startup fault. A stale callback
+        # cannot reopen the queue after disable, reconfigure or shutdown.
+        def retry():
+            with self.lock:
+                if self._startup_retry is not timer:return
+                self._startup_retry=None
+                self.start()
+        timer=threading.Timer(RECOVERY_DELAY,retry)
+        timer.daemon=True
+        self._startup_retry=timer
+        timer.start()
+
     def start(self):
         with self.lock:
+            self._cancel_startup_retry()
             if not self.config["enabled"] or self.runtime is not None:
                 return
             if self.ha is None:
                 self.error = "ha_unavailable"
                 return
+            recovering=self.error=="runtime_start_failed"
             try:
                 self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name,self.message_language,self.internet_notice)
                 self.error = None
-            except (NotificationError,sqlite3.Error,OSError,HAError):
+                if recovering:self.report("notification_storage_restored")
+            except (NotificationError,sqlite3.Error,OSError,HAError) as exc:
                 self.error = "runtime_start_failed"
-                self.report("notification_storage_failure")
+                if not recovering:self.report("notification_storage_failure")
+                if recoverable_storage_error(exc):self._schedule_startup_retry()
 
     def configure(self, config, *, expected_revision=None):
         config = validate(config)
@@ -745,6 +768,7 @@ class Notifications:
 
     def close(self):
         with self.lock:
+            self._cancel_startup_retry()
             if self.runtime is not None:
                 self.runtime.close()
                 self.runtime = None
