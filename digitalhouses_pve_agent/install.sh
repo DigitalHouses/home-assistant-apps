@@ -229,6 +229,20 @@ PYRELEASE
         ;;
 esac
 
+# Report the selected target in the pinned installer, not the resolver.
+printf '\nDigitalHouses PVE Agent\n'
+printf '%s\n' '----------------------------------------'
+if [[ -f "${APP_DIR}/VERSION" && -f "${CONFIG_FILE}" && -f "${UNIT_FILE}" ]]; then
+    printf 'Installation mode: UPDATE / REINSTALL\n'
+    printf 'Installed version: %s\n' "$(tr -d '[:space:]' <"${APP_DIR}/VERSION")"
+elif [[ -f "${LEGACY_CONFIG_FILE}" ]]; then
+    printf 'Installation mode: LEGACY MIGRATION\n'
+else
+    printf 'Installation mode: FIRST INSTALL / REPAIR\n'
+fi
+printf 'Target source: %s\n' "${SOURCE_REF}"
+printf '✓ Root privileges\n✓ Proxmox VE detected\n✓ Host identity available\n\n'
+
 # Product Telemetry Policy 3: consent before any package, file or service mutation.
 # The automatic updater has no terminal and passes no explicit acceptance flag.
 TELEMETRY_MODE=accept
@@ -323,13 +337,15 @@ if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]] && ! command -v intel_gpu_top >/dev/null 2>
     DEBIAN_FRONTEND=noninteractive apt-get install -y intel-gpu-tools >/dev/null 2>&1 || true
 fi
 
+printf '✓ Required system dependencies available\n'
+
 tmp_dir="$(mktemp -d)"
 cleanup() {
     rm -rf "${tmp_dir}"
 }
 trap cleanup EXIT
 
-echo "Получение DigitalHouses source ref: ${SOURCE_REF}"
+printf 'Downloading DigitalHouses source: %s\n' "${SOURCE_REF}"
 
 if [[ "${SOURCE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
     archive="${tmp_dir}/source.tar.gz"
@@ -378,6 +394,8 @@ if [[ "${INSTALL_MODE}" == "production" ]]; then
     fi
 fi
 
+printf '✓ Release source selected: %s (%s)\n' "${SOURCE_VERSION}" "${SOURCE_SHA}"
+
 # Preflight before replacing the installed app, native config or services.
 PREPARED_CONFIG="${tmp_dir}/native.conf"
 CONFIG_BASE_SHA="-"
@@ -397,6 +415,7 @@ PREPARE_FLAGS=()
 DH_INSTALL_TELEMETRY_MODE="${TELEMETRY_MODE}" \
     PYTHONPATH="${SOURCE_APP}" python3 -m app.install_config \
     "${PREPARED_CONFIG}" "${PREPARE_FLAGS[@]}" "${CONFIG_SETTINGS[@]}"
+printf '✓ Configuration prepared and validated\n'
 
 # On a locally managed UPS, prefer the loopback NUT server and repair
 # a stale PVE IPv4 netserver listener (only with confirmed utility power).
@@ -491,6 +510,7 @@ find "${APP_DIR}" \
     -exec rm -rf -- {} +
 cp -a "${SOURCE_APP}/." "${APP_DIR}/"
 chown -R root:root "${APP_DIR}"
+printf '✓ Agent files installed\n'
 chmod 0755 "${APP_DIR}/bin/digitalhouses-pve-agent-ups-policy-cmd"
 chmod 0755 "${APP_DIR}/uninstall.sh"
 
@@ -515,6 +535,7 @@ fi
 
 PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.install_config \
     --commit "${PREPARED_CONFIG}" "${CONFIG_FILE}" "${CONFIG_BASE_SHA}"
+printf '✓ Configuration saved\n'
 
 if ! PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.main \
     --config "${CONFIG_FILE}" \
@@ -596,6 +617,7 @@ fi
 PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -c \
     'from app.config import load_config; from app.restart_safety import guard_restart; from app.main import DEFAULT_CONFIG; guard_restart(load_config(DEFAULT_CONFIG), allow_nut_unavailable=True)'
 systemctl daemon-reload
+printf '✓ systemd services registered\n'
 if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]]; then
     systemctl enable "${SERVICE_NAME}" >/dev/null
     systemctl restart "${SERVICE_NAME}"
@@ -650,10 +672,14 @@ chmod 0600 "${guide_tmp}"
 mv -fT -- "${guide_tmp}" "${ROOT_GUIDE}"
 
 echo
-echo "DigitalHouses PVE Agent установлен."
-echo "Версия: ${VERSION}"
-echo "Source: ${SOURCE_REF}"
-echo "Commit: ${SOURCE_SHA}"
-echo "Config: ${CONFIG_FILE}"
-echo "Status: systemctl status ${APP_NAME} --no-pager"
-echo "Guide: ${ROOT_GUIDE}"
+echo "DigitalHouses PVE Agent: installation steps completed."
+printf '%s\n' '----------------------------------------'
+printf 'Version: %s\nSource: %s\nCommit: %s\n' "${VERSION}" "${SOURCE_REF}" "${SOURCE_SHA}"
+if systemctl is-active --quiet "${SERVICE_NAME}"; then
+    printf 'Service: RUNNING\n'
+else
+    printf 'Service: NOT RUNNING\n'
+fi
+printf 'MQTT: check live connection and publication with dh-pve-agent status\n'
+printf 'Config: %s\nGuide: %s\n' "${CONFIG_FILE}" "${ROOT_GUIDE}"
+printf 'Check status: dh-pve-agent status\nHelp: dh-pve-agent --help\n'
