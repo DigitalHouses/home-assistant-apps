@@ -168,7 +168,7 @@ DH Sync читает канонические YAML из GitHub `main`:
 - `packages/common/dh_internet_app_global_package.yaml` — Recorder;
 - `packages/locales/ru/dh_internet_app_notification_local_package.yaml` — уведомления через `persistent_notification.create`.
 
-Состав Dashboard, место View, порядок вкладок, иконки и права доступа задаются исключительно в `digitalhouses_sync_app/dashboards/*.yaml`; одна View может присутствовать в нескольких панелях. Для включения Internet View в панель передайте в DH Sync `product_id=digitalhouses_internet_app` и `path=internet`. Internet App не создаёт панели и не изменяет файлы DH Sync. `examples/` — только примеры; новые редакции канонических YAML не требуют release App.
+Состав Dashboard, место View, порядок вкладок, иконки и права доступа задаются исключительно в `digitalhouses_sync_app/dashboards/*.yaml`; одна View может присутствовать в нескольких панелях. Для включения Internet View в панель передайте в DH Sync `product_id=digitalhouses_internet_app` и `path=internet`. Internet App не создаёт панели и не изменяет файлы DH Sync. Ручная установка использует те же YAML; новые редакции канонических YAML не требуют release App.
 
 **Совместимость:** прежние `DigitalHouses/Global/dh_internet_app/*`, MQTT Discovery, `entity_id`, история Recorder и настройки App не изменены. Статус `availability` отдельно от `/sync` и не влияет на обнаружение DH Sync; при отключении приложения retained `/sync` не очищается. При `telemetry_enabled=false` App не запускается по текущему контракту и не публикует новый `/sync`, но ранее сохранённое объявление может оставаться у брокера.
 

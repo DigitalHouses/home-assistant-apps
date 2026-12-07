@@ -270,12 +270,9 @@ human-friendly name plus the technical address; historical records keep
 their original event data as evidence. The green eye tooltip also shows
 the name.
 
-The optional `examples/ha_packages/dh_network_notifications.yaml`
-English example builds notifications such as **Network: Device reachable** with the watch label and address on separate lines. It falls back to address when there is
-no label. If the user already has a custom HA notification automation
-(e.g. a title like **Сеть · Проверка доступна**), that automation must be
-changed to read the new `label` field; Network App does not overwrite HA
-user packages or custom scripts.
+Site-owned notification automation should use the `label` field with the
+address as fallback. Network App does not overwrite HA user packages or
+custom scripts.
 
 ## Settings relocation and Presence eye restoration (0.1.24)
 
@@ -395,13 +392,9 @@ The journal excludes internal IPv4 disagreement diagnostics. Copy exact
 event_type, JSON, and a valid Home Assistant event.received YAML trigger
 targeting event.dh_network_app_network from the event details.
 
-**Optional HA package:** examples/ha_packages/dh_network_notifications.yaml
-can be installed on the owner's Home Assistant. The example uses native event.received triggers and direct persistent_notification.create actions, with one branch per published event type. It turns opt-in Presence
-events into persistent notifications and includes a global NEW DEVICE
-notification toggle. Legacy events lacking notifications_requested are ignored by default. This separate package is NOT installed by the app:
-selecting the UI preference records intent, but does not itself deliver
-notifications until HA installs the package. The local owner may implement
-other delivery channels independently.
+Notification routing is site-owned. Use the published event and
+`notifications_requested` flag; legacy events without the flag do not establish
+notification intent. No notification delivery is implied by broker acknowledgement.
 
 Reset clears pending runtime Presence events and the delivery journal
 alongside the inventory; it retains global settings and subscription

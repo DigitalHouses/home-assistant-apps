@@ -11,18 +11,6 @@ sys.path.insert(0, str(APP / "rootfs" / "app"))
 from sync_discovery import SYNC_TOPIC, build_sync_payload
 
 
-def meaningful_lines(path: Path) -> list[str]:
-    """Compare approved YAML resources byte-for-byte except comments.
-
-    The repository validator performs YAML parsing; runtime unit tests do not
-    introduce a new PyYAML dependency into the Backblaze App build.
-    """
-    return [
-        line for line in path.read_text(encoding="utf-8").splitlines()
-        if not line.lstrip().startswith("#")
-    ]
-
-
 class BackblazeDhSyncTests(unittest.TestCase):
     def test_canonical_source_announcement(self):
         self.assertEqual(
@@ -69,10 +57,8 @@ class BackblazeDhSyncTests(unittest.TestCase):
         self.assertIn('BASE_TOPIC = "DigitalHouses/Global/backblaze"', discovery)
         self.assertIn('DEVICE_ID = "digitalhouses_backblaze"', discovery)
 
-    def test_published_view_preserves_approved_example(self):
+    def test_published_view_preserves_identity_and_resources(self):
         canonical = APP / "dashboards/ru/backblaze.yaml"
-        reference = APP / "examples/lovelace/dh_app_backblaze_dashboard.yaml"
-        self.assertEqual(meaningful_lines(canonical), meaningful_lines(reference))
         view = canonical.read_text(encoding="utf-8")
         self.assertIn("\ntitle: Backblaze\npath: backblaze\n", view)
         self.assertIn("type: sections", view)
@@ -85,8 +71,6 @@ class BackblazeDhSyncTests(unittest.TestCase):
 
     def test_published_package_keeps_recorder_identity(self):
         canonical = APP / "packages/common/dh_app_backblaze_package.yaml"
-        reference = APP / "examples/packages/dh_app_backblaze_package.yaml"
-        self.assertEqual(meaningful_lines(canonical), meaningful_lines(reference))
         package = canonical.read_text(encoding="utf-8")
         self.assertIn("dh_app_backblaze_package:\n", package)
         self.assertEqual(package.count("        - sensor."), 2)

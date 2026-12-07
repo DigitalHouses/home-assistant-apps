@@ -65,46 +65,36 @@ NOTIFICATION_REQUIRED_FIELDS = {
 def notification_paths() -> tuple[Path, Path]:
     return (
         APP_ROOT
-        / "examples"
-        / "packages"
-        / "dh_internet_app_notification_local_package.yaml",
+        / "packages" / "locales" / "en" / "dh_internet_app_notification_local_package.yaml",
         APP_ROOT
-        / "examples"
-        / "packages"
-        / "locales"
-        / "ru"
-        / "dh_internet_app_notification_local_package.yaml",
+        / "packages" / "locales" / "ru" / "dh_internet_app_notification_local_package.yaml",
     )
 
 
 class PresentationTests(unittest.TestCase):
     def test_delivered_yaml_shapes(self):
-        paths = [(APP_ROOT / "examples/packages/dh_internet_app_global_package.yaml",
+        paths = [(APP_ROOT / "packages/common/dh_internet_app_global_package.yaml",
                   "dh_internet_app_global_package")]
         paths += [(path, "dh_internet_app_notification_local_package") for path in notification_paths()]
         for path, key in paths:
             document = yaml.safe_load(path.read_text())
             self.assertIsInstance(document, dict)
             self.assertIn(key, document)
-        view = yaml.safe_load((APP_ROOT / "examples/lovelace/dh_internet_app_dashboard.yaml").read_text())
+        view = yaml.safe_load((APP_ROOT / "dashboards/ru/13_internet.yaml").read_text())
         self.assertIsInstance(view, dict)
         self.assertEqual(view.get("path"), "internet")
-        self.assertTrue((APP_ROOT / "examples/lovelace/internet_app_card_ru.yaml").is_file())
+        self.assertTrue(view["sections"])
 
     def test_legacy_notification_envelope_packages_are_removed(self) -> None:
         legacy_paths = (
-            APP_ROOT / "examples" / "packages" / "dh_internet_app_notification_package.yaml",
+            APP_ROOT / "packages" / "locales" / "en" / "dh_internet_app_notification_package.yaml",
             APP_ROOT
-            / "examples"
-            / "packages"
-            / "locales"
-            / "ru"
-            / "dh_internet_app_notification_package.yaml",
+            / "packages" / "locales" / "ru" / "dh_internet_app_notification_package.yaml",
         )
         for path in legacy_paths:
             self.assertFalse(path.exists(), f"legacy notification package still exists: {path}")
 
-    def test_examples_reference_only_discovered_entities(self) -> None:
+    def test_canonical_resources_reference_only_discovered_entities(self) -> None:
         payload = build_discovery_payload(
             "0.1.5",
             traffic_enabled=True,
@@ -119,14 +109,11 @@ class PresentationTests(unittest.TestCase):
         }
         paths = [
             APP_ROOT
-            / "examples"
-            / "packages"
-            / "dh_internet_app_global_package.yaml",
+            / "packages" / "common" / "dh_internet_app_global_package.yaml",
             *notification_paths(),
             APP_ROOT
-            / "examples"
-            / "lovelace"
-            / "dh_internet_app_dashboard.yaml",
+            / "dashboards" / "ru" / "13_internet.yaml",
+            APP_ROOT / "dashboards/en/13_internet.yaml",
         ]
         for path in paths:
             content = path.read_text(encoding="utf-8")
@@ -141,9 +128,7 @@ class PresentationTests(unittest.TestCase):
     def test_compact_ru_control_card_uses_runtime_and_supervisor_controls(self) -> None:
         card = (
             APP_ROOT
-            / "examples"
-            / "lovelace"
-            / "internet_app_card_ru.yaml"
+            / "dashboards" / "ru" / "13_internet.yaml"
         ).read_text(encoding="utf-8")
 
         for required in (
@@ -168,7 +153,7 @@ class PresentationTests(unittest.TestCase):
         self.assertNotIn("app: digitalhouses_internet_app", card)
 
     def test_global_package_is_recorder_only(self) -> None:
-        package = APP_ROOT / "examples/packages/dh_internet_app_global_package.yaml"
+        package = APP_ROOT / "packages/common/dh_internet_app_global_package.yaml"
         self.assertNotIn("automation:", package.read_text(encoding="utf-8"))
 
     def test_notification_locales_use_direct_flow(self) -> None:
@@ -284,9 +269,7 @@ class PresentationTests(unittest.TestCase):
     def test_reference_dashboard_uses_current_router_traffic_and_app_controls(self) -> None:
         dashboard = (
             APP_ROOT
-            / "examples"
-            / "lovelace"
-            / "dh_internet_app_dashboard.yaml"
+            / "dashboards" / "ru" / "13_internet.yaml"
         ).read_text(encoding="utf-8")
 
         for required in (
@@ -316,7 +299,7 @@ class PresentationTests(unittest.TestCase):
 
     def test_last_speedtest_card_handles_unavailable_timestamp(self) -> None:
         dashboard = (
-            APP_ROOT / "examples" / "lovelace" / "dh_internet_app_dashboard.yaml"
+            APP_ROOT / "dashboards" / "ru" / "13_internet.yaml"
         ).read_text(encoding="utf-8")
         block = dashboard.split("primary: Last Speedtest", 1)[1].split(
             "icon: mdi:clock-check-outline", 1
@@ -326,9 +309,10 @@ class PresentationTests(unittest.TestCase):
         self.assertIn("if dt else 'No successful test'", block)
         self.assertNotIn("as_datetime(v) %}", block)
 
-    def test_examples_contain_no_legacy_speedtest_entities(self) -> None:
-        examples = APP_ROOT / "examples"
-        for path in examples.rglob("*.yaml"):
+    def test_canonical_resources_contain_no_legacy_speedtest_entities(self) -> None:
+        paths = list((APP_ROOT / "dashboards").rglob("*.yaml")) + list((APP_ROOT / "packages").rglob("*.yaml"))
+        self.assertTrue(paths)
+        for path in paths:
             content = path.read_text(encoding="utf-8")
             self.assertNotIn("sensor.internet_speed_", content)
             self.assertNotIn("binary_sensor.internet_", content)

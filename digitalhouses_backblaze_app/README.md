@@ -44,7 +44,7 @@ Canonical Recorder package (installed automatically by DH Sync):
 packages/common/dh_app_backblaze_package.yaml
 ```
 
-The previous `examples/packages/` copy remains as a reference for manual installations.
+For manual installation, use the same canonical package.
 
 Recommended Home Assistant target:
 
@@ -67,7 +67,7 @@ Canonical standalone Sections View (published automatically by DH Sync when refe
 dashboards/ru/backblaze.yaml
 ```
 
-The earlier `examples/lovelace/` file remains available as a reference.
+For manual installation, import the same canonical View.
 
 The dashboard contains account totals, a first-level bucket/folder storage tree, dynamic bucket cards, diagnostics, manual refresh, and a 30-day daily bar chart for Total used.
 

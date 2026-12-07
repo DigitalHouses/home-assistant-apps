@@ -2,8 +2,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "examples/packages/dh_app_backblaze_package.yaml"
-DASHBOARD = ROOT / "examples/lovelace/dh_app_backblaze_dashboard.yaml"
+PACKAGE = ROOT / "packages/common/dh_app_backblaze_package.yaml"
+DASHBOARD = ROOT / "dashboards/ru/backblaze.yaml"
 
 
 class HomeAssistantExamplesTests(unittest.TestCase):

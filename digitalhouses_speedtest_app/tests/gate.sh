@@ -34,7 +34,7 @@ import unittest
 
 required = {
     'test_package_contract.PackageContractTests.test_required_resources_and_configuration',
-    'test_package_contract.PackageContractTests.test_shipped_yaml_shapes',
+    'test_package_contract.PackageContractTests.test_legacy_manual_resources_retired',
     'test_discovery.DiscoveryTests.test_device_identifier_is_unchanged',
     'test_discovery.DiscoveryTests.test_all_legacy_unique_ids_and_entity_ids_are_unchanged',
     'test_discovery.DiscoveryTests.test_new_components_keep_canonical_entity_ids',

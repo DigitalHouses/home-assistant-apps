@@ -28,7 +28,7 @@ This is a new product. It does not migrate or reuse the stable MQTT identities o
 Каноническая View **Internet** (`path: internet`) хранится в
 `dashboards/ru/13_internet.yaml`; Recorder и русские уведомления — в
 `packages/common/` и `packages/locales/ru/`. DH Sync получает эти файлы
-из GitHub; `examples/` остаётся справочным каталогом. Размещение View,
+из GitHub; ручная установка использует те же ресурсы. Размещение View,
 название и доступность панелей настраиваются **только** в YAML DH Sync,
 по паре `product_id + path`, без изменения кода Internet App.
 
@@ -118,11 +118,11 @@ See [DigitalHouses Product Telemetry Policy](../../docs/standards/PRODUCT_TELEME
 
 The Home Assistant layer is deliberately split by responsibility:
 
-- `examples/packages/dh_internet_app_global_package.yaml` — Recorder whitelist only;
-- `examples/packages/dh_internet_app_notification_local_package.yaml` — English direct-delivery example;
-- `examples/packages/locales/ru/dh_internet_app_notification_local_package.yaml` — Russian public direct-delivery example;
-- `examples/lovelace/dh_internet_app_dashboard.yaml` — reference Sections dashboard;
-- `examples/lovelace/internet_app_card_ru.yaml` — compact Russian HAOS control card using the standard Supervisor update entity and App restart action.
+- `packages/common/dh_internet_app_global_package.yaml` — Recorder whitelist only;
+- `packages/locales/en/dh_internet_app_notification_local_package.yaml` — English direct-delivery example;
+- `packages/locales/ru/dh_internet_app_notification_local_package.yaml` — Russian public direct-delivery example;
+- `dashboards/ru/13_internet.yaml` — reference Sections dashboard;
+- The same View embeds the compact HAOS control card.
 
 Install one local notification package. It consumes `event.dh_internet_app_event` directly, gives every user-visible machine event its own `trigger.id`, routes through `choose`, and calls the final delivery action directly. There is no Notification Envelope, secondary `dh_internet_app_notification` event, adapter layer or repeated machine-schema validation in Home Assistant. The producer owns the machine-event contract.
 

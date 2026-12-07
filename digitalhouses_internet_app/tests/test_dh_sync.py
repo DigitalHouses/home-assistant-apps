@@ -75,29 +75,20 @@ class DhSyncTests(unittest.TestCase):
                 failing_sync.assert_called_once()
             self.assertTrue(any(c.args[0] == internet_app.DISCOVERY_TOPIC for c in client.publish.call_args_list))
 
-    def test_canonical_ru_resources_reuse_approved_examples(self):
-        pairs = (
-            ("dashboards/ru/13_internet.yaml",
-             "examples/lovelace/dh_internet_app_dashboard.yaml"),
-            ("packages/common/dh_internet_app_global_package.yaml",
-             "examples/packages/dh_internet_app_global_package.yaml"),
-            ("packages/locales/ru/dh_internet_app_notification_local_package.yaml",
-             "examples/packages/locales/ru/dh_internet_app_notification_local_package.yaml"),
+    def test_canonical_ru_resources_preserve_identity(self):
+        paths = (
+            "dashboards/ru/13_internet.yaml",
+            "packages/common/dh_internet_app_global_package.yaml",
+            "packages/locales/ru/dh_internet_app_notification_local_package.yaml",
         )
-        def normalize(value):
-            return "\n".join(line for line in value.splitlines()
-                             if not line.startswith("#")).strip()
-        for published, example in pairs:
-            with self.subTest(published=published):
-                text = (APP / published).read_text(encoding="utf-8")
-                reference = (APP / example).read_text(encoding="utf-8")
-                self.assertEqual(normalize(text), normalize(reference))
-                self.assertNotIn("script.write2log", text)
-        view = (APP / pairs[0][0]).read_text(encoding="utf-8")
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertNotIn("script.write2log", (APP / path).read_text(encoding="utf-8"))
+        view = (APP / paths[0]).read_text(encoding="utf-8")
         self.assertIn("title: Internet\npath: internet\nicon: mdi:web\ntype: sections", view)
         self.assertNotIn("\nviews:", view)
-        recorder = (APP / pairs[1][0]).read_text(encoding="utf-8")
-        notify = (APP / pairs[2][0]).read_text(encoding="utf-8")
+        recorder = (APP / paths[1]).read_text(encoding="utf-8")
+        notify = (APP / paths[2]).read_text(encoding="utf-8")
         self.assertIn("dh_internet_app_global_package:\n", recorder)
         self.assertIn("dh_internet_app_notification_local_package:\n", notify)
         self.assertIn("persistent_notification.create", notify)
@@ -121,8 +112,6 @@ class DhSyncTests(unittest.TestCase):
         ):
             self.assertEqual(re.findall(pattern, ru), re.findall(pattern, en))
         en_notify = (APP / "packages/locales/en/dh_internet_app_notification_local_package.yaml").read_text(encoding="utf-8")
-        en_example = (APP / "examples/packages/dh_internet_app_notification_local_package.yaml").read_text(encoding="utf-8")
-        self.assertEqual(en_notify, en_example)
         self.assertNotIn("speedtest_failed", en_notify)
 
 

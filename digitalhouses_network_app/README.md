@@ -91,16 +91,14 @@ Five machine event types are published to the automatically discovered `event.dh
 
 The journal shows the event details, delivery attempts and broker acknowledgement. Copy event JSON or a native HA automation trigger. The MQTT event outbox retries pending publications; PUBACK confirms broker acceptance, not HA automation execution or actual notification delivery. Events use QoS 1, retain=false. Use `event_id` to handle duplicates.
 
-### Ready-to-use notifications
+### Notifications
 
-The supplied [English HA notification package](examples/ha_packages/dh_network_notifications.yaml) covers all five event types using native `event.received` triggers and `persistent_notification.create`. No Telegram, private script or external notification service is required.
-
-1. Enable HA MQTT and confirm `event.dh_network_app_network` exists (adjust the example if HA assigned a different ID).
-2. Copy the package YAML into your HA packages directory. Its outer key is for `!include_dir_merge_named`; remove that key and unindent for `!include_dir_named`. Replace, rather than duplicate, the previous example.
-3. Check HA configuration and restart as needed.
-4. Enable `input_boolean.dh_network_notify_new_devices` for new-device alerts. For monitored addresses, enable **Track address** and **DH notifications** in the address menu.
-
-The package is installed manually, not by Network App. The watch bell indicates notification intent, not successful delivery. Legacy events without the notification flag are ignored by the supplied example. Customize delivery actions for Telegram, email or [DH Notify](../digitalhouses_notify_app/README.md) if you need centralized queuing, retries and history.
+Use the journal's native HA automation trigger for
+`event.dh_network_app_network`. For watched addresses, enable **Track address**
+and **DH notifications**. The flag `notifications_requested` records intent;
+it does not prove delivery. Configure site-owned notification actions,
+including [DH Notify](../digitalhouses_notify_app/README.md) where appropriate.
+The retired standalone YAML is not installed or maintained by Network App.
 
 ## Data, privacy and limitations
 

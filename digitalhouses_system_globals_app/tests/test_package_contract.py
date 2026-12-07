@@ -32,7 +32,7 @@ class PackageContractTests(unittest.TestCase):
             "tests/test_service.py", "tests/test_telemetry.py",
             "dashboards/ru/10_system_globals.yaml",
             "packages/common/dh_system_globals_app.yaml",
-            "examples/lovelace/system_globals_card_ru.yaml", "icon.png", "logo.png",
+            "icon.png", "logo.png",
         ):
             self.assertTrue((APP / name).is_file(), name)
 
@@ -51,5 +51,15 @@ class PackageContractTests(unittest.TestCase):
         view = yaml.safe_load((APP / "dashboards/ru/10_system_globals.yaml").read_text())
         self.assertEqual(view.get("path"), "system-globals")
         self.assertEqual(view.get("type"), "sections")
-        ref = yaml.safe_load((APP / "examples/lovelace/system_globals_card_ru.yaml").read_text())
-        self.assertEqual(view["sections"][0]["cards"][1], ref)
+        for locale in ("ru", "en"):
+            canonical = yaml.safe_load((APP / f"dashboards/{locale}/10_system_globals.yaml").read_text())
+            card = canonical["sections"][0]["cards"][1]
+            self.assertEqual(card["type"], "vertical-stack")
+            status = card["cards"][0]
+            self.assertEqual(status["entity"], "sensor.dh_system_globals_app_card")
+            for entity in ("sensor.dh_system_globals_app_version",
+                           "binary_sensor.dh_system_globals_app_system_ready",
+                           "update.digitalhouses_system_globals_app_update"):
+                self.assertIn(entity, status["triggers_update"])
+            self.assertIn("hassio.app_restart", str(card))
+            self.assertIn("update.install", str(card))

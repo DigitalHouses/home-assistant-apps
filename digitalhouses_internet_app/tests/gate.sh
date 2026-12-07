@@ -58,7 +58,7 @@ required = {
     'test_telemetry.TelemetryTests.test_fresh_reinstall_and_restart',
     'test_dh_sync.DhSyncTests.test_publish_on_every_successful_mqtt_connection',
     'test_presentation.PresentationTests.test_delivered_yaml_shapes',
-    'test_presentation.PresentationTests.test_examples_reference_only_discovered_entities',
+    'test_presentation.PresentationTests.test_canonical_resources_reference_only_discovered_entities',
     'test_presentation.PresentationTests.test_compact_ru_control_card_uses_runtime_and_supervisor_controls',
     'test_runtime_contract.RuntimeContractTests.test_version_is_required_at_python_and_shell_entrypoints',
     'test_runtime_contract.RuntimeContractTests.test_probe_failure_is_unknown_without_incident_or_recovery',

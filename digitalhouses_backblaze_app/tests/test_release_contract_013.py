@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DISCOVERY_SOURCE = ROOT / "rootfs/app/discovery.py"
-DASHBOARD = ROOT / "examples/lovelace/dh_app_backblaze_dashboard.yaml"
+DASHBOARD = ROOT / "dashboards/ru/backblaze.yaml"
 CHANGELOG = ROOT / "CHANGELOG.md"
 CONFIG = ROOT / "config.yaml"
 DOCKERFILE = ROOT / "Dockerfile"

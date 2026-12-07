@@ -35,7 +35,7 @@
 
 DH Sync читает эти YAML из основной ветки GitHub. Internet App публикует только **самостоятельную View** с постоянным `path: internet`. Название Dashboard, состав и порядок вкладок, иконки размещения и права доступа определяются исключительно файлами `digitalhouses_sync_app/dashboards/*.yaml`; одна View может быть включена в несколько панелей.
 
-Чтобы разместить View, передайте в профильный чат DH Sync пару: `product_id=digitalhouses_internet_app`, `path=internet`. Internet App не редактирует файлы панелей. Файлы из `examples/` не устанавливаются DH Sync. Изменения канонических YAML не требуют выпуска нового контейнера App.
+Чтобы разместить View, передайте в профильный чат DH Sync пару: `product_id=digitalhouses_internet_app`, `path=internet`. Internet App не редактирует файлы панелей. При ручной установке используются те же канонические YAML. Изменения канонических YAML не требуют выпуска нового контейнера App.
 
 ## Сохранение контрактов Internet App
 
