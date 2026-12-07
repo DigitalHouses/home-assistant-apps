@@ -59,6 +59,7 @@ class ConsentTests(unittest.TestCase):
             with (
                 patch.object(internet_app, "load_config", return_value=config),
                 patch.object(internet_app.OutageTracker, "load") as state,
+                patch.object(internet_app, "now_local") as clock,
                 patch.object(internet_app, "HomeAssistantApi") as ha_api,
                 patch.object(internet_app, "TelemetryClient") as telemetry,
                 patch.object(internet_app, "create_mqtt_client") as mqtt,
@@ -69,6 +70,7 @@ class ConsentTests(unittest.TestCase):
             self.assertEqual(result.exception.code, 1)
             self.assertTrue(any(MESSAGE in entry for entry in log.output))
             state.assert_not_called()
+            clock.assert_not_called()
             ha_api.assert_not_called()
             telemetry.assert_not_called()
             mqtt.assert_not_called()

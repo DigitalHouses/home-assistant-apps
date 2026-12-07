@@ -45,6 +45,14 @@ class RecoveryPolicyTests(unittest.TestCase):
         )
         self.assertEqual(selected.targets, ())
 
+    def test_script_recovery_is_rejected_without_service_calls(self):
+        api = FakeApi()
+        executor = RecoveryExecutor(api, threading.Event(), sleep=lambda _: None)
+        with self.assertRaises(ValueError):
+            executor.execute(RecoveryTarget(action="script", entity_id="script.reboot",
+                                            power_off_seconds=10))
+        self.assertEqual(api.calls, [])
+
     def test_switch_restore_is_attempted_when_turn_off_errors(self) -> None:
         class FailingApi(FakeApi):
             def call_service(
