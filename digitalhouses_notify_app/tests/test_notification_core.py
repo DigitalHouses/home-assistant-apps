@@ -36,7 +36,7 @@ class QueueTests(unittest.TestCase):
 
     def test_per_recipient_rate_limit_attempts_restart_and_unlimited(self):
         from dataclasses import replace
-        r=replace(self.tg,messages_per_minute=2,consolidate=False)
+        r=replace(self.tg,messages_per_minute=2,consolidate=True)
         local=replace(self.local,messages_per_minute=0)
         self.enqueue("a","one",[r,local]);self.enqueue("b","two",[r,local])
         first=self.claim(r);self.q.fail(first)
@@ -53,6 +53,46 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.claim(r).text,"two")
         for invalid in (-1,3601,True,1.5,None):
             with self.assertRaises(NotificationError):replace(r,messages_per_minute=invalid).validate()
+
+    def test_online_and_unknown_backlogs_are_not_consolidated(self):
+        for connectivity in (True,None):
+            with self.subTest(connectivity=connectivity):
+                self.enqueue(f"{connectivity}-1","one",[self.tg],internet_online=connectivity)
+                self.enqueue(f"{connectivity}-2","two",[self.tg],internet_online=connectivity)
+                if connectivity is None:
+                    self.assertIsNone(self.claim(online=None))
+                self.restart()
+                first=self.claim()
+                self.assertEqual(first.text,"one")
+                self.q.complete(first)
+                self.assertIsNone(self.claim())
+                self.now+=MIN_INTERVAL
+                second=self.claim()
+                self.assertEqual(second.text,"two")
+                self.q.complete(second)
+                self.now+=MIN_INTERVAL
+                self.assertEqual(self.q.pending(),[])
+
+    def test_rate_limit_and_retry_backlog_stays_individual(self):
+        self.enqueue("1","one",[self.tg],internet_online=True)
+        first=self.claim()
+        self.q.fail(first)
+        self.enqueue("2","two",[self.tg],internet_online=True)
+        self.enqueue("3","three",[self.tg],internet_online=True)
+        self.now+=RETRY_DELAYS[0]
+        retry=self.claim()
+        self.assertEqual((retry.id,retry.text),(first.id,"one"))
+        self.q.complete(retry)
+        self.assertIsNone(self.claim())
+        self.now+=MIN_INTERVAL
+        second=self.claim()
+        self.assertEqual(second.text,"two")
+        self.q.complete(second)
+        self.now+=MIN_INTERVAL
+        third=self.claim()
+        self.assertEqual(third.text,"three")
+        self.q.complete(third)
+        self.assertEqual(self.q.pending(),[])
 
     def test_independent_fifo_and_internet_recovery_batch(self):
         self.enqueue("1","one",title="Title")
@@ -293,14 +333,14 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.q.pending(),[])
 
     def test_batch_budget_and_separator(self):
-        self.enqueue("1","a"*1999,[self.tg])
-        self.enqueue("2","b"*1999,[self.tg])
-        self.enqueue("3","c",[self.tg])
+        self.enqueue("1","a"*1999,[self.tg],internet_online=False)
+        self.enqueue("2","b"*1999,[self.tg],internet_online=False)
+        self.enqueue("3","c",[self.tg],internet_online=False)
         b=self.claim()
-        self.assertEqual(b.text,"a"*1999)
+        self.assertEqual(b.text,OFFLINE_MARKER+"a"*1999)
         self.q.complete(b)
         self.now+=1
-        self.assertEqual(self.claim().text,"Consolidated message\n\n"+"b"*1999+"\n\nc")
+        self.assertEqual(self.claim().text,OFFLINE_MARKER+"Consolidated message\n\n"+"b"*1999+"\n\nc")
 
     def test_duplicate_id_and_destination_snapshot(self):
         self.assertTrue(self.enqueue("1","one"))
@@ -344,8 +384,8 @@ class QueueTests(unittest.TestCase):
         self.assertTrue(self.enqueue("1","test"))
 
     def test_completion_rollback_preserves_all_batch_parts(self):
-        self.enqueue("1","one",[self.tg])
-        self.enqueue("2","two",[self.tg])
+        self.enqueue("1","one",[self.tg],internet_online=False)
+        self.enqueue("2","two",[self.tg],internet_online=False)
         b=self.claim()
         self.q.db.execute("""CREATE TRIGGER fail_commit BEFORE UPDATE ON deliveries
             WHEN OLD.seq=2 BEGIN SELECT RAISE(ABORT,'fault'); END""")
@@ -356,7 +396,7 @@ class QueueTests(unittest.TestCase):
         self.restart()
         self.now+=5
         again=self.claim()
-        self.assertEqual(again.text,"Consolidated message\n\none\n\ntwo")
+        self.assertEqual(again.text,OFFLINE_MARKER+"Consolidated message\n\none\n\ntwo")
         self.q.complete(again)
         self.assertEqual(self.q.pending(),[])
 
@@ -397,10 +437,10 @@ class QueueTests(unittest.TestCase):
         multi=replace(self.local,layout="multiline",include_time=False,home="My home",requires_internet=True)
         for i in range(2):
             self.q.enqueue(str(i),"Body\nsecond",[single,multi],title="Title",
-                           event_at="2026-12-04T04:31:05+00:00",timezone_name="Asia/Almaty")
+                           event_at="2026-12-04T04:31:05+00:00",timezone_name="Asia/Almaty",internet_online=False)
         b=self.claim(single)
-        self.assertEqual(b.text,"Consolidated message\n"+("04/12/26 09:31:05 Title | Body second\n"*2).rstrip())
-        self.assertEqual(self.claim(multi).text,"Consolidated message\n\n[My home]\nTitle\nBody\nsecond\n\n[My home]\nTitle\nBody\nsecond")
+        self.assertEqual(b.text,OFFLINE_MARKER+"Consolidated message\n"+("04/12/26 09:31:05 Title | Body second\n"*2).rstrip())
+        self.assertEqual(self.claim(multi).text,OFFLINE_MARKER+"Consolidated message\n\n[My home]\nTitle\nBody\nsecond\n\n[My home]\nTitle\nBody\nsecond")
         self.restart()
         self.now+=5
         self.assertEqual(self.claim(single).text,b.text)
@@ -433,15 +473,15 @@ class QueueTests(unittest.TestCase):
 
     def test_preexisting_frozen_batch_unchanged_when_internet_disabled(self):
         from dataclasses import replace
-        self.enqueue("1","one",[self.tg])
-        self.enqueue("2","two",[self.tg])
+        self.enqueue("1","one",[self.tg],internet_online=False)
+        self.enqueue("2","two",[self.tg],internet_online=False)
         b=self.claim()
         self.q.fail(b,outcome="unknown")
         self.restart()
         self.now+=5
         offline=replace(self.tg,requires_internet=False,consolidate=False)
         retry=self.claim(offline,online=True)
-        self.assertEqual((retry.id,retry.text),(b.id,"Consolidated message\n\none\n\ntwo"))
+        self.assertEqual((retry.id,retry.text),(b.id,OFFLINE_MARKER+"Consolidated message\n\none\n\ntwo"))
         self.q.complete(retry)
 
     def test_actual_process_exit_after_claim(self):
