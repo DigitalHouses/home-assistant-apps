@@ -87,3 +87,12 @@ body{margin:0;background:var(--dh-lib-ui-bg);color:var(--dh-lib-ui-text)}
 .notify-disabled-actions button{min-height:36px;min-width:110px}
 
 #manager-health:not([hidden]){flex:none;margin:0;padding:6px 12px;color:var(--dh-lib-ui-error);overflow-wrap:anywhere}
+
+/* Keep the recommendation visible even when rate limiting is disabled. */
+.notify-rate-field{align-items:start}
+.notify-rate-control{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.notify-rate-control > input[type=number]{width:78px;max-width:100%;min-width:0;box-sizing:border-box}
+.notify-rate-control > input[hidden]{display:none}
+.notify-rate-advice{display:grid;flex:1 1 120px;gap:2px;min-width:0;overflow-wrap:anywhere}
+.notify-rate-advice > span{font-size:.9em;font-weight:600}
+.notify-rate-advice > small{line-height:1.3}

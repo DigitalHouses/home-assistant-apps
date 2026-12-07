@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — recipient rate recommendations
+
+- Pre-fill new recipient rates from the confirmed integration type and display a localized reason next to the numeric field, including when unlimited. Preserve existing and manually edited values.
+
 ## 0.1.18-dev.7 — stabilization (#935)
 
 - Retry transient SQLite startup failures with one cancellable delayed retry; preserve the backlog and stop retrying when disabled or closed. Permanent corruption remains fail-closed.

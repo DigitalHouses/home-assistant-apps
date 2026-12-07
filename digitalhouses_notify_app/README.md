@@ -179,12 +179,14 @@ DH Notify calls the native Home Assistant actions `notify.send_message` and `per
 | Setting | Recommendation |
 | --- | --- |
 | Limit messages per minute | Enabled |
-| Messages per minute | 20 or fewer for a group; up to 60 for a private chat |
+| Messages per minute | 15 by default; adjust to actual chat and shared bot limits |
 | Maximum length | 4000 characters |
 | Requires internet | Enabled (configure an internet status sensor) |
 | Consolidate backlog | Enabled if you prefer fewer messages after an outage |
 
 Telegram advises spacing messages in a single chat by at least one second, limits groups to 20 messages per minute and applies an aggregate free broadcast rate of approximately 30 messages per second per bot. Plain text sent through `sendMessage` is limited to 4096 characters after entity parsing. See the official [Bot FAQ](https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this) and [sendMessage reference](https://core.telegram.org/bots/api#sendmessage).
+
+New recipients have a suggested per-minute value and short explanation beside the rate field: Telegram 15, SMTP 5, native persistent notification and File 60, Mobile App 10, MQTT 60, REST 10, and unknown integrations 10. The values are configurable; existing recipients are never changed automatically. Email providers may enforce daily quotas as well as short-term limits. See, for example, [Gmail sending limits](https://support.google.com/mail/answer/22839). These starting values are not guaranteed provider quotas.
 
 DH Notify paces outgoing attempts separately for each recipient, including retries and split message fragments. A consolidated batch counts as one attempt. Use a lower rate if the same bot or chat also receives messages from other automations or multiple recipients. This setting does not enforce a global bot quota or eliminate provider-side rate limits.
 

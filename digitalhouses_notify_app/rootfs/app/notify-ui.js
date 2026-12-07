@@ -124,7 +124,7 @@ async function initialize() {
       recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
-      limit:"Maximum length",perMinute:"Messages per minute",limitRate:"Limit messages per minute",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
+      limit:"Maximum length",perMinute:"Messages per minute",recommendedRate:"Recommended",limitRate:"Limit messages per minute",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
       orphaned:"Pending for removed recipients (restore recipient to resume)",dirty:"Save settings before testing",fresh:"HA catalog unavailable",error:"Runtime error",subscription:"Event subscription",
       rejected:"Rejected events",dropped:"Dropped events",ready:"Ready",offline:"Internet offline",
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
@@ -135,7 +135,7 @@ async function initialize() {
       recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
-      limit:"Максимальная длина",perMinute:"Сообщений в минуту",limitRate:"Ограничивать количество сообщений в минуту",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
+      limit:"Максимальная длина",perMinute:"Сообщений в минуту",recommendedRate:"Рекомендуется",limitRate:"Ограничивать количество сообщений в минуту",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
       orphaned:"В очереди для удалённых получателей (восстановите получателя)",dirty:"Сохраните настройки перед тестом",fresh:"Каталог HA недоступен",error:"Ошибка runtime",subscription:"Подписка на события",
       rejected:"Отклонено событий",dropped:"Пропущено событий",ready:"Готово",offline:"Интернет недоступен",
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
@@ -230,7 +230,38 @@ async function initialize() {
     DHLibUI.openEntityPicker({items,domains:[domain],maxSelections:domain==="binary_sensor"?1:Infinity,
       locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
   }
-  function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:60,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
+  // Product recommendations, not provider-enforced quotas. Only new recipients
+  // receive these defaults; existing or explicitly unlimited values are unchanged.
+  const recommendedRates=Object.freeze({
+    telegram_bot:[15,"Group limit: 20/min. Leave headroom for other sends.","Лимит группы: 20/мин. Оставляем запас для других отправок."],
+    smtp:[5,"Mail providers may throttle sending or impose daily quotas.","Почтовые сервисы ограничивают скорость и суточный объём."],
+    persistent_notification:[60,"Local delivery; limits excessive HA notifications.","Локальная доставка; защита от потока уведомлений HA."],
+    file:[60,"Local delivery; limits excessive file writes.","Локальная доставка; ограничение лишних записей в файл."],
+    mobile_app:[10,"Reduces push notification flooding and throttling.","Меньше спама и риска ограничения push-уведомлений."],
+    mqtt:[60,"Limits excessive broker traffic.","Ограничение лишнего трафика брокера."],
+    rest:[10,"Reduces the risk of remote API throttling.","Меньше риска ограничения запросов к внешнему API."],
+    unknown:[10,"Conservative default: delivery limits are unknown.","Осторожное значение: ограничения доставки неизвестны."]
+  });
+  function rateRecommendation(target,platform){
+    const key=target===np?"persistent_notification":platform;
+    // The native local channel is identified only by its exact action target.
+    return Object.hasOwn(recommendedRates,key)&&
+      (key!=="persistent_notification"||target===np)?recommendedRates[key]:recommendedRates.unknown;
+  }
+  function recipientRate(r,value){
+    const c=catalogState(value);
+    return rateRecommendation(r.target,recipientPlatform(r,c.catalog_fresh?c.catalog:undefined));
+  }
+  function updateRateRecommendation(row,r,value){
+    const [rate,en,ru]=recipientRate(r,value);
+    const title=row.querySelector("[data-rate-recommended]");
+    const reason=row.querySelector("[data-rate-reason]");
+    const label=nt("recommendedRate")+": "+rate;
+    const description=locale.language==="ru"?ru:en;
+    if(title.textContent!==label)title.textContent=label;
+    if(reason.textContent!==description)reason.textContent=description;
+  }
+  function newRecipient(key,target,requiresInternet,platform){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:rateRecommendation(target,platform)[0],enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
   // Product-owned channel icons. TreeTable only renders the supplied DOM.
   const recipientPlatform=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
   const recipientIcons=Object.freeze({telegram_bot:"send",smtp:"mail",file:"fileText",mobile_app:"smartphone",mqtt:"network",rest:"globe"});
@@ -355,7 +386,7 @@ async function initialize() {
     recipientEditor=DHLibUI.mountEditorArea({target:recipientSplit.right});
     const addNotify=()=>picker("notify",items=>{
       const added=items.filter(item=>!notificationDraft.recipients.some(r=>r.key===item.key||r.target===item.entity_id));
-      addRecipients(added.map(item=>newRecipient(item.key,item.entity_id,item.integration==="telegram_bot")));
+      addRecipients(added.map(item=>newRecipient(item.key,item.entity_id,item.integration==="telegram_bot",item.integration)));
     });
     const addPersistent=()=>addRecipients([newRecipient(np,np,false)]);
     const groupActions=()=>[
@@ -626,9 +657,19 @@ async function initialize() {
     const rpm=notifyNode("input",undefined,"dh-lib-ui-input");
     const validRate=value=>Number.isInteger(value)&&value>=1&&value<=3600;
     rpm.type="number";rpm.min=1;rpm.max=3600;rpm.step=1;rpm.required=true;
-    rpm.value=r.messages_per_minute===0?(lastLimitedRate.get(r)??60):(r.messages_per_minute??"");
-    const rateField=field(nt("perMinute"),rpm);
-    rateField.hidden=r.messages_per_minute===0;
+    const rateDefault=()=>recipientRate(r,latest?.notifications)[0];
+    rpm.value=r.messages_per_minute===0?(lastLimitedRate.get(r)??rateDefault()):(r.messages_per_minute??"");
+    rpm.hidden=r.messages_per_minute===0;
+    rpm.setAttribute("aria-label",nt("perMinute"));
+    rpm.setAttribute("aria-describedby","recipient-rate-reason");
+    const advice=notifyNode("div",undefined,"notify-rate-advice");
+    const recommended=notifyNode("span");recommended.dataset.rateRecommended="";
+    const reason=notifyNode("small",undefined,"notify-muted");reason.dataset.rateReason="";reason.id="recipient-rate-reason";
+    advice.append(recommended,reason);
+    const rateControl=notifyNode("div",undefined,"notify-rate-control");
+    rateControl.append(rpm,advice);
+    const rateField=field(nt("perMinute"),rateControl);
+    rateField.classList.add("notify-rate-field");
     rpm.oninput=()=>{
       r.messages_per_minute=rpm.validity.valid&&rpm.value!==""?Number(rpm.value):null;
       if(validRate(r.messages_per_minute))lastLimitedRate.set(r,r.messages_per_minute);
@@ -639,10 +680,10 @@ async function initialize() {
         if(validRate(r.messages_per_minute))lastLimitedRate.set(r,r.messages_per_minute);
         r.messages_per_minute=0;
       }else{
-        r.messages_per_minute=lastLimitedRate.get(r)??60;
+        r.messages_per_minute=lastLimitedRate.get(r)??rateDefault();
         rpm.value=r.messages_per_minute;
       }
-      rateField.hidden=!v;
+      rpm.hidden=!v;
     });
     const consolidation=check(nt("consolidate"),r.consolidate,v=>r.consolidate=v);
     consolidation.hidden=!r.requires_internet;
@@ -693,6 +734,7 @@ async function initialize() {
       if(selected){
         editorTarget.querySelector("[data-recipient-title]").textContent=recipientTitle(selected,value?.runtime?.catalog);
         editorTarget.querySelector("[data-recipient-integration]").textContent=integrationLabel(selected,value?.runtime?.catalog);
+        updateRateRecommendation(editorTarget,selected,value);
       }
       updateInternet(value);
     }

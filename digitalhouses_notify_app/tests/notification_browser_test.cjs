@@ -173,6 +173,11 @@ async function until(check,timeout=10000){
   await page.locator('[data-dh-lib-ui-entity="notify.telegram"]').click();
   await page.locator("dialog .dh-lib-ui-primary").click();
   const editor=panel.locator(".notify-recipient");
+  const recommendation=editor.locator("[data-rate-recommended]");
+  const recommendationReason=editor.locator("[data-rate-reason]");
+  assert.equal(await editor.getByLabel("Сообщений в минуту",{exact:true}).inputValue(),"15");
+  assert.equal(await recommendation.textContent(),"Рекомендуется: 15");
+  assert.match(await recommendationReason.textContent(),/20\/мин/);
   await editor.getByLabel("Заметка (необязательно)").fill("Telegram for owners");
   await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).click();
   await page.getByRole("menuitem",{name:"Добавить постоянное уведомление HA",exact:true}).click();
@@ -211,17 +216,24 @@ async function until(check,timeout=10000){
     if(c){const entry=c.catalog.find(x=>x.entity_id==="notify.telegram");if(entry){entry.integration=simulatedPlatform;if(!matching)entry.key="f".repeat(32)}c.catalog_fresh=fresh;}
     await route.fulfill({response,json:data});
   });
-  for(const [platform,name] of [["smtp","mail"],["file","fileText"],["mobile_app","smartphone"],["mqtt","network"],["rest","globe"],["notify","messageSquare"],["constructor","messageSquare"],["telegram_bot","send"]]){
+  for(const [platform,name,recommendedRate] of [["smtp","mail",5],["file","fileText",60],["mobile_app","smartphone",10],["mqtt","network",60],["rest","globe",10],["notify","messageSquare",10],["constructor","messageSquare",10],["telegram_bot","send",15]]){
     simulatedPlatform=platform;await page.getByRole("button",{name:"Обновить данные"}).click();
     await until(async()=>await rowIcon(tg)===name);distinctPaths.add(await rowPath(tg));
+    await until(async()=>await recommendation.textContent()==="Рекомендуется: "+recommendedRate);
+    assert.ok((await recommendationReason.textContent()).length>20);
+    assert.equal(await editor.getByLabel("Сообщений в минуту",{exact:true}).inputValue(),"15");
     assert.equal(await tg.getAttribute("aria-selected"),"true");assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),originalNote);
     assert.equal(await originalRow.evaluate(e=>e.isConnected),true);
     assert.equal(await tg.locator(".dh-lib-ui-tree-icon svg path").evaluate(e=>e.getTotalLength()>0&&getComputedStyle(e).stroke!=="none"),true);
   }
   assert.equal(distinctPaths.size,9);
+  const initialRate=editor.getByLabel("Сообщений в минуту",{exact:true});
+  assert.equal(await initialRate.inputValue(),"15");
   matching=false;await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="messageSquare");
   matching=true;fresh=false;await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="messageSquare");
+  await until(async()=>await recommendation.textContent()==="Рекомендуется: 10");
   await page.unroute("**/api/state");await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="send");
+  await until(async()=>await recommendation.textContent()==="Рекомендуется: 15");
   const identities=await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId));
   assert.equal(new Set(identities).size,2);
   assert.equal(await tree.getByRole("columnheader",{name:"Статус"}).count(),1);
@@ -265,10 +277,13 @@ async function until(check,timeout=10000){
   const rate=editor.getByLabel("Сообщений в минуту",{exact:true});
   const limited=editor.getByLabel("Ограничивать количество сообщений в минуту",{exact:true});
   assert.equal(await rate.inputValue(),"60");
+  assert.equal(await recommendation.textContent(),"Рекомендуется: 60");
   assert.equal(await limited.isChecked(),true);
   await rate.fill("17");
   await limited.uncheck();
   assert.equal(await rate.isVisible(),false);
+  assert.equal(await recommendation.isVisible(),true);
+  assert.equal(await recommendationReason.isVisible(),true);
   await limited.check();
   assert.equal(await rate.isVisible(),true);
   assert.equal(await rate.inputValue(),"17");
@@ -280,8 +295,9 @@ async function until(check,timeout=10000){
   await tg.click();
   assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),"Telegram for owners");
   assert.equal(await limited.isChecked(),true);
-  assert.equal(await rate.inputValue(),"60");
+  assert.equal(await rate.inputValue(),"15");
   await rate.fill("30");
+  assert.equal(await recommendation.textContent(),"Рекомендуется: 15");
   await local.click();
   assert.equal(await limited.isChecked(),false);
   await limited.check();
@@ -417,6 +433,8 @@ async function until(check,timeout=10000){
   assert.equal(await editor.getByLabel("Note (optional)").inputValue(),"Telegram updated");
   assert.equal(await editor.getByLabel("Limit messages per minute",{exact:true}).isChecked(),true);
   assert.equal(await editor.getByLabel("Messages per minute",{exact:true}).inputValue(),"30");
+  assert.equal(await recommendation.textContent(),"Recommended: 15");
+  assert.match(await recommendationReason.textContent(),/Group limit: 20\/min/);
   const theme=page.locator(".dh-lib-ui-theme-select");
   await page.emulateMedia({colorScheme:"dark"});
   for(const mode of ["light","dark","auto"]){
