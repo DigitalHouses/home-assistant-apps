@@ -10,8 +10,7 @@ from pathlib import Path
 import yaml
 
 
-ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "digitalhouses_zigbee_monitor_app"
+APP = Path(__file__).resolve().parents[1]
 DASHBOARD = APP / "examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml"
 RECORDER = APP / "examples/packages/dh_zigbee_monitor_app_global_package.yaml"
 

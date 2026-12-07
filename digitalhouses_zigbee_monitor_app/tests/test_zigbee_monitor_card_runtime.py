@@ -14,8 +14,8 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
-CARD = ROOT / "digitalhouses_zigbee_monitor_app/examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
+ROOT = Path(__file__).resolve().parents[1]
+CARD = ROOT / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
 NODE = r"""
 const fs = require('fs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));

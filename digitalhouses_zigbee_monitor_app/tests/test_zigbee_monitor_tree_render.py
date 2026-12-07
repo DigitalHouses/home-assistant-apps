@@ -13,8 +13,8 @@ from pathlib import Path
 import yaml
 from jinja2 import Environment
 
-ROOT = Path(__file__).resolve().parents[2]
-DASHBOARD = ROOT / "digitalhouses_zigbee_monitor_app/examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml"
+ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD = ROOT / "examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml"
 
 
 class ZigbeeTreeRenderTests(unittest.TestCase):
