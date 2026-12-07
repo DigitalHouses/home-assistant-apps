@@ -4,6 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import yaml
+
 APP_DIR = Path(__file__).resolve().parents[1] / "rootfs" / "app"
 sys.path.insert(0, str(APP_DIR))
 
@@ -43,8 +45,9 @@ TOPICS = {
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self) -> None:
+        config = yaml.safe_load((APP_DIR.parents[1] / "config.yaml").read_text())
         self.payload = build_discovery_payload(
-            app_version="1.1.1",
+            app_version=str(config["version"]),
             expire_after_seconds=14400,
             topics=TOPICS,
         )

@@ -134,7 +134,7 @@ def stats_checks(root, env, scratch):
 
 
 def product_checks(root, env, job, scratch):
-    if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app"}:
+    if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app", "pbs-agent", "speedtest-app"}:
         args = []
         if job == "system-globals-app":
             require_command("skopeo")

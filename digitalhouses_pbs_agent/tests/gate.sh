@@ -42,5 +42,5 @@ result = unittest.TextTestRunner(verbosity=2).run(suite)
 sys.exit(not (result.wasSuccessful() and result.testsRun and not result.skipped
               and not result.expectedFailures))
 TEST
-TMPDIR="$scratch/tmp" python3 "$repo/scripts/verify_agent_units.py" "$product"
+TMPDIR="$scratch/tmp" "$py" "$repo/scripts/verify_agent_units.py" "$product"
 echo DH_PRODUCT_GATE_PASS

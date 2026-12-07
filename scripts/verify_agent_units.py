@@ -6,13 +6,15 @@ import subprocess
 import sys
 import tempfile
 
+from validators.common import parse_application_metadata
+
 
 def verify(product: Path) -> None:
     product = product.resolve()
     repository = Path(__file__).resolve().parents[1]
     if (product.parent != repository
             or not re.fullmatch(r"digitalhouses_[a-z0-9_]+_agent", product.name)
-            or (product / "digitalhouses.app").read_text().strip() != "type = linux_agent"):
+            or parse_application_metadata(product / "digitalhouses.app")["type"] != "linux_agent"):
         raise ValueError("Expected a local registered Linux Agent directory")
     units = sorted((product / "systemd").glob("*.service"))
     if not units:

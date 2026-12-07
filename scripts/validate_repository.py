@@ -39,10 +39,10 @@ PRODUCT_VALIDATORS = {
     "digitalhouses_notify_app": None,
     "digitalhouses_presence_app": 'validators.products.presence_app:validate_presence',
     "digitalhouses_plex_agent": 'validators.products.plex_agent:validate_plex_agent',
-    "digitalhouses_pbs_agent": 'validators.products.pbs_agent:validate_pbs_agent',
+    "digitalhouses_pbs_agent": None,
     "digitalhouses_pve_agent": 'validators.products.pve_agent:validate_digitalhouses_pve_agent',
     "digitalhouses_recorder_app": 'validators.products.recorder_app:validate_db_monitoring',
-    "digitalhouses_speedtest_app": 'validators.products.speedtest_app:validate_speedtest',
+    "digitalhouses_speedtest_app": None,
     "digitalhouses_sync_app": 'validators.products.sync_app:validate_sync_app',
     "digitalhouses_system_globals_app": None,
     "digitalhouses_zigbee_monitor_app": None,
@@ -303,9 +303,10 @@ def validate_repository(
         if product_validator is None:
             # Explicitly migrated products execute their contracts in their
             # native gate. Missing gate inputs must fail before release.
-            require_files(root, [app / "tests/gate.sh",
-                                 app / "tests/release-smoke.Dockerfile",
-                                 app / "tests/test_package_contract.py"])
+            required = [app / "tests/gate.sh", app / "tests/test_package_contract.py"]
+            if entry["type"] == "app" and entry.get("lifecycle") != "deprecated":
+                required.append(app / "tests/release-smoke.Dockerfile")
+            require_files(root, required)
         else:
             module, function = product_validator.split(":", 1)
             getattr(importlib.import_module(module), function)(root, app, context)
