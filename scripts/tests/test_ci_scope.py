@@ -6,7 +6,7 @@ from unittest.mock import patch
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ci_scope import ALL_JOBS, IMAGE_JOBS, PRODUCT_JOBS, changed_paths, select_image_jobs, select_jobs, version_only_paths
+from ci_scope import ALL_JOBS, IMAGE_JOBS, PRODUCT_JOBS, changed_paths, select_image_jobs, select_jobs, version_only_paths, product_local_paths
 
 
 class ScopeTests(unittest.TestCase):
@@ -21,6 +21,45 @@ class ScopeTests(unittest.TestCase):
     def test_pve(self):
         self.assertEqual(select_jobs(["digitalhouses_pve_agent/app/main.py"]),
                          {"pve-agent", "sync-app", "stats-server"})
+
+    def test_verified_installer_and_test_paths_are_local(self):
+        prefix = "digitalhouses_pve_agent/"
+        installer = prefix + "install.sh"
+        config = prefix + "app/install_config.py"
+        updater = prefix + "bin/digitalhouses-pve-agent-update-runner"
+        test = prefix + "tests/test_installer_pty.py"
+        paths = [installer, config, updater, test]
+        data = b"".join(
+            f":100644 100644 aaaaaaa bbbbbbb M\0{p}\0".encode()
+            for p in paths[:-1]
+        ) + f":000000 100644 0000000 bbbbbbb A\0{test}\0".encode()
+        with patch("ci_scope.subprocess.check_output", return_value=data):
+            local = product_local_paths("base", "head", paths)
+        self.assertEqual(local, set(paths))
+        self.assertEqual(select_jobs(paths + [prefix + "README.ru.md", prefix + "VERSION",
+                                             prefix + "CHANGELOG.md"], local_changes=local), {"pve-agent"})
+        self.assertEqual(select_jobs(paths), {"pve-agent", "sync-app", "stats-server"})
+        for external in ("app/main.py", "app/telemetry.py", "app/topics.py", "app/cli.py",
+                         "dashboards/ru/10_pve_proxmox.yaml", "examples/packages/contract.yaml",
+                         "app/unknown.py"):
+            selected = select_jobs(paths + [prefix + external], local_changes=local)
+            self.assertTrue({"pve-agent", "sync-app", "stats-server"} <= selected)
+        self.assertIn("pbs-agent", select_jobs(paths + [prefix + "app/cli.py"], local_changes=local))
+        self.assertEqual(select_jobs(paths + ["scripts/ci_scope.py"], local_changes=local), ALL_JOBS)
+
+    def test_installer_deletion_mode_change_and_test_removal_remain_conservative(self):
+        for path, header in (
+            ("digitalhouses_pve_agent/install.sh", ":100755 000000 aaaaaaa 0000000 D"),
+            ("digitalhouses_pve_agent/install.sh", ":100755 100644 aaaaaaa bbbbbbb M"),
+            ("digitalhouses_pve_agent/app/install_config.py", ":100644 120000 aaaaaaa bbbbbbb T"),
+            ("digitalhouses_pve_agent/tests/test_installer_flow.py", ":100644 000000 aaaaaaa 0000000 D"),
+        ):
+            with self.subTest(path=path, header=header), patch(
+                    "ci_scope.subprocess.check_output", return_value=f"{header}\0{path}\0".encode()):
+                local = product_local_paths("base", "head", [path])
+                self.assertFalse(local)
+                self.assertEqual(select_jobs([path], local_changes=local),
+                                 {"pve-agent", "sync-app", "stats-server"})
 
     def test_stats(self):
         self.assertEqual(select_jobs(["digitalhouses-stats/tests/test_api.py"]),
