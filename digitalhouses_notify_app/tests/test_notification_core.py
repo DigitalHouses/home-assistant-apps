@@ -73,6 +73,22 @@ class QueueTests(unittest.TestCase):
                 self.now+=MIN_INTERVAL
                 self.assertEqual(self.q.pending(),[])
 
+    def test_rate_limit_backlog_stays_individual(self):
+        self.enqueue("1","one",[self.tg],internet_online=True)
+        self.q.complete(self.claim())
+        self.enqueue("2","two",[self.tg],internet_online=True)
+        self.enqueue("3","three",[self.tg],internet_online=True)
+        self.assertIsNone(self.claim())
+        self.now+=MIN_INTERVAL
+        second=self.claim()
+        self.assertEqual(second.text,"two")
+        self.q.complete(second)
+        self.now+=MIN_INTERVAL
+        third=self.claim()
+        self.assertEqual(third.text,"three")
+        self.q.complete(third)
+        self.assertEqual(self.q.pending(),[])
+
     def test_rate_limit_and_retry_backlog_stays_individual(self):
         self.enqueue("1","one",[self.tg],internet_online=True)
         first=self.claim()
@@ -409,10 +425,10 @@ class QueueTests(unittest.TestCase):
         self.q.complete(b)
         self.now+=1
         self.q.complete(self.claim(r))
-        self.enqueue("3","three",[self.tg],home="HOME")
-        self.enqueue("4","four",[self.tg],home="OTHER")
+        self.enqueue("3","three",[self.tg],home="HOME",internet_online=False)
+        self.enqueue("4","four",[self.tg],home="OTHER",internet_online=False)
         self.now+=1
-        self.assertEqual(self.claim().text,"[HOME]\nthree")
+        self.assertEqual(self.claim().text,OFFLINE_MARKER+"[HOME]\nthree")
 
     def test_concurrent_enqueue_idempotent(self):
         with ThreadPoolExecutor(max_workers=5) as executor:
@@ -483,6 +499,22 @@ class QueueTests(unittest.TestCase):
         retry=self.claim(offline,online=True)
         self.assertEqual((retry.id,retry.text),(b.id,OFFLINE_MARKER+"Consolidated message\n\none\n\ntwo"))
         self.q.complete(retry)
+
+    def test_legacy_frozen_online_batch_payload_survives_upgrade(self):
+        # Simulate a batch already persisted by the previous implementation.
+        self.enqueue("1","one",[self.tg],internet_online=True)
+        self.enqueue("2","two",[self.tg],internet_online=True)
+        first=self.claim()
+        import json
+        payload="Consolidated message\n\none\n\ntwo"
+        self.q.db.execute("UPDATE batches SET payload=?,parts=? WHERE id=?",
+                          (payload,json.dumps([[1,0,3],[2,0,3]]),first.id))
+        self.restart()
+        self.now+=RETRY_DELAYS[0]
+        retry=self.claim()
+        self.assertEqual((retry.id,retry.text),(first.id,payload))
+        self.q.complete(retry)
+        self.assertEqual(self.q.pending(),[])
 
     def test_actual_process_exit_after_claim(self):
         self.q.close()
@@ -591,6 +623,8 @@ os._exit(17)
         self.assertEqual(self.q.pending(),[{"recipient":"chat","count":2}])
         b=self.claim()
         self.q.complete(b)
+        self.now+=MIN_INTERVAL
+        self.q.complete(self.claim())
         self.now+=HISTORY_RETENTION
         self.assertEqual(self.q.prune_history(),2)
         self.assertEqual(self.q.pending(),[])
