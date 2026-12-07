@@ -7,6 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rootfs" / "app"))
 
 from discovery import (
     API_OBSERVED_TOPIC,
+    DEVICE_ID, REFRESH_COMMAND_TOPIC, TELEMETRY_DELETE_COMMAND_TOPIC,
+    DISCOVERY_SCHEMA_PATH, DISCOVERY_MANIFEST_PATH,
     APP_AVAILABILITY_TOPIC,
     BASE_TOPIC,
     DATA_AVAILABILITY_TOPIC,
@@ -26,6 +28,50 @@ from discovery import (
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_canonical_topics_and_entities(self):
+        base = "DigitalHouses/Global/backblaze"
+        self.assertEqual(DEVICE_ID, "digitalhouses_backblaze")
+        for actual, suffix in (
+            (REFRESH_COMMAND_TOPIC, "refresh"), (REFRESH_OPERATION_TOPIC, "refresh/operation"),
+            (STORAGE_TREE_TOPIC, "storage_tree"), (TELEMETRY_DELETE_COMMAND_TOPIC, "telemetry/delete"),
+            (DATA_AVAILABILITY_TOPIC, "data_availability"), (API_OBSERVED_TOPIC, "api_observed"),
+        ):
+            self.assertEqual(actual, base + "/" + suffix)
+        components = build_discovery_payload("1.0.0", [
+            {"bucket_id": "bucket-id", "bucket_name": "example-bucket"}])["components"]
+        expected = {
+            "total_used": "sensor.dh_backblaze_storage_used",
+            "bucket_count": "sensor.dh_backblaze_bucket_count",
+            "total_files": "sensor.dh_backblaze_files",
+            "total_versions": "sensor.dh_backblaze_versions",
+            "last_update": "sensor.dh_backblaze_last_update",
+            "storage_tree": "sensor.dh_backblaze_storage_tree",
+            "last_refresh": "sensor.dh_backblaze_last_refresh",
+            "refresh_state": "sensor.dh_backblaze_refresh_state",
+            "api_connected": "binary_sensor.dh_backblaze_api",
+            "app_version": "sensor.dh_backblaze_app_version",
+            "app_started_at": "sensor.dh_backblaze_app_started_at",
+            "refresh": "button.dh_backblaze_refresh",
+            "telemetry_delete": "button.dh_backblaze_delete_telemetry",
+        }
+        for key, entity in expected.items():
+            self.assertEqual(components[key]["default_entity_id"], entity)
+        for key in ("total_used", "bucket_count", "total_files", "total_versions", "storage_tree",
+                    "bucket_bucket-id_used", "bucket_bucket-id_files", "bucket_bucket-id_versions"):
+            self.assertIsNone(components[key].get("entity_category"), key)
+        for key in ("last_update", "last_refresh", "refresh_state", "api_connected",
+                    "app_version", "app_started_at"):
+            self.assertEqual(components[key].get("entity_category"), "diagnostic", key)
+        for key in ("refresh", "telemetry_delete"):
+            self.assertEqual(components[key].get("entity_category"), "config", key)
+        for key in ("total_used", "bucket_bucket-id_used"):
+            self.assertIsNone(components[key].get("json_attributes_topic"), key)
+
+    def test_persistent_discovery_locations(self):
+        self.assertEqual(DISCOVERY_SCHEMA_VERSION, 6)
+        self.assertEqual(DISCOVERY_SCHEMA_PATH, Path("/data/discovery_schema_version"))
+        self.assertEqual(DISCOVERY_MANIFEST_PATH, Path("/data/discovery_manifest.json"))
+
     def test_common_entities_and_runtime_diagnostics(self):
         payload = build_discovery_payload("0.1.0")
         components = payload["components"]
