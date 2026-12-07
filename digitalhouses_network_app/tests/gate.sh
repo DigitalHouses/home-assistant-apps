@@ -13,7 +13,9 @@ if [[ ${1:-} != --inside-build ]]; then
     trap 'rm -rf "$recipe"' EXIT
     sed "s|^FROM ghcr.io/home-assistant/base:latest$|FROM ghcr.io/home-assistant/base@$base|" Dockerfile > "$recipe/Dockerfile"
     grep -q '^RUN CGO_ENABLED=1 go build ' "$recipe/Dockerfile"
-    sed -i '/^RUN CGO_ENABLED=1 go build /i\
+    sed -i '/^RUN CGO_ENABLED=1 go build /a\
+RUN apk add --no-cache python3 py3-yaml\
+COPY rootfs/app/monitoring.py ./rootfs/app/monitoring.py\
 ARG DH_TEST_RUN\
 RUN --network=none test -n "$DH_TEST_RUN" \&\& CGO_ENABLED=1 go test -count=1 -v ./...' "$recipe/Dockerfile"
     cat >> "$recipe/Dockerfile" <<'DOCKER'
@@ -62,5 +64,8 @@ result = unittest.TextTestRunner(verbosity=2).run(suite)
 sys.exit(not (result.wasSuccessful() and result.testsRun and not result.skipped
               and not result.expectedFailures))
 TEST
+for suite in ui_export ui_presence ui_presence_refresh ui_sort ui_table; do
+    test -f "tests/$suite.test.cjs"
+done
 node --test tests/ui_*.test.cjs
 echo DH_PRODUCT_GATE_PASS
