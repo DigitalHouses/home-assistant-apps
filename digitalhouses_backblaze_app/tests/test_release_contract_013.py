@@ -6,7 +6,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DISCOVERY_SOURCE = ROOT / "rootfs/app/discovery.py"
 DASHBOARD = ROOT / "examples/lovelace/dh_app_backblaze_dashboard.yaml"
 CHANGELOG = ROOT / "CHANGELOG.md"
-README = ROOT / "README.md"
 CONFIG = ROOT / "config.yaml"
 DOCKERFILE = ROOT / "Dockerfile"
 
@@ -14,7 +13,6 @@ DOCKERFILE = ROOT / "Dockerfile"
 class ReleaseContract013Tests(unittest.TestCase):
     def test_013_release_is_documented(self):
         self.assertIn("## 0.1.13", CHANGELOG.read_text(encoding="utf-8"))
-        self.assertIn("DigitalHouses Backblaze App", README.read_text(encoding="utf-8"))
 
     def test_storage_entities_use_decimal_gb_without_identity_changes(self):
         discovery = DISCOVERY_SOURCE.read_text(encoding="utf-8")

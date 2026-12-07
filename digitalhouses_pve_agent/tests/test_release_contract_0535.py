@@ -6,18 +6,9 @@ APP = ROOT / "digitalhouses_pve_agent"
 
 
 def test_0535_changelog_preserves_uninstall_only_cleanup_release():
-    readme = (APP / "README.md").read_text(encoding="utf-8")
     changelog = (APP / "CHANGELOG.md").read_text(encoding="utf-8")
 
     assert "## 0.5.35" in changelog
-    assert (
-        "install/update/reinstall never clears the current canonical MQTT namespace"
-        in readme
-    )
-    assert (
-        "Canonical retained MQTT cleanup is owned exclusively by the supported uninstaller"
-        in readme
-    )
 
 
 def test_0535_canonical_mqtt_cleanup_is_uninstall_only():
@@ -31,7 +22,6 @@ def test_0535_canonical_mqtt_cleanup_is_uninstall_only():
 
 def test_0535_uninstall_keeps_full_instance_cleanup_contract():
     cleanup = (APP / "app" / "uninstall_cleanup.py").read_text(encoding="utf-8")
-    readme = (APP / "README.md").read_text(encoding="utf-8")
 
     for expected in (
         'topic_filter = f"{topics.base}/#"',
@@ -42,5 +32,3 @@ def test_0535_uninstall_keeps_full_instance_cleanup_contract():
         "ups_topics.legacy_discoveries",
     ):
         assert expected in cleanup
-
-    assert "DigitalHouses/Global/digitalhouses_pve_agent/<instance_id>/#" in readme

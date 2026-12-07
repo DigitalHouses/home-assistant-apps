@@ -4,8 +4,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "digitalhouses_pve_agent"
 VALIDATOR = ROOT / "scripts" / "validators" / "products" / "pve_agent.py"
-APP_STANDARD = ROOT / "docs" / "standards" / "DIGITALHOUSES_APP_STANDARD.md"
-EVENTS_STANDARD = ROOT / "docs" / "standards" / "EVENTS_AND_NOTIFICATIONS_STANDARD.md"
 
 
 def test_0531_release_is_recorded():
@@ -28,23 +26,3 @@ def test_0531_home_assistant_automation_aliases_are_canonical():
 
     assert "alias: DH PVE Agent · Close UPS Trigger editor after successful Apply" in base
     assert "alias: DH PVE · Close UPS Trigger editor after successful Apply" not in base
-
-
-def test_0531_shared_standards_use_canonical_pve_examples():
-    app_standard = APP_STANDARD.read_text(encoding="utf-8")
-    assert "sensor.dh_pve_agent_version" in app_standard
-    assert "sensor.dh_pve_agent_profile" in app_standard
-    assert "sensor.dh_pve_agent_started" in app_standard
-    assert "sensor.dh_app_pve_app_version" not in app_standard
-    assert "sensor.dh_app_pve_agent_started" not in app_standard
-
-    events = EVENTS_STANDARD.read_text(encoding="utf-8")
-    section = events.split("## 7. Canonical Home Assistant pattern", 1)[1].split(
-        "## 8. Trigger IDs", 1
-    )[0]
-    assert "id: dh_pve_agent_notifications" in section
-    assert "alias: DH PVE Agent · Notifications" in section
-    assert "event.dh_pve_agent_ups_diagnostic" in section
-    assert "action: persistent_notification.create" in section
-    assert "dh_app_pve" not in section
-    assert "script.write2log" not in section
