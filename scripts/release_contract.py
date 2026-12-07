@@ -80,6 +80,9 @@ def load_release_products(
                        for key in ("title", "version_source", "policy_baseline"))
                 or entry.get("type") not in ("app", "agent")):
             raise ReleaseContractError(f"{identifier}: invalid release metadata")
+        expected_source = {"app": "haos_config", "agent": "version_file"}[entry["type"]]
+        if release["version_source"] != expected_source:
+            raise ReleaseContractError(f"{identifier}: invalid release version source")
         directory = entry.get("repository_directory")
         if not isinstance(directory, str) or not directory:
             raise ReleaseContractError(

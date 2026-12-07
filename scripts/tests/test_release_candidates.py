@@ -203,7 +203,9 @@ class ReleaseCandidatesTests(unittest.TestCase):
             valid = self._commit_all(root, "valid registry")
             with self.assertRaisesRegex(ReleaseContractError, "missing product registry"):
                 changed_release_candidates(root, base=missing, head=valid)
-            for invalid in ({}, {"schema": 1, "products": []},
+            wrong_source = json.loads(json.dumps(registry))
+            wrong_source["products"][0]["release"]["version_source"] = "unknown"
+            for invalid in ({}, {"schema": 1, "products": []}, wrong_source,
                             dict(registry, products=registry["products"] + [registry["products"][0]])):
                 self._write(root, "product_registry.json", json.dumps(invalid))
                 broken = self._commit_all(root, "malformed canonical registry")
