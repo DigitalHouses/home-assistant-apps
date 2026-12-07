@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased — HA recovery (#946)
+## 0.1.19
 
-- Adopt UI 0.11.1 for aligned HA diagnostic headings, compact spacing, cache timestamps and ordered subscription rows.
-
-- Adopt published UI 0.11.0 and Journal 2.7.0: compact full-width HA Status, shared Application/Telemetry summary, DEV version display, HA-local timestamps and themed LOG clear confirmation.
-
-- Adopt HA 2.2.0, UI 0.10.0 and Journal 2.6.0. Use shared HA readiness, resource diagnostics, manual retry and field status; log ordered HA transitions outside the reader.
+- Automatically retry failed HA connections, registry reads and event subscriptions every 30 seconds; recover without restarting Notify. Add manual Reconnect and accurate readiness diagnostics.
+- Compact shared Status with application version, HA timezone, telemetry, WebSocket, subscription counts and resource table with HA-local timestamps and load times in milliseconds.
+- Preserve settings drafts and prevent stale HA catalog selections; keep strict recipient identity validation and existing queue semantics.
+- Log HA connection, cache, subscription and graceful shutdown transitions; use a themed confirmation dialog for LOG clear.
+- Adopt DH Lib HA 2.2.0, UI 0.11.1 and Journal 2.7.0; Telemetry 1.1.0 unchanged.
+- No new transport or database schema; existing configuration, queue and history retained.
 
 ## 0.1.18
 
