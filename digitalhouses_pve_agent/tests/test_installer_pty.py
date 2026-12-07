@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import pty
 import select
-import signal
 import subprocess
 import sys
 import time
@@ -15,8 +14,12 @@ from app.config import load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 CHILD = (
-    "import sys; from pathlib import Path; from app.install_config import prepare; "
-    "prepare(Path(sys.argv[1]), sys.argv[2:], non_interactive=False)"
+    "import os, sys, fcntl, termios; "
+    "if_tty = os.isatty(1); "
+    "fcntl.ioctl(1, termios.TIOCSCTTY, 0) if if_tty else None; "
+    "from pathlib import Path; from app.install_config import prepare; "
+    "prepare(Path(sys.argv[1]), sys.argv[2:], non_interactive=False, "
+    "confirm_mqtt=os.environ.get('DH_INSTALL_FINAL_CONFIRM') != '1')"
 )
 PROMPTS = [
     (b"MQTT host: ", b"broker\n"),
@@ -27,25 +30,23 @@ PROMPTS = [
 ]
 
 
-def run_pty(path, prompts, *, pairs=(), stdin=b""):
+def run_pty(path, prompts, *, pairs=(), stdin=b"", final_confirm=False):
     # A controlling PTY is necessary; piping to stdin or mocking open misses
     # the original UnsupportedOperation. Keep stdin separate from /dev/tty.
-    read_fd, write_fd = os.pipe()
-    os.write(write_fd, stdin)
-    os.close(write_fd)
-    pid, master = pty.fork()
-    if pid == 0:
-        try:
-            os.dup2(read_fd, 0)
-            os.close(read_fd)
-            os.chdir(ROOT)
-            os.execv(sys.executable, [sys.executable, "-c", CHILD, str(path), *pairs])
-        finally:
-            os._exit(127)
-    os.close(read_fd)
+    master, slave = pty.openpty()
+    try:
+        child = subprocess.Popen(
+            [sys.executable, "-c", CHILD, str(path), *pairs],
+            cwd=ROOT, stdin=subprocess.PIPE, stdout=slave, stderr=slave,
+            start_new_session=True,
+            env={**os.environ, "DH_INSTALL_FINAL_CONFIRM": str(int(final_confirm))},
+        )
+    finally:
+        os.close(slave)
+    child.stdin.write(stdin)
+    child.stdin.close()
     transcript = bytearray()
     deadline = time.monotonic() + 10
-    reaped = False
 
     def receive():
         remaining = deadline - time.monotonic()
@@ -70,17 +71,13 @@ def run_pty(path, prompts, *, pairs=(), stdin=b""):
             os.write(master, answer)
         while receive():
             pass
-        _, status = os.waitpid(pid, 0)
-        reaped = True
-        return os.waitstatus_to_exitcode(status), bytes(transcript)
+        return child.wait(timeout=5), bytes(transcript)
     finally:
         os.close(master)
-        if not reaped:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            os.waitpid(pid, 0)
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
 
 
 def test_fresh_install_real_pty_hidden_password(tmp_path):
@@ -129,3 +126,13 @@ def test_missing_terminal_fails_without_modifying_configuration(tmp_path):
     assert result.returncode != 0
     assert "controlling terminal" in result.stderr
     assert path.read_text() == original
+
+
+def test_installer_stages_mqtt_without_redundant_confirmation(tmp_path):
+    path = tmp_path / "config"
+    path.write_text("[mqtt]\nhost=\n")
+    code, transcript = run_pty(path, PROMPTS[:-1], final_confirm=True)
+    assert code == 0, transcript
+    assert b"Confirm MQTT settings" not in transcript
+    assert b"test-hidden-password" not in transcript
+    assert load_config(path).mqtt.password == "test-hidden-password"

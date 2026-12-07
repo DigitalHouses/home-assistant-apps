@@ -1,0 +1,160 @@
+"""Installer flow tests with an actual controlling PTY and private scratch paths."""
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+from unittest.mock import Mock, patch
+
+import pytest
+
+from app import install_config
+from app.auto_update import AutoUpdatePreference
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "install.sh").read_text()
+CHOICE = SOURCE[SOURCE.index("# First-install auto-update preference:"):SOURCE.index("need_apt=0")]
+
+
+def run_choice(tmp_path, *, input_text=None, explicit="", existing=False, saved=False, legacy=False):
+    config = tmp_path / "config"
+    old = tmp_path / "legacy"
+    state = tmp_path / "state"
+    old_state = tmp_path / "legacy-state"
+    if existing:
+        config.touch()
+    if legacy:
+        old.touch()
+    if saved:
+        AutoUpdatePreference(old_state if legacy else state).set(False)
+    script = tmp_path / "choice.sh"
+    script.write_text("set -euo pipefail\n" + "\n".join(
+        f"{k}={shlex.quote(str(v))}" for k, v in {
+            "CONFIG_FILE": config, "LEGACY_CONFIG_FILE": old, "STATE_DIR": state,
+            "LEGACY_STATE_DIR": old_state, "SOURCE_APP": ROOT,
+            "AUTO_UPDATE_MODE": explicit, "NON_INTERACTIVE": int(input_text is None),
+        }.items()
+    ) + "\n" + CHOICE + '\nprintf "CHOICE=%s\\n" "$AUTO_UPDATE_CHOICE"\n')
+    command = ["bash", str(script)]
+    if input_text is not None:
+        command = ["script", "-qefc", shlex.join(command), "/dev/null"]
+    return subprocess.run(command, input=input_text or "", capture_output=True, text=True,
+                          start_new_session=True, timeout=10)
+
+
+@pytest.mark.parametrize("reply, expected", [("\n", "on"), ("y\n", "on"), ("n\n", "off"),
+                                           ("bad\nno\n", "off")])
+def test_interactive_auto_update_choice(tmp_path, reply, expected):
+    result = run_choice(tmp_path, input_text=reply + "y\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Enable automatic updates? [Y/n]" in result.stdout
+    assert f"CHOICE={expected}" in result.stdout
+    assert not (tmp_path / "state").exists()
+
+
+@pytest.mark.parametrize("explicit, expected", [("", "on"), ("on", "on"), ("off", "off")])
+def test_noninteractive_choice(tmp_path, explicit, expected):
+    result = run_choice(tmp_path, explicit=explicit)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Enable automatic updates?" not in result.stdout
+    assert f"CHOICE={expected}" in result.stdout
+
+
+@pytest.mark.parametrize("existing, legacy", [(True, False), (False, True), (False, False)])
+def test_preserve_existing_or_interrupted_preference(tmp_path, existing, legacy):
+    result = run_choice(tmp_path, explicit="off", existing=existing, legacy=legacy, saved=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "CHOICE=\n" in result.stdout
+    assert not AutoUpdatePreference(tmp_path / ("legacy-state" if legacy else "state")).enabled()
+
+
+def test_reject_explicit_change_of_existing_preference(tmp_path):
+    result = run_choice(tmp_path, explicit="on", existing=True, saved=True)
+    assert result.returncode == 2
+    assert "existing auto-update preference is preserved" in result.stderr
+    assert not AutoUpdatePreference(tmp_path / "state").enabled()
+
+
+def test_cancel_after_choice_does_not_persist(tmp_path):
+    result = run_choice(tmp_path, input_text="n\nn\n")
+    assert result.returncode == 21
+    assert not (tmp_path / "state").exists()
+    assert "CHOICE=" not in result.stdout
+
+
+def test_no_prompt_on_update_preserves_default(tmp_path):
+    result = run_choice(tmp_path, input_text="y\n", existing=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Enable automatic updates?" not in result.stdout
+    assert "Update DigitalHouses PVE Agent?" in result.stdout
+    assert not (tmp_path / "state").exists()
+
+
+def test_all_initial_questions_precede_package_install_and_persist_before_start():
+    assert SOURCE.index("-m app.install_config") < SOURCE.index("apt-get update")
+    assert SOURCE.index("--mqtt-probe") < SOURCE.index("apt-get update")
+    assert SOURCE.index("Enable automatic updates?") < SOURCE.index("apt-get update")
+    assert SOURCE.index("Install DigitalHouses PVE Agent?") < SOURCE.index("apt-get update")
+    assert SOURCE.index("AutoUpdatePreference(Path(sys.argv[1])).set") < SOURCE.index('systemctl restart "${SERVICE_NAME}"')
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_mqtt_probe_checks_connack_without_publishing(tmp_path, rejected):
+    path = tmp_path / "config"
+    path.write_text("[mqtt]\nhost=broker\nusername=user\npassword=hidden\n")
+    client = Mock()
+    client.loop.side_effect = lambda **kw: (client.on_connect(
+        client, None, None, type("Reason", (), {"is_failure": rejected})(), None), 0)[1]
+    with patch("paho.mqtt.client.Client", return_value=client):
+        assert install_config.mqtt_probe(path) is (not rejected)
+    client.username_pw_set.assert_called_once_with("user", "hidden")
+    client.connect.assert_called_once_with("broker", 1883, 60)
+    client.disconnect.assert_called_once()
+    client.publish.assert_not_called()
+    client.subscribe.assert_not_called()
+    client.will_set.assert_not_called()
+
+
+def test_mqtt_probe_offline(tmp_path):
+    path = tmp_path / "config"
+    path.write_text("[mqtt]\nhost=broker\n")
+    client = Mock()
+    client.connect.side_effect = ConnectionRefusedError
+    with patch("paho.mqtt.client.Client", return_value=client):
+        assert install_config.mqtt_probe(path) is False
+    client.disconnect.assert_called_once()
+
+
+def test_final_report_only_uses_current_verified_evidence(tmp_path, capsys):
+    import app.cli
+    import app.runtime_status
+    AutoUpdatePreference(tmp_path).set(False)
+    good = {"version": "0.7.1", "commit": "a"*40,
+            "mqtt": {"state": "CONNECTED", "last_ack": "now", "publication_state": "acknowledged"}}
+    with patch.object(app.cli, "service_info", return_value={"ActiveState": "active"}), \
+         patch.object(app.runtime_status, "read_status", return_value=(good, True)):
+        install_config.report_runtime(tmp_path, "0.7.1", "a"*40)
+    assert capsys.readouterr().out.splitlines() == [
+        "Service: RUNNING", "MQTT: CONNECTED", "MQTT publication: ACKNOWLEDGED", "Auto-update: DISABLED"]
+    with patch.object(app.cli, "service_info", return_value={"ActiveState": "inactive"}):
+        install_config.report_runtime(tmp_path, "0.7.1", "a"*40)
+    assert capsys.readouterr().out.splitlines() == [
+        "Service: INACTIVE", "MQTT: NOT VERIFIED", "MQTT publication: NOT VERIFIED", "Auto-update: DISABLED"]
+
+
+def test_installer_persists_explicit_off_before_service_start(tmp_path):
+    app_dir = tmp_path / "app"
+    interpreter = app_dir / ".venv/bin/python"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.symlink_to(sys.executable)
+    (app_dir / "app").symlink_to(ROOT / "app", target_is_directory=True)
+    state = tmp_path / "state"
+    start = SOURCE.index('if [[ -n "${AUTO_UPDATE_CHOICE}" ]]; then')
+    end = SOURCE.index("\nfi", start) + len("\nfi")
+    block = SOURCE[start:end]
+    env = {
+        "APP_DIR": str(app_dir), "STATE_DIR": str(state), "AUTO_UPDATE_CHOICE": "off",
+    }
+    result = subprocess.run(["bash", "-eu", "-c", block], env=env,
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert not AutoUpdatePreference(state).enabled()

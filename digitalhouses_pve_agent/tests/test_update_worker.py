@@ -275,3 +275,24 @@ def test_retire_only_verified_old_product_guide(tmp_path, monkeypatch, kind):
         assert legacy.read_text() == content
     else:
         assert legacy.read_text() == content
+
+
+def test_current_manual_install_noop_and_explicit_repair(tmp_path, monkeypatch, capsys):
+    values, scope, paths = sandbox(tmp_path)
+    setup_runtime(paths, consent=True)
+    version = "0.5.107"
+    tag = "digitalhouses_pve_agent-v" + version
+    write(paths["ROOT"] / ".venv/bin/python", "fixture")
+    calls = []
+    def fake(cmd, **kw):
+        calls.append(cmd)
+        assert "--check-current" in cmd
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(subprocess, "run", fake)
+    scope["execute"] = lambda *args: pytest.fail("healthy same version must not mutate")
+    assert values["manual_update"](tag, tmp_path / "install.sh", []) == 0
+    assert "ALREADY CURRENT" in capsys.readouterr().out
+    assert len(calls) == 1
+    scope["execute"] = lambda tag, version, script, lock, args: 0 if args == ["--reinstall"] else 2
+    assert values["manual_update"](tag, tmp_path / "install.sh", ["--reinstall"]) == 0
+    assert len(calls) == 1

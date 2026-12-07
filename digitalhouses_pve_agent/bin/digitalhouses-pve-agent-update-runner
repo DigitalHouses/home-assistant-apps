@@ -328,6 +328,9 @@ def execute(tag: str, version: str, script: Path, lock, args: list[str]) -> int:
     if result.returncode == 20 and not (BACKUP / "pending").exists():
         status("consent_required", "Policy 3 acceptance required", target=tag)
         return 20
+    if result.returncode == 21 and not (BACKUP / "pending").exists():
+        status("cancelled", "Installation cancelled before changes", target=tag)
+        return 21
     result.check_returncode()
     if not (BACKUP / "pending").exists():
         raise RuntimeError("Installer did not enter the protected transaction")
@@ -390,6 +393,26 @@ def manual_update(tag: str, script: Path, args: list[str]) -> int:
         try:
             version = tag.removeprefix(PRODUCT + "-v")
             verify_version(tag, version, reinstall=True)
+            # Only a plain manual install request can be a no-op. Explicit
+            # repair or configuration arguments retain the protected transaction.
+            if all(arg == "--non-interactive" for arg in args) and (
+                ROOT / "VERSION"
+            ).read_text(encoding="utf-8").strip() == version:
+                interpreter = ROOT / ".venv/bin/python"
+                if interpreter.is_file():
+                    try:
+                        check = subprocess.run(
+                            [str(interpreter), "-m", "app.install_config", "--check-current",
+                             str(CONFIG), version],
+                            cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+                            timeout=10, capture_output=True,
+                        )
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass  # An unverified runtime needs the protected repair path.
+                    else:
+                        if check.returncode == 0:
+                            print(f"ALREADY CURRENT: {version}; service runtime verified. Use --reinstall to repair.")
+                            return 0
             return execute(tag, version, script, lock, args)
         except Exception as exc:
             return fail_transaction(exc, tag)
