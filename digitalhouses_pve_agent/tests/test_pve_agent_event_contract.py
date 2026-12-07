@@ -88,6 +88,8 @@ class PveEventContract(unittest.TestCase):
                 self.assertNotIn("persistent_notification.create", source)
             return [a for package in data.values() for a in package["automation"]]
         def check(automations, delivery):
+            backup_id = ("dh_pve_agent_backup_failed_write2admins" if delivery == "script.write2admins"
+                         else "dh_pve_agent_backup_failed_notification")
             pairs, ids = set(), set()
             reminder = False
             for a in automations:
@@ -118,6 +120,8 @@ class PveEventContract(unittest.TestCase):
                     pairs.add(pair)
                     triggers[t["id"]] = pair
                 if a["id"] == "dh_pve_agent_notifications":
+                    self.assertEqual(set(triggers.values()), {
+                        pair for pair in expected_pairs if pair[0] != "event.dh_pve_agent_backup"})
                     self.assertEqual(a["alias"], "DH PVE Agent · Notifications")
                     self.assertEqual(a["mode"], "queued")
                     self.assertFalse(a.get("conditions"))
@@ -141,8 +145,17 @@ class PveEventContract(unittest.TestCase):
                         self.assertEqual(handled, list(triggers))
                     self.assertIn("trigger.to_state.attributes", str(branches))
                 else:
+                    self.assertEqual(a["id"], backup_id)
+                    self.assertEqual(set(triggers.values()), {
+                        ("event.dh_pve_agent_backup", "backup_job_failed")})
+                    self.assertEqual(len(a["actions"]), 1)
                     self.assertEqual(a["actions"][0]["action"], delivery)
+                    self.assertTrue(a["actions"][0]["data"]["title"])
+                    self.assertTrue(a["actions"][0]["data"]["message"])
             self.assertTrue(reminder)
+            self.assertEqual(ids, {"dh_pve_agent_notifications",
+                                   backup_id,
+                                   "dh_pve_agent_replace_battery_reminder"})
             self.assertEqual(pairs, expected_pairs)
 
         for path in (
