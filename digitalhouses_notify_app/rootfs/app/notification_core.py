@@ -625,7 +625,8 @@ class NotificationQueue:
                 # Existing v2 frozen/queued payloads and old format keys are immutable.
                 separator = ("\n" if json.loads(head["format_key"])[-1]=="single_line" else SEPARATOR) if pieces else ""
                 room = limit-used-units(separator)-(units(heading) if len(pieces)==1 else 0)
-                if pieces and (not head["requires_internet"] or not recipient.requires_internet
+                if pieces and (not head["offline_wait"]
+                               or not head["requires_internet"] or not recipient.requires_internet
                                or not head["consolidate"] or not recipient.consolidate
                                or units(remaining)>room or row["offset"]):
                     break
