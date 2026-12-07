@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18-dev.3
+
+- Correct Enable Notification Manager confirmation question (RU/EN).
+- Journal Toast for saved settings/recipient changes, manager state and observed internet status/recovery. No new transport or database.
+
 ## 0.1.18-dev.2
 
 - Center the disabled Notification Manager state on Messages and Settings; keep explicit read-only history access, Status and LOG.

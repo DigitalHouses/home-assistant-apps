@@ -737,6 +737,7 @@ class NotificationQueue:
                     self._save_internet_state(state)
             if tracked:self.internet_state=state
             self.record_count+=inserted
+            return bool(inserted)
 
     def fail(self, batch, *, outcome="retry"):
         """No raw transport errors or notification content in diagnostic reason."""

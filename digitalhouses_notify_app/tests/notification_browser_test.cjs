@@ -31,6 +31,7 @@ async function until(check,timeout=10000){
   const messageEnable=page.locator("#messages-enable");
   assert.equal(await messageEnable.isEnabled(),true);
   await messageEnable.click();
+  assert.equal(await page.locator("dialog").getByText("Включить диспетчер уведомлений?",{exact:true}).isVisible(),true);
   await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-button").first().click();
   assert.equal(await messageEnable.isVisible(),true);
   await page.getByRole("button",{name:"Просмотреть историю",exact:true}).click();
@@ -69,11 +70,19 @@ async function until(check,timeout=10000){
   assert.equal(await toggle.textContent(),"Включить");
   await messages.click();
   await messageEnable.click();
+  assert.equal(await page.locator("dialog").getByText("Включить диспетчер уведомлений?",{exact:true}).isVisible(),true);
   await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
   await viewer.getByText("Нет записей").waitFor();
   await settings.click();
   await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).waitFor();
   await until(async()=>await toggle.textContent()==="Выключить");
+  await page.locator(".dh-lib-journal-toast-message").getByText("Диспетчер уведомлений включён",{exact:true}).waitFor();
+  await page.locator(".dh-lib-journal-toast-message").getByText("Мониторинг интернета не настроен",{exact:true}).waitFor();
+  async function dismissToasts(){
+    const close=page.locator(".dh-lib-journal-toast-close");
+    while(await close.count())await close.first().click();
+  }
+  await dismissToasts();
   await parameter("toast").click();
   await page.locator("#toast-settings").waitFor({state:"visible"});
   assert.equal(await page.locator("#app-management").isVisible(),false);
@@ -105,9 +114,13 @@ async function until(check,timeout=10000){
   await days.fill("91");
   await page.locator("#notifications-save").click();
   await until(()=>page.locator("#history-vacuum").isEnabled());
+  await page.locator(".dh-lib-journal-toast-message").getByText("Настройки сохранены",{exact:true}).waitFor();
+  await dismissToasts();
   await page.locator("#history-vacuum").click();
   await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
   await until(async()=>(await page.locator("#history-vacuum-result").textContent()).includes("После"));
+  await page.locator(".dh-lib-journal-toast-message").getByText(/VACUUM: размер до/).waitFor();
+  await dismissToasts();
   const historyCfg=await page.evaluate(async()=>(await (await fetch("./api/state")).json()).notifications.config);
   assert.equal(historyCfg.history_max_records,9999);
   assert.equal(historyCfg.history_retention_days,91);
@@ -254,6 +267,10 @@ async function until(check,timeout=10000){
   assert.equal(await panel.getByRole("button",{name:"Тест всем"}).isDisabled(),true);
   await panel.locator("#notifications-save").click();
   await until(()=>panel.locator("[data-test]").first().isEnabled());
+  await page.locator(".dh-lib-journal-toast-message").getByText("Добавлено получателей: 2",{exact:true}).waitFor();
+  await page.locator(".dh-lib-journal-toast-message").getByText("Интернет доступен",{exact:true}).waitFor();
+  await dismissToasts();
+  await page.addLocatorHandler(page.locator(".dh-lib-journal-toast-close").first(),async()=>{await dismissToasts()});
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   await panel.getByRole("button",{name:"Тест всем"}).click();
   await until(async()=>{const t=await panel.locator("#notification-test-result").textContent();return t.includes("notify.telegram — Отправлено")&&t.includes("persistent_notification.create — Отправлено")});

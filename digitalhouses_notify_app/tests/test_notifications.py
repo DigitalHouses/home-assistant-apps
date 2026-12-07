@@ -94,6 +94,59 @@ class RuntimeTest(unittest.TestCase):
             if time.monotonic()>end:
                 self.fail("Condition timed out")
             time.sleep(.01)
+    def test_operational_toasts_are_localized_committed_and_deduplicated(self):
+        from dh_lib_journal import Journal
+        from journal_events import LOCALES
+        from unittest.mock import patch
+        journal=Journal(self.root/"journal.sqlite3",product="digitalhouses_notify_app",product_name="DH Notify",locales=LOCALES)
+        self.addCleanup(journal.close)
+        self.addCleanup(self.ctrl.close)
+        self.ctrl.journal=journal
+        cursor=journal.toast_snapshot()["cursor"]
+        def rows():return journal.toast_snapshot(cursor)["rows"]
+        def codes():return [r["code"] for r in rows()]
+        cfg=copy.deepcopy(DEFAULT);cfg["enabled"]=True
+        self.ctrl.configure(cfg)
+        self.until(lambda:"notification_internet_unconfigured" in codes())
+        self.assertEqual(codes().count("notification_manager_enabled"),1)
+        self.assertEqual(codes().count("notification_internet_unconfigured"),1)
+        cfg["recipients"]=copy.deepcopy(self.cfg["recipients"])
+        self.ctrl.configure(cfg)
+        self.until(lambda:self.ctrl.runtime.queue is not None and "notification_recipient_added" in codes())
+        self.assertEqual(codes().count("notification_internet_unconfigured"),1)
+        added=next(r for r in rows() if r["code"]=="notification_recipient_added")
+        self.assertEqual(added["params"],{"count":2})
+        self.assertEqual(journal.message(added,"en"),"Recipient added: 2")
+        self.assertEqual(journal.message(added,"ru"),"Добавлено получателей: 2")
+        cfg["internet_sensor"]="binary_sensor.internet"
+        self.ctrl.configure(cfg)
+        self.until(lambda:"notification_internet_available" in codes())
+        self.ctrl.configure(cfg)
+        self.ctrl.runtime.observe_internet()
+        self.assertEqual(codes().count("notification_internet_available"),1)
+        before=codes()
+        bad=copy.deepcopy(cfg);bad["recipients"]=[]
+        with patch("notifications.save_config",side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):self.ctrl.configure(bad)
+        self.assertEqual(codes(),before)
+        self.ha.sensor="off";self.ha.change()
+        self.until(lambda:"notification_internet_lost" in codes())
+        self.ha.event("queued")
+        self.until(lambda:any(r["recipient"]=="a"*32 for r in self.ctrl.runtime.queue.pending()))
+        self.ha.sensor="unavailable";self.ha.change()
+        self.until(lambda:"notification_internet_unknown" in codes())
+        self.ha.sensor="on";self.ha.change()
+        self.until(lambda:"notification_backlog_delivered" in codes())
+        for _ in range(3):self.ctrl.runtime.observe_internet()
+        for code,level in [("notification_internet_lost","error"),("notification_internet_unknown","warning"),("notification_internet_restored","success"),("notification_backlog_delivered","success")]:
+            self.assertEqual(codes().count(code),1)
+            self.assertEqual(next(r for r in rows() if r["code"]==code)["level"],level)
+        cfg["recipients"]=cfg["recipients"][:1];self.ctrl.configure(cfg)
+        self.assertEqual(codes().count("notification_recipient_removed"),1)
+        cfg["enabled"]=False;self.ctrl.configure(cfg)
+        self.assertEqual(codes().count("notification_manager_disabled"),1)
+        self.assertNotIn("notification_sent",codes())
+
     def test_legacy_rate_default_and_validation(self):
         old=copy.deepcopy(self.cfg)
         for item in old["recipients"]:item.pop("messages_per_minute",None)

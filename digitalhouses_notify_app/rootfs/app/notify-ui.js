@@ -116,7 +116,7 @@ async function initialize() {
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
       unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
-      limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?",discardAction:"Discard",confirmTitle:"Confirm action",enableWarning:"Confirm that the DH System Globals notification dispatcher is disabled."},
+      limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?",discardAction:"Discard",confirmTitle:"Confirm action",enableQuestion:"Enable Notification Manager?"},
     ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Включите диспетчер, чтобы настроить получателей и отправлять уведомления.",disabledTitle:"Notification Manager не запущен",viewHistory:"Просмотреть историю",
       recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
@@ -127,7 +127,7 @@ async function initialize() {
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
       unavailable:"HA недоступен",disabledRecipient:"Получатель отключён",rate:"Ограничение скорости",sending:"Отправляется",
       queueFull:"Отклонено: очередь заполнена",clearQueue:"Отменить очередь",confirmQueue:"Отменить все неотправленные уведомления?",cancelled:"Отменено",
-      limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableWarning:"Убедитесь, что диспетчер уведомлений DH System Globals выключен."}
+      limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableQuestion:"Включить диспетчер уведомлений?"}
   };
   const lastLimitedRate=new WeakMap();
   let lastHistoryRecords=10000,lastHistoryDays=90;
@@ -250,7 +250,7 @@ async function initialize() {
     if(!cfg||notificationBusy||pending||cfg.enabled===enabled)return;
     const apply=()=>notifyCommand("internal/notifications/config",{...structuredClone(cfg),enabled});
     const isDirty=dirty.has("notifications");
-    const prompts=[...(isDirty?[nt("discard")]:[]),...(enabled?[nt("enableWarning")]:[])];
+    const prompts=[...(isDirty?[nt("discard")]:[]),...(enabled?[nt("enableQuestion")]:[])];
     if(prompts.length){
       const body=notifyNode("div");
       for(const text of prompts)body.append(notifyNode("p",text));

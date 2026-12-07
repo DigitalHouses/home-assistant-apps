@@ -18,6 +18,15 @@ from notification_core import (NotificationQueue, NotificationError, QueueCapaci
                                DEFAULT_HISTORY_RECORDS, MAX_HISTORY_RECORDS, DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS)
 
 LOG = logging.getLogger(__name__)
+
+TOAST_LEVELS = {
+    "notification_manager_enabled":"success", "notification_manager_disabled":"info",
+    "notification_settings_saved":"success", "notification_recipient_added":"success",
+    "notification_recipient_removed":"success", "notification_internet_unconfigured":"warning",
+    "notification_internet_available":"success", "notification_internet_lost":"error",
+    "notification_internet_restored":"success", "notification_internet_unknown":"warning",
+    "notification_backlog_delivered":"success",
+}
 EVENT = "dh_notify"
 REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
 DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": [],
@@ -109,10 +118,11 @@ def catalog(ha):
 
 
 class Runtime:
-    def __init__(self, ha, config, path, report, timezone_name=lambda:None, language=lambda:"en"):
+    def __init__(self, ha, config, path, report, timezone_name=lambda:None, language=lambda:"en", internet_notice=lambda sensor,online:None):
         self.ha, self.config, self.report = ha, config, report
         self.timezone_name = timezone_name
         self.language = language
+        self.internet_notice = internet_notice
         self.recipients = [Recipient(**r) for r in config["recipients"]]
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
@@ -144,9 +154,9 @@ class Runtime:
     def changed(self, entity, old, new):
         if entity == self.config["internet_sensor"]:
             value=(new or {}).get("state")
-            if value in ("on","off") and not self.closing.is_set():
+            if not self.closing.is_set():
                 with self.internet_changes_lock:
-                    online=value=="on"
+                    online=True if value=="on" else False if value=="off" else None
                     if not self.internet_changes or self.internet_changes[-1][0] is not online:
                         self.internet_changes.append((online,time.time()))
             self.wake.set()
@@ -165,8 +175,10 @@ class Runtime:
             before=self.queue.record_count
             for value,at in changes:
                 self.queue.observe_internet(sensor,value,self.recipients,observed_at=at)
+                self.internet_notice(sensor,value)
             # Reconcile cache on startup/reconnect; no synthetic OFF for unknown.
             self.queue.observe_internet(sensor,online,self.recipients)
+            self.internet_notice(sensor,online)
             if self.queue.record_count>before:self.history_dirty.set()
             return online
 
@@ -327,7 +339,8 @@ class Runtime:
                                 self.queue.fail(batch, outcome="unknown")
                                 self.report("notification_retry")
                             else:
-                                self.queue.complete(batch)
+                                if self.queue.complete(batch):
+                                    self.report("notification_backlog_delivered")
                                 if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
                                     self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
                                 self.report("notification_sent")
@@ -411,6 +424,8 @@ class Notifications:
             pass
         self.lock = threading.RLock()
         self.runtime = None
+        self._internet_notice = None
+        self._last_known_internet = None
         self.error = None
         try:
             self.config = validate(json.loads(self.path.read_text()))
@@ -431,12 +446,28 @@ class Notifications:
                 save_config(self.language_path,{"language":language})
                 self.ui_language=language
 
-    def report(self, code):
+    def internet_notice(self, sensor, online):
+        # Called by the serialized runtime observation path only. Preserve across
+        # settings saves; reset on explicit disable or a changed sensor.
+        current=(sensor,online)
+        previous=self._internet_notice
+        if previous==current:return
+        if previous is None or previous[0]!=sensor:self._last_known_internet=None
+        self._internet_notice=current
+        if not sensor:code="notification_internet_unconfigured"
+        elif online is None:code="notification_internet_unknown"
+        elif online is False:code="notification_internet_lost"
+        elif self._last_known_internet is False:code="notification_internet_restored"
+        else:code="notification_internet_available"
+        if online is not None:self._last_known_internet=online
+        self.report(code)
+
+    def report(self, code, **params):
         if self.journal:
             try:
                 level = ("error" if code == "notification_storage_failure" else
                          "warning" if code in ("notification_rejected","notification_retry","notification_subscription_failed","notification_queue_cancelled","notification_queue_full") else "info")
-                getattr(self.journal, level)(code)
+                getattr(self.journal, TOAST_LEVELS.get(code,level))(code,notify=code in TOAST_LEVELS,**params)
             except Exception:
                 self.journal.report_failure()
         if code in ("notification_rejected","notification_storage_failure","notification_queue_full"):
@@ -450,7 +481,7 @@ class Notifications:
                 self.error = "ha_unavailable"
                 return
             try:
-                self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name,self.message_language)
+                self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name,self.message_language,self.internet_notice)
                 self.error = None
             except (NotificationError,sqlite3.Error,OSError,HAError):
                 self.error = "runtime_start_failed"
@@ -460,9 +491,12 @@ class Notifications:
         config = validate(config)
         with self.lock:
             # New destinations must be explicitly selected from fresh registry.
-            old = {(r["key"],r["target"]) for r in self.config["recipients"]}
-            new = {(r["key"],r["target"]) for r in config["recipients"]} - old
-            new.discard((PERSISTENT,PERSISTENT))
+            previous=self.config
+            old = {(r["key"],r["target"]) for r in previous["recipients"]}
+            current = {(r["key"],r["target"]) for r in config["recipients"]}
+            added=current-old
+            removed=old-current
+            new=added-{(PERSISTENT,PERSISTENT)}
             if new:
                 try:
                     available = {(r["key"],r["entity_id"]) for r in catalog(self.ha)} if self.ha else set()
@@ -474,7 +508,17 @@ class Notifications:
             self.close()
             self.config = config
             self.error = None
+            if not config["enabled"]:
+                self._internet_notice=None
+                self._last_known_internet=None
             self.start()
+            if previous["enabled"]!=config["enabled"]:
+                if not config["enabled"]:self.report("notification_manager_disabled")
+                elif self.runtime is not None:self.report("notification_manager_enabled")
+            if any(previous[k]!=config[k] for k in config if k!="enabled"):
+                self.report("notification_settings_saved")
+            if added:self.report("notification_recipient_added",count=len(added))
+            if removed:self.report("notification_recipient_removed",count=len(removed))
 
     def test(self, key=None):
         with self.lock:
