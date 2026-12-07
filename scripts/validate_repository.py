@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import argparse
+import importlib
 import json
 import re
 from pathlib import Path
@@ -14,20 +16,6 @@ from validators.common import (
     require_files,
     validate_common,
 )
-from validators.products.actions_app import validate_actions
-from validators.products.backblaze_app import validate_backblaze
-from validators.products.internet_app import validate_internet
-from validators.products.network_app import validate_network
-from validators.products.notify_app import validate_notify
-from validators.products.presence_app import validate_presence
-from validators.products.plex_agent import validate_plex_agent
-from validators.products.pbs_agent import validate_pbs_agent
-from validators.products.pve_agent import validate_digitalhouses_pve_agent
-from validators.products.recorder_app import validate_db_monitoring
-from validators.products.speedtest_app import validate_speedtest
-from validators.products.sync_app import validate_sync_app
-from validators.products.system_globals_app import validate_system_globals
-from validators.products.zigbee_monitor_app import validate_zigbee_monitor
 from validators.types.haos_app import validate_haos_addon
 from validators.types.linux_agent import validate_linux_agent
 
@@ -44,20 +32,20 @@ PRODUCT_TYPE_TO_APPLICATION_TYPE = {
 }
 
 PRODUCT_VALIDATORS = {
-    "digitalhouses_actions_app": validate_actions,
-    "digitalhouses_backblaze_app": validate_backblaze,
-    "digitalhouses_internet_app": validate_internet,
-    "digitalhouses_network_app": validate_network,
-    "digitalhouses_notify_app": validate_notify,
-    "digitalhouses_presence_app": validate_presence,
-    "digitalhouses_plex_agent": validate_plex_agent,
-    "digitalhouses_pbs_agent": validate_pbs_agent,
-    "digitalhouses_pve_agent": validate_digitalhouses_pve_agent,
-    "digitalhouses_recorder_app": validate_db_monitoring,
-    "digitalhouses_speedtest_app": validate_speedtest,
-    "digitalhouses_sync_app": validate_sync_app,
-    "digitalhouses_system_globals_app": validate_system_globals,
-    "digitalhouses_zigbee_monitor_app": validate_zigbee_monitor,
+    "digitalhouses_actions_app": 'validators.products.actions_app:validate_actions',
+    "digitalhouses_backblaze_app": 'validators.products.backblaze_app:validate_backblaze',
+    "digitalhouses_internet_app": 'validators.products.internet_app:validate_internet',
+    "digitalhouses_network_app": 'validators.products.network_app:validate_network',
+    "digitalhouses_notify_app": None,
+    "digitalhouses_presence_app": 'validators.products.presence_app:validate_presence',
+    "digitalhouses_plex_agent": 'validators.products.plex_agent:validate_plex_agent',
+    "digitalhouses_pbs_agent": 'validators.products.pbs_agent:validate_pbs_agent',
+    "digitalhouses_pve_agent": 'validators.products.pve_agent:validate_digitalhouses_pve_agent',
+    "digitalhouses_recorder_app": 'validators.products.recorder_app:validate_db_monitoring',
+    "digitalhouses_speedtest_app": 'validators.products.speedtest_app:validate_speedtest',
+    "digitalhouses_sync_app": 'validators.products.sync_app:validate_sync_app',
+    "digitalhouses_system_globals_app": None,
+    "digitalhouses_zigbee_monitor_app": 'validators.products.zigbee_monitor_app:validate_zigbee_monitor',
 }
 
 _PRODUCT_ID_RE = re.compile(
@@ -203,7 +191,14 @@ def validate_product_registry_naming(registry: dict) -> None:
             )
 
 
-def validate_repository(root: Path = ROOT) -> list[dict[str, str]]:
+def validate_repository(
+    root: Path = ROOT, products: set[str] | None = None
+) -> list[dict[str, str]]:
+    """Global registry structure; technical checks only for selected products.
+
+    None is the explicit full-repository audit (also the legacy default).
+    An empty set requests registry-only validation.
+    """
     # Validate executable inputs and distributed metadata, not developer docs
     # or disabled CI workflow definitions.
     require_files(
@@ -247,9 +242,16 @@ def validate_repository(root: Path = ROOT) -> list[dict[str, str]]:
             + ", ".join(missing)
         )
 
+    if products is not None:
+        unknown = products - {entry["id"] for entry in registered_entries}
+        if unknown:
+            raise ValidationError("Unknown or external product: " + ", ".join(sorted(unknown)))
+
     results: list[dict[str, str]] = []
     for entry in registered_entries:
         identifier = entry["id"]
+        if products is not None and identifier not in products:
+            continue
         app = root / entry["repository_directory"]
 
         metadata = parse_application_metadata(app / "digitalhouses.app")
@@ -293,12 +295,20 @@ def validate_repository(root: Path = ROOT) -> list[dict[str, str]]:
                     f"{identifier}: active App must not use config stage 'deprecated'"
                 )
 
-        product_validator = PRODUCT_VALIDATORS.get(identifier)
-        if product_validator is None:
+        if identifier not in PRODUCT_VALIDATORS:
             raise ValidationError(
                 f"{identifier}: registered implementation has no product validator"
             )
-        product_validator(root, app, context)
+        product_validator = PRODUCT_VALIDATORS[identifier]
+        if product_validator is None:
+            # Explicitly migrated products execute their contracts in their
+            # native gate. Missing gate inputs must fail before release.
+            require_files(root, [app / "tests/gate.sh",
+                                 app / "tests/release-smoke.Dockerfile",
+                                 app / "tests/test_package_contract.py"])
+        else:
+            module, function = product_validator.split(":", 1)
+            getattr(importlib.import_module(module), function)(root, app, context)
 
         results.append(
             {
@@ -311,12 +321,21 @@ def validate_repository(root: Path = ROOT) -> list[dict[str, str]]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--product", action="append", metavar="ID",
+                       help="Validate this registered local product; repeat as needed")
+    scope.add_argument("--registry-only", action="store_true",
+                       help="Validate global registry structure only")
+    args = parser.parse_args()
+    products = set() if args.registry_only else set(args.product) if args.product else None
     try:
-        results = validate_repository()
+        results = validate_repository(products=products)
     except ValidationError as exc:
         raise SystemExit(f"VALIDATION FAILED: {exc}") from exc
 
-    print("Repository validation passed")
+    print("Repository validation passed" if products is None else
+          "Selected validation passed: " + (", ".join(sorted(products)) or "registry only"))
     for result in results:
         print(
             f"{result['name']}: "

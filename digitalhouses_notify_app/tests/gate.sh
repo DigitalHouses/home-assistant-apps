@@ -15,7 +15,7 @@ if [[ ${1:-} != --inside-build ]]; then
 FROM ghcr.io/home-assistant/base@$base AS python-test-deps
 EOF
     cat >> "$recipe/Dockerfile" <<'EOF'
-RUN apk add --no-cache python3 py3-pip tzdata ca-certificates git jq
+RUN apk add --no-cache python3 py3-pip tzdata ca-certificates git jq py3-yaml
 COPY requirements.txt /tmp/notify-requirements.txt
 RUN python3 -m pip install --no-cache-dir --break-system-packages -r /tmp/notify-requirements.txt websockets==15.0.1 \
     && python3 -m pip check
@@ -66,7 +66,7 @@ PY
 
 # Give the longest suite its own worker. The remaining workers run independent
 # Python suites in separate processes, without waiting for Chromium to finish.
-suites=(test_notifications test_notification_core test_notification_viewer test_telemetry)
+suites=(test_notifications test_notification_core test_notification_viewer test_telemetry test_package_contract)
 run_lane() {
     local i result=0
     for ((i=$1; i<${#suites[@]}; i+=$2)); do
