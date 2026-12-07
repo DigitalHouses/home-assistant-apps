@@ -57,9 +57,6 @@ def _patch(old, diff):
     return new
 
 
-_EVENT_RETRY_DELAYS = (5, 15, 30, 60, 120, 300)
-
-
 _RESOURCES = {
     "config": ("core_config_updated", "get_config", dict),
     "entities": ("entity_registry_updated", "config/entity_registry/list", list),
@@ -86,6 +83,15 @@ class HAClient:
         self._reconnect_max = _timeout(reconnect_max)
         self._lock = threading.RLock()
         self._stop = threading.Event()
+        self._retry_wake = threading.Event()
+        self._reconnect_due = None
+        self._connected_since = None
+        self._last_response = None
+        self._connections = 0
+        self._last_error = None
+        self._state_loaded_at = None
+        self._state_started = None
+        self._state_duration = None
         self._thread = None
         self._socket = None
         self._connected = False
@@ -103,12 +109,14 @@ class HAClient:
         self._last_pong = None
         self._listeners = []
         self._status_listeners = []
+        self._status_dirty = False
         self._resources = {
             key: {"value": None, "fresh": False, "dirty": False,
                   "error": None, "subscription": None, "request": None}
             for key in (_RESOURCES if registries else ("config",))
         }
         self._internal = {}
+        self._resource_retry = {}
         self._event_listeners = {}
         self._event_wire = {}
         self._event_commands = {}
@@ -134,20 +142,56 @@ class HAClient:
 
     def status(self):
         with self._lock:
+            now = time.monotonic()
+            events = self._event_status_locked()
+            resources = {key: {
+                "fresh": value["fresh"] and self._connected,
+                "available": value["value"] is not None,
+                "error": value["error"],
+                "count": len(value["value"]) if isinstance(value["value"], list) else None,
+                "last_loaded": value.get("last_loaded"),
+                "load_duration": value.get("load_duration"),
+                "retry_in": max(0, self._resource_retry[key] - now)
+                    if key in self._resource_retry else None,
+            } for key, value in self._resources.items()}
+            states_ready = self._phase == "READY"
+            cache_ready = states_ready and all(r["fresh"] for r in resources.values())
+            subscriptions_ready = self._connected and self._subscription_ack and all(
+                event["state"] == "active" for event in events.values()
+                if event["listeners"] or event["shared_internal"])
+            deadlines = list(self._resource_retry.values()) + list(self._event_retry.values())
+            if self._reconnect_due is not None:
+                deadlines.append(self._reconnect_due)
+            retry_in = max(0, min(deadlines) - now) if deadlines else None
             return {"phase": self._phase, "connected": self._connected,
                     "ready": self._phase == "READY",
                     "stale": self._has_snapshot and self._phase != "READY",
                     "generation": self._generation,
                     "entities": len(self._states), "reason": self._reason,
                     "last_pong": self._last_pong,
-                    "events": self._event_status_locked(),
+                    "events": events,
+                    "cache_ready": cache_ready,
+                    "subscriptions_ready": subscriptions_ready,
+                    "ha_ready": cache_ready and subscriptions_ready,
+                    "connected_since": self._connected_since,
+                    "last_response": self._last_response,
+                    "reconnect_count": max(0, self._connections - 1),
+                    "last_error": self._last_error,
+                    "retry_interval": self._reconnect_max,
+                    "retry_in": retry_in,
+                    "retry_at": time.time() + retry_in if retry_in is not None else None,
+                    "state_subscription": {
+                        "state": ("active" if self._subscription_ack else "subscribing"
+                                  if self._subscription is not None else "waiting"),
+                    },
+                    "state_cache": {"fresh": states_ready, "available": self._has_snapshot,
+                                    "count": len(self._states),
+                                    "last_loaded": self._state_loaded_at,
+                                    "load_duration": self._state_duration},
                     "event_dispatch": {"queued": len(self._event_queue),
                                        "dropped": self._event_dropped,
                                        "callback_errors": self._event_callback_errors},
-                    "resources": {key: {"fresh": value["fresh"] and self._connected,
-                                        "available": value["value"] is not None,
-                                        "error": value["error"]}
-                                  for key, value in self._resources.items()}}
+                    "resources": resources}
 
     def _listen(self, listeners, callback):
         if not callable(callback):
@@ -179,6 +223,7 @@ class HAClient:
         with self._lock:
             self._event_listeners.setdefault(event_type, {})[token] = callback
             self._reconcile_event_locked(event_type)
+            self._status_dirty = True
 
         def unsubscribe():
             with self._lock:
@@ -189,11 +234,12 @@ class HAClient:
                 if not listeners:
                     del self._event_listeners[event_type]
                 self._reconcile_event_locked(event_type)
+                self._status_dirty = True
         return unsubscribe
 
     def _event_status_locked(self):
         result = {}
-        for event_type in self._event_listeners.keys() | self._event_wire.keys():
+        for event_type in self._event_listeners.keys() | self._event_wire.keys() | self._resource_events.keys():
             wire = self._event_wire.get(event_type, {})
             key = self._resource_events.get(event_type)
             if key is not None:
@@ -214,7 +260,9 @@ class HAClient:
                 "error": error if self._connected else None,
                 "retry_attempt": wire.get("rejections", 0),
                 "retry_in": max(0, self._event_retry[event_type] - time.monotonic())
-                    if event_type in self._event_retry else None,
+                    if event_type in self._event_retry else
+                    max(0, self._resource_retry[key] - time.monotonic())
+                    if key in self._resource_retry and not self._resources[key].get("event_ack") else None,
             }
         return result
 
@@ -258,8 +306,8 @@ class HAClient:
                 else:
                     count = wire.get("rejections", 0) + 1
                     wire.update(id=None, state="error", error="Subscription rejected", rejections=count)
-                    self._event_retry[event_type] = time.monotonic() + _EVENT_RETRY_DELAYS[
-                        min(count - 1, len(_EVENT_RETRY_DELAYS) - 1)]
+                    self._event_retry[event_type] = time.monotonic() + self._reconnect_max
+                    self._last_error = "Event subscription rejected"
             elif msg.get("success") is True:
                 del self._event_wire[event_type]
             else:
@@ -275,9 +323,12 @@ class HAClient:
     def _retry_events_locked(self, now):
         # Same owner/lock as reconnect and unsubscribe; do not replace local
         # listener tokens, and never tear down an already active subscription.
+        changed = False
         for event_type, due in list(self._event_retry.items()):
             if now >= due:
                 self._reconcile_event_locked(event_type, retry=True)
+                changed = True
+        return changed
 
     def _queue_event(self, ident, event):
         if not isinstance(event, dict):
@@ -387,12 +438,32 @@ class HAClient:
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop.clear()
+            self._retry_wake.clear()
             self._thread = threading.Thread(target=self._run, name="dh-ha-ws",
                                             daemon=True)
             self._thread.start()
 
+    def retry_now(self):
+        """Advance scheduled recovery only; the existing reader owns all sends."""
+        with self._lock:
+            if self._stop.is_set():
+                return False
+            now = time.monotonic()
+            if self._phase == "RECONNECTING" and self._reconnect_due is not None:
+                self._reconnect_due = now
+                self._retry_wake.set()
+                return True
+            if not self._connected:
+                return False
+            pending = bool(self._resource_retry or self._event_retry)
+            for retries in (self._resource_retry, self._event_retry):
+                for key in retries:
+                    retries[key] = now
+            return pending
+
     def stop(self):
         self._stop.set()
+        self._retry_wake.set()
         with self._lock:
             self._event_dropped += len(self._event_queue)
             self._event_queue.clear()
@@ -495,6 +566,11 @@ class HAClient:
             self._event_wire.clear()
             self._event_commands.clear()
             self._event_retry.clear()
+            self._resource_retry.clear()
+            self._connected_since = None
+            self._reconnect_due = None if stopped else time.monotonic() + self._reconnect_max
+            if not stopped and reason:
+                self._last_error = reason
             for resource in self._resources.values():
                 resource.update(fresh=False, dirty=False, error=None,
                                 subscription=None, request=None, event_ack=False, event_error=None)
@@ -528,6 +604,8 @@ class HAClient:
                                 for key, value in event["a"].items()}
                 self._generation += 1
                 self._has_snapshot = True
+                self._state_loaded_at = time.time()
+                self._state_duration = time.monotonic() - self._state_started if self._state_started is not None else None
                 self._initial_deadline = None
                 self._phase, self._reason = "READY", None
                 changes = []
@@ -570,15 +648,43 @@ class HAClient:
         resource = self._resources[key]
         resource["fresh"] = False
         resource["dirty"] = False
-        resource["error"] = None
+        self._resource_retry.pop(key, None)
+        resource["started"] = time.monotonic()
         resource["request"] = self._internal_send(
             key, "read", _RESOURCES[key][1], {})
 
+    def _subscribe_resource(self, key):
+        resource = self._resources[key]
+        self._resource_retry.pop(key, None)
+        resource["subscription"] = self._internal_send(
+            key, "subscribe", "subscribe_events",
+            {"event_type": _RESOURCES[key][0]})
+
     def _setup_resources(self):
-        for key, resource in self._resources.items():
-            resource["subscription"] = self._internal_send(
-                key, "subscribe", "subscribe_events",
-                {"event_type": _RESOURCES[key][0]})
+        for key in self._resources:
+            self._subscribe_resource(key)
+
+    def _fail_resource(self, key, error):
+        resource = self._resources[key]
+        resource.update(fresh=False, error=error)
+        self._last_error = key + ": " + error
+        self._resource_retry[key] = time.monotonic() + self._reconnect_max
+
+    def _retry_resources_locked(self, now):
+        changed = False
+        for key, due in list(self._resource_retry.items()):
+            if now < due:
+                continue
+            resource = self._resources[key]
+            if resource["request"] is not None:
+                continue
+            if resource.get("event_ack"):
+                self._refresh_resource(key)
+                changed = True
+            elif resource["subscription"] is None:
+                self._subscribe_resource(key)
+                changed = True
+        return changed
 
     def _resource_event(self, ident):
         with self._lock:
@@ -587,7 +693,7 @@ class HAClient:
                     resource["fresh"] = False
                     if resource["request"] is not None:
                         resource["dirty"] = True
-                    else:
+                    elif key not in self._resource_retry:
                         self._refresh_resource(key)
                     break
             else:
@@ -604,11 +710,12 @@ class HAClient:
             success = message.get("success") is True
             if operation == "subscribe":
                 if success:
-                    resource["event_ack"] = True
+                    resource.update(event_ack=True, event_error=None)
                     self._refresh_resource(key)
                 else:
-                    resource.update(subscription=None, error="Subscription rejected",
+                    resource.update(subscription=None, event_ack=False,
                                     event_error="Subscription rejected")
+                    self._fail_resource(key, "Subscription rejected")
             else:
                 resource["request"] = None
                 result = message.get("result")
@@ -616,11 +723,11 @@ class HAClient:
                     if resource["dirty"]:
                         self._refresh_resource(key)
                     else:
-                        resource.update(value=result, fresh=True, error=None)
-                elif resource["dirty"]:
-                    self._refresh_resource(key)
+                        resource.update(value=result, fresh=True, error=None,
+                                        last_loaded=time.time(),
+                                        load_duration=time.monotonic() - resource["started"])
                 else:
-                    resource.update(fresh=False, error="Resource request failed")
+                    self._fail_resource(key, "Resource request failed")
         self._notify(self._status_listeners, self.status())
         return True
 
@@ -633,21 +740,19 @@ class HAClient:
                 self._internal.pop(ident)
                 resource = self._resources[key]
                 if operation == "subscribe":
-                    # Do not duplicate an ambiguous subscription or disturb
-                    # the healthy state stream. Retry on the next reconnect.
-                    resource.update(subscription=None, fresh=False,
-                                    error="Subscription timeout", event_error="Subscription timeout")
-                    expired = True
-                    continue
-                resource.update(request=None, fresh=False, error="Resource timeout")
-                if resource["dirty"]:
-                    self._refresh_resource(key)
+                    # An ambiguous subscription may exist on the server.
+                    # Close the old session before any re-subscription.
+                    raise HAError("Resource subscription response timeout")
+                resource["request"] = None
+                self._fail_resource(key, "Resource timeout")
                 expired = True
         if expired:
             self._notify(self._status_listeners, self.status())
 
     def _dispatch(self, msg):
         kind, ident = msg.get("type"), msg.get("id")
+        with self._lock:
+            self._last_response = time.time()
         if kind == "event" and ident == self._subscription:
             self._apply_entities(msg["event"])
         elif kind == "result" and ident == self._subscription:
@@ -655,10 +760,14 @@ class HAClient:
                 raise HAError("HA entity subscription rejected")
             self._subscription_ack = True
         elif kind == "pong":
+            matched = False
             with self._lock:
                 if self._ping is not None and ident == self._ping[0]:
                     self._ping = None
                     self._last_pong = time.time()
+                    matched = True
+            if matched:
+                self._notify(self._status_listeners, self.status())
         elif kind == "event":
             self._queue_event(ident, msg.get("event"))
             self._resource_event(ident)
@@ -674,8 +783,10 @@ class HAClient:
                     future.set_exception(HACommandError("HA command rejected"))
 
     def _run(self):
-        delay = 1
         while not self._stop.is_set():
+            with self._lock:
+                self._reconnect_due = None
+                self._retry_wake.clear()
             sock = None
             reason = "Connection lost"
             try:
@@ -689,8 +800,11 @@ class HAClient:
                     if self._stop.is_set():
                         break
                     self._connected = True
+                    self._connected_since = self._last_response = time.time()
+                    self._connections += 1
                     self._phase = "SYNCING"
-                    self._initial_deadline = time.monotonic() + self._timeout
+                    self._state_started = time.monotonic()
+                    self._initial_deadline = self._state_started + self._timeout
                     self._subscription = self._send_locked("subscribe_entities", {})
                     self._setup_resources()
                     for event_type in self._event_listeners:
@@ -700,12 +814,16 @@ class HAClient:
                 while not self._stop.is_set():
                     now = time.monotonic()
                     with self._lock:
+                        changed = self._status_dirty
+                        self._status_dirty = False
                         if not self._connected:
                             raise HAError("HA transport failed")
                         if any(now >= deadline for _, _, deadline in self._event_commands.values()):
                             raise HAError("Event subscription response timeout")
                         if self._event_retry:
-                            self._retry_events_locked(now)
+                            changed = self._retry_events_locked(now) or changed
+                        if self._resource_retry:
+                            changed = self._retry_resources_locked(now) or changed
                         if self._initial_deadline is not None and now >= self._initial_deadline:
                             raise HAError("Initial snapshot timeout")
                         if self._ping is not None and now >= self._ping[1]:
@@ -714,6 +832,8 @@ class HAClient:
                             ident = self._send_locked("ping", {})
                             self._ping = (ident, now + self._pong_timeout)
                             next_ping = now + self._heartbeat
+                    if changed:
+                        self._notify(self._status_listeners, self.status())
                     self._expire_internal(now)
                     try:
                         raw = sock.recv()
@@ -732,8 +852,6 @@ class HAClient:
                     messages = json.loads(raw)
                     for message in messages if isinstance(messages, list) else [messages]:
                         self._dispatch(message)
-                    if self.ready:
-                        delay = 1
             except HAError as exc:
                 # Never surface arbitrary connector/server errors.
                 reason = str(exc) if str(exc) in {
@@ -743,15 +861,21 @@ class HAClient:
                     "HA transport failed", "Initial snapshot timeout", "PONG timeout",
                     "HA entity subscription rejected", "Invalid initial entity snapshot",
                     "Entity delta without baseline", "Event subscription response timeout",
-                    "Event unsubscribe rejected"
+                    "Event unsubscribe rejected", "Resource subscription response timeout"
                 } else "HA WebSocket failure"
             except Exception:
                 reason = "HA WebSocket receive/connect failure"
             finally:
                 self._disconnect(sock, None if self._stop.is_set() else reason,
                                  stopped=self._stop.is_set())
-            if self._stop.wait(min(delay, self._reconnect_max)):
+            with self._lock:
+                due = self._reconnect_due
+            if self._stop.is_set():
                 break
-            delay = min(delay * 2, self._reconnect_max)
-        if self.status()["phase"] != "STOPPED":
+            if due is not None:
+                self._retry_wake.wait(max(0, due - time.monotonic()))
+        with self._lock:
+            self._reconnect_due = None
+            stopped = self._phase == "STOPPED"
+        if not stopped:
             self._set_phase("STOPPED")

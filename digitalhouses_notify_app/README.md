@@ -182,7 +182,7 @@ DH Notify calls the native Home Assistant actions `notify.send_message` and `per
 | Messages per minute | 15 by default; adjust to actual chat and shared bot limits |
 | Maximum length | 4000 characters |
 | Requires internet | Enabled (configure an internet status sensor) |
-| Consolidate backlog | Enabled if you prefer fewer messages after an outage |
+| Consolidate queued messages | Enabled if you prefer fewer messages after an outage |
 
 Telegram advises spacing messages in a single chat by at least one second, limits groups to 20 messages per minute and applies an aggregate free broadcast rate of approximately 30 messages per second per bot. Plain text sent through `sendMessage` is limited to 4096 characters after entity parsing. See the official [Bot FAQ](https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this) and [sendMessage reference](https://core.telegram.org/bots/api#sendmessage).
 

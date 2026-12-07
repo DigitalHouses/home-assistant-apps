@@ -38,7 +38,13 @@ class HA:
         self.status_listeners.append(callback)
         return lambda:self.status_listeners.remove(callback)
     def status(self):
-        return {"events":{EVENT:{"state":self.subscription_state,"listeners":len(self.listeners)}}}
+        return {"phase":"READY" if self.ready else "RECONNECTING","ready":self.ready,"connected":self.ready,
+                "ha_ready":self.ready,"cache_ready":self.ready,"subscriptions_ready":self.ready,
+                "state_cache":{"fresh":self.ready},"resources":{k:{"fresh":self.ready} for k in ("config","entities","devices","areas")},
+                "events":{EVENT:{"state":self.subscription_state,"listeners":len(self.listeners)}}}
+
+    def retry_now(self):
+        return False
     def catalog(self):
         if not self.ready:
             raise HAUnavailable("offline")
@@ -772,6 +778,58 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(variables,{"dh_message":text})
         self.assertEqual(next(c for c in self.ha.calls if c[0]=="notify")[2]["message"],text)
 
+    def test_service_overall_status_retry_and_ordered_journal(self):
+        from service import Service
+        from unittest.mock import Mock, patch
+        journal=Mock()
+        svc=Service(self.ctrl,"0.1.18",journal=journal)
+        ready=self.ha.status()
+        fault=copy.deepcopy(ready)
+        fault["ha_ready"]=fault["cache_ready"]=False
+        fault["resources"]["areas"].update(fresh=False,error="Resource timeout")
+        with patch.object(self.ha,"status",return_value=fault),patch.object(self.ha,"retry_now",return_value=True) as retry:
+            self.assertFalse(svc.view()["ha_ready"])
+            self.assertTrue(svc.view()["ha_status"]["connected"])
+            svc.submit("internal/ha/retry",{})
+            retry.assert_called_once()
+            with self.assertRaises(NotificationError):svc.submit("internal/ha/retry",{"invalid":True})
+        svc.capture_ha_status(ready)
+        svc.capture_ha_status(fault)
+        svc.capture_ha_status({**fault,"retry_in":3})
+        svc.capture_ha_status(ready)
+        journal.ha_status.assert_not_called()
+        svc.drain_ha_status()
+        self.assertEqual([x.args[0] for x in journal.ha_status.call_args_list],[ready,fault,ready])
+
+    def test_native_registry_timeout_recovers_on_same_session(self):
+        from ha_websocket_fixture import HAWebSocketFixture, ws_serve
+        from dh_lib_ha import HAClient
+        from service import Service
+        import websocket
+        self.assertIsNotNone(ws_serve)
+        fixture=HAWebSocketFixture({"ha":True,"drop_area":1})
+        self.addCleanup(fixture.close)
+        client=HAClient(token="test",connect=lambda *a,**k:websocket.create_connection(
+            fixture.url,timeout=1),timeout=1.5,registries=True,reconnect_max=30)
+        self.addCleanup(client.stop)
+        ctrl=Notifications(client,self.root)
+        self.addCleanup(ctrl.close)
+        svc=Service(ctrl,"0.1.18")
+        client.start()
+        self.until(lambda:client.ready and client.status()["resources"]["areas"]["error"]=="Resource timeout",5)
+        before=svc.view()
+        self.assertFalse(before["ha_ready"])
+        self.assertTrue(before["ha_status"]["connected"])
+        self.assertFalse(before["notifications"]["catalog_fresh"])
+        self.assertGreater(before["ha_status"]["retry_in"],25)
+        svc.submit("internal/ha/retry",{})
+        self.until(lambda:svc.view()["ha_ready"],5)
+        self.assertTrue(svc.view()["notifications"]["catalog_fresh"])
+        self.assertEqual(fixture.requests.count("subscribe_entities"),1)
+        self.assertEqual(fixture.requests.count("config/area_registry/list"),2)
+        self.assertEqual(fixture.requests.count("config/entity_registry/list"),1)
+        self.assertFalse(fixture.errors)
+
     def test_native_websocket_event_and_delivery(self):
         from ha_websocket_fixture import HAWebSocketFixture, ws_serve
         from dh_lib_ha import HAClient
@@ -789,7 +847,7 @@ class RuntimeTest(unittest.TestCase):
         self.addCleanup(ctrl.close)
         self.until(lambda:all(client.status()["resources"][x]["fresh"] for x in ("entities","devices","areas")))
         from unittest.mock import patch
-        with patch("dh_lib_ha.client._EVENT_RETRY_DELAYS",(0.05,)):
+        with patch.object(client,"_reconnect_max",0.05):
             ctrl.configure(self.cfg)
             self.until(lambda:client.status()["events"].get(EVENT,{}).get("state")=="active")
         self.assertEqual(fixture.observed["reject_notify"],0)
