@@ -349,6 +349,10 @@ PYCOMMIT
     fi
 fi
 if [[ "${ARCHIVE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    if ! command -v tar >/dev/null 2>&1; then
+        echo "ERROR: required Debian base utility tar is missing; restore it before installation." >&2
+        exit 2
+    fi
     archive="${tmp_dir}/source.tar.gz"
     install -d -m 0755 "${tmp_dir}/repo"
 
@@ -421,6 +425,18 @@ printf '✓ Configuration prepared and validated\n'
 # Broker login before system changes where the native dependency is available.
 # No retained state or discovery messages are sent by this probe.
 if [[ ! -f "${CONFIG_FILE}" && ! -f "${LEGACY_CONFIG_FILE}" ]]; then
+    # Confirm the actual staged destination before any MQTT credential leaves
+    # the host. Do not print or pass the password as a shell argument.
+    if [[ "${NON_INTERACTIVE}" -eq 0 ]]; then
+        PYTHONPATH="${SOURCE_APP}" python3 -c \
+            'import sys; from pathlib import Path; from app.config import load_config; c=load_config(Path(sys.argv[1])).mqtt; print(f"MQTT destination: {c.host!r}:{c.port}")' \
+            "${PREPARED_CONFIG}" >/dev/tty
+        printf 'Confirm MQTT destination and check connection? [y/N]: ' >/dev/tty
+        if ! IFS= read -r answer </dev/tty || [[ ! "${answer,,}" =~ ^(y|yes)$ ]]; then
+            echo "Installation cancelled before MQTT connection or system changes." >&2
+            exit 21
+        fi
+    fi
     probe_python=python3
     if ! "$probe_python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then
         if [[ -x "${APP_DIR}/.venv/bin/python" ]] && "${APP_DIR}/.venv/bin/python" -c 'from paho.mqtt.client import CallbackAPIVersion' 2>/dev/null; then

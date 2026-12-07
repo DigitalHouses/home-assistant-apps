@@ -158,3 +158,38 @@ def test_installer_persists_explicit_off_before_service_start(tmp_path):
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
     assert not AutoUpdatePreference(state).enabled()
+
+def test_mqtt_destination_confirmed_before_any_probe(tmp_path):
+    # Execute the actual confirmation block, with a real PTY. The probe
+    # sentinel must never run when the user declines the staged destination.
+    start = SOURCE.index('    # Confirm the actual staged destination')
+    end = SOURCE.index('    probe_python=python3', start)
+    block = SOURCE[start:end]
+    config = tmp_path / "config"
+    config.write_text("[mqtt]\nhost=fixture-broker\nport=1884\nusername=fixture-user\npassword=secret-fixture\n")
+    script = tmp_path / "confirm.sh"
+    script.write_text("set -euo pipefail\nNON_INTERACTIVE=0\n" +
+                      f"SOURCE_APP={shlex.quote(str(ROOT))}\nPREPARED_CONFIG={shlex.quote(str(config))}\n" +
+                      block + "\nprintf 'PROBE_ALLOWED\\n'\n")
+    for reply, expected in [("n\n", 21), ("y\n", 0)]:
+        result = subprocess.run(["script", "-qefc", shlex.join(["bash", str(script)]), "/dev/null"],
+                                input=reply, capture_output=True, text=True, start_new_session=True, timeout=10)
+        assert result.returncode == expected, result.stdout + result.stderr
+        assert "fixture-broker" in result.stdout and "1884" in result.stdout
+        assert "secret-fixture" not in result.stdout
+        assert ("PROBE_ALLOWED" in result.stdout) == (expected == 0)
+
+
+def test_same_version_dev_commit_is_not_stable_current(tmp_path):
+    import app.cli
+    import app.runtime_status
+    from app.config import POLICY3_ACCEPTANCE
+    from types import SimpleNamespace
+    path = tmp_path / "config"
+    path.write_text("[mqtt]\nhost=broker\n[telemetry]\nenabled=true\n" + POLICY3_ACCEPTANCE + "\n")
+    local = "b"*40
+    with patch.object(app.runtime_status, "load_build_info", return_value=SimpleNamespace(version="0.7.2", commit=local)), \
+         patch.object(app.runtime_status, "read_status", return_value=({"version":"0.7.2","commit":local},True)), \
+         patch.object(app.cli, "service_info", return_value={}):
+        assert not install_config.current_installation(path, "0.7.2", "a"*40)
+        assert install_config.current_installation(path, "0.7.2", local)

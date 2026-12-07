@@ -124,7 +124,7 @@ def mqtt_probe(path: Path) -> bool:
             pass
 
 
-def current_installation(path: Path, version: str) -> bool:
+def current_installation(path: Path, version: str, expected_commit: str) -> bool:
     from .cli import APP_ROOT, RUNTIME_STATUS, service_info
     from .runtime_status import load_build_info, read_status
     import re
@@ -132,7 +132,7 @@ def current_installation(path: Path, version: str) -> bool:
     try:
         config = _validate(path)
         build = load_build_info(APP_ROOT)
-        if not config.telemetry.activation_allowed or build.version != version or not re.fullmatch(r"[0-9a-f]{40}", build.commit):
+        if not config.telemetry.activation_allowed or build.version != version or not re.fullmatch(r"[0-9a-f]{40}", expected_commit) or build.commit != expected_commit:
             return False
         runtime, live = read_status(RUNTIME_STATUS, service_info())
         return live and runtime.get('version') == version and runtime.get('commit') == build.commit
@@ -203,8 +203,8 @@ def main() -> int:
         args = sys.argv[1:]
         if len(args) == 2 and args[0] == '--mqtt-probe':
             return 0 if mqtt_probe(Path(args[1])) else 1
-        if len(args) == 3 and args[0] == '--check-current':
-            return 0 if current_installation(Path(args[1]), args[2]) else 1
+        if len(args) == 4 and args[0] == '--check-current':
+            return 0 if current_installation(Path(args[1]), args[2], args[3]) else 1
         if len(args) == 4 and args[0] == '--report':
             report_runtime(Path(args[1]), args[2], args[3])
         elif len(args) in (3, 4) and args[0] == '--commit':
