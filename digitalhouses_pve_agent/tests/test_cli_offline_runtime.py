@@ -5,7 +5,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from app.config import load_config
 from app.disk_temperature import DiskTemperatureReader
@@ -64,10 +64,16 @@ class OfflineRuntimeTests(unittest.TestCase):
         config = load_config(config_file)
         bridge = MagicMock()
         # All actual command queues empty; MQTT never connected.
-        for name in ('ups_debug_updates',):
+        for name in ('ups_debug_updates', 'auto_update_updates', 'backup_limit_updates'):
             getattr(bridge, name).empty.return_value = True
         for name in ('connected', 'restart_requested', 'check_updates_requested', 'install_update_requested', 'refresh_requested', 'reconnect_requested', 'ups_scan_requested'):
             getattr(bridge, name).is_set.return_value = False
+        # This is a runtime orchestration test, not a real host monitor.
+        # All host/network/service I/O is replaced, including journal followers.
+        timeline = MagicMock()
+        telemetry = MagicMock()
+        timeline.attach_mock(bridge, "bridge")
+        timeline.attach_mock(telemetry, "telemetry")
         runtime = MagicMock()
         runtime.startup.return_value = False  # Publication failure is not local startup failure.
         runtime.settings = RuntimeSettings()
@@ -85,19 +91,43 @@ class OfflineRuntimeTests(unittest.TestCase):
                 handlers[main.signal.SIGTERM](main.signal.SIGTERM, None)
         bridge.wake_requested.wait.side_effect = wait
         with ExitStack() as stack:
-            for name in ('_shutdown_tracker', 'UpsDebugRecorder', 'TelemetryRunner', '_telemetry_client', 'UpdateManager', 'AgentCard', 'MemoryDiagnostics', 'NfsFailureMonitor', 'FanCalibrationManager', 'collect_fans', 'ThreadPoolExecutor'):
+            for name in ('_shutdown_tracker', 'UpsDebugRecorder', 'UpdateManager',
+                         'AgentCard', 'MemoryDiagnostics', 'NfsFailureMonitor',
+                         'FanCalibrationManager', 'FanCalibrationRegistry',
+                         'BeelinkIt8613FanAdapter', 'HwmonPwmFanAdapter',
+                         'AsrockAst2500PassiveFanAdapter', 'collect_fans',
+                         'ThreadPoolExecutor', 'BackupHistory', 'BackupReader',
+                         'MachineEventOutbox', 'StateStore', 'resolve_identity',
+                         'AgentProcessCpu', 'AgentCpuPresentation'):
                 obj = stack.enter_context(patch.object(main, name))
                 if name == 'AgentCard':
                     obj.return_value.state = 'idle'
                 if name == 'UpdateManager':
                     obj.return_value._is_worker_busy.return_value = False
+            setup = stack.enter_context(patch.object(main, 'UpsSetupManager'))
+            setup.return_value.tick.return_value = False
+            monitor = stack.enter_context(patch.object(main, 'PveGuestEventMonitor'))
+            monitor.return_value.healthy = False
+            client_factory = stack.enter_context(patch.object(main, '_telemetry_client'))
+            runner_factory = stack.enter_context(patch.object(main, 'TelemetryRunner', return_value=telemetry))
             stack.enter_context(patch.object(main, 'build_ups_scanner')).return_value.selected_name.return_value = 'ups'
             stack.enter_context(patch.object(main, 'build_runtime', return_value=(bridge, runtime)))
             stack.enter_context(patch.object(main, 'build_ups_runtime', return_value=ups))
             stack.enter_context(patch.object(main.signal, 'signal', side_effect=lambda sig, fn: handlers.update({sig: fn})))
             stack.enter_context(patch.object(main, 'RuntimeStatus'))
             stack.enter_context(patch.object(main, 'HostIdentity'))
-            self.assertEqual(main.run(config, state_dir=self.root), 0)
+            self.assertEqual(main.run(config, state_dir=self.root, config_path=config_file), 0)
+            client_factory.assert_called_once_with(config, self.root)
+            runner_factory.assert_called_once_with(client_factory.return_value)
+            monitor.return_value.start.assert_called_once_with()
+            monitor.return_value.stop.assert_called_once_with()
+            setup.return_value.close.assert_called_once_with()
+        telemetry.start.assert_called_once_with()
+        telemetry.stop.assert_called_once_with()
+        self.assertLess(timeline.mock_calls.index(call.telemetry.start()),
+                        timeline.mock_calls.index(call.bridge.start()))
+        self.assertLess(timeline.mock_calls.index(call.telemetry.stop()),
+                        timeline.mock_calls.index(call.bridge.stop()))
         runtime.startup.assert_called_once()
         ups.startup.assert_called_once()
         self.assertGreaterEqual(ups.tick.call_count, 2)
