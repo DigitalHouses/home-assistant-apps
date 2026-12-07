@@ -52,7 +52,7 @@ class ViewerTests(unittest.TestCase):
         q.complete(q.claim(self.a,ha_ready=True,internet_online=True))
         data=self.page()
         self.assertTrue(data["config"]["status_columns"])
-        self.assertEqual([r["title"] for r in data["rows"]],["Internet disconnected","Title","Internet restored","Backlog delivery completed"])
+        self.assertEqual([r["title"] for r in data["rows"]],["Internet disconnected","Title","Internet restored","Queued messages delivered"])
         self.assertEqual([r["status"] for r in data["rows"]],["problem","sent","sent","sent"])
         self.assertIn("accumulate",data["rows"][0]["preview"])
         self.assertEqual(self.page("/api/messages?lang=ru")["rows"][0]["title"],"Интернет недоступен")
@@ -61,7 +61,7 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(detail["detail_rows"][0]["tone"],"success")
         self.assertNotIn("recipients",detail["text"])
         self.assertEqual(len(self.page("/api/messages?f.state=sent")["rows"]),1)
-        self.assertIn("Backlog delivery completed",self.request("/api/messages/export").body.decode())
+        self.assertIn("Queued messages delivered",self.request("/api/messages/export").body.decode())
 
     def test_rate_limit_status_is_visible_and_refreshes(self):
         self.ctrl.config["enabled"]=True

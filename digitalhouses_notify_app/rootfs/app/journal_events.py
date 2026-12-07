@@ -45,7 +45,7 @@ LOCALES = {
         "notification_internet_lost": "Internet connection lost",
         "notification_internet_restored": "Internet connection restored",
         "notification_internet_unknown": "Internet status unavailable",
-        "notification_backlog_delivered": "Backlog delivered",
+        "notification_backlog_delivered": "Queued messages delivered",
         "notification_vacuum": "VACUUM: size before {before} bytes, after {after} bytes",
         "notification_vacuum_size": "VACUUM: size before {before}, after {after}",
         "notification_accepted": "Notification accepted",

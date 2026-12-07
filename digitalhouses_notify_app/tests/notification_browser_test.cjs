@@ -22,6 +22,15 @@ async function until(check,timeout=10000){
   page.on("dialog",async d=>{errors.push("Unexpected browser dialog: "+d.message());await d.dismiss()});
   const appUrl="http://127.0.0.1:"+port+"/";
   await page.goto(appUrl);
+  // Product shell must not load stale scripts or styles after an upgrade.
+  for(const asset of ["notify-ui.js","notify-ui.css","dh-lib-ui.js","dh-lib-ui.css"]){
+    const url=await page.locator('[src^="./'+asset+'?"], [href^="./'+asset+'?"]').evaluate(e=>e.getAttribute("src")||e.getAttribute("href"));
+    assert.match(url,/\?v=[a-f0-9]{16}$/);
+    const response=await page.request.get(new URL(url,appUrl).href);
+    assert.equal(response.ok(),true);
+    assert.equal(response.headers()["cache-control"],"no-store");
+    assert.equal(require("node:crypto").createHash("sha256").update(await response.body()).digest("hex").slice(0,16),url.split("?v=")[1]);
+  }
   const messages=page.getByRole("button",{name:"СООБЩЕНИЯ",exact:true});
   const settings=page.getByRole("button",{name:"Настройки",exact:true});
   const frameElement=page.locator("#messages-workspace iframe");
@@ -47,6 +56,7 @@ async function until(check,timeout=10000){
   assert.equal(await messageFrame.isDetached(),true);
   assert.equal(await page.locator("#service-status").isVisible(),true);
   await page.locator("#app-management").waitFor({state:"visible"});
+  assert.equal(await page.locator("#app-management .settings-value").first().textContent(),"0.1.18");
   assert.equal(await frameElement.count(),0);
   await settings.click();
   assert.equal(await frameElement.count(),0);

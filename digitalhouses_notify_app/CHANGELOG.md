@@ -1,42 +1,18 @@
 # Changelog
 
-## Unreleased — stabilization (#935)
+## 0.1.18
 
-- New recipients use integration-specific rate recommendations and localized reasons; existing limits stay unchanged.
-
-- Retry transient SQLite startup failures with one cancellable delayed retry; preserve the backlog and stop retrying when disabled or closed. Permanent corruption remains fail-closed.
-
-- Serialize retention policy cutover with individual cleanup transactions; obsolete cleanup stops after settings change.
-- Partial pending index and presentation-only HA catalog cache reduce repeated scans; preserve uncertain delivery and uncommitted internet transitions.
-
-- English Supervisor configuration labels and absolute HTTPS README images.
-- Preserve enabled event subscription on settings edits; revision-checked saves and preserve invalid configuration files.
-- Recover transient storage errors, mark interrupted delivery outcomes unknown, show dispatcher health and protect queue admission with storage budget.
-- Deduplicate identical message IDs across HA transport timestamps; bound retry deadlines on backward wall-clock changes.
-- Coalesce state reads, bound timeouts, validate length settings and reuse shared clipboard helper; expose duplicate risk in message summary.
-
-## 0.1.18-dev.6
-
-- Render product-owned SVG recipient icons through the existing TreeTable renderIcon callback. Select by confirmed HA registry integration platform; use a neutral message icon when unknown. Pin DH Lib UI 0.9.2 (rollback of 0.9.1). DEV.5 was never exposed in the catalog.
-
-## 0.1.18-dev.4
-
-- Show VACUUM Toast and History sizes in decimal KB or MB with two decimals; raw API bytes and existing journal records are preserved.
-
-## 0.1.18-dev.3
-
-- Correct Enable Notification Manager confirmation question (RU/EN).
-- Journal Toast for saved settings/recipient changes, manager state and observed internet status/recovery. No new transport or database.
-
-## 0.1.18-dev.2
-
-- Center the disabled Notification Manager state on Messages and Settings; keep explicit read-only history access, Status and LOG.
-- Use native HA persistent notification title and message fields for new individual deliveries when the title fits, preserving queued/frozen text, other recipients and database compatibility.
-
-## 0.1.18-dev.1
-
-- DEV-only build of PR #930: DH Lib UI 0.9.0, shared Expand All / Collapse All with preserved root.
-- Separate installation and history; never enable both notification managers. No public Stable release.
+- Reliability audit: recover transient storage/startup errors; preserve accepted queue, uncertain delivery outcomes and internet transitions.
+- Save settings without interrupting event subscription; reject stale revisions, protect damaged configuration and guard retention transactions.
+- Protect storage admission with a 256 MiB live SQLite page budget and 64 MiB free-space reserve; existing accepted deliveries are preserved.
+- Optimize pending indexes, presentation-only HA catalog cache and UI requests; preserve recipient identity checks.
+- Correct message ID deduplication and retry deadlines after backward clock changes; expose runtime health and duplicate risk.
+- Integration-specific recipient rate recommendations with short localized reasons; existing limits remain unchanged.
+- Render recipient-specific icons, shared tree expansion controls, localized operation toasts and readable VACUUM sizes.
+- Simplify English queued-message wording, show installed Stable version in Status, and content-version UI resources to prevent stale scripts after updates.
+- Center the disabled manager screen, keep read-only history access, and use native persistent notification titles.
+- English Supervisor configuration and absolute HTTPS artwork links. Adopt verified DH Lib UI 0.9.2.
+- No new transport, no new database schema version; existing queue/history retained.
 
 ## 0.1.17
 
