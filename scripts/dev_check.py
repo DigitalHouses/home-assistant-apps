@@ -134,7 +134,8 @@ def stats_checks(root, env, scratch):
 
 
 def product_checks(root, env, job, scratch):
-    if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app", "pbs-agent", "speedtest-app"}:
+    if job in {"notify-app", "system-globals-app", "aqara-switch-app", "zigbee-monitor-app",
+               "pbs-agent", "speedtest-app", "network-app", "presence-app"}:
         args = []
         if job == "system-globals-app":
             require_command("skopeo")
@@ -155,31 +156,21 @@ def product_checks(root, env, job, scratch):
     tests = app / "tests"
     product_env = dict(env, PYTHONPATH=str(app if agent else source))
     require_command("bash")
-    if job in {"aqara-switch-app", "network-app", "presence-app",
-               "zigbee-monitor-app", "sync-app", "pve-agent"}:
+    if job in {"sync-app", "pve-agent"}:
         require_modules("yaml")
-    if job in {"presence-app", "zigbee-monitor-app", "sync-app"} or agent:
+    if job in {"sync-app"} or agent:
         require_modules("paho")
-    if job in {"presence-app", "zigbee-monitor-app", "pve-agent"}:
+    if job in {"pve-agent"}:
         require_modules("jinja2")
     if job in {"plex-agent", "pve-agent"}:
         require_modules("pytest")
     if job == "plex-agent":
         require_modules("psutil")
-    if job == "network-app":
-        require_command("go")
-        require_command("node")
     run(root, product_env, PYTHON, "-m", "compileall", "-q", str(source), str(tests))
     if job in {"pve-agent", "plex-agent"}:
         run(root, product_env, PYTHON, "-m", "pytest", str(tests), "-q")
     else:
         run(root, product_env, PYTHON, "-m", "unittest", "discover", "-s", str(tests), "-v")
-    if job == "network-app":
-        run(app, product_env, "go", "test", "./...")
-        ui_tests = sorted(tests.glob("ui_*.test.cjs"))
-        if not ui_tests:
-            raise Blocked("Network UI tests missing")
-        run(root, product_env, "node", "--test", *(str(p) for p in ui_tests))
     if job == "sync-app":
         run(root, product_env, PYTHON, "-c",
             'from sync_engine import RESOURCES, _source, _validate_source; '
