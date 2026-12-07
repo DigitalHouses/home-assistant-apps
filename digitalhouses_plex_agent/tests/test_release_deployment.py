@@ -72,6 +72,19 @@ class ReleaseDeploymentContractTests(unittest.TestCase):
         self.assertIn("--migration-mqtt-cleanup", installer)
         self.assertIn(".ha_mqtt_identity_migrated_v1", installer)
 
+    def test_installer_preserves_source_identity_and_configuration(self):
+        installer = INSTALLER.read_text(encoding="utf-8")
+        for expected in (
+            'TELEMETRY_STATE_DIR="/var/lib/digitalhouses/${APP_NAME}"',
+            'HA_MQTT_MIGRATION_MARKER="${STATE_DIR}/.ha_mqtt_identity_migrated_v1"',
+            'if [[ ! -f "${CONFIG_FILE}" ]]; then',
+            'SOURCE_SHA="$(git -C "${tmp_dir}/repo" rev-parse HEAD)"',
+            """SOURCE_VERSION="$(tr -d '[:space:]' <"${SOURCE_APP}/VERSION")" """.strip(),
+            'if [[ -n "${EXPECTED_VERSION}" && "${SOURCE_VERSION}" != "${EXPECTED_VERSION}" ]]; then',
+            '} >"${APP_DIR}/BUILD_INFO"',
+        ):
+            self.assertIn(expected, installer)
+
     def test_bootstrap_selects_latest_stable_release(self):
         bootstrap = (APP_ROOT / "install-latest.sh").read_text(encoding="utf-8")
         self.assertIn("digitalhouses_plex_agent-v", bootstrap)
