@@ -41,7 +41,7 @@ def is_documentation(path):
     return (relative in {"README.md", "AGENTS.md"} or
             (relative.startswith("docs/") and relative.endswith(".md")) or
             relative == "hardware/beelink/README.md" or
-            (relative.startswith("images/") and relative.lower().endswith(".png")))
+            (relative.startswith("images/") and relative.lower().endswith((".png", ".webp", ".md"))))
 
 
 def validator_job(path):

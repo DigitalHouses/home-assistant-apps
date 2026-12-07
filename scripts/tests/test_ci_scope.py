@@ -41,7 +41,8 @@ class ScopeTests(unittest.TestCase):
                                       "digitalhouses_sync_app/docs/ARCHITECTURE.md",
                                       "digitalhouses_pve_agent/hardware/beelink/README.md",
                                       "digitalhouses_network_app/README.md",
-                                      "digitalhouses_network_app/images/devices-en.png"]), set())
+                                      "digitalhouses_network_app/images/devices-en.png",
+                                      "digitalhouses_network_app/images/devices-en.webp"]), set())
 
     def test_documentation_plus_runtime(self):
         self.assertEqual(select_jobs(["README.md", "digitalhouses_network_app/cmd/dh-network/main.go"]),
