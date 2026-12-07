@@ -4,6 +4,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import yaml
+
 APP_DIR = Path(__file__).resolve().parents[1] / "rootfs" / "app"
 sys.path.insert(0, str(APP_DIR))
 
@@ -43,14 +45,16 @@ TOPICS = {
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self) -> None:
+        config = yaml.safe_load((APP_DIR.parents[1] / "config.yaml").read_text())
         self.payload = build_discovery_payload(
-            app_version="1.1.1",
+            app_version=str(config["version"]),
             expire_after_seconds=14400,
             topics=TOPICS,
         )
         self.components = self.payload["components"]
 
     def test_device_identifier_is_unchanged(self) -> None:
+        self.assertEqual(DEVICE_ID, "digitalhouses_global_speedtest")
         self.assertEqual(
             self.payload["device"]["identifiers"],
             [DEVICE_ID],
@@ -64,6 +68,20 @@ class DiscoveryTests(unittest.TestCase):
                     self.components[key]["default_entity_id"],
                     entity_id,
                 )
+
+    def test_new_components_keep_canonical_entity_ids(self) -> None:
+        expected = {
+            "minimum_download": "number.internet_speed_minimum_download",
+            "minimum_upload": "number.internet_speed_minimum_upload",
+            "maximum_ping": "number.internet_speed_maximum_ping",
+            "low_download": "binary_sensor.internet_speed_low_download",
+            "low_upload": "binary_sensor.internet_speed_low_upload",
+            "high_ping": "binary_sensor.internet_speed_high_ping",
+            "performance_problem": "binary_sensor.internet_speed_performance_problem",
+        }
+        for key, entity_id in expected.items():
+            with self.subTest(key=key):
+                self.assertEqual(self.components[key]["default_entity_id"], entity_id)
 
     def test_new_threshold_numbers_have_expected_ranges(self) -> None:
         self.assertEqual(self.components["minimum_download"]["min"], 1)

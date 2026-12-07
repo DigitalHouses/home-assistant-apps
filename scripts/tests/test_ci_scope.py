@@ -10,6 +10,14 @@ from ci_scope import ALL_JOBS, IMAGE_JOBS, PRODUCT_JOBS, changed_paths, select_i
 
 
 class ScopeTests(unittest.TestCase):
+    def test_pbs_parity_only_selects_real_sibling_inputs(self):
+        for path in ("digitalhouses_pve_agent/app/cli.py",
+                     "digitalhouses_pve_agent/dashboards/ru/10_pve_proxmox.yaml",
+                     "digitalhouses_backblaze_app/dashboards/ru/backblaze.yaml"):
+            self.assertIn("pbs-agent", select_jobs([path]))
+        self.assertNotIn("pbs-agent", select_jobs(["digitalhouses_pve_agent/app/collector.py"]))
+        self.assertNotIn("pbs-agent", select_jobs(["digitalhouses_backblaze_app/rootfs/app/app.py"]))
+
     def test_pve(self):
         self.assertEqual(select_jobs(["digitalhouses_pve_agent/app/main.py"]),
                          {"pve-agent", "sync-app", "stats-server"})

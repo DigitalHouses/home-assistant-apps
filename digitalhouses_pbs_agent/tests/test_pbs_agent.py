@@ -215,9 +215,12 @@ class PBSAgentTests(unittest.TestCase):
         import types
         publisher = Publisher(self.config)
         published = []
+        declarations = []
         class FakeTransport:
             def publish(self, topic, payload, qos, retain):
                 published.append((topic, qos, retain))
+                if topic.endswith("/sync"):
+                    declarations.append(json.loads(payload))
             def subscribe(self, topic, qos):
                 published.append((topic, qos, False))
         publisher.client = FakeTransport()
@@ -230,6 +233,15 @@ class PBSAgentTests(unittest.TestCase):
         self.assertEqual(changes[-1], ("CONNECTED", None))
         self.assertTrue(any(topic.endswith("/sync") and qos == 1 and retain
                             for topic, qos, retain in published))
+        self.assertEqual(len(declarations), 1)
+        declaration = declarations[0]
+        self.assertEqual(set(declaration), {
+            "schema", "product_id", "type", "version", "repository", "product_path",
+        })
+        self.assertEqual(declaration["schema"], 1)
+        self.assertEqual(declaration["type"], "agent")
+        self.assertEqual(declaration["product_id"], "digitalhouses_pbs_agent")
+        self.assertEqual(declaration["product_path"], "digitalhouses_pbs_agent")
         publisher._on_disconnect(publisher.client, None, None, "Unspecified error", None)
         self.assertEqual(changes[-1], ("DISCONNECTED", "Unspecified error"))
         publisher._on_connect(publisher.client, None, None, denied, None)

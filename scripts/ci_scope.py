@@ -27,6 +27,12 @@ IMAGE_JOBS = frozenset(job for job in ALL_JOBS if job.endswith("-app")) - {"spee
 SHARED_PATHS = {
     "digitalhouses-stats/digitalhouses_stats/product_registry.json",
 }
+# Actual PBS parity tests read these exact sibling files, not all sibling code.
+PBS_PARITY_INPUTS = {
+    "digitalhouses_pve_agent/app/cli.py",
+    "digitalhouses_pve_agent/dashboards/ru/10_pve_proxmox.yaml",
+    "digitalhouses_backblaze_app/dashboards/ru/backblaze.yaml",
+}
 
 
 def is_documentation(path):
@@ -110,6 +116,8 @@ def select_jobs(paths, version_metadata=()):
             contract_changes.add(job)
     if contract_changes - {"stats-server"}:
         selected.update(("sync-app", "stats-server"))
+    if PBS_PARITY_INPUTS.intersection(paths):
+        selected.add("pbs-agent")
     # Actions and System Globals share the day/night protocol.
     if contract_changes.intersection(("aqara-switch-app", "system-globals-app")):
         selected.update(("aqara-switch-app", "system-globals-app"))
