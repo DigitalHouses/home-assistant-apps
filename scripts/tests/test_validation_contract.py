@@ -86,12 +86,12 @@ class ProductScopeTests(unittest.TestCase):
         import importlib
         original = importlib.import_module
         def guarded(name):
-            if name.startswith("validators.products.") and name != "validators.products.internet_app":
+            if name.startswith("validators.products.") and name != "validators.products.recorder_app":
                 raise AssertionError("unrelated product imported: " + name)
             return original(name)
         with patch("validate_repository.importlib.import_module", side_effect=guarded) as imported:
-            self.assertEqual(len(validate_repository(ROOT, {"digitalhouses_internet_app"})), 1)
-            imported.assert_called_once_with("validators.products.internet_app")
+            self.assertEqual(len(validate_repository(ROOT, {"digitalhouses_recorder_app"})), 1)
+            imported.assert_called_once_with("validators.products.recorder_app")
 
     def test_registry_only_still_rejects_duplicate_product(self):
         with tempfile.TemporaryDirectory() as temp:
