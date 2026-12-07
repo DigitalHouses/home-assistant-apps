@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rootfs" / "app"))
 
-from telemetry import PRODUCT, TelemetryClient
+from telemetry import PRODUCT, STATE_FILE, TelemetryClient
 
 
 class FakeTransport:
@@ -52,6 +52,8 @@ class TelemetryTests(unittest.TestCase):
             self.assertEqual(transport.calls, [])
 
     def test_enabled_heartbeat_uses_protocol_v1_payload(self):
+        self.assertEqual(PRODUCT, "digitalhouses_backblaze_app")
+        self.assertEqual(STATE_FILE, Path("/data/telemetry_state.json"))
         with tempfile.TemporaryDirectory() as temp:
             transport = FakeTransport()
             client = TelemetryClient(

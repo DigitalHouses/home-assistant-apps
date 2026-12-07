@@ -20,6 +20,7 @@ class ReleaseContract011Tests(unittest.TestCase):
             app,
         )
         self.assertNotIn("-local", app)
+        self.assertNotIn("APP_VERSION:-unknown", app)
         self.assertNotIn("APP_VERSION:-unknown", run)
         self.assertIn("APP_VERSION is required.", run)
 
@@ -35,6 +36,7 @@ class ReleaseContract011Tests(unittest.TestCase):
             "    def refresh(self) -> bool:",
             1,
         )[0]
+        self.assertIn("load_discovery_manifest()", app)
         self.assertIn("removed_discovery_components(", sync)
         self.assertIn("discovery_cleanup_payload(", sync)
         self.assertIn("confirm=True", sync)
