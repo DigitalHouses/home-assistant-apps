@@ -10,7 +10,7 @@ import hashlib
 import yaml
 from jinja2 import Environment
 
-ROOT = Path(__file__).resolve().parents[2] / "digitalhouses_presence_app"
+ROOT = Path(__file__).resolve().parents[1]
 CARD = ROOT / "examples/lovelace/presence_app_card_ru.yaml"
 DASH = ROOT / "examples/lovelace/dh_presence_app_dashboard.yaml"
 GPS_SOURCES = ROOT / "examples/lovelace/presence_gps_trackers_auto_entities_ru.yaml"

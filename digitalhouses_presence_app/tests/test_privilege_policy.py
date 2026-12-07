@@ -1,12 +1,6 @@
 """Current Presence capability contract and denied privilege escalation."""
-import sys
 import unittest
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validators.common import ValidationError
-from validators.products.presence_app import validate_presence_network_policy
-
+from test_package_contract import assert_network_policy
 
 def approved():
     return {
@@ -17,14 +11,14 @@ def approved():
 
 class PresencePrivilegedPilotTests(unittest.TestCase):
     def test_current_minimal_network_rights_pass(self):
-        validate_presence_network_policy(approved())
+        assert_network_policy(self, approved())
 
     def test_version_number_does_not_change_privilege_policy(self):
         for version in ("0.1.43", "1.0.0", "20.0.0"):
             with self.subTest(version=version):
-                validate_presence_network_policy({**approved(), "version": version})
-                with self.assertRaises(ValidationError):
-                    validate_presence_network_policy({
+                assert_network_policy(self, {**approved(), "version": version})
+                with self.assertRaises(AssertionError):
+                    assert_network_policy(self, {
                         **approved(), "version": version,
                         "privileged": ["NET_RAW", "NET_ADMIN"],
                     })
@@ -44,8 +38,8 @@ class PresencePrivilegedPilotTests(unittest.TestCase):
             {"map": ["homeassistant_config:rw"]},
         ):
             with self.subTest(additional=additional):
-                with self.assertRaises(ValidationError):
-                    validate_presence_network_policy({**approved(), **additional})
+                with self.assertRaises(AssertionError):
+                    assert_network_policy(self, {**approved(), **additional})
 
     def test_disallow_any_public_ports_or_disabled_ingress(self):
         for extra in (
@@ -58,8 +52,8 @@ class PresencePrivilegedPilotTests(unittest.TestCase):
             {"host_network": False},
         ):
             with self.subTest(extra=extra):
-                with self.assertRaises(ValidationError):
-                    validate_presence_network_policy({**approved(), **extra})
+                with self.assertRaises(AssertionError):
+                    assert_network_policy(self, {**approved(), **extra})
 
 
 if __name__ == "__main__":

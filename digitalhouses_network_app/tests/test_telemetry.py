@@ -144,6 +144,7 @@ source "$1"
                         self.assertEqual(run.stdout.count(marker), 1, run.stdout)
 
     def test_launcher_and_consent_contract_preserved(self):
+        self.assertEqual(telemetry.PRODUCT, "digitalhouses_network_app")
         launcher = (APP / "rootfs/run.sh").read_text()
         gate = "if ! bashio::config.true 'telemetry_enabled'; then"
         self.assertIn(gate, launcher)
@@ -160,9 +161,7 @@ source "$1"
             loc = (APP / "translations" / f"{lang}.yaml").read_text()
             self.assertIn("Policy 3", loc)
             self.assertIn("PRODUCT_TELEMETRY_POLICY.md", loc)
-        registry = json.loads((APP.parent / "digitalhouses-stats/digitalhouses_stats/product_registry.json").read_text())
-        product = next(x for x in registry["products"] if x["id"] == telemetry.PRODUCT)
-        self.assertIs(product["telemetry_allowed"], True)
+
 
 
 if __name__ == "__main__":

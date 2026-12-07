@@ -35,9 +35,9 @@ PRODUCT_VALIDATORS = {
     "digitalhouses_actions_app": None,
     "digitalhouses_backblaze_app": 'validators.products.backblaze_app:validate_backblaze',
     "digitalhouses_internet_app": 'validators.products.internet_app:validate_internet',
-    "digitalhouses_network_app": 'validators.products.network_app:validate_network',
+    "digitalhouses_network_app": None,
     "digitalhouses_notify_app": None,
-    "digitalhouses_presence_app": 'validators.products.presence_app:validate_presence',
+    "digitalhouses_presence_app": None,
     "digitalhouses_plex_agent": 'validators.products.plex_agent:validate_plex_agent',
     "digitalhouses_pbs_agent": None,
     "digitalhouses_pve_agent": 'validators.products.pve_agent:validate_digitalhouses_pve_agent',
@@ -267,6 +267,11 @@ def validate_repository(
 
         if entry["type"] == "app":
             config = context["config"]
+            if ("telemetry_enabled" in (config.get("schema") or {})
+                    and entry.get("telemetry_allowed") is not True):
+                raise ValidationError(
+                    f"{identifier}: declared telemetry consent requires registry admission"
+                )
             expected_slug = entry["haos_slug"]
             if config.get("slug") != expected_slug:
                 raise ValidationError(

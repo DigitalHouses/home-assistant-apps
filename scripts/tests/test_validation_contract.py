@@ -65,6 +65,19 @@ class ProductScopeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValidationError, "Missing required files:.*config.yaml"):
                 validate_repository(fixture, {"digitalhouses_notify_app"})
 
+    def test_telemetry_registry_admission_is_selected_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "repo"
+            shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            registry = fixture / "digitalhouses-stats/digitalhouses_stats/product_registry.json"
+            payload = json.loads(registry.read_text())
+            entry = next(e for e in payload["products"] if e["id"] == "digitalhouses_network_app")
+            entry["telemetry_allowed"] = False
+            registry.write_text(json.dumps(payload))
+            self.assertEqual(len(validate_repository(fixture, {"digitalhouses_notify_app"})), 1)
+            with self.assertRaisesRegex(ValidationError, "declared telemetry consent requires registry admission"):
+                validate_repository(fixture, {"digitalhouses_network_app"})
+
     def test_unknown_product_fails_closed(self):
         with self.assertRaisesRegex(ValidationError, "Unknown or external product"):
             validate_repository(ROOT, {"typo"})
@@ -73,12 +86,12 @@ class ProductScopeTests(unittest.TestCase):
         import importlib
         original = importlib.import_module
         def guarded(name):
-            if name.startswith("validators.products.") and name != "validators.products.network_app":
+            if name.startswith("validators.products.") and name != "validators.products.backblaze_app":
                 raise AssertionError("unrelated product imported: " + name)
             return original(name)
         with patch("validate_repository.importlib.import_module", side_effect=guarded) as imported:
-            self.assertEqual(len(validate_repository(ROOT, {"digitalhouses_network_app"})), 1)
-            imported.assert_called_once_with("validators.products.network_app")
+            self.assertEqual(len(validate_repository(ROOT, {"digitalhouses_backblaze_app"})), 1)
+            imported.assert_called_once_with("validators.products.backblaze_app")
 
     def test_registry_only_still_rejects_duplicate_product(self):
         with tempfile.TemporaryDirectory() as temp:
