@@ -71,6 +71,8 @@ class HAWebSocketFixture:
                 elif kind=="config/entity_registry/list":
                     result([{"id":"a"*32,"entity_id":"notify.telegram","platform":"telegram_bot"},
                             {"id":"c"*32,"entity_id":"binary_sensor.internet","platform":"test"}])
+                elif kind=="config/area_registry/list" and self.observed.get("drop_area",0)>0:
+                    self.observed["drop_area"]-=1
                 elif kind.startswith("config/"):
                     result([])
                 elif kind=="ping":
