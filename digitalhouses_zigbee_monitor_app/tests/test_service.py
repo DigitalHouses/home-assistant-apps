@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from zigbee_monitor import ActivityStore, ZigbeeMonitor, parse_networks
 from zigbee_monitor.discovery import (
@@ -122,6 +123,24 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNone(self.s.monitor.total_devices())
         self.receive("bridge/devices", inventory(), retain=True)
         self.assertEqual(self.t.last(validity_topic("devices")), "offline")
+
+    def test_failed_sqlite_commit_preserves_counters_for_retry(self):
+        self.s.connected()
+        self.receive("bridge/devices", inventory(), retain=True)
+        self.receive("bridge/state", b"online", retain=True)
+        self.receive("Термостат", b'{"temperature":21}', observed_at=600)
+        pending = self.s.monitor.counts_snapshot()
+        self.assertTrue(pending)
+        self.clock[0] = 660
+        with patch.object(self.store, "commit_counts", side_effect=OSError("isolated disk failure")):
+            with self.assertLogs(level="ERROR"):
+                self.s.tick()
+        self.assertEqual(self.s.monitor.counts_snapshot(), pending)
+        self.clock[0] = 720
+        self.s.tick()
+        self.assertFalse(self.s.monitor.counts_snapshot())
+        rows = self.store.top(from_epoch=600, until_epoch=780)
+        self.assertEqual(sum(row["messages"] for row in rows), sum(pending.values()))
 
     def test_rename_updates_display_without_resetting_history(self):
         self.s.connected()
