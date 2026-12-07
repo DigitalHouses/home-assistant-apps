@@ -2,6 +2,8 @@
 
 ## Unreleased — stabilization (#935)
 
+- New recipients use integration-specific rate recommendations and localized reasons; existing limits stay unchanged.
+
 - Retry transient SQLite startup failures with one cancellable delayed retry; preserve the backlog and stop retrying when disabled or closed. Permanent corruption remains fail-closed.
 
 - Serialize retention policy cutover with individual cleanup transactions; obsolete cleanup stops after settings change.
