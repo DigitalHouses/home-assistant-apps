@@ -30,6 +30,29 @@ def test_host_helpers_return_ready_to_publish_values():
     assert parse_primary_ip("not json") is None
 
 
+
+def test_host_collection_exposes_boot_time_and_route_ip_without_real_host_io(tmp_path, monkeypatch):
+    from app.app import CollectorSample
+    from app.production import ProductionCollectors
+
+    monkeypatch.setattr(ProductionCollectors, "host",
+                        lambda self: CollectorSample({"boot_time_epoch": 1788813522}, {}))
+    monkeypatch.setattr("app.production_v1._run",
+                        lambda argv, **kwargs: '[{"prefsrc":"192.0.2.10"}]')
+    collector = _collector(tmp_path)
+    sample = collector.host()
+    assert sample.data["boot_time"] == "2026-09-07T20:38:42+00:00"
+    assert sample.data["primary_ip"] == "192.0.2.10"
+    assert sample.metrics["boot_time"].value == sample.data["boot_time"]
+    assert sample.metrics["primary_ip"].value == sample.data["primary_ip"]
+    def unavailable(*args, **kwargs):
+        raise OSError("route unavailable")
+    monkeypatch.setattr("app.production_v1._run", unavailable)
+    sample = collector.host()
+    assert sample.data["primary_ip"] is None
+    assert "primary_ip" not in sample.metrics
+
+
 def test_one_smart_read_failure_marks_only_that_disk_unavailable(tmp_path, monkeypatch):
     collector = _collector(tmp_path)
     raw = (FIX / "nvme_samsung_990_evo.json").read_text()

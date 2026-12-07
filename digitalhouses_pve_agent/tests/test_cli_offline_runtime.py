@@ -100,6 +100,9 @@ class OfflineRuntimeTests(unittest.TestCase):
                          'MachineEventOutbox', 'StateStore', 'resolve_identity',
                          'AgentProcessCpu', 'AgentCpuPresentation'):
                 obj = stack.enter_context(patch.object(main, name))
+                if name == 'FanCalibrationManager':
+                    recovery = obj.return_value
+                    recovery.recover_pending.return_value = []
                 if name == 'AgentCard':
                     obj.return_value.state = 'idle'
                 if name == 'UpdateManager':
@@ -122,6 +125,18 @@ class OfflineRuntimeTests(unittest.TestCase):
             monitor.return_value.start.assert_called_once_with()
             monitor.return_value.stop.assert_called_once_with()
             setup.return_value.close.assert_called_once_with()
+            recovery.recover_pending.assert_called_once_with(main.collect_fans.return_value)
+            adapters = main.FanCalibrationManager.call_args.kwargs["adapters"]
+            self.assertEqual(adapters, (main.BeelinkIt8613FanAdapter.return_value,
+                                        main.HwmonPwmFanAdapter.return_value,
+                                        main.AsrockAst2500PassiveFanAdapter.return_value))
+            runtime.set_manual_refresh_followup.assert_called_once()
+            followup = runtime.set_manual_refresh_followup.call_args.args[0]
+            ups.manual_refresh.return_value = False
+            self.assertFalse(followup())
+            ups.manual_refresh.return_value = True
+            self.assertTrue(followup())
+            self.assertEqual(ups.manual_refresh.call_count, 2)
         telemetry.start.assert_called_once_with()
         telemetry.stop.assert_called_once_with()
         self.assertLess(timeline.mock_calls.index(call.telemetry.start()),
@@ -132,6 +147,7 @@ class OfflineRuntimeTests(unittest.TestCase):
         ups.startup.assert_called_once()
         self.assertGreaterEqual(ups.tick.call_count, 2)
         self.assertGreaterEqual(runtime.tick.call_count, 2)
+        self.assertGreaterEqual(runtime.process_events.call_count, 2)
         self.assertTrue(all(value == 1.0 for value in ticks))
 
     def test_shutdown_policy_still_commits_with_mqtt_publications_failing(self):

@@ -41,6 +41,7 @@ def test_confirmation_is_persisted_once_and_restored_after_restart():
     confirmed = tracker.observe((_fan(3813),))
     assert confirmed.confirmed_count == 1
     assert store.save_calls == 1
+    assert store.state == {"schema_version": 1, "confirmed": [_fan(0).fan_id]}
 
     tracker.observe((_fan(3879),))
     assert store.save_calls == 1

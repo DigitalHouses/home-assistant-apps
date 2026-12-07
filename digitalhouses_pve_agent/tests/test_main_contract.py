@@ -32,23 +32,17 @@ def _identity():
     )
 
 
-def test_production_entrypoint_wires_all_phase1_collector_groups():
-    text = (ROOT / "app" / "production.py").read_text()
-    for name in ("host", "cpu", "memory", "storage", "smart", "gpu", "fans"):
-        assert f'"{name}": self.{name}' in text
+def test_base_collector_mapping_is_callable(tmp_path):
+    from app.production import ProductionCollectors
+    from app.state_store import StateStore
 
-
-def test_guest_aware_mapping_wires_slow_disk_temperature_collector():
-    text = (ROOT / "app" / "production_guest.py").read_text()
-    mapping = text[text.index("def mapping(self):"):]
-    assert '"disk_temperature": self.disk_temperature' in mapping
-
-
-def test_main_uses_event_driven_runtime_without_state_heartbeat():
-    text = (ROOT / "app" / "main.py").read_text()
-    assert "runtime.process_events()" in text
-    assert "runtime.tick(time.monotonic())" in text
-    assert "heartbeat" not in text.casefold()
+    collector = ProductionCollectors(node_name="pve",
+        disk_state_store=StateStore(tmp_path / "disk.json"),
+        sys_root=tmp_path / "sys", pve_root=tmp_path / "pve")
+    mapping = collector.mapping()
+    expected = ("host", "cpu", "memory", "storage", "smart", "gpu", "fans")
+    assert set(mapping) == set(expected)
+    assert all(mapping[name] == getattr(collector, name) for name in expected)
 
 
 def test_runtime_scheduler_uses_frozen_collection_cadence(tmp_path, monkeypatch):
@@ -56,6 +50,7 @@ def test_runtime_scheduler_uses_frozen_collection_cadence(tmp_path, monkeypatch)
     _bridge, runtime = main_module.build_runtime(_config(), state_dir=tmp_path)
 
     assert isinstance(runtime, ProblemAwareRuntime)
+    assert isinstance(runtime.collectors["host"].__self__.shutdown_history_tracker, main_module.ShutdownHistoryTracker)
     assert runtime.scheduler.interval("cpu") == 10.0
     assert runtime.scheduler.interval("memory") == 10.0
     assert runtime.scheduler.interval("fans") == 10.0
@@ -64,9 +59,8 @@ def test_runtime_scheduler_uses_frozen_collection_cadence(tmp_path, monkeypatch)
     assert runtime.scheduler.interval("gpu") == 60.0
     assert runtime.scheduler.interval("disk_temperature") == 60.0
     assert runtime.scheduler.interval("smart") == 3600.0
-    main_text = (ROOT / "app" / "main.py").read_text()
-    assert "on_storage_recovered" not in main_text
-    assert "request_run(" not in main_text
+    assert runtime.static_collectors == ("topology", "host")
+    assert runtime.slow_tasks == {"guests", "storage", "gpu", "disk_temperature"}
     assert "host" not in runtime.scheduler.names()
     assert "topology" not in runtime.scheduler.names()
     assert "fast_poll_interval_seconds" not in runtime.setting_tasks
@@ -93,23 +87,45 @@ def test_main_wires_full_manual_refresh(tmp_path, monkeypatch):
     assert runtime.manual_refresh_collectors.index("topology") < runtime.manual_refresh_collectors.index("smart")
 
 
-def test_main_wires_ups_as_followup_of_global_refresh():
-    text = (ROOT / "app" / "main.py").read_text()
+def test_main_constructs_shared_topology_history_and_persistent_state(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from app.shutdown_integration import (
+        ShutdownAwareProductionCollectors, ShutdownAwareTopologyManager,
+    )
 
-    assert "def refresh_ups_after_pve()" in text
-    assert "runtime.set_manual_refresh_followup(refresh_ups_after_pve)" in text
-    assert "return ups_runtime.manual_refresh()" in text
-
-
-def test_main_wires_shared_topology_shutdown_history_and_static_inventory():
-    text = (ROOT / "app" / "main.py").read_text()
-    assert "ShutdownAwareProductionCollectors" in text
-    assert "ShutdownAwareTopologyManager" in text
-    assert "ShutdownHistoryTracker" in text
-    assert "build_shutdown_aware_pve_discovery_payload" in text
-    assert "FAST_SECONDS = 10.0" in text
-    assert "SLOW_SECONDS = 60.0" in text
-    assert "HEALTH_SECONDS = 3600.0" in text
+    monkeypatch.setattr(main_module, "resolve_identity", lambda general: _identity())
+    monkeypatch.setattr("app.topology.platform.node", lambda: "pve")
+    tracker = SimpleNamespace()
+    cfg = _config()
+    cfg = replace(cfg, events=replace(cfg.events, pve_problem_debounce_seconds=17.0))
+    bridge, runtime = main_module.build_runtime(
+        cfg, state_dir=tmp_path, shutdown_history_tracker=tracker, ups_configured=True)
+    production = runtime.collectors["topology"].__self__
+    assert isinstance(production, ShutdownAwareProductionCollectors)
+    assert isinstance(production.topology, ShutdownAwareTopologyManager)
+    assert production.topology.runner is main_module._run
+    assert production.topology.node_name == "pve"
+    assert production.node_name == "pve"  # Not the configured display name PVE.
+    assert production.shutdown_history_tracker is tracker
+    for name, method in {"topology": "topology_inventory", "host": "host",
+                         "guests": "guests", "cpu": "cpu", "memory": "memory",
+                         "storage": "storage", "fans": "fans", "smart": "smart",
+                         "disk_temperature": "disk_temperature", "gpu": "gpu"}.items():
+        assert runtime.collectors[name] == getattr(production, method)
+    assert runtime.fan_presence_state_store is production._fan_presence._state_store
+    assert runtime.fan_presence_state_store.path == tmp_path / "fans.json"
+    assert runtime.fan_max_rpm_registry is production._fan_max_rpm_registry
+    assert runtime.fan_max_rpm_registry.state_store.path == tmp_path / "fan_max_rpm.json"
+    assert runtime.problem_event_debouncer.delay_seconds == cfg.events.pve_problem_debounce_seconds
+    assert runtime.app_version == main_module._version()
+    assert runtime.ups_configured is True
+    assert runtime.disk_event_store.path == tmp_path / "disks.json"
+    calls = []
+    monkeypatch.setattr(main_module, "read_pve_version",
+        lambda path: (calls.append(path) or SimpleNamespace(fingerprint="fixture")))
+    assert runtime.version_probe() == "fixture"
+    assert calls == [production.topology.pve_root / ".version"]
 
 
 def test_main_has_guarded_mqtt_restart_control():
@@ -129,11 +145,3 @@ def test_main_wires_fixed_policy_reload_barrier():
     assert "signal.signal(signal.SIGHUP, reload_policy)" in main_text
     assert "ups_runtime.complete_policy_reload()" in main_text
     assert "ExecReload=/bin/kill -HUP $MAINPID" in unit_text
-
-
-def test_guest_aware_full_collection_orders_topology_before_dependents():
-    text = (ROOT / "app" / "production_guest.py").read_text()
-    mapping = text[text.index("def mapping(self):"):]
-    assert mapping.index('"topology": self.topology_inventory') < mapping.index('"smart": self.smart')
-    assert mapping.index('"topology": self.topology_inventory') < mapping.index('"gpu": self.gpu')
-    assert mapping.index('"guests": self.guests') < mapping.index('"smart": self.smart')
