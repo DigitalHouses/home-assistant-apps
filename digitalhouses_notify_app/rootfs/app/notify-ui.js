@@ -2,19 +2,19 @@
 const PRODUCT = "digitalhouses_notify_app";
 const $ = id => document.getElementById(id);
 const dirty = new Set();
-let latest, pending = false, stateRequest = 0;
+let latest, pending = false, stateRequest = 0, stateFresh=false, polling=false;
 
 async function initialize() {
   let initial;
   try {
-    const response = await fetch("./api/state", {cache: "no-store"});
+    const response = await fetch("./api/state", {cache: "no-store",signal:AbortSignal.timeout(10000)});
     if (response.ok) initial = await response.json();
   } catch {}
   const locale = DHLibUI.createLocale({product: PRODUCT, haLanguage: initial?.notification_language??initial?.ha_language, languages: ["en", "ru"]});
   const theme = DHLibUI.createTheme({product: PRODUCT});
   const messagesTarget = $("messages-workspace");
   const messagesLabel = () => locale.language === "ru" ? "СООБЩЕНИЯ" : "MESSAGES";
-  let activePage = "messages";
+  let activePage = "messages", showDisabledHistory = false;
 
   function mountMessages() {
     const frame = document.createElement("iframe");
@@ -39,13 +39,14 @@ async function initialize() {
   }
 
   function showPage(id) {
+    if(id!==activePage)showDisabledHistory=false;
     activePage = id;
     messagesTarget.hidden = id !== "messages";
     $("workspace").hidden = id === "messages";
     $("workspace-settings").hidden = id !== "settings";
     $("status-workspace").hidden = id !== "status";
     if (id === "messages") {
-      if (!messagesTarget.firstElementChild) mountMessages();
+      syncMessages();
     } else {
       messagesTarget.replaceChildren();
     }
@@ -61,7 +62,6 @@ async function initialize() {
       {id: "log", href: "./log"}
     ]
   });
-  showPage(activePage);
 
   const management = DHLibUI.mountAppManagement({
     target: $("app-management"), product: PRODUCT, locale
@@ -75,12 +75,17 @@ async function initialize() {
   }
 
   function render(value) {
-    latest = value;
+    latest = value;stateFresh=true;
     shell.setVersion(value.version);
     management.update({installed_version: value.version});
     management.setTimeZone(value.ha_timezone);
     shell.setStatuses({ha: value.ha_ready ? "ok" : "error", telemetry: value.telemetry_status});
     renderNotifications(value.notifications);
+    syncMessages();
+    const n=value.notifications,rt=n?.runtime;
+    const failure=n?.error||rt?.error||(n?.config?.enabled&&(!rt?.worker_alive||rt?.subscription?.state!=="active")?"runtime_unavailable":null);
+    const health=$("manager-health");health.hidden=!failure;
+    health.textContent=failure?(locale.language==="ru"?"Диспетчер уведомлений: ":"Notification Manager: ")+failure:"";
   }
 
   function setBusy(value) {
@@ -88,25 +93,27 @@ async function initialize() {
   }
 
   async function poll() {
-    if (document.hidden || pending) return;
-    const request = ++stateRequest;
+    if (document.hidden || pending || polling) return;
+    polling=true;const request = ++stateRequest;
     try {
-      const response = await fetch("./api/state", {cache: "no-store"});
+      const response = await fetch("./api/state", {cache: "no-store",signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw Error("HTTP " + response.status);
       const value = await response.json();
       if (request === stateRequest && !pending) render(value);
     } catch {
       if (request === stateRequest && !pending) {
+        stateFresh=false;
         shell.setStatuses({ha: "unknown", telemetry: "unknown"});
-        $("result").textContent = locale.language === "ru" ? "Связь с приложением потеряна" : "App connection lost";
+        notifyStatus(latest?.notifications);
+        $("manager-health").hidden=false;$("manager-health").textContent = locale.language === "ru" ? "Связь с приложением потеряна" : "App connection lost";
       }
-    }
+    } finally { polling=false; }
   }
 
   const notifyPanel=$("notification-settings");
   const notifyText={
-    en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and send a test.",
-      recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",collapse:"Collapse all",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
+    en:{title:"Notifications",enabled:"Enabled",disabled:"Disabled",enable:"Enable",disable:"Disable",loading:"Waiting for application state…",missing:"Notification settings are unavailable. Reopen the app or check its log.",inactive:"Enable Notification Manager to configure recipients and deliver notifications.",disabledTitle:"Notification Manager is disabled",viewHistory:"View history",
+      recipients:"Notification group",general:"General parameters",selectRecipient:"Select a recipient in Explorer",defaultGroup:"Default group",status:"Status",recipientState:"Enabled",note:"Note (optional)",integrationUnknown:"Integration unknown",integrationSuffix:"integration",add:"Add recipient",persistent:"Add HA persistent notification",time:"Add date and time",layout:"Message format",single:"Single line",multi:"Multiline",
       eventHelp:"Send from HA automations or scripts",eventManual:"Developer tools → Events: event type dh_notify; paste the event data below.",copy:"Copy YAML",copied:"Copied",copyFailed:"Select the YAML and copy it manually.",
       internet:"Internet status sensor",choose:"Select",clear:"Clear",required:"Requires internet",consolidate:"Consolidate backlog",
       limit:"Maximum length",perMinute:"Messages per minute",limitRate:"Limit messages per minute",test:"Test",testAll:"Test all",save:"Save",remove:"Remove",pending:"Pending",sent:"Sent (HA action confirmed)",
@@ -115,9 +122,9 @@ async function initialize() {
       unknown:"Internet unknown",blocked:"Blocked",retry:"Retry pending",changed:"Recipient unavailable or changed",
       unavailable:"HA unavailable",disabledRecipient:"Recipient disabled",rate:"Rate limit",sending:"Sending",
       queueFull:"Rejected: queue full",clearQueue:"Cancel pending",confirmQueue:"Cancel all pending deliveries?",cancelled:"Cancelled",
-      limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?",discardAction:"Discard",confirmTitle:"Confirm action",enableWarning:"Confirm that the DH System Globals notification dispatcher is disabled."},
-    ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Notification Manager не запущен. Включите его, чтобы настроить получателей и отправить тест.",
-      recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",collapse:"Свернуть всё",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
+      limitBlocked:"Frozen batch exceeds limit",waiting:"Waiting",testResult:"Test result",discard:"Discard unsaved notification settings?",discardAction:"Discard",confirmTitle:"Confirm action",enableQuestion:"Enable Notification Manager?"},
+    ru:{title:"Уведомления",enabled:"Включено",disabled:"Выключено",enable:"Включить",disable:"Выключить",loading:"Ожидание состояния приложения…",missing:"Настройки уведомлений недоступны. Откройте приложение заново или проверьте журнал.",inactive:"Включите диспетчер, чтобы настроить получателей и отправлять уведомления.",disabledTitle:"Notification Manager не запущен",viewHistory:"Просмотреть историю",
+      recipients:"Группа уведомлений",general:"Общие параметры",selectRecipient:"Выберите получателя в проводнике",defaultGroup:"Группа по умолчанию",status:"Статус",recipientState:"Включён",note:"Заметка (необязательно)",integrationUnknown:"Интеграция неизвестна",integrationSuffix:"интеграция",add:"Добавить получателя",persistent:"Добавить постоянное уведомление HA",time:"Добавлять дату и время",layout:"Формат сообщения",single:"В одну строку",multi:"Многострочный",
       eventHelp:"Отправка из автоматизаций и скриптов HA",eventManual:"Инструменты разработчика → События: тип dh_notify; вставьте данные события ниже.",copy:"Скопировать YAML",copied:"Скопировано",copyFailed:"Выделите YAML и скопируйте вручную.",
       internet:"Датчик интернета",choose:"Выбрать",clear:"Очистить",required:"Требуется интернет",consolidate:"Консолидировать очередь",
       limit:"Максимальная длина",perMinute:"Сообщений в минуту",limitRate:"Ограничивать количество сообщений в минуту",test:"Тест",testAll:"Тест всем",save:"Сохранить",remove:"Удалить",pending:"В очереди",sent:"Отправлено (HA подтвердил действие)",
@@ -126,11 +133,11 @@ async function initialize() {
       unknown:"Состояние интернета неизвестно",blocked:"Заблокировано",retry:"Ожидание повтора",changed:"Получатель недоступен или изменён",
       unavailable:"HA недоступен",disabledRecipient:"Получатель отключён",rate:"Ограничение скорости",sending:"Отправляется",
       queueFull:"Отклонено: очередь заполнена",clearQueue:"Отменить очередь",confirmQueue:"Отменить все неотправленные уведомления?",cancelled:"Отменено",
-      limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableWarning:"Убедитесь, что диспетчер уведомлений DH System Globals выключен."}
+      limitBlocked:"Сохранённый batch превышает лимит",waiting:"Ожидание",testResult:"Результат теста",discard:"Отменить несохранённые настройки уведомлений?",discardAction:"Отменить изменения",confirmTitle:"Подтверждение действия",enableQuestion:"Включить диспетчер уведомлений?"}
   };
   const lastLimitedRate=new WeakMap();
   let lastHistoryRecords=10000,lastHistoryDays=90;
-  let notificationDraft=null, notificationBase=null, notificationLanguage=null, notificationBusy=false;
+  let notificationDraft=null, notificationBase=null, notificationRevision=null, notificationLanguage=null, notificationBusy=false;
   const nt=k=>notifyText[locale.language]?.[k]||notifyText.en[k]||k;
   const np="persistent_notification.create";
   const rootId="dh_notify_app";
@@ -171,7 +178,7 @@ async function initialize() {
   }
   const recipientId=key=>"recipient:"+key;
   function notifyNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
-  function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy&&latest?.notifications?.config)fn()};return b}
+  function notifyButton(text,fn,primary=false){const b=notifyNode("button",text,"dh-lib-ui-button"+(primary?" dh-lib-ui-primary":""));b.type="button";b.onclick=()=>{if(!notificationBusy&&stateFresh&&latest?.notifications?.config)fn()};return b}
   function notifyChange(){
     dirty.add("notifications");
     updateNotifications(latest?.notifications);
@@ -185,7 +192,7 @@ async function initialize() {
     retry:"retry",unknown:"retry",recipient_unavailable:"changed",recipient_changed:"changed",ha_unavailable:"unavailable",
     recipient_disabled:"disabledRecipient",rate_limit:"rate",sending:"sending",frozen_batch_exceeds_limit:"limitBlocked"})[reason]||"waiting")}
   async function notifyCommand(topic,payload){
-    if(notificationBusy||pending)return false;
+    if(notificationBusy||pending||!stateFresh)return false;
     const focused=editorTarget?.contains(document.activeElement)?document.activeElement:null;
     notificationBusy=true;pending=true;setBusy(true);notifyStatus(latest?.notifications);
     try{
@@ -201,10 +208,11 @@ async function initialize() {
         queueMicrotask(()=>$("history-refresh")?.click());
       }
       return true;
-    }catch(e){$("result").textContent=e.message;return false}
+    }catch(e){stateFresh=false;$("result").textContent=e.message;return false}
     finally{
       notificationBusy=false;pending=false;setBusy(false);notifyStatus(latest?.notifications);
       if(focused?.isConnected&&document.activeElement===document.body)focused.focus({preventScroll:true});
+      if(!stateFresh)void poll();
     }
   }
   function picker(domain,onConfirm){
@@ -215,9 +223,36 @@ async function initialize() {
       locale,onConfirm:ids=>onConfirm(ids.map(id=>items.find(x=>x.entity_id===id)).filter(Boolean))});
   }
   function newRecipient(key,target,requiresInternet){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:60,enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
+  // Product-owned channel icons. TreeTable only renders the supplied DOM.
+  const recipientPlatform=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+  const recipientIcons=Object.freeze({telegram_bot:"send",smtp:"mail",file:"fileText",mobile_app:"smartphone",mqtt:"network",rest:"globe"});
+  const recipientIconPaths=Object.freeze({
+    folder:"M3 7V5h7l2 3h9v12H3Z",
+    send:"M3 3l18 9-18 9 4-9-4-9ZM7 12h14",
+    mail:"M3 5h18v14H3ZM3 6l9 7 9-7",
+    bell:"M5 17h14l-2-3V9a5 5 0 0 0-10 0v5ZM10 20a2 2 0 0 0 4 0",
+    fileText:"M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8m-8 4h8",
+    smartphone:"M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM10 18h4",
+    network:"M10 3h4v5h-4ZM3 16h5v5H3Zm13 0h5v5h-5ZM12 8v5M5.5 16v-3h13v3",
+    globe:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z",
+    messageSquare:"M3 4h18v13H9l-6 4Z M7 9h10m-10 4h6"
+  });
+  function recipientIcon(recipient,catalog){
+    if(recipient.target===np)return "bell";
+    const platform=recipientPlatform(recipient,catalog);
+    return Object.hasOwn(recipientIcons,platform)?recipientIcons[platform]:"messageSquare";
+  }
+  function renderRecipientIcon(node){
+    if(Object.hasOwn(recipientIconPaths,node.icon)){
+      const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+      for(const [key,value] of Object.entries({viewBox:"0 0 24 24",width:16,height:16,fill:"none",stroke:"currentColor","stroke-width":"1.6","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false","data-notify-icon":node.icon}))svg.setAttribute(key,String(value));
+      path.setAttribute("d",recipientIconPaths[node.icon]);svg.append(path);return svg;
+    }
+    return DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":"calendar",{size:16});
+  }
   function integrationLabel(recipient,catalog){
     if(recipient.target===np)return "Home Assistant";
-    const platform=catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+    const platform=recipientPlatform(recipient,catalog);
     if(!platform)return nt("integrationUnknown");
     const names={telegram_bot:"Telegram",file:"File",mobile_app:"Mobile App",smtp:"SMTP",notify:"Notify",rest:"REST",mqtt:"MQTT"};
     const name=Object.hasOwn(names,platform)?names[platform]:platform;
@@ -232,17 +267,60 @@ async function initialize() {
       const h=notifyNode("div",undefined,"notify-header");h.append(notifyNode("span",label));
       const pre=notifyNode("pre",yaml,"notify-yaml");pre.tabIndex=0;
       const copy=notifyButton(nt("copy"),async()=>{
-        try{await navigator.clipboard.writeText(yaml);copy.textContent=nt("copied")}
-        catch{
-          const range=document.createRange();range.selectNodeContents(pre);
-          const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-          try{copy.textContent=document.execCommand("copy")?nt("copied"):nt("copyFailed")}
-          catch{copy.textContent=nt("copyFailed")}
-        }
+        const result=await DHLibUI.copyText(yaml,{locale});
+        copy.textContent=nt(result.ok?"copied":"copyFailed");
       });
       h.append(copy);box.append(h,pre);
     }
     return box;
+  }
+  function changeManager(enabled){
+    const cfg=latest?.notifications?.config;
+    if(!cfg||notificationBusy||pending||cfg.enabled===enabled)return;
+    const revision=latest.notifications.config_revision;
+    const apply=()=>notifyCommand("internal/notifications/config",{config:{...structuredClone(cfg),enabled},revision});
+    const isDirty=dirty.has("notifications");
+    const prompts=[...(isDirty?[nt("discard")]:[]),...(enabled?[nt("enableQuestion")]:[])];
+    if(prompts.length){
+      const body=notifyNode("div");
+      for(const text of prompts)body.append(notifyNode("p",text));
+      confirmAction(body,apply,{destructive:isDirty,confirmLabel:()=>nt(enabled?"enable":"disable")});
+    }else return apply();
+  }
+  function disabledScreen(messages=false){
+    const surface=notifyNode("div",undefined,"notify-disabled-screen");
+    surface.dataset.language=locale.language;
+    const card=notifyNode("div",undefined,"notify-disabled-content");
+    const symbol=notifyNode("span","⏻","notify-disabled-symbol");symbol.setAttribute("aria-hidden","true");
+    const heading=notifyNode("h2",nt("disabledTitle"));
+    if(!messages)heading.id="notification-title";
+    const enable=notifyButton(nt("enable"),()=>changeManager(true),true);
+    enable.id=messages?"messages-enable":"notifications-enabled";
+    enable.disabled=notificationBusy||pending||latest?.notifications?.error==="invalid_settings";
+    const actions=notifyNode("div",undefined,"notify-disabled-actions");actions.append(enable);
+    if(messages)actions.append(notifyButton(nt("viewHistory"),()=>{showDisabledHistory=true;syncMessages()}));
+    if(latest?.notifications?.error==="invalid_settings"){
+      heading.textContent=locale.language==="ru"?"Повреждены настройки уведомлений":"Notification settings are invalid";
+      card.append(symbol,heading,notifyNode("p",locale.language==="ru"?"Исходный файл сохранён. Восстановите исправную резервную копию настроек.":"Original file preserved. Restore a valid settings backup.","notify-muted"));
+      if(messages)card.append(actions);
+    }else card.append(symbol,heading,notifyNode("p",nt("inactive"),"notify-muted"),actions);
+    surface.append(card);return surface;
+  }
+  function syncMessages(){
+    if(activePage!=="messages")return;
+    const cfg=latest?.notifications?.config;
+    if(cfg?.enabled===true)showDisabledHistory=false;
+    if(cfg?.enabled===true||showDisabledHistory){
+      if(!messagesTarget.querySelector("iframe"))mountMessages();
+      return;
+    }
+    if(cfg?.enabled===false){
+      const old=messagesTarget.querySelector(".notify-disabled-screen");
+      if(!old||old.dataset.language!==locale.language)messagesTarget.replaceChildren(disabledScreen(true));
+      const button=$("messages-enable");if(button)button.disabled=notificationBusy||pending||latest?.notifications?.error==="invalid_settings";
+    }else{
+      messagesTarget.replaceChildren(notifyNode("p",nt(latest?"missing":"loading"),"notify-disabled-screen"));
+    }
   }
   function buildNotifications(value){
     if(!value||!notificationDraft)return;
@@ -251,23 +329,14 @@ async function initialize() {
     editorTarget=editedRecipient=sensorValue=editedParameter=null;
     const d=notificationDraft;
     notifyPanel.replaceChildren();
+    if(!d.enabled){notifyPanel.append(disabledScreen());notifyStatus(value);return;}
     const header=notifyNode("div",undefined,"notify-header");
     const heading=notifyNode("h2",nt("title"),"dh-lib-ui-settings-title");heading.id="notification-title";
     const badge=notifyNode("span",nt(d.enabled?"enabled":"disabled"),"notify-state");
     badge.dataset.tone=d.enabled?"ok":"off";
-    const toggle=notifyButton(nt(d.enabled?"disable":"enable"),async()=>{
-      const isDirty=dirty.has("notifications");
-      const apply=()=>notifyCommand("internal/notifications/config",{...structuredClone(latest.notifications.config),enabled:!d.enabled});
-      const prompts=[...(isDirty?[nt("discard")]:[]),...(!d.enabled?[nt("enableWarning")]:[])];
-      if(prompts.length){
-        const body=notifyNode("div");
-        for(const text of prompts)body.append(notifyNode("p",text));
-        confirmAction(body,apply,{destructive:isDirty,confirmLabel:()=>nt(d.enabled?"disable":"enable")});
-      }else await apply();
-    },!d.enabled);toggle.id="notifications-enabled";
+    const toggle=notifyButton(nt("disable"),()=>changeManager(false));toggle.id="notifications-enabled";
     header.append(heading,badge,toggle);notifyPanel.append(header);
     const status=notifyNode("div",undefined,"notify-status");status.id="notification-runtime-status";notifyPanel.append(status);
-    if(!d.enabled)notifyPanel.append(notifyNode("p",nt("inactive"),"notify-muted"));
     const splitHost=notifyNode("div",undefined,"notify-recipient-workbench");
     notifyPanel.append(splitHost);
     recipientSplit=DHLibUI.mountSplitView({target:splitHost,width:splitWidth,locale,onChange:state=>{
@@ -288,14 +357,11 @@ async function initialize() {
     const treeTarget=notifyNode("div",undefined,"notify-tree");
     editorTarget=recipientEditor.content;
     recipientExplorer.content.append(treeTarget);
-    recipientExplorer.setHeader({title:()=>pt("explorer"),locale,items:[
-      {id:"new",label:()=>nt("add"),iconName:"plus",onClick:()=>recipientTree.openActions(null,recipientExplorer.root.querySelector(".dh-lib-ui-explorer-tools button"))},
-      {id:"collapse",label:()=>nt("collapse"),iconName:"collapse",onClick:()=>recipientTree.setExpandedIds([])}
-    ]});
     recipientBreadcrumbs=DHLibUI.mountBreadcrumbs({target:recipientEditor.breadcrumbs,locale,items:[{id:groupId,label:()=>nt("defaultGroup")}]});
     const nodes=recipientNodes(value);
     recipientTree=DHLibUI.mountTreeTable({
       ...treeState, target:treeTarget, locale, nodes,
+      preserveExpandedRootIds:[rootId],
       selectedId:selectedParameter?parameterId(selectedParameter):selectedKey===null?null:recipientId(selectedKey),
       expandedIds:[...(rootExpanded?[rootId]:[]),...(groupExpanded?[groupId]:[]),...(paramsExpanded?[paramsId]:[])],
       onStateChange(state){
@@ -306,7 +372,7 @@ async function initialize() {
       hierarchyLabel:()=>pt("explorer"), statusLabel:()=>nt("status"),
       columnWidths:{"$hierarchy":240,...treeState?.columnWidths},
       getRootActions:groupActions,getActions:id=>id===groupId?groupActions():[],
-      renderIcon:node=>DHLibUI.createIcon(node.id===rootId?"dashboard":node.id===groupId?"newFolder":node.id===paramsId?"settings":node.id===parameterId("internet")?"network":node.id===parameterId("integration")?"package":node.id===parameterId("toast")?"changes":(node.id===parameterId("queue")||node.id===parameterId("history"))?"calendar":node.id===recipientId(np)?"dashboard":"network",{size:16}),
+      renderIcon:renderRecipientIcon,
       columns:[
         {id:"enabled",label:()=>nt("recipientState"),width:82,sortable:false},
         {id:"pending",label:()=>nt("pending"),width:85,align:"end",sortable:false}
@@ -321,10 +387,14 @@ async function initialize() {
         updateNotifications(latest?.notifications);
       }
     });
+    recipientExplorer.setHeader({title:()=>pt("explorer"),locale,items:[
+      {id:"new",label:()=>nt("add"),iconName:"plus",onClick:()=>recipientTree.openActions(null,recipientExplorer.root.querySelector(".dh-lib-ui-explorer-tools button"))},
+      ...DHLibUI.createTreeExpansionActions(recipientTree,{locale})
+    ]});
     treeModel=undefined;
     const footer=notifyNode("div",undefined,"notify-header");
     const all=notifyButton(nt("testAll"),()=>notifyCommand("internal/notifications/test",{key:null}));all.dataset.test="true";
-    const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",structuredClone(notificationDraft)),true);save.id="notifications-save";footer.append(all,save);
+    const save=notifyButton(nt("save"),()=>notifyCommand("internal/notifications/config",{config:structuredClone(notificationDraft),revision:notificationRevision}),true);save.id="notifications-save";footer.append(all,save);
     recipientEditor.actions.append(footer);
     const result=notifyNode("div",undefined,"notify-status");result.id="notification-test-result";recipientEditor.actions.append(result);
     updateNotifications(value);
@@ -344,12 +414,12 @@ async function initialize() {
     const runtime=value?.runtime;
     const pendingCounts=new Map(runtime?.pending?.map(x=>[x.recipient,x.count]));
     return [{id:rootId,label:rootId,selectable:false,children:[{
-      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,
+      id:groupId,label:nt("defaultGroup"),description:nt("recipients"),selectable:false,icon:"folder",
       children:(notificationDraft.enabled?notificationDraft.recipients:[]).map(r=>{
         const status=runtime?.statuses?.[r.key];
         const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
         return {
-          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,
+          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,icon:recipientIcon(r,runtime?.catalog_fresh?runtime.catalog:undefined),
           cells:{enabled:nt(r.enabled?"enabled":"disabled"),pending:pendingCounts.get(r.key)??0},
           value:reason+(status?.batch?.duplicate_possible?" · ⚠":"")
         };
@@ -398,7 +468,12 @@ async function initialize() {
     }
     return box;
   }
-  function historyBytes(n){return Number.isFinite(n)?(n/1048576).toFixed(2)+" MiB":"—"}
+  function historyBytes(n){
+    if(!Number.isSafeInteger(n)||n<0)return "—";
+    const [divisor,unit]=n>=1000000?[10000,"MB"]:[10,"KB"];
+    const hundredths=Math.round(n/divisor);
+    return (hundredths/100).toFixed(2)+" "+unit;
+  }
   function buildHistoryEditor(box){
     const form=notifyNode("div",undefined,"notify-recipient-fields");
     const field=(label,control)=>{const e=notifyNode("label",undefined,"notify-field");e.append(notifyNode("span",label),control);return e};
@@ -614,7 +689,7 @@ async function initialize() {
   }
   function notifyStatus(value){
     const runtime=value?.runtime, cfg=value?.config, isDirty=dirty.has("notifications");
-    const unavailable=notificationBusy||!cfg;
+    const unavailable=notificationBusy||!stateFresh||!cfg||value?.error==="invalid_settings";
     const box=$("notification-runtime-status");
     if(box){const text=[];if(!cfg)text.push(nt("missing"));if(value?.error||runtime?.error)text.push(nt("error")+" · "+(value.error||runtime.error));
       if(runtime)text.push(nt("subscription")+": "+(runtime.subscription?.state||"waiting"),nt("pending")+": "+runtime.pending.reduce((n,x)=>n+x.count,0),
@@ -627,11 +702,12 @@ async function initialize() {
     const remove=notifyPanel.querySelector("[data-remove-recipient]");
     if(remove)remove.disabled=unavailable;
     const clearQueue=$("notifications-clear");if(clearQueue)clearQueue.disabled=unavailable||isDirty||!runtime?.clear_confirmation?.count||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
-    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<0||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||(!notificationDraft.history_max_records&&!notificationDraft.history_retention_days)||notificationDraft?.recipients.some(r=>!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
+    const save=$("notifications-save");if(save)save.disabled=unavailable||!isDirty||!Number.isInteger(notificationDraft?.history_max_records)||notificationDraft.history_max_records<0||notificationDraft.history_max_records>100000||!Number.isInteger(notificationDraft?.history_retention_days)||notificationDraft.history_retention_days<0||notificationDraft.history_retention_days>365||(!notificationDraft.history_max_records&&!notificationDraft.history_retention_days)||notificationDraft?.recipients.some(r=>!Number.isInteger(r.max_length)||r.max_length<2||r.max_length>4000||!Number.isInteger(r.messages_per_minute)||r.messages_per_minute<0||r.messages_per_minute>3600);
     const countLimit=$("history-limit-count"),daysLimit=$("history-limit-days");
     if(countLimit&&daysLimit){countLimit.disabled=notificationBusy||!daysLimit.checked;daysLimit.disabled=notificationBusy||!countLimit.checked;$("history-max-records").disabled=notificationBusy;$("history-retention-days").disabled=notificationBusy;}
     const vacuum=$("history-vacuum");if(vacuum)vacuum.disabled=unavailable||isDirty||vacuum.dataset.available!=="1"||!runtime||!!runtime.error||Object.values(runtime.statuses||{}).some(s=>s.batch?.state==="sending");
     const toggle=$("notifications-enabled");if(toggle)toggle.disabled=unavailable||pending;
+    const messageEnable=$("messages-enable");if(messageEnable)messageEnable.disabled=unavailable||pending;
     const result=$("notification-test-result");
     if(result){
       if(isDirty)result.textContent=nt("dirty");
@@ -663,7 +739,7 @@ async function initialize() {
         return prior&&Object.keys(r).every(field=>r[field]===prior[field])?prior:r;
       });
       notificationDraft=draft;
-      notificationBase=key;
+      notificationBase=key;notificationRevision=value.config_revision;
       if(!draft.enabled||!draft.recipients.some(r=>r.key===selectedKey))selectedKey=null;
       if(previous?.enabled!==draft.enabled||notificationLanguage!==locale.language)buildNotifications(value);
       else updateNotifications(value);
@@ -697,11 +773,13 @@ async function initialize() {
   }
   locale.subscribe(language => {
     syncLanguage(language);
-    if (activePage === "messages") mountMessages();
+    if (activePage === "messages") {
+      if(messagesTarget.querySelector("iframe"))mountMessages();else syncMessages();
+    }
     renderNotifications(latest?.notifications);
     toast?.setLanguage(language);
   });
-  syncLanguage(locale.language);
+  showPage(activePage);
   if (initial) render(initial);
   else poll();
   setInterval(poll, 3000);

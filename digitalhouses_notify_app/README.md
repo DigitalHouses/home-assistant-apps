@@ -2,7 +2,7 @@
 
 Reliable notifications for Home Assistant
 
-![DH Notify](logo.png)
+![DH Notify](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_notify_app/logo.png)
 
 **Keep important notifications queued, retry failed deliveries and see what happened — all in one place.**
 
@@ -20,7 +20,7 @@ Send the same message to Telegram, email, Home Assistant Persistent Notification
 
 **Your automation decides what to report. DH Notify takes care of sending it.**
 
-![DH Notify Message Viewer with example notifications from DigitalHouses products](docs/screenshots/messages.webp)
+![DH Notify Message Viewer with example notifications from DigitalHouses products](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_notify_app/docs/screenshots/messages.webp)
 
 *Illustrative Message Viewer based on v0.1.14, with fictional messages and values. These are examples of notifications submitted by configured automations, not built-in monitoring features.*
 
@@ -80,7 +80,7 @@ https://github.com/DigitalHouses/home-assistant-apps
 ```
 
 1. Find **DigitalHouses Notify App** and install it.
-2. Review the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) and accept the required participation terms in Supervisor configuration before activation.
+2. Review the [Product Telemetry Policy](https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md) and accept the required participation terms in Supervisor configuration before activation.
 3. Start the app and open its web interface.
 4. In Settings, enable the dispatcher, add your recipients, save and send a test notification. The dispatcher is initially disabled.
 
@@ -170,7 +170,7 @@ Add all desired destinations to the same default group. The same event is distri
 
 DH Notify calls the native Home Assistant actions `notify.send_message` and `persistent_notification.create`. Legacy notify services, arbitrary HA actions and direct provider APIs are not supported in this edition. Check that your intended destination is available as a compatible entity and use the recipient test before relying on it.
 
-![Recipient settings for Telegram, local file logging and other destinations](docs/screenshots/recipients.webp)
+![Recipient settings for Telegram, local file logging and other destinations](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_notify_app/docs/screenshots/recipients.webp)
 
 *Example recipient settings: formatting, rate limits, internet dependency and backlog consolidation. The 60/min value in this illustrative screenshot is not the recommended setting for a Telegram group.*
 
@@ -227,7 +227,7 @@ The file is an optional archive, separate from the app's SQLite delivery history
 
 [**DH Internet App**](../digitalhouses_internet_app/README.md) monitors internet availability and outage history. DH Notify can discover its supported internet-status entity and recommend it when configuring an internet-dependent recipient.
 
-![DH Internet App discovery and internet status sensor selection](docs/screenshots/internet.webp)
+![DH Internet App discovery and internet status sensor selection](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_notify_app/docs/screenshots/internet.webp)
 
 *Example Internet settings showing DH Internet App detection.*
 
@@ -239,7 +239,7 @@ This combination helps DH Notify distinguish a detected internet outage from a t
 
 ## Your notifications, in one place
 
-![History retention and database maintenance settings](docs/screenshots/history.webp)
+![History retention and database maintenance settings](https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_notify_app/docs/screenshots/history.webp)
 
 *Example history settings, with retention limits and SQLite statistics.*
 
@@ -258,14 +258,14 @@ DH Notify is a stable application provided as is, not a guaranteed emergency not
 - Persistence begins when a message is committed to SQLite. Home Assistant's event bus does not provide durable acceptance; events fired while the app is stopped, disabled or disconnected can be missed.
 - Delivery requires a working HA Core and the dependencies of the chosen recipient. The app cannot independently send notifications through Telegram while HA Core is down.
 - A successful Home Assistant action confirms service execution, not receipt or reading by the end user. An ambiguous result or interruption can lead to a duplicate during retry.
-- Pending and uncertain deliveries are protected from normal history cleanup; permanent errors and resource limits may require operator intervention. Pending messages can be explicitly cancelled.
+- Pending and uncertain deliveries are protected from normal history cleanup; permanent errors and resource limits may require operator intervention. Pending messages can be explicitly cancelled. New messages may be rejected when the queue/storage admission budget is reached; existing accepted deliveries are preserved.
 - For ordinary delivery, MQTT, DH Sync and DH System Globals are not required.
 
 ## Privacy and telemetry
 
 Message content, recipient destinations, notification settings and message history remain in the app's local storage, except for delivery to your chosen notification services and any exports you initiate. They are not included in DigitalHouses product telemetry.
 
-Product telemetry is used for installation and version statistics and country-level adoption. It uses a pseudonymous product-scoped installation identifier; the underlying machine ID is not transmitted. Review the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) for data, participation, timing, retention and rights. No mandatory DH cloud service is involved in notification delivery.
+Product telemetry is used for installation and version statistics and country-level adoption. It uses a pseudonymous product-scoped installation identifier; the underlying machine ID is not transmitted. Review the [Product Telemetry Policy](https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md) for data, participation, timing, retention and rights. No mandatory DH cloud service is involved in notification delivery.
 
 ## Why I created DH Notify
 
@@ -331,7 +331,7 @@ DH Notify is free. If it saves you time or helps you manage your home, you can s
 
 [![Добавить DigitalHouses Store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FDigitalHouses%2Fhome-assistant-apps)
 
-Или добавьте репозиторий `https://github.com/DigitalHouses/home-assistant-apps` в магазин приложений Home Assistant. Установите **DigitalHouses Notify App**, ознакомьтесь с [политикой телеметрии](../docs/standards/PRODUCT_TELEMETRY_POLICY.md) и подтвердите необходимые условия участия в настройках Supervisor, запустите приложение. В настройках включите диспетчер, добавьте получателей, сохраните и отправьте тест. По умолчанию диспетчер выключен.
+Или добавьте репозиторий `https://github.com/DigitalHouses/home-assistant-apps` в магазин приложений Home Assistant. Установите **DigitalHouses Notify App**, ознакомьтесь с [политикой телеметрии](https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md) и подтвердите необходимые условия участия в настройках Supervisor, запустите приложение. В настройках включите диспетчер, добавьте получателей, сохраните и отправьте тест. По умолчанию диспетчер выключен.
 
 В автоматизации замените действие отправки на:
 
@@ -398,7 +398,7 @@ DH Notify ограничивает частоту попыток отдельн�
 
 История по умолчанию — 10 000 сообщений и 90 дней после завершения доставки; хотя бы один настраиваемый лимит должен быть включён. Максимум — 100 000 записей и 365 дней для соответствующих включённых лимитов. Защита ожидающих и неопределённых доставок может временно увеличить число записей сверх лимита. VACUUM требует подтверждения и может временно приостановить работу очереди.
 
-Содержимое уведомлений, получатели и настройки не передаются в телеметрию DigitalHouses. Данные хранятся локально, кроме отправки через выбранные вами сервисы и инициированных вами экспортов. Телеметрия предназначена для статистики установок, версий и стран; подробнее — в [политике](../docs/standards/PRODUCT_TELEMETRY_POLICY.md).
+Содержимое уведомлений, получатели и настройки не передаются в телеметрию DigitalHouses. Данные хранятся локально, кроме отправки через выбранные вами сервисы и инициированных вами экспортов. Телеметрия предназначена для статистики установок, версий и стран; подробнее — в [политике](https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md).
 
 ### Почему я создал DH Notify
 

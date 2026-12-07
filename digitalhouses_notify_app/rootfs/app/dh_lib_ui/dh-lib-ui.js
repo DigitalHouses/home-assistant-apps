@@ -1,9 +1,9 @@
 "use strict";
 (() => {
-  const VERSION = "0.8.6";
+  const VERSION = "0.9.2";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
-  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
+  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeExpandAll":"Expand all","treeCollapseAll":"Collapse all","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeExpandAll":"Развернуть всё","treeCollapseAll":"Свернуть всё","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
   // END GENERATED LOCALES
   const states = new Set(["ok","error","warning","unknown","disabled"]);
   const services = {ha:"HA",mqtt:"MQTT",sync:"DH Sync",telemetry:"Telemetry"};
@@ -556,7 +556,7 @@
   }
   // Presentation only. Stable occurrence IDs, not product object identity.
   const treeMenuOwners=new WeakMap();
-  function mountTree({target,nodes,locale,language="en",selectedId=null,expandedIds=[],
+  function mountTree({target,nodes,locale,language="en",selectedId=null,expandedIds=[],preserveExpandedRootIds=[],
       onSelect,getActions,getRootActions,renderIcon, onStateChange,scrollTop=0,scrollLeft=0}={}, grid=null) {
     if(!target||typeof target.replaceChildren!=="function"||
        [onSelect,getActions,getRootActions,renderIcon,onStateChange].some(fn=>fn!==undefined&&typeof fn!=="function"))
@@ -569,6 +569,7 @@
       if(!Array.isArray(ids)||ids.some(id=>!idValid(id)))throw new TypeError("Invalid Tree IDs");
       return new Set(ids);
     }
+    const preservedRoots=idsOf(preserveExpandedRootIds);
     const tones=new Set(["ok","success","warning","error","unknown","disabled","info","changed"]);
     const inputColumns=grid?.columns??[],columnIds=new Set();
     if(!Array.isArray(inputColumns))throw new TypeError("Invalid table columns");
@@ -943,9 +944,12 @@
       root.tabIndex=visible.length?-1:0;
       if(focusId!==null)records.get(focusId).row.tabIndex=0;
       setActiveGuide(focusId??selected,true);
-      if((hadFocus||(menuHadFocus&&!menu))&&(!root.contains(doc.activeElement)||!shown.has(oldFocus))){if(focusId!==null)focus(focusId);else root.focus({preventScroll:true})}
+      if((hadFocus||(menuHadFocus&&!menu))&&(!root.contains(doc.activeElement)||before===root&&focusId!==null)){
+        if(focusId!==null)focus(focusId);else root.focus({preventScroll:true});
+      }
     }
     function ensureLive(){if(destroyed)throw new Error("Tree is destroyed")}
+    function setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render();notify()}
     relabel();applyWidths();applySort();render();target.replaceChildren(root);
     (grid?root:target).scrollTop=Math.max(0,Number(scrollTop)||0);(grid?root:target).scrollLeft=Math.max(0,Number(scrollLeft)||0);
     const unsubscribe=locale?.subscribe(()=>{closeMenu();relabel();applySort();if(grid&&sort)model=readNodes(source);render()});
@@ -959,7 +963,11 @@
       },
       openActions(id=null,anchor){ensureLive();if(id!==null&&!visibleSet.has(id))return false;if(anchor!==undefined&&(!anchor?.isConnected||anchor.ownerDocument!==doc||typeof anchor.getBoundingClientRect!=="function"))throw new TypeError("Invalid menu anchor");return openMenu(id,null,anchor)},
       getExpandedIds(){ensureLive();return [...expanded]},
-      setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render();notify()},
+      setExpandedIds,
+      ...(!grid?.flat?{
+        expandAll(){setExpandedIds(model.order.filter(id=>model.map.get(id).children.length))},
+        collapseAll(){setExpandedIds([...preservedRoots].filter(id=>model.map.get(id)?.parent===null))}
+      }:{}),
       getState(){ensureLive();return getState()},
       ...(grid?{setSort,setColumnWidth:setWidth}:{}),
       reveal(id){
@@ -1023,7 +1031,7 @@
     github:"M12 2a10 10 0 0 0-3 19.5v-3c-2 .4-3-.7-3-1.6-.5-1-1.5-1.3-1.5-1.3m7.5 6v-3a3 3 0 0 0-.8-2c4-.5 5-2.4 5-5a4 4 0 0 0-1-2.8l.1-3s-2 .2-3 1a10 10 0 0 0-5 0c-1-.8-3-1-3-1l.1 3a4 4 0 0 0-1 2.8c0 2.6 1 4.5 5 5",
     refresh:"M20 8a8 8 0 0 0-14-2L3 9m0-5v5h5M4 16a8 8 0 0 0 14 2l3-3m0 5v-5h-5",
     plus:"M12 5v14M5 12h14",search:"M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6",
-    collapse:"M4 4h16v16H4ZM8 12h8",close:"M6 6l12 12M18 6 6 18",
+    collapse:"M4 4h16v16H4ZM8 12h8",expand:"M4 4h16v16H4ZM8 12h8m-4-4v8",close:"M6 6l12 12M18 6 6 18",
     copy:"M8 8h12v12H8ZM16 8V4H4v12h4",download:"M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
     newFile:"M5 3h10l4 4v14H5ZM14 3v5h5M8 14h8m-4-4v8",newFolder:"M3 6h7l2 2h9v13H3ZM8 14h8m-4-4v8",more:"M5 12h1m5 0h2m5 0h1",chevronRight:"M9 5l7 7-7 7",chevronDown:"M5 9l7 7 7-7"
   });
@@ -1136,6 +1144,13 @@
     return Object.freeze({setDisabled(id,v){if(!buttons.has(id))throw new TypeError("Unknown toolbar action");buttons.get(id).b.disabled=!!v},destroy(){unsub?.();root.remove();root.replaceChildren();buttons.clear()}});
   }
   function mountActionBar(options={}){return mountToolbar({...options,kind:"action"})}
+  function createTreeExpansionActions(tree,{locale,language="en"}={}){
+    const t=translator(locale,language);
+    return [
+      {id:"expand-all",iconName:"expand",iconOnly:true,label:()=>t("treeExpandAll"),onClick:()=>tree.expandAll()},
+      {id:"collapse-all",iconName:"collapse",iconOnly:true,label:()=>t("treeCollapseAll"),onClick:()=>tree.collapseAll()}
+    ];
+  }
   function mountBreadcrumbs({target,items=[],locale,language="en",onSelect}={}){
     const doc=layoutTarget(target),t=translator(locale,language),root=layoutNode(doc,"nav","breadcrumbs");
     const list=layoutNode(doc,"ol","breadcrumb-list");root.append(list);target.replaceChildren(root);
@@ -1244,6 +1259,65 @@
 
 
   // Code Viewer: lexical highlighting only, never interprets source as markup or executes it.
+  function copyWithSelection(text,doc){
+    if(!doc?.body||typeof doc.execCommand!=="function")return false;
+    const selection=doc.getSelection?.();
+    const ranges=Array.from({length:selection?.rangeCount??0},(_,i)=>selection.getRangeAt(i).cloneRange());
+    const direction=selection&&[selection.anchorNode,selection.anchorOffset,selection.focusNode,selection.focusOffset];
+    const active=doc.activeElement;
+    let focused=active;
+    while(focused?.shadowRoot?.activeElement)focused=focused.shadowRoot.activeElement;
+    const inputSelection=typeof focused?.selectionStart==="number"?
+      [focused.selectionStart,focused.selectionEnd,focused.selectionDirection]:null;
+    const scratch=doc.createElement("textarea");
+    scratch.readOnly=true;
+    scratch.tabIndex=-1;
+    scratch.value=text||" ";
+    Object.assign(scratch.style,{position:"fixed",top:"0",left:"0",width:"1px",height:"1px",opacity:"0",pointerEvents:"none"});
+    let supplied=false;
+    function onCopy(event){
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // Textarea selections normalize line endings. Supply the original string.
+      if(event.clipboardData){
+        event.clipboardData.setData("text/plain",text);
+        supplied=true;
+      }
+    }
+    try{
+      (active?.closest?.("dialog[open]")??doc.body).append(scratch);
+      doc.addEventListener("copy",onCopy,true);
+      scratch.focus({preventScroll:true});
+      scratch.select();
+      return doc.execCommand("copy")===true&&supplied;
+    }catch{return false}
+    finally{
+      doc.removeEventListener("copy",onCopy,true);
+      scratch.remove();
+      if(focused?.isConnected)focused.focus({preventScroll:true});
+      if(selection){
+        selection.removeAllRanges();
+        if(ranges.length===1&&selection.setBaseAndExtent)selection.setBaseAndExtent(...direction);
+        else for(const range of ranges)selection.addRange(range);
+      }
+      if(focused?.isConnected&&inputSelection)focused.setSelectionRange(...inputSelection);
+    }
+  }
+  async function copyText(text,{document:doc=globalThis.document,locale,language="en"}={}){
+    if(typeof text!=="string")throw new TypeError("Clipboard text must be a string");
+    const win=doc?.defaultView;
+    try{
+      const clipboard=win?.isSecureContext!==false?win?.navigator?.clipboard:null;
+      if(typeof clipboard?.writeText==="function"){
+        await clipboard.writeText(text);
+        return {ok:true,method:"clipboard"};
+      }
+    }catch{
+      // Activation may have expired by the time the browser rejects the write.
+    }
+    if(copyWithSelection(text,doc))return {ok:true,method:"legacy"};
+    return {ok:false,method:null,message:translator(locale,language)("codeCopyFailed")};
+  }
   function mountCodeViewer({target,text="",syntax="text",filename="source.txt",bytes,sourcePath="",commit="",sourceUrl,
       locale,language="en",search="",scrollTop=0,scrollLeft=0}={}){
     const doc=layoutTarget(target),win=doc.defaultView,t=translator(locale,language);
@@ -1256,7 +1330,7 @@
     result.setAttribute("aria-live","polite");feedback.setAttribute("role","status");gutter.setAttribute("aria-hidden","true");
     code.setAttribute("tabindex","0");link.target="_blank";link.rel="noopener noreferrer";
     head.append(name,meta);bar.append(searchInput,prev,next,result,copy,download,link);scroll.append(gutter,code);root.append(head,bar,feedback,scroll);
-    let current=null,lines=[],lineNodes=[],match=-1,destroyed=false;
+    let current=null,lines=[],lineNodes=[],match=-1,destroyed=false,copyRequest=0,copyFeedback=null;
     const urls=new Map();
     function validate(v){
       if(typeof v.text!=="string"||typeof v.filename!=="string"||!v.filename.trim()||/[\\/\u0000-\u001f]/.test(v.filename))throw new TypeError("Invalid code file");
@@ -1273,6 +1347,7 @@
       searchInput.placeholder=t("codeSearch");searchInput.setAttribute("aria-label",t("codeSearch"));
       prev.title=t("codePrevious");prev.setAttribute("aria-label",prev.title);next.title=t("codeNext");next.setAttribute("aria-label",next.title);
       copy.textContent=t("codeCopy");download.textContent=t("codeDownload");link.textContent=t("codeOpenSource");
+      feedback.textContent=copyFeedback?t(copyFeedback):"";
       code.setAttribute("aria-label",t("codeSource"));showResult();
     }
     function token(parent,value,kind){const span=make("span","code-token-"+kind,value);parent.append(span)}
@@ -1303,7 +1378,7 @@
         // Avoid a DOM node per line/token for large files. Still display all source text.
         code.textContent=lines.join("\n");
       }
-      match=-1;find(1,false);feedback.textContent="";
+      match=-1;find(1,false);copyRequest++;copyFeedback=null;feedback.textContent="";
     }
     function showResult(){
       const query=searchInput.value;prev.disabled=next.disabled=!query||match<0;
@@ -1330,9 +1405,12 @@
     searchInput.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();find(e.shiftKey?-1:1)}});
     prev.addEventListener("click",()=>find(-1));next.addEventListener("click",()=>find(1));
     copy.addEventListener("click",async()=>{
-      const value=current.text;
-      try{await win.navigator.clipboard.writeText(value);if(!destroyed)feedback.textContent=t("codeCopied")}
-      catch{if(!destroyed)feedback.textContent=t("codeCopyFailed")}
+      const request=++copyRequest;
+      copyFeedback=null;feedback.textContent="";
+      const result=await copyText(current.text,{document:doc,locale,language});
+      if(destroyed||request!==copyRequest)return;
+      copyFeedback=result.ok?"codeCopied":"codeCopyFailed";
+      feedback.textContent=t(copyFeedback);
     });
     download.addEventListener("click",()=>{
       const blob=current.bytes instanceof win.Blob?current.bytes:new win.Blob([current.bytes??current.text],{type:"application/octet-stream"});
@@ -1479,5 +1557,5 @@
     return Object.freeze({update,setTimeZone(value){if(closed)throw new Error("App Management is destroyed");zone=validZone(value);render()},destroy(){if(closed)return;closed=true;dialog?.close();dialog=null;unsub?.();root.remove();root.replaceChildren()}});
   }
 
-  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, mountActionBar, mountBreadcrumbs, mountWorkbench, mountCodeViewer, createIcon, mountAppManagement});
+  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, createTreeExpansionActions, mountActionBar, mountBreadcrumbs, mountWorkbench, copyText, mountCodeViewer, createIcon, mountAppManagement});
 })();

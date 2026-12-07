@@ -123,6 +123,7 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(after["id"],first["id"])
         self.assertNotEqual(after["revision"],first["revision"])
         self.assertNotIn("Outcome unknown",after["fields"]["delivery"])
+        self.assertIn("Duplicate possible",after["fields"]["summary"])
     def test_paging_refresh_unicode_search_and_reused_seq(self):
         from urllib.parse import urlencode
         q=self.open_queue()

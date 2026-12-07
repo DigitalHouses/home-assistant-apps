@@ -94,6 +94,126 @@ class RuntimeTest(unittest.TestCase):
             if time.monotonic()>end:
                 self.fail("Condition timed out")
             time.sleep(.01)
+    def test_operational_toasts_are_localized_committed_and_deduplicated(self):
+        from dh_lib_journal import Journal
+        from journal_events import LOCALES
+        from unittest.mock import patch
+        journal=Journal(self.root/"journal.sqlite3",product="digitalhouses_notify_app",product_name="DH Notify",locales=LOCALES)
+        self.addCleanup(journal.close)
+        self.addCleanup(self.ctrl.close)
+        self.ctrl.journal=journal
+        cursor=journal.toast_snapshot()["cursor"]
+        def rows():return journal.toast_snapshot(cursor)["rows"]
+        def codes():return [r["code"] for r in rows()]
+        cfg=copy.deepcopy(DEFAULT);cfg["enabled"]=True
+        self.ctrl.configure(cfg)
+        self.until(lambda:"notification_internet_unconfigured" in codes())
+        self.assertEqual(codes().count("notification_manager_enabled"),1)
+        self.assertEqual(codes().count("notification_internet_unconfigured"),1)
+        cfg["recipients"]=copy.deepcopy(self.cfg["recipients"])
+        self.ctrl.configure(cfg)
+        self.until(lambda:self.ctrl.runtime.queue is not None and "notification_recipient_added" in codes())
+        self.assertEqual(codes().count("notification_internet_unconfigured"),1)
+        added=next(r for r in rows() if r["code"]=="notification_recipient_added")
+        self.assertEqual(added["params"],{"count":2})
+        self.assertEqual(journal.message(added,"en"),"Recipient added: 2")
+        self.assertEqual(journal.message(added,"ru"),"Добавлено получателей: 2")
+        cfg["internet_sensor"]="binary_sensor.internet"
+        self.ctrl.configure(cfg)
+        self.until(lambda:"notification_internet_available" in codes())
+        self.ctrl.configure(cfg)
+        self.ctrl.runtime.observe_internet()
+        self.assertEqual(codes().count("notification_internet_available"),1)
+        before=codes()
+        bad=copy.deepcopy(cfg);bad["recipients"]=[]
+        with patch("notifications.save_config",side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):self.ctrl.configure(bad)
+        self.assertEqual(codes(),before)
+        self.ha.sensor="off";self.ha.change()
+        self.until(lambda:"notification_internet_lost" in codes())
+        self.ha.event("queued")
+        self.until(lambda:any(r["recipient"]=="a"*32 for r in self.ctrl.runtime.queue.pending()))
+        self.ha.sensor="unavailable";self.ha.change()
+        self.until(lambda:"notification_internet_unknown" in codes())
+        self.ha.sensor="on";self.ha.change()
+        self.until(lambda:"notification_backlog_delivered" in codes())
+        for _ in range(3):self.ctrl.runtime.observe_internet()
+        for code,level in [("notification_internet_lost","error"),("notification_internet_unknown","warning"),("notification_internet_restored","success"),("notification_backlog_delivered","success")]:
+            self.assertEqual(codes().count(code),1)
+            self.assertEqual(next(r for r in rows() if r["code"]==code)["level"],level)
+        cfg["recipients"]=cfg["recipients"][:1];self.ctrl.configure(cfg)
+        self.assertEqual(codes().count("notification_recipient_removed"),1)
+        cfg["enabled"]=False;self.ctrl.configure(cfg)
+        self.assertEqual(codes().count("notification_manager_disabled"),1)
+        self.assertNotIn("notification_sent",codes())
+
+    def test_live_settings_preserve_subscription_and_queue(self):
+        self.ha.sensor="off"
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        self.ha.event("old")
+        self.until(lambda:len(self.ha.calls)==1)
+        listener=self.ha.listeners[0]
+        self.ctrl.configure(copy.deepcopy(self.cfg))
+        changed=copy.deepcopy(self.cfg);changed["recipients"][0]["note"]="new note"
+        self.ctrl.configure(changed)
+        self.assertIs(self.ctrl.runtime,rt)
+        self.assertIs(self.ha.listeners[0],listener)
+        self.assertEqual(self.ha.subscription_calls,1)
+        self.ha.event("new")
+        self.until(lambda:rt.queue.pending()==[{"recipient":"a"*32,"count":2}])
+        self.assertEqual(rt.accepted,2)
+
+    def test_stale_settings_revision_rejected_without_mutation(self):
+        from service import Service
+        svc=Service(self.ctrl,"test")
+        base=svc.view()["notifications"]["config_revision"]
+        changed=copy.deepcopy(self.cfg);changed["history_max_records"]=5
+        svc.submit("internal/notifications/config",{"config":changed,"revision":base})
+        before=svc.view()["notifications"]
+        with self.assertRaisesRegex(NotificationError,"another session"):
+            svc.submit("internal/notifications/config",{"config":self.cfg,"revision":base})
+        self.assertEqual(self.ctrl.config,changed)
+        self.assertEqual(svc.view()["notifications"]["config_revision"],before["config_revision"])
+
+    def test_corrupt_settings_are_never_overwritten_by_enable(self):
+        path=self.root/"notification-settings.json";path.write_bytes(b"{corrupt")
+        broken=Notifications(self.ha,self.root)
+        self.addCleanup(broken.close)
+        self.assertEqual(broken.view()["error"],"invalid_settings")
+        with self.assertRaisesRegex(NotificationError,"valid backup"):
+            broken.configure(self.cfg)
+        self.assertEqual(path.read_bytes(),b"{corrupt")
+        self.assertIsNone(broken.runtime)
+
+    def test_transient_storage_error_recovers_existing_worker(self):
+        from unittest.mock import patch
+        import sqlite3
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        original=rt.queue.claim
+        failed=threading.Event()
+        def flaky(*args,**kwargs):
+            if not failed.is_set():
+                failed.set();exc=sqlite3.OperationalError("disk I/O error");exc.sqlite_errorcode=sqlite3.SQLITE_IOERR
+                raise exc
+            return original(*args,**kwargs)
+        with patch("notifications.RECOVERY_DELAY",0.05),patch.object(rt.queue,"claim",side_effect=flaky):
+            rt.wake.set()
+            self.assertTrue(failed.wait(3))
+            self.until(lambda:rt.last_error is None and rt.worker.is_alive())
+            self.ha.event("after recovery")
+            self.until(lambda:len(self.ha.calls)==2)
+        self.assertIs(self.ctrl.runtime,rt)
+        self.assertEqual(self.ha.subscription_calls,1)
+
+    def test_event_timestamp_overflow_is_sanitized(self):
+        self.ctrl.configure(self.cfg)
+        rt=self.ctrl.runtime
+        rt.receive({"event_type":EVENT,"time_fired":"0001-01-01T00:00:00+14:00","data":{"message":"bad timestamp"}})
+        self.assertEqual(rt.rejected,1)
+        self.assertTrue(rt.worker.is_alive())
+
     def test_legacy_rate_default_and_validation(self):
         old=copy.deepcopy(self.cfg)
         for item in old["recipients"]:item.pop("messages_per_minute",None)
@@ -140,7 +260,7 @@ class RuntimeTest(unittest.TestCase):
         self.until(lambda:len(self.ha.calls)==2)
         self.until(lambda:not self.ctrl.runtime.queue.pending())
         self.assertEqual(next(c for c in self.ha.calls if c[0]=="notify"),("notify","send_message",{"message":"test\nhello"},{"entity_id":"notify.telegram"}))
-        self.assertEqual(next(c for c in self.ha.calls if c[0]=="persistent_notification"),("persistent_notification","create",{"message":"test\nhello"},None))
+        self.assertEqual(next(c for c in self.ha.calls if c[0]=="persistent_notification"),("persistent_notification","create",{"title":"test","message":"hello"},None))
     def test_legacy_house_name_removed_without_rewriting_queue(self):
         import json
         import sqlite3
@@ -252,11 +372,11 @@ class RuntimeTest(unittest.TestCase):
         self.ctrl.configure(self.cfg)
         self.ctrl.test(PERSISTENT)
         self.until(lambda:len(self.ha.calls)==1)
-        self.assertEqual(self.ha.calls[0][2]["message"],"DH Notify\nNotification delivery test")
+        self.assertEqual(self.ha.calls[0][2],{"title":"DH Notify","message":"Notification delivery test"})
         self.ctrl.test()
         self.until(lambda:len(self.ha.calls)==3)
         for domain,_,data,_ in self.ha.calls:
-            self.assertEqual(data["message"],"DH Notify\nNotification delivery test")
+            self.assertEqual(data,{"title":"DH Notify","message":"Notification delivery test"} if domain=="persistent_notification" else {"message":"DH Notify\nNotification delivery test"})
 
     def test_test_message_and_validation(self):
         self.ctrl.configure(self.cfg)
@@ -289,6 +409,28 @@ class RuntimeTest(unittest.TestCase):
         self.ha.sensor="on"
         self.ha.change()
         self.assertEqual(len(self.ha.calls),1)
+
+    def test_vacuum_toast_uses_readable_sizes_and_preserves_raw_api(self):
+        from dh_lib_journal import Journal
+        from journal_events import LOCALES, format_bytes
+        from unittest.mock import patch
+        for n, expected in [(0,"0.00 KB"),(4096,"4.10 KB"),(102400,"102.40 KB"),(999000,"999.00 KB"),(1000000,"1.00 MB"),(1234567,"1.23 MB")]:
+            self.assertEqual(format_bytes(n),expected)
+        journal=Journal(self.root/"journal.sqlite3",product="digitalhouses_notify_app",product_name="DH Notify",locales=LOCALES)
+        self.addCleanup(journal.close)
+        self.addCleanup(self.ctrl.close)
+        self.ctrl.journal=journal
+        self.ctrl.configure(self.cfg)
+        cursor=journal.toast_snapshot()["cursor"]
+        sizes={"before_bytes":1234567,"after_bytes":4096,"checkpoint_busy":False}
+        with patch.object(self.ctrl.runtime.queue,"vacuum",return_value=sizes):
+            self.assertEqual(self.ctrl.vacuum(),sizes)
+        row=journal.toast_snapshot(cursor)["rows"][-1]
+        self.assertEqual(row["code"],"notification_vacuum_size")
+        self.assertEqual(row["level"],"success")
+        self.assertEqual(journal.message(row,"en"),"VACUUM: size before 1.23 MB, after 4.10 KB")
+        self.assertEqual(journal.message(row,"ru"),"VACUUM: размер до 1.23 MB, после 4.10 KB")
+        self.assertEqual(journal.message({"code":"notification_vacuum","params":{"before":100,"after":50}},"en"),"VACUUM: size before 100 bytes, after 50 bytes")
 
     def test_history_settings_migration_and_manual_vacuum(self):
         from service import Service

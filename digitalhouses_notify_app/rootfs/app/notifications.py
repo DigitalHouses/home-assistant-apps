@@ -2,6 +2,8 @@
 from copy import deepcopy
 from collections import deque
 import json
+import hashlib
+import errno
 import logging
 import os
 from pathlib import Path
@@ -13,11 +15,34 @@ import time
 import uuid
 
 from dh_lib_ha import HAError, HAUnavailable
+from journal_events import format_bytes
 from notification_core import (NotificationQueue, NotificationError, QueueCapacityError,
                                Recipient, PERSISTENT, text_value, HISTORY_CLEANUP_INTERVAL, history_stats,
                                DEFAULT_HISTORY_RECORDS, MAX_HISTORY_RECORDS, DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS)
 
 LOG = logging.getLogger(__name__)
+
+TOAST_LEVELS = {
+    "notification_manager_enabled":"success", "notification_manager_disabled":"info",
+    "notification_settings_saved":"success", "notification_recipient_added":"success",
+    "notification_recipient_removed":"success", "notification_internet_unconfigured":"warning",
+    "notification_internet_available":"success", "notification_internet_lost":"error",
+    "notification_internet_restored":"success", "notification_internet_unknown":"warning",
+    "notification_backlog_delivered":"success",
+    "notification_storage_failure":"error", "notification_storage_restored":"success",
+    "notification_queue_full":"warning",
+}
+RECOVERY_DELAY = 5
+RECOVERABLE_SQLITE = {sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED,sqlite3.SQLITE_FULL,sqlite3.SQLITE_IOERR,sqlite3.SQLITE_CANTOPEN}
+
+
+def recoverable_storage_error(exc):
+    if isinstance(exc,sqlite3.Error):
+        code=getattr(exc,"sqlite_errorcode",None)
+        return code is not None and code & 0xff in RECOVERABLE_SQLITE
+    return isinstance(exc,OSError) and exc.errno in (errno.ENOSPC,errno.EIO,errno.EBUSY,errno.EAGAIN)
+
+
 EVENT = "dh_notify"
 REGISTRY_ID = re.compile(r"[0-9a-f]{32}\Z")
 DEFAULT = {"enabled": False, "internet_sensor": None, "recipients": [],
@@ -108,12 +133,18 @@ def catalog(ha):
     return items
 
 
+def config_revision(config):
+    return hashlib.sha256(json.dumps(config,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+
+
 class Runtime:
-    def __init__(self, ha, config, path, report, timezone_name=lambda:None, language=lambda:"en"):
+    def __init__(self, ha, config, path, report, timezone_name=lambda:None, language=lambda:"en", internet_notice=lambda sensor,online:None):
         self.ha, self.config, self.report = ha, config, report
         self.timezone_name = timezone_name
         self.language = language
+        self.internet_notice = internet_notice
         self.recipients = [Recipient(**r) for r in config["recipients"]]
+        self.generation=0
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
         self.closing = threading.Event()
@@ -127,6 +158,7 @@ class Runtime:
         self.last_test = None
         self.last_error = None
         self.accepted = self.rejected = self.capacity_rejected = 0
+        self.capacity_warning=False
         self.next_cleanup = 0
         self.history_dirty = threading.Event()
         self.internet_changes=deque()
@@ -142,15 +174,31 @@ class Runtime:
             raise
 
     def changed(self, entity, old, new):
-        if entity == self.config["internet_sensor"]:
-            value=(new or {}).get("state")
-            if value in ("on","off") and not self.closing.is_set():
-                with self.internet_changes_lock:
-                    online=value=="on"
-                    if not self.internet_changes or self.internet_changes[-1][0] is not online:
-                        self.internet_changes.append((online,time.time()))
-            self.wake.set()
-        elif any(r.target == entity for r in self.recipients):
+        with self.internet_changes_lock:
+            if self.closing.is_set():return
+            if entity == self.config["internet_sensor"]:
+                value=(new or {}).get("state")
+                online=True if value=="on" else False if value=="off" else None
+                if not self.internet_changes or self.internet_changes[-1][0] is not online:
+                    self.internet_changes.append((online,time.time()))
+                self.wake.set()
+            elif any(r.target == entity for r in self.recipients):
+                self.wake.set()
+
+    def reconfigure(self, config, persist):
+        # A live settings cutover keeps the same queue, worker and event listener.
+        # In-flight HA action may finish; no new reservation uses the old generation.
+        with self.dispatch_lock, self.lock:
+            self.observe_internet()
+            persist()
+            with self.internet_changes_lock:
+                if config["internet_sensor"]!=self.config["internet_sensor"]:
+                    self.internet_changes.clear()
+                self.config=config
+                self.recipients=[Recipient(**r) for r in config["recipients"]]
+                self.generation+=1
+            self.history_dirty.set()
+            self.next_cleanup=0
             self.wake.set()
 
     def observe_internet(self):
@@ -165,8 +213,10 @@ class Runtime:
             before=self.queue.record_count
             for value,at in changes:
                 self.queue.observe_internet(sensor,value,self.recipients,observed_at=at)
+                self.internet_notice(sensor,value)
             # Reconcile cache on startup/reconnect; no synthetic OFF for unknown.
             self.queue.observe_internet(sensor,online,self.recipients)
+            self.internet_notice(sensor,online)
             if self.queue.record_count>before:self.history_dirty.set()
             return online
 
@@ -202,13 +252,16 @@ class Runtime:
                     ident = "event:" + ident
                 if self.accept(ident, data, event.get("time_fired"), self.recipients):
                     self.accepted += 1
+                    self.capacity_warning=False
                     self.report("notification_accepted")
                 self.wake.set()
             except QueueCapacityError:
                 self.rejected += 1
                 self.capacity_rejected += 1
-                self.report("notification_queue_full")
-            except (NotificationError, sqlite3.Error, OSError, TypeError, AttributeError):
+                if not self.capacity_warning:
+                    self.capacity_warning=True
+                    self.report("notification_queue_full")
+            except (NotificationError, sqlite3.Error, OSError, TypeError, AttributeError, OverflowError):
                 self.rejected += 1
                 self.report("notification_rejected")
 
@@ -252,7 +305,7 @@ class Runtime:
             self.subscription_failed = False
             self.report("notification_subscription_restored")
 
-    def dispatch(self, r, batch):
+    def dispatch(self, r, batch, generation):
         # Fresh checks can block; complete them before reserving the HA handoff.
         if r.target != PERSISTENT and not self.available(r, catalog(self.ha)):
             raise HAUnavailable("Recipient identity unavailable")
@@ -261,10 +314,13 @@ class Runtime:
         with self.dispatch_lock:
             # Linearization: once reserved, this is the sole in-flight action;
             # close waits for it, and no later reservation is allowed.
-            if self.closing.is_set() or self.stop_event.is_set():
-                raise HAUnavailable("Stopping")
+            if self.closing.is_set() or self.stop_event.is_set() or generation!=self.generation:
+                raise HAUnavailable("Stopping or settings changed")
             if r.target == PERSISTENT:
-                self.ha.call_service("persistent_notification","create",{"message":batch.text})
+                data={"message":batch.text}
+                if batch.native_message is not None:
+                    data={"title":batch.native_title,"message":batch.native_message}
+                self.ha.call_service("persistent_notification","create",data)
             else:
                 # Native HA script action resolves immutable registry UUID
                 # server-side. Never pass mutable entity_id or interpolate
@@ -279,65 +335,86 @@ class Runtime:
                 }], variables={"dh_message":batch.text})
 
     def run(self):
-        try:
-            while not self.closing.is_set():
-                self.wake.clear()
-                online=self.observe_internet()
-                if time.monotonic() >= self.next_cleanup:
-                    self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"])
-                    self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
-                if self.history_dirty.is_set():
-                    self.history_dirty.clear()
-                    if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
-                        self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
-                deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
-                self.check_subscription()
-                if self.ha.ready:
-                    try:
-                        items = catalog(self.ha)
-                    except HAError:
-                        items = []
-                    for r in self.recipients:
-                        if self.closing.is_set():
-                            break
-                        if not r.enabled:
-                            continue
-                        if online is False:
-                            self.queue.note_internet_offline(r)
-                        if not self.available(r, items):
-                            continue
-                        if r.requires_internet and online is not True:
-                            continue
-                        with self.lock:
-                            if self.closing.is_set():
-                                break
-                            batch = self.queue.claim(r, ha_ready=self.ha.ready, internet_online=online,language=self.language())
-                        if batch:
-                            try:
-                                self.dispatch(r,batch)
-                            except HAUnavailable:
-                                self.queue.fail(batch)
-                                if not self.closing.is_set():
-                                    self.report("notification_retry")
-                            except HAError:
-                                # A service error is not proof of no external side effects.
-                                self.queue.fail(batch, outcome="unknown")
-                                self.report("notification_retry")
-                            else:
-                                self.queue.complete(batch)
-                                if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
-                                    self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
-                                self.report("notification_sent")
-                        reason = self.queue.waiting_reason(r, ha_ready=self.ha.ready, internet_online=online)
-                        due = self.queue.next_due(r.key)
-                        if due is not None and reason in ("ready","retry","unknown","rate_limit"):
-                            deadline = due if deadline is None else min(deadline,due)
-                if not self.closing.is_set():
-                    self.wake.wait(None if deadline is None else max(0,deadline-time.time()))
-        except (sqlite3.Error, OSError, NotificationError, HAError, TypeError, ValueError):
-            self.last_error = "storage_or_queue_failure"
-            self.report("notification_storage_failure")
+        while not self.closing.is_set():
+            try:
+                if self.last_error:
+                    with self.lock:self.queue.recover_interrupted()
+                self._run_loop()
+                return
+            except (sqlite3.Error,OSError,NotificationError,HAError,TypeError,ValueError) as exc:
+                first_failure=self.last_error is None
+                self.last_error="storage_or_queue_failure"
+                if first_failure:self.report("notification_storage_failure")
+                if not recoverable_storage_error(exc):return
+                # Same worker and queue. An interrupted external action is
+                # marked uncertain before any retry. Notify recovery only once
+                # a complete dispatch/maintenance pass succeeds.
+                self.stop_event.wait(RECOVERY_DELAY)
 
+    def _run_loop(self):
+        while not self.closing.is_set():
+            self.wake.clear()
+            with self.lock:
+                self.queue.reconcile_clock()
+                online=self.observe_internet()
+                generation=self.generation
+                recipients=self.recipients
+            if time.monotonic() >= self.next_cleanup:
+                self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"])
+                self.next_cleanup = time.monotonic()+HISTORY_CLEANUP_INTERVAL
+            if self.history_dirty.is_set():
+                self.history_dirty.clear()
+                if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
+                    self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
+            deadline = time.time()+max(0,self.next_cleanup-time.monotonic())
+            self.check_subscription()
+            if self.ha.ready:
+                try:
+                    items = catalog(self.ha)
+                except HAError:
+                    items = []
+                for r in recipients:
+                    if self.closing.is_set():
+                        break
+                    if not r.enabled:
+                        continue
+                    with self.lock:
+                        if generation!=self.generation:break
+                        if online is False:self.queue.note_internet_offline(r)
+                    if not self.available(r, items):
+                        continue
+                    if r.requires_internet and online is not True:
+                        continue
+                    with self.lock:
+                        if self.closing.is_set() or generation!=self.generation:
+                            break
+                        batch = self.queue.claim(r, ha_ready=self.ha.ready, internet_online=online,language=self.language())
+                    if batch:
+                        try:
+                            self.dispatch(r,batch,generation)
+                        except HAUnavailable:
+                            self.queue.fail(batch)
+                            if not self.closing.is_set():
+                                self.report("notification_retry")
+                        except HAError:
+                            # A service error is not proof of no external side effects.
+                            self.queue.fail(batch, outcome="unknown")
+                            self.report("notification_retry")
+                        else:
+                            if self.queue.complete(batch):
+                                self.report("notification_backlog_delivered")
+                            if self.queue.record_count>(self.config["history_max_records"] or MAX_HISTORY_RECORDS):
+                                self.queue.prune_history(self.config["history_max_records"],self.config["history_retention_days"],check_age=False)
+                            self.report("notification_sent")
+                    reason = self.queue.waiting_reason(r, ha_ready=self.ha.ready, internet_online=online)
+                    due = self.queue.next_due(r.key)
+                    if due is not None and reason in ("ready","retry","unknown","rate_limit"):
+                        deadline = due if deadline is None else min(deadline,due)
+            if self.last_error:
+                with self.lock:self.last_error=None
+                self.report("notification_storage_restored")
+            if not self.closing.is_set():
+                self.wake.wait(None if deadline is None else max(0,deadline-time.time()))
     def clear_pending(self, count, token):
         with self.lock:
             if self.closing.is_set() or self.last_error:
@@ -368,7 +445,7 @@ class Runtime:
                     "statuses":statuses,"catalog":items,"catalog_fresh":fresh,
                     "internet_online":online,"accepted":self.accepted,"rejected":self.rejected,
                     "capacity_rejected":self.capacity_rejected,
-                    "error":self.last_error,
+                    "error":self.last_error,"worker_alive":bool(self.worker and self.worker.is_alive()),
                     "subscription":self.ha.status().get("events",{}).get(EVENT,{}),
                     "event_dispatch":self.ha.status().get("event_dispatch",{}),
                     "test": self.queue.message_status(self.last_test) if self.last_test else None}
@@ -408,9 +485,14 @@ class Notifications:
             pass
         self.lock = threading.RLock()
         self.runtime = None
+        self._internet_notice = None
+        self._last_known_internet = None
         self.error = None
+        self._needs_normalized_save=False
         try:
-            self.config = validate(json.loads(self.path.read_text()))
+            raw=json.loads(self.path.read_text())
+            self.config = validate(raw)
+            self._needs_normalized_save=raw!=self.config
         except FileNotFoundError:
             self.config = deepcopy(DEFAULT)
         except (ValueError,OSError,TypeError):
@@ -428,12 +510,28 @@ class Notifications:
                 save_config(self.language_path,{"language":language})
                 self.ui_language=language
 
-    def report(self, code):
+    def internet_notice(self, sensor, online):
+        # Called by the serialized runtime observation path only. Preserve across
+        # settings saves; reset on explicit disable or a changed sensor.
+        current=(sensor,online)
+        previous=self._internet_notice
+        if previous==current:return
+        if previous is None or previous[0]!=sensor:self._last_known_internet=None
+        self._internet_notice=current
+        if not sensor:code="notification_internet_unconfigured"
+        elif online is None:code="notification_internet_unknown"
+        elif online is False:code="notification_internet_lost"
+        elif self._last_known_internet is False:code="notification_internet_restored"
+        else:code="notification_internet_available"
+        if online is not None:self._last_known_internet=online
+        self.report(code)
+
+    def report(self, code, **params):
         if self.journal:
             try:
                 level = ("error" if code == "notification_storage_failure" else
                          "warning" if code in ("notification_rejected","notification_retry","notification_subscription_failed","notification_queue_cancelled","notification_queue_full") else "info")
-                getattr(self.journal, level)(code)
+                getattr(self.journal, TOAST_LEVELS.get(code,level))(code,notify=code in TOAST_LEVELS,**params)
             except Exception:
                 self.journal.report_failure()
         if code in ("notification_rejected","notification_storage_failure","notification_queue_full"):
@@ -447,19 +545,31 @@ class Notifications:
                 self.error = "ha_unavailable"
                 return
             try:
-                self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name,self.message_language)
+                self.runtime = Runtime(self.ha,self.config,self.directory/"notifications.sqlite3",self.report,self.timezone_name,self.message_language,self.internet_notice)
                 self.error = None
             except (NotificationError,sqlite3.Error,OSError,HAError):
                 self.error = "runtime_start_failed"
                 self.report("notification_storage_failure")
 
-    def configure(self, config):
+    def configure(self, config, *, expected_revision=None):
         config = validate(config)
         with self.lock:
             # New destinations must be explicitly selected from fresh registry.
-            old = {(r["key"],r["target"]) for r in self.config["recipients"]}
-            new = {(r["key"],r["target"]) for r in config["recipients"]} - old
-            new.discard((PERSISTENT,PERSISTENT))
+            previous=self.config
+            if self.error=="invalid_settings":
+                raise NotificationError("Invalid settings file; restore a valid backup before enabling")
+            if expected_revision is not None and expected_revision!=config_revision(previous):
+                raise NotificationError("Settings changed in another session; reload before saving")
+            if config==previous and (not config["enabled"] or self.runtime is not None and not self.runtime.last_error):
+                if self._needs_normalized_save:
+                    save_config(self.path,config)
+                    self._needs_normalized_save=False
+                return
+            old = {(r["key"],r["target"]) for r in previous["recipients"]}
+            current = {(r["key"],r["target"]) for r in config["recipients"]}
+            added=current-old
+            removed=old-current
+            new=added-{(PERSISTENT,PERSISTENT)}
             if new:
                 try:
                     available = {(r["key"],r["entity_id"]) for r in catalog(self.ha)} if self.ha else set()
@@ -467,11 +577,26 @@ class Notifications:
                     available = set()
                 if not new <= available:
                     raise NotificationError("Recipient registry identity not confirmed")
-            save_config(self.path, config)
-            self.close()
-            self.config = config
-            self.error = None
-            self.start()
+            if config["enabled"] and self.runtime is not None and not self.runtime.last_error:
+                self.runtime.reconfigure(config,lambda:save_config(self.path,config))
+                self.config=config
+            else:
+                save_config(self.path, config)
+                self.close()
+                self.config = config
+                self.error = None
+                if not config["enabled"]:
+                    self._internet_notice=None
+                    self._last_known_internet=None
+                self.start()
+            self._needs_normalized_save=False
+            if previous["enabled"]!=config["enabled"]:
+                if not config["enabled"]:self.report("notification_manager_disabled")
+                elif self.runtime is not None and not self.runtime.last_error:self.report("notification_manager_enabled")
+            if any(previous[k]!=config[k] for k in config if k!="enabled"):
+                self.report("notification_settings_saved")
+            if added:self.report("notification_recipient_added",count=len(added))
+            if removed:self.report("notification_recipient_removed",count=len(removed))
 
     def test(self, key=None):
         with self.lock:
@@ -520,7 +645,7 @@ class Notifications:
                 raise NotificationError("VACUUM failed; queue preserved") from None
             if self.journal:
                 try:
-                    self.journal.success("notification_vacuum",before=result["before_bytes"],after=result["after_bytes"],notify=True)
+                    self.journal.success("notification_vacuum_size",before=format_bytes(result["before_bytes"]),after=format_bytes(result["after_bytes"]),notify=True)
                 except Exception:
                     self.journal.report_failure()
             return result
@@ -530,8 +655,8 @@ class Notifications:
             try:
                 snapshot = self.runtime.snapshot() if self.runtime else None
             except (sqlite3.Error, OSError, NotificationError):
-                return {"config":deepcopy(self.config), "error":"storage_or_queue_failure", "runtime":None}
-            result = {"config":deepcopy(self.config), "error":self.error, "runtime":snapshot}
+                return {"config":deepcopy(self.config), "error":"storage_or_queue_failure", "runtime":None,"config_revision":config_revision(self.config)}
+            result = {"config":deepcopy(self.config), "error":self.error, "runtime":snapshot,"config_revision":config_revision(self.config)}
             if snapshot is None:
                 try:
                     result.update(catalog=catalog(self.ha) if self.ha else [], catalog_fresh=self.ha is not None)

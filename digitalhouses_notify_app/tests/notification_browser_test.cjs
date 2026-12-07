@@ -26,6 +26,15 @@ async function until(check,timeout=10000){
   const settings=page.getByRole("button",{name:"Настройки",exact:true});
   const frameElement=page.locator("#messages-workspace iframe");
   const viewer=page.frameLocator("#messages-workspace iframe");
+  await page.locator("#messages-workspace .notify-disabled-screen").waitFor();
+  assert.equal(await frameElement.count(),0);
+  const messageEnable=page.locator("#messages-enable");
+  assert.equal(await messageEnable.isEnabled(),true);
+  await messageEnable.click();
+  assert.equal(await page.locator("dialog").getByText("Включить диспетчер уведомлений?",{exact:true}).isVisible(),true);
+  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-button").first().click();
+  assert.equal(await messageEnable.isVisible(),true);
+  await page.getByRole("button",{name:"Просмотреть историю",exact:true}).click();
   await viewer.getByText("Нет записей").waitFor();
   assert.equal(await messages.getAttribute("aria-current"),"page");
   assert.equal(await page.locator("#workspace-settings").isVisible(),false);
@@ -44,6 +53,36 @@ async function until(check,timeout=10000){
   const parameter=k=>page.locator('[data-dh-lib-ui-tree-id="parameter:'+k+'"]');
   assert.equal(await parameter("application").count(),0);
   assert.equal(await page.locator("#app-management").isVisible(),false);
+  const panel=page.locator("#notification-settings"),toggle=panel.locator("#notifications-enabled");
+  await toggle.waitFor({state:"visible"});
+  assert.equal(await toggle.textContent(),"Включить");
+  assert.deepEqual(await panel.evaluate(e=>{
+    const style=getComputedStyle(e);
+    return [!!e.closest(".dh-lib-ui"),style.fontFamily,style.fontSize,style.lineHeight];
+  }),[true,"system-ui, sans-serif","14px","20.3px"]);
+  assert.equal(await toggle.isEnabled(),true);
+  assert.equal(await panel.getByRole("treegrid").count(),0);
+  assert.equal(await panel.locator(".notify-disabled-screen").isVisible(),true);
+  assert.equal(await toggle.evaluate(e=>e.getBoundingClientRect().height>=36),true);
+  await toggle.click();
+  await page.locator("dialog.dh-lib-ui-dialog").waitFor();
+  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-button").first().click();
+  assert.equal(await toggle.textContent(),"Включить");
+  await messages.click();
+  await messageEnable.click();
+  assert.equal(await page.locator("dialog").getByText("Включить диспетчер уведомлений?",{exact:true}).isVisible(),true);
+  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
+  await viewer.getByText("Нет записей").waitFor();
+  await settings.click();
+  await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).waitFor();
+  await until(async()=>await toggle.textContent()==="Выключить");
+  await page.locator(".dh-lib-journal-toast-message").getByText("Диспетчер уведомлений включён",{exact:true}).waitFor();
+  await page.locator(".dh-lib-journal-toast-message").getByText("Мониторинг интернета не настроен",{exact:true}).waitFor();
+  async function dismissToasts(){
+    const close=page.locator(".dh-lib-journal-toast-close");
+    while(await close.count())await close.first().click();
+  }
+  await dismissToasts();
   await parameter("toast").click();
   await page.locator("#toast-settings").waitFor({state:"visible"});
   assert.equal(await page.locator("#app-management").isVisible(),false);
@@ -54,29 +93,11 @@ async function until(check,timeout=10000){
   const limitCount=page.getByLabel("Ограничивать количество записей",{exact:true});
   assert.equal(await maxRecords.inputValue(),"10000");
   assert.equal(await days.inputValue(),"90");
-  assert.equal(await page.locator("#history-vacuum").isDisabled(),true);
+  assert.equal(await page.locator("#history-vacuum").isEnabled(),true);
   assert.match(await page.locator(".notify-parameter").textContent(),/Не удаляет сохранённые сообщения/);
   await parameter("internet").click();
   assert.equal(await page.locator("#internet-discovery").textContent(),"Не обнаружено");
   assert.equal(await page.getByRole("link",{name:"DH Internet App",exact:true}).getAttribute("href"),"https://github.com/DigitalHouses/home-assistant-apps/tree/main/digitalhouses_internet_app");
-  const panel=page.locator("#notification-settings"),toggle=panel.locator("#notifications-enabled");
-  await toggle.waitFor({state:"visible"});
-  assert.equal(await toggle.textContent(),"Включить");
-  assert.deepEqual(await panel.evaluate(e=>{
-    const style=getComputedStyle(e);
-    return [!!e.closest(".dh-lib-ui"),style.fontFamily,style.fontSize,style.lineHeight];
-  }),[true,"system-ui, sans-serif","14px","20.3px"]);
-  assert.equal(await toggle.isEnabled(),true);
-  assert.equal(await panel.getByRole("treegrid").count(),1);
-  assert.equal(await toggle.evaluate(e=>e.getBoundingClientRect().height>=36),true);
-  await toggle.click();
-  await page.locator("dialog.dh-lib-ui-dialog").waitFor();
-  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-button").first().click();
-  assert.equal(await toggle.textContent(),"Включить");
-  await toggle.click();
-  await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
-  await panel.locator(".dh-lib-ui-explorer-tools").getByRole("button",{name:"Добавить получателя",exact:true}).waitFor();
-  await until(async()=>await toggle.textContent()==="Выключить");
   await parameter("history").click();
   await until(()=>page.locator("#history-vacuum").isEnabled());
   await maxRecords.fill("9999");
@@ -93,9 +114,14 @@ async function until(check,timeout=10000){
   await days.fill("91");
   await page.locator("#notifications-save").click();
   await until(()=>page.locator("#history-vacuum").isEnabled());
+  await page.locator(".dh-lib-journal-toast-message").getByText("Настройки сохранены",{exact:true}).waitFor();
+  await dismissToasts();
   await page.locator("#history-vacuum").click();
   await page.locator("dialog.dh-lib-ui-dialog .dh-lib-ui-primary").click();
   await until(async()=>(await page.locator("#history-vacuum-result").textContent()).includes("После"));
+  await page.locator(".dh-lib-journal-toast-message").getByText(/^VACUUM: размер до \d+\.\d{2} (KB|MB), после \d+\.\d{2} (KB|MB)$/).waitFor();
+  assert.match(await page.locator("#history-vacuum-result").textContent(),/\d+\.\d{2} (KB|MB)/);
+  await dismissToasts();
   const historyCfg=await page.evaluate(async()=>(await (await fetch("./api/state")).json()).notifications.config);
   assert.equal(historyCfg.history_max_records,9999);
   assert.equal(historyCfg.history_retention_days,91);
@@ -172,6 +198,30 @@ async function until(check,timeout=10000){
   await tg.click();
   const local=tree.locator('[aria-level="3"]').filter({hasText:"persistent_notification.create"});
   assert.equal(await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').count(),2);
+  const rowIcon=row=>row.locator(".dh-lib-ui-tree-icon svg").getAttribute("data-notify-icon");
+  const rowPath=row=>row.locator(".dh-lib-ui-tree-icon svg path").getAttribute("d");
+  assert.equal(await rowIcon(group),"folder");assert.equal(await rowIcon(tg),"send");assert.equal(await rowIcon(local),"bell");
+  const distinctPaths=new Set([await rowPath(group),await rowPath(tg),await rowPath(local)]);
+  assert.equal(await page.evaluate(()=>{try{DHLibUI.createIcon("send");return false}catch{return true}}),true);
+  const originalRow=await tg.elementHandle();
+  const originalNote=await editor.getByLabel("Заметка (необязательно)").inputValue();
+  let simulatedPlatform="smtp",matching=true,fresh=true;
+  await page.route("**/api/state",async route=>{
+    const response=await route.fetch(),data=await response.json(),c=data.notifications.runtime;
+    if(c){const entry=c.catalog.find(x=>x.entity_id==="notify.telegram");if(entry){entry.integration=simulatedPlatform;if(!matching)entry.key="f".repeat(32)}c.catalog_fresh=fresh;}
+    await route.fulfill({response,json:data});
+  });
+  for(const [platform,name] of [["smtp","mail"],["file","fileText"],["mobile_app","smartphone"],["mqtt","network"],["rest","globe"],["notify","messageSquare"],["constructor","messageSquare"],["telegram_bot","send"]]){
+    simulatedPlatform=platform;await page.getByRole("button",{name:"Обновить данные"}).click();
+    await until(async()=>await rowIcon(tg)===name);distinctPaths.add(await rowPath(tg));
+    assert.equal(await tg.getAttribute("aria-selected"),"true");assert.equal(await editor.getByLabel("Заметка (необязательно)").inputValue(),originalNote);
+    assert.equal(await originalRow.evaluate(e=>e.isConnected),true);
+    assert.equal(await tg.locator(".dh-lib-ui-tree-icon svg path").evaluate(e=>e.getTotalLength()>0&&getComputedStyle(e).stroke!=="none"),true);
+  }
+  assert.equal(distinctPaths.size,9);
+  matching=false;await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="messageSquare");
+  matching=true;fresh=false;await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="messageSquare");
+  await page.unroute("**/api/state");await page.getByRole("button",{name:"Обновить данные"}).click();await until(async()=>await rowIcon(tg)==="send");
   const identities=await tree.locator('[data-dh-lib-ui-tree-id^="recipient:"]').evaluateAll(rows=>rows.map(row=>row.dataset.dhLibUiTreeId));
   assert.equal(new Set(identities).size,2);
   assert.equal(await tree.getByRole("columnheader",{name:"Статус"}).count(),1);
@@ -242,6 +292,10 @@ async function until(check,timeout=10000){
   assert.equal(await panel.getByRole("button",{name:"Тест всем"}).isDisabled(),true);
   await panel.locator("#notifications-save").click();
   await until(()=>panel.locator("[data-test]").first().isEnabled());
+  await page.locator(".dh-lib-journal-toast-message").getByText("Добавлено получателей: 2",{exact:true}).waitFor();
+  await page.locator(".dh-lib-journal-toast-message").getByText("Интернет доступен",{exact:true}).waitFor();
+  await dismissToasts();
+  await page.addLocatorHandler(page.locator(".dh-lib-journal-toast-close").first(),async()=>{await dismissToasts()});
   assert.equal(await tg.getAttribute("aria-selected"),"true");
   await panel.getByRole("button",{name:"Тест всем"}).click();
   await until(async()=>{const t=await panel.locator("#notification-test-result").textContent();return t.includes("notify.telegram — Отправлено")&&t.includes("persistent_notification.create — Отправлено")});
@@ -286,7 +340,28 @@ async function until(check,timeout=10000){
   const activeInput=await note.elementHandle();
   await page.waitForResponse(response => response.url().endsWith("/api/state") && response.ok());
   assert.equal(await activeInput.evaluate(e=>e===document.activeElement&&e.value==="Telegram updated"),true);
-  await group.locator(".dh-lib-ui-tree-toggle").click();
+  const collapseAll=panel.getByRole("button",{name:"Свернуть всё",exact:true});
+  const expandAll=panel.getByRole("button",{name:"Развернуть всё",exact:true});
+  const params=tree.locator('[data-dh-lib-ui-tree-id="parameters"]');
+  for(let i=0;i<2;i++){
+    await collapseAll.click();
+    assert.equal(await root.getAttribute("aria-expanded"),"true");
+    assert.equal(await group.getAttribute("aria-expanded"),"false");
+    assert.equal(await params.getAttribute("aria-expanded"),"false");
+    assert.equal(await tg.count(),0);
+    assert.equal(await note.inputValue(),"Telegram updated");
+    await group.locator(".dh-lib-ui-tree-toggle").click();
+    assert.equal(await tg.getAttribute("aria-selected"),"true");
+    await params.press("ArrowRight");
+    assert.equal(await parameter("history").count(),1);
+    await collapseAll.click();
+    await expandAll.click();
+    assert.equal(await group.getAttribute("aria-expanded"),"true");
+    assert.equal(await params.getAttribute("aria-expanded"),"true");
+    assert.equal(await tg.getAttribute("aria-selected"),"true");
+  }
+  assert.equal(await activeInput.evaluate(e=>e.isConnected&&e.value==="Telegram updated"),true);
+  await collapseAll.click();
   assert.equal(await group.getAttribute("aria-expanded"),"false");
   await Promise.all([
     page.waitForResponse(response=>response.url().endsWith("/api/state")&&response.ok()),
@@ -313,6 +388,10 @@ async function until(check,timeout=10000){
   const language=page.locator(".dh-lib-ui-language");
   await language.selectOption("en");
   await until(async()=>(await (await page.request.get(appUrl+"api/state")).json()).notification_language==="en");
+  await panel.getByRole("button",{name:"Collapse all",exact:true}).click();
+  assert.equal(await root.getAttribute("aria-expanded"),"true");
+  await panel.getByRole("button",{name:"Expand all",exact:true}).click();
+  assert.equal(await tg.getAttribute("aria-selected"),"true");
   assert.match(await group.textContent(),/Default group/);
   assert.match(await group.textContent(),/Notification group/);
   assert.equal(await aligned(),true);
@@ -363,7 +442,11 @@ async function until(check,timeout=10000){
   await until(async()=>(await panel.textContent()).includes("не запущен"));
   assert.equal(await panel.locator(".notify-recipient").count(),0);
   assert.equal(await toggle.textContent(),"Включить");
+  assert.equal(await panel.getByRole("treegrid").count(),0);
   await page.reload();
+  await page.locator("#messages-enable").waitFor();
+  assert.equal(await frameElement.count(),0);
+  await page.getByRole("button",{name:"Просмотреть историю",exact:true}).click();
   const row=viewer.locator("#rows .entry").first();
   await row.waitFor({state:"visible"});
   assert.equal(await messages.getAttribute("aria-current"),"page");
@@ -382,6 +465,8 @@ async function until(check,timeout=10000){
   assert.equal(await toggle.isDisabled(),true);
   await page.unroute("**/api/state");
   await messages.click();
+  await page.locator("#messages-enable").waitFor();
+  await page.getByRole("button",{name:"Просмотреть историю",exact:true}).click();
   await row.waitFor({state:"visible"});
   assert.match(await row.textContent(),/Notification delivery test/);
   assert.equal(await row.evaluate(e=>e.children.length),4);
@@ -423,12 +508,16 @@ async function until(check,timeout=10000){
   await log.click();
   await page.waitForURL("**/log?*");
   await page.locator("#dh-lib-journal-close").click();
+  await page.locator("#messages-enable").waitFor();
+  await page.getByRole("button",{name:"Просмотреть историю",exact:true}).click();
   await row.waitFor({state:"visible"});
 
   await page.goto(new URL("messages?lang=ru&theme=light",appUrl).href);
   await page.locator("#dh-lib-journal-close").waitFor({state:"visible"});
   assert.equal(await page.locator("#heading").isVisible(),true);
   await page.locator("#dh-lib-journal-close").click();
+  await page.locator("#messages-enable").waitFor();
+  await page.getByRole("button",{name:"Просмотреть историю",exact:true}).click();
   await row.waitFor({state:"visible"});
   assert.deepEqual(errors,[]);
   console.log("Notifications browser: Messages landing, Settings TreeTable and save, Status, LOG, locale, theme and mobile PASS");

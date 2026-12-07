@@ -23,6 +23,11 @@ def serve(service,*,host,port,allowed):
     manager=getattr(service,"notifications",None)
     adapter=NotificationViewer(manager) if manager is not None else None
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            # Also bound header/idle reads, not just validated POST bodies.
+            self.request.settimeout(10)
+            super().setup()
+
         def authorized(self):
             if self.client_address[0] not in allowed:
                 self.send_error(403)

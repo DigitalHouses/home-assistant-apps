@@ -1,7 +1,7 @@
 configuration:
   telemetry_enabled:
-    name: Принять условия телеметрии
-    description: "Политика 3.0: для статистики DigitalHouses отправляются название приложения, версия, воспроизводимый псевдонимный идентификатор установки, прежний ID при наличии и метаданные протокола. Machine ID HAOS не передаётся. Страна определяется сервером. Отправка при запуске и ежедневно. Перед включением прочитайте и примите политику: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
+    name: Accept telemetry terms
+    description: "Policy 3.0: DigitalHouses receives product, version, reproducible pseudonymous installation ID and previous ID when present, plus protocol metadata. The HAOS Machine ID stays local. Country is derived by the server. Reporting is daily and on startup. Read and accept the policy before enabling: https://github.com/DigitalHouses/home-assistant-apps/blob/main/docs/standards/PRODUCT_TELEMETRY_POLICY.md"
   journal_debug:
-    name: Отладочный журнал
-    description: Включить дополнительные безопасные диагностические события в локальном LOG.
+    name: Debug journal
+    description: Include additional safe diagnostic events in the local LOG.
