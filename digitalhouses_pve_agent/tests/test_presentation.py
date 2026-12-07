@@ -2,7 +2,9 @@ from app.presentation import AdaptiveGroup, ProfileWindows, PublicationProfile
 
 
 def test_publication_profiles_are_only_normal_and_detail():
-    assert {item.value for item in PublicationProfile} == {"normal", "detail"}
+    assert {name: member.value for name, member in PublicationProfile.__members__.items()} == {
+        "NORMAL": "normal", "DETAIL": "detail",
+    }
 
 
 def test_publication_windows_match_frozen_contract():

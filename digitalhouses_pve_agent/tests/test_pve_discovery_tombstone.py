@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from app.config import MqttConfig
 from app.identity import HostIdentity
 from app.mqtt_bridge import MqttBridge
@@ -81,3 +83,12 @@ def test_pve_legacy_discovery_cleanup_publishes_retained_empty_payload():
         ("homeassistant/device/dh_pve_node_a/config", "", 1, True),
         ("homeassistant/device/digitalhouses_proxmox_node_a/config", "", 1, True),
     ]
+
+
+def test_legacy_discovery_id_is_confined_to_explicit_cleanup():
+    # Historical IDs are still used to remove retained Discovery messages,
+    # not to name new entities. Preserve this narrow migration boundary.
+    app = Path(__file__).resolve().parents[1] / "app"
+    for path in app.glob("*.py"):
+        if path.name not in {"topics.py", "migration_cleanup.py"}:
+            assert "digitalhouses_proxmox_" not in path.read_text(), path.name

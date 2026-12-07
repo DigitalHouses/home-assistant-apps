@@ -31,6 +31,7 @@ def test_shutdown_readiness_card_uses_backend_budget_and_readiness_without_join_
     assert "shutdown_sequence" in text
     assert "states.sensor" not in text
     assert "states.binary_sensor" not in text
+    assert "custom:auto-entities" not in text
     assert "proxmox_metric" not in text
 
 
