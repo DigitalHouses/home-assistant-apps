@@ -14,7 +14,8 @@ required_tests=(
     tests/test_dh_sync_discovery_v1.py tests/test_pve_agent_event_contract.py
     tests/test_ups_policy_service_sandbox.py tests/test_ups_shutdown_executor_v2.py
     tests/test_ups_trigger_runtime_v2.py tests/test_update_worker.py
-    tests/test_uninstall_cleanup.py
+    tests/test_uninstall_cleanup.py tests/test_ups_canonical_guide.py
+    tests/test_pve_ups_dashboard_render.py
 )
 for required in "$verify" "$(dirname "$verify")/validators/common.py" \
     tests/requirements.txt "${required_tests[@]}"; do
@@ -27,11 +28,14 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/home" "$scratch/tmp"
 cache=${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}
-run=(env -i PATH="/usr/local/bin:/usr/bin:/bin" HOME="$scratch/home" TMPDIR="$scratch/tmp" LANG=C.UTF-8 TZ=UTC PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$product" PYTHONPYCACHEPREFIX="$scratch/pycache")
-"${run[@]}" python3 -m venv "$scratch/venv"
+bootstrap=(env -i PATH="/usr/local/bin:/usr/bin:/bin" HOME="$scratch/home" TMPDIR="$scratch/tmp" LANG=C.UTF-8 TZ=UTC PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1)
+# Bootstrap uses the installed interpreter's stdlib bytecode and pip's native
+# download cache only. Product execution gets a fresh, isolated bytecode tree.
+run=("${bootstrap[@]}" PYTHONPATH="$product" PYTHONPYCACHEPREFIX="$scratch/pycache")
+"${bootstrap[@]}" python3 -m venv "$scratch/venv"
 py=$scratch/venv/bin/python
-"${run[@]}" PIP_CACHE_DIR="$cache" "$py" -m pip install --disable-pip-version-check -r tests/requirements.txt
-"${run[@]}" "$py" -m pip check
+"${bootstrap[@]}" PIP_CONFIG_FILE=/dev/null PIP_CACHE_DIR="$cache" "$py" -m pip install --disable-pip-version-check -r tests/requirements.txt
+"${bootstrap[@]}" PIP_CONFIG_FILE=/dev/null "$py" -m pip check
 for launcher in install.sh uninstall.sh hardware/beelink/install.sh hardware/beelink/uninstall.sh; do
     bash -n "$launcher"
 done

@@ -66,6 +66,9 @@ def isolated_environment(scratch):
     return {
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(home),
+        # Only pip's native downloaded artifact cache, never a venv or
+        # inherited pip configuration. The test runtime still gets a fresh HOME.
+        "PIP_CACHE_DIR": str(Path.home() / ".cache" / "pip"),
         "LANG": "C.UTF-8",
         "TZ": "UTC",
         "PYTHONNOUSERSITE": "1",

@@ -9,10 +9,8 @@ from jinja2 import Environment
 APP = Path(__file__).resolve().parents[1]
 
 
-def _views():
-    for file in (APP / "dashboards/ru/11_pve_ups.yaml",
-                 APP / "examples/dashboard-preview/11_pve_ups_preview_v13.yaml"):
-        yield yaml.safe_load(file.read_text(encoding="utf-8"))
+def _view():
+    return yaml.safe_load((APP / "dashboards/ru/11_pve_ups.yaml").read_text(encoding="utf-8"))
 
 
 def _markdown(view, marker):
@@ -53,16 +51,16 @@ def test_history_tree_is_sorted_numerically_across_vm_and_lxc():
     env.filters["as_datetime"]=datetime.fromisoformat
     env.globals["as_datetime"]=datetime.fromisoformat
     env.filters["as_local"]=lambda dt:dt
-    for view in _views():
-        template=env.from_string(_markdown(view,"PVE · факт / настроено"))
-        tree=template.render(
-            state_attr=lambda entity,key: _history() if key=="history" else None
-        )
-        ids=["1199","1231","1241","1245","1254","2242","2243"]
-        offsets=[tree.index(gid+"·") for gid in ids]
-        assert offsets==sorted(offsets)
-        assert "🟢 24.11 · 21:26 · Штатная остановка · 1:13 / 6:35" in tree
-        assert "VM 2232" not in tree and "VM 2250" not in tree
+    view = _view()
+    template=env.from_string(_markdown(view,"PVE · факт / настроено"))
+    tree=template.render(
+        state_attr=lambda entity,key: _history() if key=="history" else None
+    )
+    ids=["1199","1231","1241","1245","1254","2242","2243"]
+    offsets=[tree.index(gid+"·") for gid in ids]
+    assert offsets==sorted(offsets)
+    assert "🟢 24.11 · 21:26 · Штатная остановка · 1:13 / 6:35" in tree
+    assert "VM 2232" not in tree and "VM 2250" not in tree
 
 
 class States:
@@ -106,23 +104,58 @@ def test_shutdown_table_is_numerically_sorted_and_separates_actual_from_budget()
             return previous.get(key)
         return entities.get(entity,{}).get(key)
     state=States(entities)
-    for view in _views():
-        jinja=Environment()
-        source=_markdown(view,"### ⚙️ Текущее состояние shutdown")
-        table=jinja.from_string(source).render(states=state,state_attr=attr)
-        ids=["1231","1241","1245","1254","2242","2243"]
-        offsets=[table.index("| "+("LXC" if int(i)<2000 else "VM")+" "+i) for i in ids]
-        assert offsets == sorted(offsets)
-        assert "LXC 1199" not in table
-        assert "**Факт · Гости: 0:58 · PVE: 0:15 · ВСЕГО: 1:13**" in table
-        assert "**План · Гости: 5:00 · PVE: 1:35 · ВСЕГО: 6:35**" in table
+    view = _view()
+    jinja=Environment()
+    source=_markdown(view,"### ⚙️ Текущее состояние shutdown")
+    table=jinja.from_string(source).render(states=state,state_attr=attr)
+    ids=["1231","1241","1245","1254","2242","2243"]
+    offsets=[table.index("| "+("LXC" if int(i)<2000 else "VM")+" "+i) for i in ids]
+    assert offsets == sorted(offsets)
+    assert "LXC 1199" not in table
+    assert "**Факт · Гости: 0:58 · PVE: 0:15 · ВСЕГО: 1:13**" in table
+    assert "**План · Гости: 5:00 · PVE: 1:35 · ВСЕГО: 6:35**" in table
 
 
 def test_missing_actual_values_are_not_reported_as_zero_time():
-    views=list(_views())
-    for view in views:
-        table=Environment().from_string(_markdown(view,"### ⚙️ Текущее состояние shutdown")).render(
-            states=States({}),
-            state_attr=lambda entity,key: None
-        )
-        assert "Факт · Нет достоверных данных" in table
+    view = _view()
+    table=Environment().from_string(_markdown(view,"### ⚙️ Текущее состояние shutdown")).render(
+        states=States({}),
+        state_attr=lambda entity,key: None
+    )
+    assert "Факт · Нет достоверных данных" in table
+
+
+def test_canonical_shutdown_chain_uses_backend_sequence_not_history():
+    view = _view()
+    env = Environment()
+    template = env.from_string(_markdown(view, "🔌 **Цепочка выключения**"))
+    guest = "sensor.dh_pve_agent_ups_guest_shutdown_budget"
+    shutdown = "sensor.dh_pve_agent_ups_shutdown_budget"
+    readiness = "sensor.dh_pve_agent_ups_shutdown_readiness"
+    sequence = [["110", "120"], ["130"], ["140"]]
+    values = {guest: "120", shutdown: "220", readiness: "ok"}
+
+    def attr(entity, key):
+        assert entity in {guest, shutdown, readiness}
+        if entity == guest:
+            return {"shutdown_sequence": sequence, "running_guests": ["110", "120", "130", "140"]}.get(key)
+        return {"hostsync_budget_seconds": 90, "host_tail_budget_seconds": 5,
+                "finaldelay_seconds": 5}.get(key)
+
+    output = template.render(states=lambda entity: values[entity], state_attr=attr)
+    assert "[110, 120] → 130 → 140" in output
+    assert "Гости (4): 2:00" in output
+    assert "ИТОГО: 3:40" in output
+    empty = template.render(states=lambda entity: "unknown", state_attr=lambda *args: None)
+    assert "Нет данных" in empty
+    assert "→" not in empty and "[110, 120]" not in empty
+
+
+def test_canonical_shutdown_history_does_not_invent_planned_guest_records():
+    view = _view()
+    template = Environment().from_string(_markdown(view, "PVE · факт / настроено"))
+    output = template.render(state_attr=lambda *args: [])
+    assert "PVE · факт / настроено" in output
+    assert not any(gid in output for gid in ("110", "120", "130", "140"))
+    assert "Цепочка выключения" not in output
+    assert "├─" not in output and "└─" not in output

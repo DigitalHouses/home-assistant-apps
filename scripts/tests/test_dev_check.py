@@ -44,12 +44,16 @@ class DevCheckTests(unittest.TestCase):
             "DATABASE_URL": "production", "SUPERVISOR_TOKEN": "secret",
             "MQTT_PASSWORD": "secret", "GH_TOKEN": "secret", "PGHOST": "production",
             "JOURNAL_PATH": "/production/journal", "PYTHONPATH": "/other/checkout",
+            "PIP_INDEX_URL": "https://secret.invalid", "PIP_CONFIG_FILE": "/other/config",
+            "PIP_CACHE_DIR": "/other/checkout/cache",
         }):
             env = gate.isolated_environment(Path(tmp))
             for key in ("DATABASE_URL", "SUPERVISOR_TOKEN", "MQTT_PASSWORD",
-                        "GH_TOKEN", "PGHOST", "JOURNAL_PATH", "PYTHONPATH"):
+                        "GH_TOKEN", "PGHOST", "JOURNAL_PATH", "PYTHONPATH",
+                        "PIP_INDEX_URL", "PIP_CONFIG_FILE"):
                 self.assertNotIn(key, env)
             self.assertEqual(Path(env["HOME"]), Path(tmp) / "home")
+            self.assertEqual(Path(env["PIP_CACHE_DIR"]), Path.home() / ".cache" / "pip")
 
     def test_clean_revision_rejects_untracked_or_modified_source(self):
         with tempfile.TemporaryDirectory() as tmp:
