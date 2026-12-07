@@ -1,6 +1,7 @@
 
 from pathlib import Path
 import pytest
+import yaml
 
 from app.collectors.cpu import (
     CPU_BREAKDOWN_FIELDS, cpu_breakdown_percent, cpu_usage_percent, parse_cpu_stat_line,
@@ -81,26 +82,32 @@ def test_all_six_discovery_components_share_cpu_topic():
 
 
 def test_recorder_covers_all_sensors_and_both_charts_show_active_cpu():
-    view = (ROOT / "dashboards/ru/10_pve_proxmox.yaml").read_text()
-    package = (ROOT / "packages/common/dh_pve_agent_package.yaml").read_text()
-    for name in CPU_BREAKDOWN_FIELDS:
-        entity = f"sensor.dh_pve_agent_cpu_{name}"
-        assert f"        - {entity}\n" in package
-        assert view.count(f"- entity: {entity}\n") == (0 if name == "idle" else 2)
-    assert "chart_type: line-stack" in view
-    assert "chart_type: line\n" in view
-    for title in ("Структура CPU · 24 часа", "Детализация CPU · 24 часа"):
-        start = view.index("      - type: statistics-graph\n        title: " + title)
-        card = view[start:].split("\n      - type:", 1)[0]
-        assert "        entities:\n" in card
-        assert "        visibility:\n          - condition: numeric_state\n" in card
-        assert "            entity: sensor.dh_pve_agent_cpu_user\n            above: -1\n" in card
-        assert "cpu_idle" not in card
-        assert "max_y_axis:" not in card
-        assert "min_y_axis: 0\n" in card
-        assert "custom:auto-entities" not in card
-
-
+    # Independent public series contract, not derived from the collector enum.
+    active = [f"sensor.dh_pve_agent_cpu_{name}"
+              for name in ("user", "system", "guest", "iowait", "irq")]
+    idle = "sensor.dh_pve_agent_cpu_idle"
+    package = yaml.safe_load((ROOT / "packages/common/dh_pve_agent_package.yaml").read_text())
+    recorder = package["dh_pve_agent_package"]["recorder"]["include"]["entities"]
+    assert set(active + [idle]) <= set(recorder)
+    titles = {
+        "ru": ("Структура CPU · 24 часа", "Детализация CPU · 24 часа"),
+        "en": ("CPU breakdown · 24 hours", "CPU detail · 24 hours"),
+    }
+    for locale, names in titles.items():
+        view = yaml.safe_load((ROOT / f"dashboards/{locale}/10_pve_proxmox.yaml").read_text())
+        cards = [card for section in view["sections"] for card in section["cards"]]
+        for title, kind in zip(names, ("line-stack", "line")):
+            found = [card for card in cards if card.get("title") == title]
+            assert len(found) == 1, (locale, title)
+            card = found[0]
+            assert card["type"] == "statistics-graph"
+            assert card["chart_type"] == kind
+            assert [e["entity"] for e in card["entities"]] == active
+            assert card["visibility"] == [
+                {"condition": "numeric_state", "entity": active[0], "above": -1}]
+            assert card["min_y_axis"] == 0 and "max_y_axis" not in card
+            assert card["days_to_show"] == 1
+            assert card["period"] == "5minute" and card["stat_types"] == ["mean"]
 
 
 def test_production_collector_reuses_single_proc_stat_read(tmp_path, monkeypatch):

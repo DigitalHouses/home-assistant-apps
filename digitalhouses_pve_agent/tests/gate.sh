@@ -25,7 +25,18 @@ required_tests=(
     tests/test_uninstall_cleanup.py tests/test_uninstall_contract.py
     tests/test_uninstall_cleanup_cli.py tests/test_ups_setup_guided.py
     tests/test_ups_canonical_guide.py
-    tests/test_pve_ups_dashboard_render.py
+    tests/test_pve_ups_dashboard_render.py tests/test_cpu_breakdown.py
+    # Critical failure/rollback, data preservation and host safety boundaries.
+    tests/test_ups_policy_transaction_v2.py tests/test_ups_policy_reload_executor_v2.py
+    tests/test_ups_legacy_timer_v2.py tests/test_ups_policy_preflight.py
+    tests/test_ups_command_acl_preflight.py tests/test_ups_policy_helper_ownership.py
+    tests/test_ups_shutdown_budget_reader_v2.py tests/test_ups_shutdown_budget_v2.py
+    tests/test_ups_trigger_v2.py tests/test_ups_setup_toolkit.py
+    tests/test_ups_setup_runtime.py tests/test_nut_auth_probe.py
+    tests/test_restart_agent.py tests/test_nut_local_setup.py
+    tests/test_migration_mqtt_cleanup.py tests/test_state_store.py
+    tests/test_production_v1.py tests/test_guest_smart_visibility_078.py
+    tests/test_fan_calibration.py tests/test_auto_update.py tests/test_mqtt_transport.py
 )
 for required in "$verify" "$(dirname "$verify")/validators/common.py" \
     tests/requirements.txt "${required_tests[@]}"; do
