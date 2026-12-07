@@ -45,13 +45,20 @@ class ProductScopeTests(unittest.TestCase):
             fixture = Path(temp) / "repo"
             shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
             config = fixture / "digitalhouses_actions_app/config.yaml"
-            original = config.read_text()
-            self.assertIn("stage: experimental", original)
-            config.write_text(original.replace("stage: experimental", "stage: stable", 1))
+            # Missing mandatory metadata is invalid regardless of catalog stage
+            # or future migration of this other product's individual validator.
+            config.unlink()
             result = validate_repository(fixture, {"digitalhouses_notify_app"})
             self.assertEqual([entry["name"] for entry in result], ["digitalhouses_notify_app"])
-            with self.assertRaisesRegex(ValidationError, "Actions App must stay experimental"):
+            with self.assertRaisesRegex(ValidationError, "Missing required files:.*config.yaml"):
                 validate_repository(fixture, {"digitalhouses_actions_app"})
+            # Required migrated gate inputs cannot silently disappear.
+            contract = fixture / "digitalhouses_notify_app/tests/test_package_contract.py"
+            source = contract.read_bytes()
+            contract.unlink()
+            with self.assertRaisesRegex(ValidationError, "Missing required files:.*test_package_contract.py"):
+                validate_repository(fixture, {"digitalhouses_notify_app"})
+            contract.write_bytes(source)
             # Selected product packaging must still fail closed.
             config = fixture / "digitalhouses_notify_app/config.yaml"
             config.unlink()
