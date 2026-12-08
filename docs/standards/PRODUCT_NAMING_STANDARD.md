@@ -60,7 +60,7 @@ A product-specific implementation must not invent a second product name for one 
 The canonical product identifier is stored as `id` in:
 
 ```text
-digitalhouses-stats/digitalhouses_stats/product_registry.json
+product_registry.json
 ```
 
 That registry is the machine-readable source of truth for product identity.

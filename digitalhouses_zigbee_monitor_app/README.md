@@ -89,7 +89,7 @@ Healer и PoE всегда отключены до отдельной приём
 Перед регистрацией продукта как исполняемого App необходимо добавить
 `digitalhouses.app`, `config.yaml`, `Dockerfile`, `rootfs/`, тесты,
 две локализации, графику, документацию и CI, а также запись в
-`digitalhouses-stats/digitalhouses_stats/product_registry.json`.
+`product_registry.json`.
 
 **Установочный контракт уже добавлен:** `digitalhouses.app`, `config.yaml`,
 `Dockerfile`, `rootfs/run.sh`, изображения и RU/EN-переводы.
