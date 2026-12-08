@@ -377,6 +377,101 @@ def _verify_tuning_identity(sample, configured: dict, device: dict, *, require_d
                 raise UpsSetupError(f"NUT: {key} не подтверждён")
 
 
+# Debian 12/13 native enumerator paths. Read its own normalized configuration
+# and generated checksums; never write/forge its bookkeeping.
+ENUMERATOR_SERVICE = "nut-driver-enumerator.service"
+ENUMERATOR_PATH = "nut-driver-enumerator.path"
+ENUMERATOR_SCRIPT = (Path("/usr/libexec/nut-driver-enumerator.sh"),
+                     Path("/usr/lib/nut/nut-driver-enumerator.sh"))
+SYSTEMD_CONF = Path("/etc/systemd/system")
+
+
+def _enum_output(args, *, runner):
+    try:
+        result = runner(args, capture_output=True, text=True, check=False, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise UpsSetupError("NUT Enumerator не подтвердил конфигурацию") from exc
+    if result.returncode:
+        raise UpsSetupError("NUT Enumerator не подтвердил конфигурацию")
+    return result.stdout or ""
+
+
+def _enum_script():
+    for path in ENUMERATOR_SCRIPT:
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    raise UpsSetupError("Штатный NUT Enumerator не найден")
+
+
+def _enum_identity(script, name, *, runner):
+    unit = f"nut-driver@{name}.service"
+    for args, expected in (
+        (["--list-devices"], [name]),
+        (["--list-services"], [unit]),
+        (["--get-service-for-device", name], [unit]),
+    ):
+        if _enum_output([script, *args], runner=runner).split() != expected:
+            raise UpsSetupError("NUT Enumerator: неоднозначный UPS или экземпляр драйвера")
+    # Native enumeration may remove instance-specific drop-ins during
+    # reconciliation. Do not permit it to erase a manually customized unit.
+    allowed = {"nut-driver-enumerator-generated.conf",
+               "nut-driver-enumerator-generated-checksum.conf"}
+    directory = SYSTEMD_CONF / (unit + ".d")
+    dropins = _enum_output(["systemctl", "show", unit, "-p", "DropInPaths", "--value"], runner=runner)
+    # Check on-disk files too, including not-yet-reloaded manual overrides.
+    if directory.is_symlink():
+        raise UpsSetupError("Пользовательский NUT driver drop-in; ручное обслуживание")
+    paths = set(directory.iterdir()) if directory.is_dir() else set()
+    paths.update(Path(raw) for raw in dropins.split() if Path(raw).parent == directory)
+    for path in paths:
+        if path.name not in allowed or path.is_symlink() or not path.is_file():
+            raise UpsSetupError("Пользовательский NUT driver drop-in; ручное обслуживание")
+
+
+def _enum_checksums(script, name, *, runner):
+    for section, prop in (("", "SECTION_CHECKSUM_GLOBAL"), (name, "SECTION_CHECKSUM")):
+        # --show-config uses the same native normalization as its MD5 helper.
+        # Shell command substitution strips trailing newlines, then echo adds one.
+        normalized = _enum_output([script, "--show-config", section], runner=runner)
+        digest = hashlib.md5((normalized.rstrip("\n") + "\n").encode("utf-8"),
+                             usedforsecurity=False).hexdigest()
+        path = SYSTEMD_CONF / f"nut-driver@{section}.service.d" / "nut-driver-enumerator-generated-checksum.conf"
+        content = _read(path)
+        if re.findall(r"(?m)^Environment='" + prop + r"=([0-9a-f]{32})'$", content) != [digest]:
+            raise UpsSetupError("NUT Enumerator: контрольная сумма конфигурации не подтверждена")
+
+
+def _enum_idle(*, runner, recovery=False):
+    allowed = {"inactive", "failed"} if recovery else {"inactive"}
+    if (service_status(ENUMERATOR_SERVICE, runner=runner) not in allowed
+            or _enum_output(["systemctl", "show", ENUMERATOR_SERVICE, "-p", "Job", "--value"],
+                            runner=runner).strip()):
+        raise UpsSetupError("NUT Enumerator не завершил операцию")
+
+
+def _enum_reconcile(script, name, *, runner, recovery=False):
+    # Single native owner of ordinary driver/server reconciliation.
+    _enum_idle(runner=runner, recovery=recovery)
+    run_checked(["systemctl", "start", ENUMERATOR_SERVICE], timeout=65, runner=runner)
+    _enum_idle(runner=runner)
+    _enum_identity(script, name, runner=runner)
+    _enum_checksums(script, name, runner=runner)
+
+
+def _verify_nut_services(name, monitor_state, *, runner):
+    if not await_live_ol(name, runner=runner):
+        raise UpsSetupError("UPS не подтвердил OL после настройки")
+    for unit, expected in ((f"nut-driver@{name}.service", "active"),
+                           ("nut-server.service", "active"),
+                           ("nut-monitor.service", monitor_state)):
+        if (service_status(unit, runner=runner) != expected
+                or _enum_output(["systemctl", "show", unit, "-p", "Job", "--value"],
+                                runner=runner).strip()):
+            raise UpsSetupError("Состояние служб NUT после настройки не подтверждено")
+    if os.path.lexists(POWERDOWN_FLAG):
+        raise UpsSetupError("Обнаружен аварийный флаг NUT")
+
+
 def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
                    state_dir: Path, runner: Callable, config, maintenance: bool = False) -> str:
     """Apply explicit numeric settings using the existing root oneshot.
@@ -393,7 +488,8 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
         if _sections(files["ups.conf"]) != [name]:
             raise NutSettingsError("Only one local USB UPS can be edited")
         configured = configured_values(files, name)
-        listeners = _directive_map(_read(nut_dir / "upsd.conf")).get("LISTEN", [])
+        server_conf = _read(nut_dir / "upsd.conf")
+        listeners = _directive_map(server_conf).get("LISTEN", [])
         if listeners not in ([], [["127.0.0.1", "3493"]], [["127.0.0.1"]]):
             raise NutSettingsError("Network NUT clients require manual maintenance")
         if (configured.get("mode") != "standalone" or
@@ -417,7 +513,7 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
             service_status("nut-server.service", runner=runner) != "active"):
         raise UpsSetupError("Состояние служб NUT не подтверждено")
     armed = _settings_monitor(files["upsmon.conf"], name)
-    if driver_changed and armed and not maintenance:
+    if driver_changed and not maintenance:
         raise UpsSetupError("Изменение задержек требует явного Apply с перезапуском драйвера")
     if monitor_state == "inactive" and armed:
         # Don't silently accept an unexpectedly stopped protection monitor.
@@ -436,7 +532,8 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
         # Snapshot actual old delays to verify rollback, even if absent in the file.
         old_actual = {"offdelay": sample.ups_shutdown_delay_seconds,
                       "ondelay": sample.ups_start_delay_seconds}
-        if any(type(v) not in (float, int) or not 0 < v < float("inf") for v in old_actual.values()):
+        if any(type(v) not in (float, int) or not 0 < v < float("inf") or int(v) != v
+               for v in old_actual.values()):
             raise UpsSetupError("Предыдущие задержки UPS не подтверждены")
     else:
         old_actual = {}
@@ -446,24 +543,51 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
         updated = edit_files(files, name, changes)
     except NutSettingsError as exc:
         raise UpsSetupError(str(exc)) from exc
-    path_unit = "nut-driver-enumerator.path"
-    paused_path = False
+    watcher = None
+    script = None
     restore = {}
-    monitor_attempted = driver_attempted = False
+    monitor_attempted = False
+    # Verify native ownership before any mutation. If an existing instance has
+    # unreconciled configuration, maintenance must resolve that first.
+    if driver_changed:
+        script = _enum_script()
+        _enum_identity(script, name, runner=runner)
+        _enum_checksums(script, name, runner=runner)
+        watcher = service_status(ENUMERATOR_PATH, runner=runner)
+        if watcher not in {"active", "inactive"}:
+            raise UpsSetupError("NUT configuration watcher state unknown")
+        _enum_idle(runner=runner)
+
+    def pause_watcher(*, recovery=False):
+        if watcher == "active" and service_status(ENUMERATOR_PATH, runner=runner) != "inactive":
+            run_checked(["systemctl", "stop", ENUMERATOR_PATH], runner=runner)
+        if service_status(ENUMERATOR_PATH, runner=runner) != "inactive":
+            raise UpsSetupError("NUT configuration watcher не остановлен")
+        _enum_idle(runner=runner, recovery=recovery)
+
+    def restore_watcher():
+        if watcher == "active" and service_status(ENUMERATOR_PATH, runner=runner) != "active":
+            run_checked(["systemctl", "start", ENUMERATOR_PATH], runner=runner)
+        if service_status(ENUMERATOR_PATH, runner=runner) != watcher:
+            raise UpsSetupError("NUT configuration watcher не восстановлен")
+        _enum_idle(runner=runner)
+
+    def verify(expected, contents):
+        _verify_nut_services(name, monitor_state, runner=runner)
+        if driver_changed:
+            _enum_identity(script, name, runner=runner)
+            _enum_checksums(script, name, runner=runner)
+            applied = read_ups(UpsConfig(enabled=True, name=name), runner=runner)
+            _verify_tuning_identity(applied, expected, device, require_delays=True)
+        if read_files(nut_dir) != contents:
+            raise UpsSetupError("Конфигурация NUT не подтверждена после записи")
+
     try:
         if driver_changed:
-            # Avoid duplicate native driver restarts from Debian's path unit.
-            # The emergency monitor stays enabled throughout explicit maintenance.
-            watcher = service_status(path_unit, runner=runner)
-            if watcher not in {"active", "inactive"}:
-                raise UpsSetupError("NUT configuration watcher state unknown")
-            if watcher == "active":
-                paused_path = True
-                run_checked(["systemctl", "stop", path_unit], runner=runner)
-            if (service_status(path_unit, runner=runner) != "inactive" or
-                    service_status("nut-driver-enumerator.service", runner=runner) != "inactive"):
-                raise UpsSetupError("NUT driver enumeration is not idle")
-        if revision(read_files(nut_dir)) != expected_rev or not live_ol(name, runner=runner):
+            pause_watcher()
+        if (revision(read_files(nut_dir)) != expected_rev
+                or _read(nut_dir / "upsd.conf") != server_conf
+                or not live_ol(name, runner=runner)):
             raise UpsSetupError("Конфигурация или питание изменились; повторите проверку")
         if service_status("nut-monitor.service", runner=runner) != monitor_state or os.path.lexists(POWERDOWN_FLAG):
             raise UpsSetupError("Состояние NUT Monitor изменилось")
@@ -473,54 +597,95 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
         if driver_changed:
             guard_restart(config, state_dir=state_dir)
             if not live_ol(name, runner=runner):
-                raise UpsSetupError("UPS не подтвердил OL перед перезапуском драйвера")
-            driver_attempted = True
-            run_checked(["systemctl", "restart", driver_unit], runner=runner)
-            if not await_live_ol(name, runner=runner):
-                raise UpsSetupError("UPS не подтвердил OL после настройки драйвера")
-            applied = read_ups(UpsConfig(enabled=True, name=name), runner=runner)
-            _verify_tuning_identity(applied, merged, device, require_delays=True)
+                raise UpsSetupError("UPS не подтвердил OL перед NUT Enumerator")
+            _enum_reconcile(script, name, runner=runner)
+            _verify_nut_services(name, monitor_state, runner=runner)
         if monitor_changed and monitor_state == "active":
             if not live_ol(name, runner=runner):
                 raise UpsSetupError("UPS не подтвердил OL перед reload Monitor")
             monitor_attempted = True
             run_checked(["systemctl", "reload", "nut-monitor.service"], runner=runner)
-            if service_status("nut-monitor.service", runner=runner) != "active":
-                raise UpsSetupError("NUT Monitor не подтвердил работу после reload")
-        applied_files = read_files(nut_dir)
-        if any(applied_files[key] != value for key, value in updated.items()):
-            raise UpsSetupError("Конфигурация NUT не подтверждена после записи")
-        if not live_ol(name, runner=runner):
-            raise UpsSetupError("UPS не подтвердил безопасное питание после настройки")
+        verify(merged, {**files, **updated})
+        if driver_changed:
+            restore_watcher()
+            # Watcher restoration is part of the transaction, not cleanup.
+            verify(merged, {**files, **updated})
     except Exception as original:
+        recovery_errors = []
         if restore:
-            _restore_changes(restore)
             try:
-                if driver_attempted:
-                    current_driver = service_status(driver_unit, runner=runner)
-                    if current_driver in {"inactive", "failed"}:
-                        # Restore communication using the previous known config.
-                        run_checked(["systemctl", "start", driver_unit], runner=runner)
-                    elif current_driver == "active" and (not armed or live_ol(name, runner=runner)):
+                if driver_changed:
+                    pause_watcher(recovery=True)  # never write while native enumeration is busy
+                # Never change a committed shutdown's configuration. If a
+                # service failed, permit restoration of the previous config
+                # and starting it to recover telemetry (not stopping it).
+                if os.path.lexists(POWERDOWN_FLAG):
+                    raise UpsSetupError("Аварийное выключение: автоматический откат запрещён")
+                missing_services = (driver_changed and any(
+                    service_status(unit, runner=runner) in {"inactive", "failed"}
+                    for unit in (driver_unit, "nut-server.service")))
+                guard_restart(config, state_dir=state_dir, allow_nut_unavailable=missing_services)
+                if armed and not missing_services and not live_ol(name, runner=runner):
+                    raise UpsSetupError("Питание не подтверждено; автоматический откат запрещён")
+                _restore_changes(restore)
+                old_expected = {**configured, **{key: int(value) for key, value in old_actual.items()}}
+                if driver_changed:
+                    # Recover a stopped/failed service from the old file first.
+                    # An OL precondition would be impossible until it starts.
+                    for unit in (driver_unit, "nut-server.service"):
+                        status = service_status(unit, runner=runner)
+                        if status in {"inactive", "failed"}:
+                            guard_restart(config, state_dir=state_dir, allow_nut_unavailable=True)
+                            if os.path.lexists(POWERDOWN_FLAG):
+                                raise UpsSetupError("Аварийное выключение: восстановление запрещено")
+                            run_checked(["systemctl", "start", unit], runner=runner)
+                        elif status != "active":
+                            raise UpsSetupError("Состояние NUT при восстановлении неизвестно")
+                    _verify_nut_services(name, monitor_state, runner=runner)
+                    guard_restart(config, state_dir=state_dir)
+                    if os.path.lexists(POWERDOWN_FLAG):
+                        raise UpsSetupError("Аварийное выключение: восстановление запрещено")
+                    _enum_reconcile(script, name, runner=runner, recovery=True)
+                    _verify_nut_services(name, monitor_state, runner=runner)
+                    sample = read_ups(UpsConfig(enabled=True, name=name), runner=runner)
+                    _verify_tuning_identity(sample, old_expected, device)
+                    if (sample.ups_shutdown_delay_seconds != old_actual["offdelay"]
+                            or sample.ups_start_delay_seconds != old_actual["ondelay"]):
+                        # NUT 2.8.1 may retain the old checksum on a successful
+                        # live reload. Restored files then match metadata but
+                        # not the running driver. Only in this recovery path,
+                        # restart the already reconciled single driver while
+                        # the watcher is paused; no checksum drift is created.
+                        _enum_checksums(script, name, runner=runner)
+                        guard_restart(config, state_dir=state_dir)
+                        if not live_ol(name, runner=runner) or os.path.lexists(POWERDOWN_FLAG):
+                            raise UpsSetupError("Питание не подтверждено: восстановление задержек запрещено")
                         run_checked(["systemctl", "restart", driver_unit], runner=runner)
-                    else:
-                        raise UpsSetupError("Питание/драйвер не подтверждены: повторный restart запрещён")
-                    old = read_ups(UpsConfig(enabled=True, name=name), runner=runner)
-                    if (old.ups_shutdown_delay_seconds != old_actual["offdelay"] or
-                            old.ups_start_delay_seconds != old_actual["ondelay"]):
-                        raise UpsSetupError("Предыдущие задержки UPS не подтверждены")
                 if monitor_attempted:
+                    guard_restart(config, state_dir=state_dir)
                     run_checked(["systemctl", "reload", "nut-monitor.service"], runner=runner)
-                    if service_status("nut-monitor.service", runner=runner) != "active":
-                        raise UpsSetupError("Monitor не подтвердил восстановление")
+                # Verify old runtime and metadata BEFORE allowing another
+                # path event. Confirm the result again after watcher restoration.
+                verify(old_expected, files)
+                if driver_changed:
+                    restore_watcher()
+                    verify(old_expected, files)
             except Exception as exc:
-                raise UpsSetupError("Файлы восстановлены, runtime NUT не подтверждён; ручной аудит") from exc
+                recovery_errors.append(str(exc))
+        elif driver_changed:
+            try:
+                restore_watcher()
+            except Exception as exc:
+                recovery_errors.append(str(exc))
+        if recovery_errors:
+            # Do not silently re-arm a watcher on unreconciled config: it could
+            # perform the very uncontrolled restart we are preventing.
+            # Preserve backup, report exact incomplete recovery for operator.
+            raise UpsSetupError(
+                "NUT: восстановление не подтверждено; ручной аудит конфигурации, "
+                "служб и watcher: " + "; ".join(recovery_errors)) from original
         raise
-    finally:
-        if paused_path:
-            run_checked(["systemctl", "start", path_unit], runner=runner)
-            if service_status(path_unit, runner=runner) != "active":
-                raise UpsSetupError("NUT configuration watcher не восстановлен; ручной аудит")
+
     return "Настройки NUT записаны; драйвер проверен, reload Monitor запрошен при необходимости"
 
 

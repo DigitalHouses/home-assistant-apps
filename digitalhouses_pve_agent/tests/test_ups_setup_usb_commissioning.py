@@ -256,26 +256,136 @@ def test_active_legacy_monitor_missing_flag_requires_manual_audit(setup):
 
 
 @pytest.fixture
-def tuning(setup):
+def tuning(setup, monkeypatch):
     from app.ups_nut_settings import driver_values
+    import hashlib
+
     setup.prepare_monitor()
-    setup.units.update({"nut-driver-enumerator.path": "active",
-                        "nut-driver-enumerator.service": "inactive"})
+    setup.units.update({apply.ENUMERATOR_PATH: "active",
+                        apply.ENUMERATOR_SERVICE: "inactive"})
+    setup.systemd = setup.nut.parent / "systemd"
+    setup.systemd.mkdir()
+    monkeypatch.setattr(apply, "SYSTEMD_CONF", setup.systemd)
+    monkeypatch.setattr(apply, "_enum_script", lambda: "/fixture/nut-driver-enumerator.sh")
     original_runner = setup.runner
     setup.reject_new_delays = False
+    setup.stale_checksum = False
+    setup.fail_watcher_start = 0
+    setup.extra_instance = False
+    setup.native_restarts = 0
+    setup.fail_native_driver = False
+    setup.fail_native_service = False
+    setup.power_lost_during_apply = False
+    setup.recovery_restarts = 0
+    setup.fail_recovery_start = False
+
+    def normalized(name):
+        # Independent narrow fixture of the documented NUT normalization
+        # output, not a second general-purpose enumerator implementation.
+        raw = (setup.nut / "ups.conf").read_text()
+        global_part, device = raw.split("[ups]", 1)
+        part = global_part if not name else "[ups]" + device
+        return "\n".join(line.split("#", 1)[0].strip().replace(" = ", "=")
+                         for line in part.splitlines()
+                         if line.split("#", 1)[0].strip()) + "\n"
+
+    def checksum(name):
+        return hashlib.md5(normalized(name).encode(), usedforsecurity=False).hexdigest()
+
+    def checksum_file(name):
+        return setup.systemd / f"nut-driver@{name}.service.d" / "nut-driver-enumerator-generated-checksum.conf"
+
+    def saved(name):
+        prop = "SECTION_CHECKSUM" if name else "SECTION_CHECKSUM_GLOBAL"
+        return f"[Service]\nEnvironment='{prop}={checksum(name)}'\n"
+
+    def record_checksums():
+        for name in ("", "ups"):
+            path = checksum_file(name)
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(saved(name))
+
+    def reconcile():
+        # Native owner performs one restart iff its generated checksums differ.
+        # On successful application it reconciles both configuration sections.
+        if any(checksum_file(name).read_text() != saved(name) for name in ("", "ups")):
+            setup.native_restarts += 1
+            if setup.fail_native_driver:
+                setup.fail_native_driver = False
+                setup.units["nut-driver@ups.service"] = "failed"
+                record_checksums()
+                return
+            values = driver_values((setup.nut / "ups.conf").read_text(), "ups")
+            if not setup.reject_new_delays:
+                setup.report["ups.delay.shutdown"] = values["offdelay"]
+                setup.report["ups.delay.start"] = values["ondelay"]
+            if not setup.stale_checksum:
+                record_checksums()
+
+    setup.native_reconcile = reconcile
+    record_checksums()
 
     def runner(command, **kwargs):
+        if command[0] == "/fixture/nut-driver-enumerator.sh":
+            setup.commands.append(tuple(command))
+            action = command[1]
+            outputs = {"--list-devices": "ups\n",
+                       "--list-services": "nut-driver@ups.service\n" +
+                           ("nut-driver@other.service\n" if setup.extra_instance else ""),
+                       "--get-service-for-device": "nut-driver@ups.service\n"}
+            output = normalized(command[2]) if action == "--show-config" else outputs[action]
+            return SimpleNamespace(returncode=0, stdout=output, stderr="")
+        if command[:2] == ["systemctl", "show"]:
+            setup.commands.append(tuple(command))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if command == ["systemctl", "start", apply.ENUMERATOR_SERVICE]:
+            setup.commands.append(tuple(command))
+            assert setup.units[apply.ENUMERATOR_PATH] == "inactive"
+            reconcile()
+            if setup.fail_native_service:
+                setup.fail_native_service = False
+                setup.units[apply.ENUMERATOR_SERVICE] = "failed"
+                return SimpleNamespace(returncode=1, stdout="", stderr="fixture: enum failure")
+            setup.units[apply.ENUMERATOR_SERVICE] = "inactive"
+            if setup.power_lost_during_apply:
+                setup.power_lost_during_apply = False
+                setup.report["ups.status"] = "OB LB FSD"
+                setup.flag.write_text("fixture")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if command == ["systemctl", "start", apply.ENUMERATOR_PATH]:
+            setup.commands.append(tuple(command))
+            if setup.fail_watcher_start:
+                setup.fail_watcher_start -= 1
+                return SimpleNamespace(returncode=1, stdout="", stderr="fixture failure")
+            setup.units[apply.ENUMERATOR_PATH] = "active"
+            # Simulate the next path event: stale checksums would cause
+            # the very duplicate restart reported by independent review.
+            reconcile()
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
         if command == ["systemctl", "reload", "nut-monitor.service"]:
             setup.commands.append(tuple(command))
             return SimpleNamespace(returncode=0, stdout="", stderr="")
-        result = original_runner(command, **kwargs)
-        if command == ["systemctl", "restart", "nut-driver@ups.service"] and not setup.reject_new_delays:
+        if command[0] == "upsc" and setup.units["nut-driver@ups.service"] != "active":
+            setup.commands.append(tuple(command))
+            return SimpleNamespace(returncode=1, stdout="", stderr="fixture: no driver")
+        if command in (["systemctl", "start", "nut-driver@ups.service"],
+                       ["systemctl", "restart", "nut-driver@ups.service"]):
+            assert setup.units[apply.ENUMERATOR_PATH] == "inactive"
+            # Only rollback to the original known-good config may use the
+            # direct start/restart recovery path. Never apply new delays here.
             values = driver_values((setup.nut / "ups.conf").read_text(), "ups")
+            assert values["offdelay"] == "60" and values["ondelay"] == "120"
+            if setup.fail_recovery_start:
+                setup.commands.append(tuple(command))
+                return SimpleNamespace(returncode=1, stdout="", stderr="fixture: start failed")
+            if command[1] == "restart":
+                setup.recovery_restarts += 1
             setup.report["ups.delay.shutdown"] = values["offdelay"]
             setup.report["ups.delay.start"] = values["ondelay"]
-        return result
+        return original_runner(command, **kwargs)
 
     setup.runner = runner
+    monkeypatch.setattr(apply, "await_live_ol", lambda name, *, runner: apply.live_ol(name, runner=runner))
     setup.commands.clear()
     return setup
 
@@ -317,7 +427,11 @@ def test_active_driver_tuning_explicit_maintenance_and_readback(tuning):
     assert (tuning.nut / "upsmon.conf").read_bytes() == before_monitor
     assert tuning.units["nut-monitor.service"] == tuning.units["nut-driver-enumerator.path"] == "active"
     assert ("systemctl", "stop", "nut-monitor.service") not in tuning.commands
-    assert ("systemctl", "restart", "nut-driver@ups.service") in tuning.commands
+    assert ("systemctl", "start", apply.ENUMERATOR_SERVICE) in tuning.commands
+    assert tuning.native_restarts == 1
+    tuning.native_reconcile()
+    assert tuning.native_restarts == 1
+    assert ("systemctl", "restart", "nut-driver@ups.service") not in tuning.commands
 
 
 def test_failed_delay_readback_restores_prior_file_and_watcher(tuning):
@@ -331,9 +445,65 @@ def test_failed_delay_readback_restores_prior_file_and_watcher(tuning):
     assert (tuning.nut / "ups.conf").read_bytes() == old
     assert tuning.units["nut-monitor.service"] == tuning.units["nut-driver-enumerator.path"] == "active"
     assert ("systemctl", "stop", "nut-monitor.service") not in tuning.commands
+    assert tuning.native_restarts == 2
+    tuning.native_reconcile()
+    assert tuning.native_restarts == 2
 
 
-@pytest.mark.parametrize("case", ["stale", "invalid-delay", "invalid-timing", "unknown-field", "unsafe", "enumerator-busy"])
+def test_watcher_restore_failure_rolls_back_before_reporting_failure(tuning):
+    tuning.execute("activate")
+    tuning.fail_watcher_start = 1
+    old = (tuning.nut / "ups.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == old
+    assert tuning.report["ups.delay.shutdown"] == "60"
+    assert tuning.units[apply.ENUMERATOR_PATH] == "active"
+    assert tuning.units["nut-monitor.service"] == "active"
+    assert tuning.native_restarts == 2
+
+
+def test_native_stale_checksum_cannot_report_success_or_repeat_restart(tuning):
+    tuning.execute("activate")
+    tuning.stale_checksum = True
+    old = (tuning.nut / "ups.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == old
+    assert tuning.native_restarts == 1
+    assert tuning.recovery_restarts == 1
+    assert tuning.report["ups.delay.shutdown"] == "60"
+    assert tuning.report["ups.delay.start"] == "120"
+    assert tuning.units[apply.ENUMERATOR_PATH] == "active"
+    assert tuning.units["nut-monitor.service"] == "active"
+    tuning.native_reconcile()
+    assert tuning.native_restarts == 1
+
+
+@pytest.mark.parametrize("recoverable", [True, False])
+def test_failed_native_driver_recovers_telemetry_before_rearming_watcher(tuning, recoverable):
+    tuning.execute("activate")
+    tuning.fail_native_driver = True
+    tuning.fail_recovery_start = not recoverable
+    old = (tuning.nut / "ups.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == old
+    assert tuning.units["nut-monitor.service"] == "active"
+    assert ("systemctl", "start", "nut-driver@ups.service") in tuning.commands
+    if recoverable:
+        assert tuning.units["nut-driver@ups.service"] == "active"
+        assert tuning.report["ups.delay.shutdown"] == "60"
+        assert tuning.units[apply.ENUMERATOR_PATH] == "active"
+    else:
+        assert tuning.units["nut-driver@ups.service"] == "failed"
+        assert tuning.units[apply.ENUMERATOR_PATH] == "inactive"
+
+
+@pytest.mark.parametrize("case", ["stale", "invalid-delay", "invalid-timing", "unknown-field", "unsafe", "enumerator-busy", "extra-instance", "stale-native-checksum", "custom-dropin"])
 def test_tuning_rejects_unsafe_or_stale_request_without_config_writes(tuning, case):
     from app.ups_nut_settings import REQUEST_FILE
     changes = {"offdelay": 120, "ondelay": 180}
@@ -351,6 +521,14 @@ def test_tuning_rejects_unsafe_or_stale_request_without_config_writes(tuning, ca
         tuning.report["ups.status"] = "OB"
     elif case == "enumerator-busy":
         tuning.units["nut-driver-enumerator.service"] = "active"
+    elif case == "extra-instance":
+        tuning.extra_instance = True
+    elif case == "stale-native-checksum":
+        path = tuning.systemd / "nut-driver@ups.service.d" / "nut-driver-enumerator-generated-checksum.conf"
+        path.write_text("[Service]\nEnvironment='SECTION_CHECKSUM=" + "0" * 32 + "'\n")
+    elif case == "custom-dropin":
+        path = tuning.systemd / "nut-driver@ups.service.d" / "operator.conf"
+        path.write_text("[Service]\nNice=5\n")
     before = {key: (tuning.nut / key).read_bytes() for key in tuning.original}
     with pytest.raises(apply.UpsSetupError):
         tuning.execute("configure_maintenance")
@@ -423,3 +601,47 @@ def test_snapshot_reads_actual_local_files_not_stale_selection_or_draft(tuning):
     assert snap["driver"]["selected"] == "usbhid-ups"
     assert set(snap["editable"]) >= {"offdelay","ondelay","hostsync"}
     assert load_config(tuning.app).ups.command_password not in str(snap)
+
+
+def test_permanent_watcher_restore_failure_is_not_success(tuning):
+    tuning.execute("activate")
+    tuning.fail_watcher_start = 2
+    old = (tuning.nut / "ups.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError, match="восстановление не подтверждено"):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == old
+    assert tuning.report["ups.delay.shutdown"] == "60"
+    assert tuning.units[apply.ENUMERATOR_PATH] == "inactive"
+    assert tuning.units["nut-monitor.service"] == "active"
+    assert tuning.native_restarts == 2
+    assert not any(c[:2] == ("systemctl", "disable") for c in tuning.commands)
+
+
+def test_failed_enumerator_unit_can_recover_from_previous_configuration(tuning):
+    tuning.execute("activate")
+    tuning.fail_native_service = True
+    tuning.fail_native_driver = True
+    before = (tuning.nut / "ups.conf").read_bytes()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == before
+    assert tuning.report["ups.delay.shutdown"] == "60"
+    assert tuning.units[apply.ENUMERATOR_SERVICE] == "inactive"
+    assert tuning.units[apply.ENUMERATOR_PATH] == "active"
+    assert tuning.units["nut-monitor.service"] == "active"
+
+
+def test_committed_shutdown_during_apply_blocks_further_config_changes(tuning):
+    tuning.execute("activate")
+    tuning.power_lost_during_apply = True
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError, match="восстановление не подтверждено"):
+        tuning.execute("configure_maintenance")
+    assert "offdelay = 120" in (tuning.nut / "ups.conf").read_text()
+    assert tuning.flag.exists()
+    assert tuning.native_restarts == 1
+    assert tuning.recovery_restarts == 0
+    assert tuning.units[apply.ENUMERATOR_PATH] == "inactive"
+    assert tuning.units["nut-monitor.service"] == "active"

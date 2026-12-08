@@ -75,10 +75,27 @@ Monitor timing changes use the native NUT reload without restarting the
 monitor. NUT 2.8.1 usbhid-ups delay options are read at startup; use the
 separate explicitly confirmed Apply with driver restart during a maintenance
 window. The active emergency monitor is not stopped, but UPS communications
-may briefly be unavailable. The native Debian configuration watcher is
-temporarily quiesced to prevent a duplicate restart, then restored.
-A failed readback restores the previous files and attempts recovery;
-an unconfirmed recovery is reported as an error, not a success.
+may briefly be unavailable. The native Debian NUT Enumerator owns driver
+and server reconfiguration; the Agent does not independently restart the
+driver. Before changing delays, verify the single configured UPS, its
+registered native instance, the absence of custom instance overrides and
+native global/device checksums. Temporarily quiesce the configuration
+watcher, write the new file and invoke the native enumeration service.
+Confirm the native checksums using its own normalized configuration output;
+restore the watcher and check the driver, server, monitor and live delays
+again before reporting success. No checksum files are written by the Agent.
+Failure attempts to restore the previous files and reconcile through the
+same native service. Recovery may start a failed service from the previous
+configuration to regain telemetry. If a successful native live reload left
+an old checksum and different runtime delays, a recovery-only restart is
+allowed only with restored native checksums, verified identity, safe power
+and a paused watcher. Check the old actual delays before restoring the
+watcher and again afterwards. Do not rewrite a committed shutdown's
+configuration. If power or native service state prevents safe recovery,
+report an explicit manual-maintenance error; the watcher may remain stopped
+(not disabled) rather than trigger another uncontrolled reconfiguration.
+A watcher that fails to resume is itself a transaction failure. A previously
+unreconciled/custom NUT installation is not automatically repaired.
 
 CyberPower HID delay tuning is limited to whole minutes, with at least
 60 s off and 120 s on, and ondelay greater than offdelay. The monitor
