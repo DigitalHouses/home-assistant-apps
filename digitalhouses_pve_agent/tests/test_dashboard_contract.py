@@ -119,3 +119,64 @@ def test_proxmox_view_has_no_retired_entity_ids(locale):
     source = (ROOT / "dashboards" / locale / "10_pve_proxmox.yaml").read_text(encoding="utf-8")
     assert not re.search(r"\.(?:dh_app_pve_|dh_pve_(?!agent_)|digitalhouses_proxmox_)", source)
     assert "input_number." not in source
+
+
+@pytest.mark.parametrize("locale", ["ru", "en"])
+@pytest.mark.parametrize("health,available,smart,temp_problem,expected_color,expected_text", [
+    ("TELEMETRY_UNAVAILABLE", False, "off", "off", "grey", "unavailable"),
+    ("unknown", None, "off", "off", "grey", "unavailable"),
+    ("unavailable", None, "off", "off", "grey", "unavailable"),
+    ("UNKNOWN", True, "off", "off", "grey", "unavailable"),
+    ("HEALTHY", False, "off", "off", "grey", "unavailable"),
+    ("TELEMETRY_UNAVAILABLE", False, "on", "off", "red", "unavailable"),
+    ("TELEMETRY_UNAVAILABLE", False, "off", "on", "red", "unavailable"),
+    ("HEALTHY", True, "off", "off", "blue", "no_fault"),
+    ("HEALTHY", True, "unknown", "off", "grey", "no_data"),
+    ("HEALTHY", True, "on", "off", "red", "error"),
+    ("WARNING", True, "off", "off", "orange", "WARNING"),
+    ("WARNING", True, "unknown", "off", "orange", "WARNING"),
+    ("CRITICAL", True, "off", "off", "red", "CRITICAL"),
+])
+def test_disk_card_does_not_confuse_missing_smart_with_healthy(
+        locale, health, available, smart, temp_problem, expected_color, expected_text):
+    from types import SimpleNamespace
+    import ast
+
+    template = next(card["filter"]["template"] for card in _cards(_view(locale))
+                    if "smart_problem" in card.get("filter", {}).get("template", "")
+                    and "capacity_bytes" in card["filter"]["template"])
+    prefix = "sensor.dh_pve_agent_disk_fixture"
+    health_id = prefix + "_health"
+    smart_id = prefix.replace("sensor.", "binary_sensor.") + "_smart_problem"
+    temp_problem_id = prefix.replace("sensor.", "binary_sensor.") + "_temperature_problem"
+    class States:
+        sensor = [SimpleNamespace(entity_id=health_id)]
+        def __call__(self, key):
+            return {health_id: health, smart_id: smart, temp_problem_id: temp_problem,
+                    prefix + "_temperature": "35"}.get(key, "unavailable")
+    states = States()
+    metadata = {"proxmox_integration": "digitalhouses_pve_agent",
+                "proxmox_section": "disk", "proxmox_subject": "disk",
+                "proxmox_metric": "health", "telemetry_available": available,
+                "proxmox_display_name": "Fixture disk", "disk_type": "SSD"}
+    rendered = Environment().from_string(template).render(
+        states=states, state_attr=lambda entity, key: metadata.get(key) if entity == health_id else None,
+        is_state=lambda entity, value: states(entity) == value,
+    )
+    card, = ast.literal_eval(rendered)
+    assert card["primary"] == "Fixture disk"
+    assert card["icon_color"] == expected_color
+    labels = {
+        "unavailable": ("телеметрия недоступна", "telemetry unavailable"),
+        "no_fault": ("нет активной ошибки", "no active fault"),
+        "no_data": ("нет данных", "no data"),
+        "error": ("ERROR", "ERROR"),
+        "WARNING": ("WARNING", "WARNING"),
+        "CRITICAL": ("CRITICAL", "CRITICAL"),
+    }
+    assert labels[expected_text][locale == "en"] in card["secondary"]
+    assert "SMART: OK" not in card["secondary"]
+    if smart == "on":
+        assert "SMART: ERROR" in card["secondary"]
+    if temp_problem == "on":
+        assert ("ПЕРЕГРЕВ" if locale == "ru" else "OVERHEATING") in card["secondary"]

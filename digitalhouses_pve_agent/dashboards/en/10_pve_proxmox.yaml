@@ -1,6 +1,6 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.2
-# DH-View-Date: 2026-11-22
+# DH-View-Version: 1.0.3
+# DH-View-Date: 2026-12-08
 
 title: Proxmox
 path: dh_pve_agent
@@ -408,7 +408,7 @@ sections:
               ] %}
             {% else %}
               {% set lines.items = lines.items + [
-                'FAN: Not detected'
+                'FAN: RPM unavailable'
               ] %}
             {% endif %}
 
@@ -1068,7 +1068,7 @@ sections:
           {% elif smart == 'off' %}
             Unable to check disks
           {% else %}
-            Disks healthy
+            No active disk problems
           {% endif %}
         secondary: >-
           {% set problems_available =
@@ -1109,7 +1109,7 @@ sections:
 
             {{ ns.items | join('\n')
                if ns.items
-               else 'No overheating or SMART errors detected.' }}
+               else 'No active problems reported by the agent. Per-disk telemetry is shown below.' }}
 
           {% endif %}
         icon: >-
@@ -1230,12 +1230,23 @@ sections:
                   ] %}
                 {% endif %}
 
+                {% set health_state = states(health) %}
+                {% set health_available = health_state in ['HEALTHY', 'WARNING', 'CRITICAL']
+                      and state_attr(health, 'telemetry_available') is not sameas false %}
+
                 {% if is_state(smart_problem, 'on') %}
                   {% set parts.items = parts.items + ['SMART: ERROR'] %}
+                {% endif %}
+                {% if not health_available %}
+                  {% set parts.items = parts.items + ['SMART: telemetry unavailable'] %}
                 {% elif is_state(smart_problem, 'off') %}
-                  {% set parts.items = parts.items + ['SMART: OK'] %}
-                {% else %}
+                  {% set parts.items = parts.items + ['SMART: no active fault'] %}
+                {% elif not is_state(smart_problem, 'on') %}
                   {% set parts.items = parts.items + ['SMART: no data'] %}
+                {% endif %}
+
+                {% if health_available and health_state in ['WARNING', 'CRITICAL'] %}
+                  {% set parts.items = parts.items + ['Disk health: ' ~ health_state] %}
                 {% endif %}
 
                 {% if is_state(temp_problem, 'on') %}
@@ -1253,14 +1264,17 @@ sections:
                 {% endif %}
 
                 {% if is_state(smart_problem, 'on')
-                      or is_state(temp_problem, 'on') %}
+                      or is_state(temp_problem, 'on')
+                      or (health_available and health_state == 'CRITICAL') %}
                   {% set icon_color = 'red' %}
+                {% elif health_available and health_state == 'WARNING' %}
+                  {% set icon_color = 'orange' %}
+                {% elif not health_available or not is_state(smart_problem, 'off') %}
+                  {% set icon_color = 'grey' %}
                 {% elif states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
                   {% set icon_color = 'blue' %}
-                {% elif states(health) == 'HEALTHY' %}
-                  {% set icon_color = 'green' %}
                 {% else %}
-                  {% set icon_color = 'grey' %}
+                  {% set icon_color = 'green' %}
                 {% endif %}
 
                 {% set ns.items = ns.items + [{
@@ -2056,10 +2070,10 @@ sections:
             {% if ns.items | count == 0 %}
               {% set ns.items = [{
                 'type': 'custom:mushroom-template-card',
-                'primary': 'Fan: Not detected',
-                'secondary': 'No fans detected',
-                'icon': 'mdi:fan-alert',
-                'icon_color': 'red'
+                'primary': 'Fan: RPM',
+                'secondary': 'No fan telemetry',
+                'icon': 'mdi:fan',
+                'icon_color': 'grey'
               }] %}
             {% endif %}
 
