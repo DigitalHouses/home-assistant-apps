@@ -64,6 +64,20 @@ def test_additive_dashboard_renders_values_and_requires_confirmation(lang):
     attrs = {"configured": {"offdelay": 60, "ondelay": 120, "finaldelay": 0}, "actual": {"offdelay": 60}, "pending": {"offdelay": 90}}
     rendered = Environment().from_string(table["content"]).render(state_attr=lambda _, key: attrs.get(key))
     assert "60" in rendered and "120" in rendered and "| 0 |" in rendered and "Undefined" not in rendered
-    _, apply, maintenance, _ = edit["card"]["cards"]
+    _, apply, maintenance, repair, _ = edit["card"]["cards"]
+    assert repair["card"]["tap_action"]["confirmation"]["text"]
     assert apply["card"]["tap_action"]["confirmation"]["text"]
     assert maintenance["card"]["tap_action"]["confirmation"]["text"]
+
+
+def test_legacy_usb_repair_preserves_existing_values_and_never_guesses_apc_delays():
+    from app.ups_nut_settings import missing_usb_settings, append_missing_usb_settings
+    base = '[ups]\n driver = usbhid-ups\n port = auto\n offdelay = 120\n ondelay = 180\n'
+    device = {"vid": "0764", "pid": "0601", "serial": "TEST.001"}
+    additions = missing_usb_settings(base, "ups", device)
+    assert additions == {"vendorid": "0764", "productid": "0601", "serial": "TEST[.]001"}
+    assert append_missing_usb_settings(base, additions).startswith(base)
+    apc = {**device, "vid": "051d"}
+    with pytest.raises(NutSettingsError, match="explicitly"):
+        missing_usb_settings(base.split(" offdelay")[0], "ups", apc)
+    assert missing_usb_settings(base, "ups", apc) == {**additions, "vendorid": "051d"}

@@ -29,7 +29,8 @@ from .state_store import StateStore
 from .ups_nut import NutReadError, read_ups
 from .ups_shutdown_policy import _directive_map
 from .ups_nut_settings import (NutSettingsError, DRIVER_FIELDS, MONITOR_FIELDS,
-    configured_values, read_files, revision, validated_driver_options, edit_files, validate_changes, consume_request)
+    configured_values, read_files, revision, validated_driver_options, edit_files, validate_changes, consume_request,
+    usb_identity, missing_usb_settings, append_missing_usb_settings)
 from .ups_setup import (
     DRIVER_PATTERN, VALID_STAGES, POWERDOWN_FLAG, USB_IDENTITY_DRIVERS, driver_options, service_status,
     setup_snapshot, usb_ups_devices,
@@ -119,18 +120,11 @@ def _new_usb_options(driver: str, device: dict[str, str]) -> dict[str, str]:
     """Use only documented USB selector options; never copy HID delay units to Qx."""
     if driver not in USB_IDENTITY_DRIVERS:
         return {}
-    vid, pid = device.get("vid", ""), device.get("pid", "")
-    if not all(re.fullmatch(r"[0-9a-f]{4}", value) for value in (vid, pid)):
-        raise UpsSetupError("USB VID/PID не подтверждены")
-    options = {"vendorid": vid, "productid": pid}
-    serial = device.get("serial", "")
-    if serial:
-        # The discovery collector caps serial at 100 characters. Refuse an
-        # ambiguous/truncated value or unsupported INI/regex characters rather
-        # than widen the match or insert untrusted configuration directives.
-        if not re.fullmatch(r"[A-Za-z0-9_. -]{1,99}", serial):
-            raise UpsSetupError("Серийный номер USB требует ручной настройки")
-        options["serial"] = serial.replace(".", "[.]")
+    try:
+        options = usb_identity(device)
+    except NutSettingsError as exc:
+        raise UpsSetupError(str(exc)) from exc
+    vid = options["vendorid"]
     if driver == "usbhid-ups" and vid == "0764":
         # Debian NUT usbhid-ups(8): CyberPower firmware may round seconds
         # down to whole minutes; 60/120 avoid the old 20/30-second defaults.
@@ -473,7 +467,7 @@ def _verify_nut_services(name, monitor_state, *, runner):
 
 
 def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
-                   state_dir: Path, runner: Callable, config, maintenance: bool = False) -> str:
+                   state_dir: Path, runner: Callable, config, maintenance: bool = False, repair: bool = False) -> str:
     """Apply explicit numeric settings using the existing root oneshot.
 
     The explicit driver-maintenance action restarts the driver, never stops
@@ -496,15 +490,26 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
                 configured.get("driver") not in USB_IDENTITY_DRIVERS or
                 configured.get("port") != "auto"):
             raise NutSettingsError("Unsupported NUT topology")
-        merged = validate_changes(configured, changes, cyberpower=device.get("vid") == "0764")
-        changes = {key: value for key, value in changes.items() if configured.get(key) != value}
-        if not changes:
-            return "Настройки NUT уже актуальны"
+        additions = {}
+        if repair:
+            additions = missing_usb_settings(files["ups.conf"], name, device)
+            # The submitted preview is not trusted as configuration input.
+            # It must match the freshly derived physical identity and missing
+            # settings exactly, including a USB device change since inspection.
+            if changes != additions or not additions:
+                raise NutSettingsError("Repair preview changed; inspect UPS again")
+            patched = append_missing_usb_settings(files["ups.conf"], additions)
+            merged = configured_values({**files, "ups.conf": patched}, name)
+        else:
+            merged = validate_changes(configured, changes, cyberpower=device.get("vid") == "0764")
+            changes = {key: value for key, value in changes.items() if configured.get(key) != value}
+            if not changes:
+                return "Настройки NUT уже актуальны"
     except NutSettingsError as exc:
         raise UpsSetupError(str(exc)) from exc
     if os.path.lexists(POWERDOWN_FLAG):
         raise UpsSetupError("Файл POWERDOWNFLAG уже существует; ручной аудит")
-    driver_changed = bool(set(changes) & DRIVER_FIELDS.keys())
+    driver_changed = repair or bool(set(changes) & DRIVER_FIELDS.keys())
     monitor_changed = bool(set(changes) & MONITOR_FIELDS.keys())
     monitor_state = service_status("nut-monitor.service", runner=runner)
     driver_unit = f"nut-driver@{name}.service"
@@ -513,6 +518,8 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
             service_status("nut-server.service", runner=runner) != "active"):
         raise UpsSetupError("Состояние служб NUT не подтверждено")
     armed = _settings_monitor(files["upsmon.conf"], name)
+    if repair and (not armed or monitor_state != "active" or configured.get("minsupplies") != 1):
+        raise UpsSetupError("Восстановление доступно только для действующего локального PRIMARY")
     if driver_changed and not maintenance:
         raise UpsSetupError("Изменение задержек требует явного Apply с перезапуском драйвера")
     if monitor_state == "inactive" and armed:
@@ -540,7 +547,7 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
     if not live_ol(name, runner=runner):
         raise UpsSetupError("UPS не подтвердил питание от сети (OL)")
     try:
-        updated = edit_files(files, name, changes)
+        updated = {"ups.conf": patched} if repair else edit_files(files, name, changes)
     except NutSettingsError as exc:
         raise UpsSetupError(str(exc)) from exc
     watcher = None
@@ -837,9 +844,9 @@ def execute(
     if not live_ol(name, runner=runner):
         raise UpsSetupError("UPS не подтвердил питание от сети (OL); изменения запрещены")
 
-    if stage in {"configure", "configure_maintenance"}:
+    if stage in {"configure", "configure_maintenance", "repair_driver"}:
         return _configure_nut(name, devices[0], nut_dir=nut_dir, state_dir=state_dir, runner=runner,
-                              config=config, maintenance=stage == "configure_maintenance")
+                              config=config, maintenance=stage != "configure", repair=stage == "repair_driver")
 
     if stage == "primary":
         if service_status("nut-monitor.service", runner=runner) not in {"inactive", "failed"}:
@@ -916,16 +923,24 @@ def execute(
     original = _read(nut_dir / "upsmon.conf")
     directives = _directive_map(original)
     commands = directives.get("SHUTDOWNCMD", [])
-    if commands == [["/sbin/shutdown -h now"]]:
-        if directives.get("POWERDOWNFLAG") != [[str(POWERDOWN_FLAG)]]:
-            raise UpsSetupError("Shutdown уже активен, POWERDOWNFLAG требует ручного аудита")
-        return "Shutdown PVE уже активирован"
-    if commands != [["/bin/true"]] or original.count('SHUTDOWNCMD "/bin/true"') != 1:
+    active_repair = commands == [["/sbin/shutdown -h now"]]
+    if active_repair:
+        flags = directives.get("POWERDOWNFLAG", [])
+        if flags == [[str(POWERDOWN_FLAG)]] and not os.path.lexists(POWERDOWN_FLAG):
+            return "Shutdown PVE уже активирован"
+        if flags or os.path.lexists(POWERDOWN_FLAG):
+            raise UpsSetupError("Нестандартный или активный POWERDOWNFLAG; ручной аудит")
+        try:
+            expected_revision, changes = consume_request(state_dir)
+            if changes or revision(read_files(nut_dir)) != expected_revision:
+                raise NutSettingsError("NUT configuration changed; read it again")
+        except NutSettingsError as exc:
+            raise UpsSetupError(str(exc)) from exc
+    elif commands != [["/bin/true"]] or original.count('SHUTDOWNCMD "/bin/true"') != 1:
         raise UpsSetupError("Неизвестная команда shutdown; требуется ручной аудит")
-    monitors = directives.get("MONITOR", [])
-    if (len(monitors) != 1 or len(monitors[0]) != 5 or
-            monitors[0][0] != f"{name}@127.0.0.1" or monitors[0][-1] != "primary"):
-        raise UpsSetupError("Нестандартный MONITOR; требуется ручной аудит")
+    _settings_monitor(original, name)
+    if directives.get("MINSUPPLIES") != [["1"]]:
+        raise UpsSetupError("Для локального UPS требуется MINSUPPLIES 1")
     if not live_ol(name, runner=runner):
         raise UpsSetupError("UPS уже не в безопасном состоянии")
     from .ups_policy_preflight import read_policy_preflight
@@ -945,8 +960,9 @@ def execute(
         raise UpsSetupError("USB UPS не подтверждён для активации POWERDOWNFLAG")
     # The native driver must confirm the selected USB identity. Existing
     # manually configured delays may differ, provided they are safe.
+    driver_text = _read(nut_dir / "ups.conf")
     try:
-        disk_options = _disk_driver_options(_read(nut_dir / "ups.conf"), name, devices[0], sample)
+        disk_options = _disk_driver_options(driver_text, name, devices[0], sample)
     except NutSettingsError as exc:
         raise UpsSetupError(str(exc)) from exc
     _verify_tuning_identity(sample, {"driver": sample.driver_name, **disk_options}, devices[0])
@@ -956,22 +972,59 @@ def execute(
     if sample.driver_name == "usbhid-ups" and devices[0].get("vid") == "0764":
         if off < 60 or on < 120:
             raise UpsSetupError("CyberPower: требуется offdelay >= 60, ondelay >= 120")
+    if active_repair:
+        files = read_files(nut_dir)
+        if revision(files) != expected_revision:
+            raise UpsSetupError("Конфигурация изменилась; повторите проверку")
+        if (configured_values(files, name).get("mode") != "standalone"
+                or _directive_map(_read(nut_dir / "upsd.conf")).get("LISTEN", [])
+                not in ([], [["127.0.0.1", "3493"]], [["127.0.0.1"]])):
+            raise UpsSetupError("Нестандартная топология NUT; ручной аудит")
+        script = _enum_script()
+        _enum_identity(script, name, runner=runner)
+        _enum_checksums(script, name, runner=runner)
+        _enum_idle(runner=runner)
+        _verify_nut_services(name, "active", runner=runner)
     updated = _activation_config(original)
-    if not live_ol(name, runner=runner):
-        raise UpsSetupError("UPS уже не в безопасном состоянии")
+    guard_restart(config, state_dir=state_dir)
+    if (not live_ol(name, runner=runner) or os.path.lexists(POWERDOWN_FLAG)
+            or _read(nut_dir / "upsmon.conf") != original
+            or _read(nut_dir / "ups.conf") != driver_text
+            or (active_repair and revision(read_files(nut_dir)) != expected_revision)):
+        raise UpsSetupError("Конфигурация или питание изменились")
     restore = _backup_and_write({nut_dir / "upsmon.conf": updated}, state_dir=state_dir)
     try:
         applied = _directive_map(_read(nut_dir / "upsmon.conf"))
         if (applied.get("POWERDOWNFLAG") != [[str(POWERDOWN_FLAG)]] or
                 applied.get("SHUTDOWNCMD") != [["/sbin/shutdown -h now"]]):
             raise UpsSetupError("POWERDOWNFLAG не подтверждён в upsmon.conf")
+        guard_restart(config, state_dir=state_dir)
+        if not live_ol(name, runner=runner) or os.path.lexists(POWERDOWN_FLAG):
+            raise UpsSetupError("UPS уже не в безопасном состоянии")
         run_checked(["systemctl", "restart", "nut-monitor.service"], runner=runner)
         if service_status("nut-monitor.service", runner=runner) != "active":
             raise UpsSetupError("NUT Monitor не подтвердил активацию")
+        if active_repair:
+            _verify_nut_services(name, "active", runner=runner)
+            _enum_checksums(script, name, runner=runner)
+            sample = read_ups(UpsConfig(enabled=True, name=name), runner=runner)
+            _disk_driver_options(_read(nut_dir / "ups.conf"), name, devices[0], sample)
+            if read_files(nut_dir) != {**files, "upsmon.conf": updated}:
+                raise UpsSetupError("POWERDOWNFLAG не подтверждён после restart")
     except Exception:
+        if active_repair:
+            # Never overwrite an active shutdown commitment during recovery.
+            guard_restart(config, state_dir=state_dir)
+            if os.path.lexists(POWERDOWN_FLAG) or not live_ol(name, runner=runner):
+                raise UpsSetupError("Ручной аудит: аварийное питание, откат не выполнен")
         _restore_changes(restore)
         try:
-            run_checked(["systemctl", "restart", "nut-monitor.service"], runner=runner)
+            if active_repair:
+                guard_restart(config, state_dir=state_dir)
+                if os.path.lexists(POWERDOWN_FLAG) or not live_ol(name, runner=runner):
+                    raise UpsSetupError("Восстановление Monitor не подтверждено")
+            action = "start" if active_repair and service_status("nut-monitor.service", runner=runner) in {"inactive", "failed"} else "restart"
+            run_checked(["systemctl", action, "nut-monitor.service"], runner=runner)
             if service_status("nut-monitor.service", runner=runner) != "active":
                 raise UpsSetupError("Monitor не подтверждён после восстановления")
         except Exception as exc:

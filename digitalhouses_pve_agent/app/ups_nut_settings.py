@@ -102,6 +102,63 @@ def validated_driver_options(text: str, name: str) -> dict[str, str]:
     return options
 
 
+def usb_identity(device: dict[str, str]) -> dict[str, str]:
+    """Only unambiguous physical identifiers, never arbitrary regex input."""
+    vid, pid = device.get("vid", ""), device.get("pid", "")
+    if not all(re.fullmatch(r"[0-9a-f]{4}", value) for value in (vid, pid)):
+        raise NutSettingsError("USB VID/PID не подтверждены")
+    result = {"vendorid": vid, "productid": pid}
+    serial = device.get("serial", "")
+    if serial:
+        if not re.fullmatch(r"[A-Za-z0-9_. -]{1,99}", serial):
+            raise NutSettingsError("Серийный номер USB требует ручной настройки")
+        result["serial"] = serial.replace(".", "[.]")
+    return result
+
+
+def missing_usb_settings(text: str, name: str, device: dict[str, str]) -> dict[str, str]:
+    """Preview/repair ONLY absent fields in a local HID configuration.
+
+    Existing values (including conflicting/invalid directives) are never
+    overwritten. Non-CyberPower delays must be entered by the operator.
+    """
+    raw = validated_driver_options(text, name)
+    if raw.get("driver") != "usbhid-ups" or raw.get("port") != "auto":
+        raise NutSettingsError("Only USB HID configuration can be completed")
+    identity = usb_identity(device)
+    if any(key in raw and raw[key] != value for key, value in identity.items()):
+        raise NutSettingsError("Existing USB identity conflicts with detected UPS")
+    if "serial" in raw and "serial" not in identity:
+        raise NutSettingsError("Configured serial cannot be verified")
+    defaults = dict(identity)
+    if device["vid"] == "0764":
+        defaults.update(offdelay="60", ondelay="120")
+    missing = {key: value for key, value in defaults.items() if key not in raw}
+    merged = {**raw, **missing}
+    for key in DRIVER_FIELDS:
+        if key not in merged:
+            raise NutSettingsError("Set both driver delays explicitly before repair")
+        parse_number(key, merged[key])
+    off, on = (int(merged[key]) for key in DRIVER_FIELDS)
+    if not 0 < off < on or (device["vid"] == "0764" and
+                            (off < 60 or on < 120 or off % 60 or on % 60)):
+        raise NutSettingsError("Existing delays require explicit tuning before repair")
+    return missing
+
+
+def append_missing_usb_settings(text: str, missing: dict[str, str]) -> str:
+    if not missing:
+        return text
+    # The caller has validated the one section and derived the allowlisted
+    # values from USB identity / documented CyberPower defaults.
+    ending = "\r\n" if "\r\n" in text else "\n"
+    prefix = text if text.endswith("\n") else text + ending
+    return prefix + "".join(
+        f'    {key} = "{value}"{ending}' if key == "serial" else f"    {key} = {value}{ending}"
+        for key, value in missing.items()
+    )
+
+
 def _int(value) -> int | None:
     if isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,9}", value):
         return int(value)
@@ -217,7 +274,7 @@ def edit_files(files: dict[str, str], name: str, changes: dict) -> dict[str, str
 REQUEST_FILE = "ups_nut_settings_request.json"
 
 
-def save_request(state_dir: Path, rev: str, changes: dict[str, int]) -> None:
+def save_request(state_dir: Path, rev: str, changes: dict[str, int | str]) -> None:
     """A one-use, private request from the Agent to its existing root oneshot."""
     payload = {"revision": rev, "changes": changes,
                "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),

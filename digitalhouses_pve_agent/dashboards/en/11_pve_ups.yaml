@@ -399,7 +399,7 @@ sections:
                         chips:
                           - type: template
                             icon: mdi:power
-                            content: Activate
+                            content: '{{ ''Restore POWERDOWNFLAG'' if state_attr(''sensor.dh_pve_agent_ups_setup'', ''flag_repair'') else ''Activate'' }}'
                             icon_color: orange
                             tap_action:
                               action: perform-action
@@ -407,7 +407,7 @@ sections:
                               target:
                                 entity_id: button.dh_pve_agent_ups_setup_activate
                               confirmation:
-                                text: Activate automatic PVE shutdown after verified preflight?
+                                text: Apply POWERDOWNFLAG and PVE shutdown policy? NUT Monitor will restart. Maintenance window only.
                     - type: conditional
                       conditions:
                         - condition: state
@@ -475,6 +475,13 @@ sections:
 
               {% set p = state_attr('sensor.dh_pve_agent_ups_setup', 'pending') or {} %}
               {% if p %}**Pending changes:** {{ p | count }}{% endif %}
+
+              {% set missing = state_attr('sensor.dh_pve_agent_ups_setup', 'repair_missing') or {} %}
+              {% if missing %}**Missing settings:**
+              {% for key, value in missing.items() %}
+              - {{ key }} = {{ value }}
+              {% endfor %}
+              {% endif %}
           - type: conditional
             conditions:
             - condition: state
@@ -536,6 +543,22 @@ sections:
                     confirmation:
                       text: Maintenance window only. UPS communication may be briefly interrupted; Monitor stays enabled.
                         Continue?
+              - type: conditional
+                conditions:
+                - condition: state
+                  entity: binary_sensor.dh_pve_agent_ups_setup_can_repair_driver
+                  state: 'on'
+                card:
+                  type: button
+                  name: Complete USB settings
+                  icon: mdi:wrench
+                  tap_action:
+                    action: perform-action
+                    perform_action: button.press
+                    target:
+                      entity_id: button.dh_pve_agent_ups_setup_repair_driver
+                    confirmation:
+                      text: Add only the displayed missing settings? Driver may restart. Maintenance window only.
               - type: button
                 name: Discard changes
                 icon: mdi:undo

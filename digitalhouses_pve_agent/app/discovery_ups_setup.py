@@ -45,7 +45,9 @@ def components(topics) -> dict[str, dict[str, object]]:
                 "'configured':value_json.configured | default({}), "
                 "'actual':value_json.actual | default({}), "
                 "'pending':value_json.pending | default({}), "
-                "'editable':value_json.editable | default([])} | tojson }}"
+                "'editable':value_json.editable | default([]), "
+                "'repair_missing':value_json.repair_missing | default({}), "
+                "'flag_repair':value_json.flag_repair | default(false)} | tojson }}"
             ),
             "availability": availability, "availability_mode": "all",
             "entity_category": "diagnostic", "icon": "mdi:shield-home",
@@ -63,7 +65,8 @@ def components(topics) -> dict[str, dict[str, object]]:
         },
     }
     all_stages = {**STAGES, "configure": ("Apply NUT settings", "mdi:check"),
-                  "configure_maintenance": ("Apply NUT settings and restart driver", "mdi:restart")}
+                  "configure_maintenance": ("Apply NUT settings and restart driver", "mdi:restart"),
+                  "repair_driver": ("Complete missing USB driver settings", "mdi:wrench")}
     for stage, (label, icon) in all_stages.items():
         result[f"ups_setup_can_{stage}"] = {
             "platform": "binary_sensor",

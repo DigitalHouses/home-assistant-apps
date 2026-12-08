@@ -78,6 +78,10 @@ class UpsSetupManager:
                 driver_edit = bool(set(self.pending) & DRIVER_FIELDS.keys())
                 payload["actions"]["configure"] = pending_ok and not driver_edit
                 payload["actions"]["configure_maintenance"] = pending_ok and driver_edit
+            if self.pending:
+                payload["actions"]["repair_driver"] = False
+                if payload.get("flag_repair"):
+                    payload["actions"]["activate"] = False
         self.bridge.publish_ups_setup_state(payload)
 
     def tick(self) -> bool:
@@ -135,7 +139,7 @@ class UpsSetupManager:
                 self.last_inspected = current
             elif previous == "apply":
                 self.force_refresh = True
-                if stage in {"configure", "configure_maintenance"}:
+                if stage in {"configure", "configure_maintenance", "repair_driver", "activate"}:
                     (self.state_dir / REQUEST_FILE).unlink(missing_ok=True)
             try:
                 response = future.result()
@@ -158,17 +162,17 @@ class UpsSetupManager:
                 if previous == "apply":
                     self.operation = {"state": "success", "stage": stage or "",
                                       "message": "Этап успешно выполнен"}
-                    if stage in {"configure", "configure_maintenance"}:
+                    if stage in {"configure", "configure_maintenance", "repair_driver"}:
                         try:
                             persisted = StateStore(self.state_dir / "ups_setup_operation.json").load()
                             if persisted.get("state") == "success" and persisted.get("stage") == stage:
                                 self.operation["message"] = str(persisted.get("message", ""))[:200]
                         except Exception:
                             pass
-                    if stage in {"configure", "configure_maintenance"}:
+                    if stage in {"configure", "configure_maintenance", "repair_driver"}:
                         self.pending.clear()
                         self.pending_revision = None
-                    if stage in ("driver", "primary", "configure", "configure_maintenance"):
+                    if stage in ("driver", "primary", "configure", "configure_maintenance", "repair_driver", "activate"):
                         self.bridge.ups_scan_requested.set()
                     if stage in ("install", "primary"):
                         restart_required = True
@@ -193,14 +197,23 @@ class UpsSetupManager:
                            and self.pending_revision == self.latest.get("_config_revision")
                            and set(self.pending) <= set(self.latest.get("editable") or [])
                            and driver_edit == (requested == "configure_maintenance"))
+            if requested == "repair_driver":
+                allowed = allowed and not self.pending and bool(self.latest.get("_config_revision")) and bool(self.latest.get("repair_missing"))
+            flag_repair = requested == "activate" and self.latest.get("flag_repair")
+            if flag_repair:
+                allowed = allowed and not self.pending and bool(self.latest.get("_config_revision"))
             if not allowed:
                 self.operation = {"state": "error", "stage": requested,
                                   "message": "Недоступен этап или не выполнены его условия"}
                 self._publish()
             else:
-                if requested in {"configure", "configure_maintenance"}:
+                if requested in {"configure", "configure_maintenance", "repair_driver"} or flag_repair:
                     try:
-                        save_request(self.state_dir, self.pending_revision, dict(self.pending))
+                        fixed = requested == "repair_driver" or flag_repair
+                        rev = self.latest.get("_config_revision") if fixed else self.pending_revision
+                        values = (dict(self.latest["repair_missing"]) if requested == "repair_driver"
+                                  else {} if flag_repair else dict(self.pending))
+                        save_request(self.state_dir, rev, values)
                     except (OSError, ValueError):
                         self.operation = {"state": "error", "stage": requested, "message": "Cannot stage NUT settings request"}
                         self._publish()
