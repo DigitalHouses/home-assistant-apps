@@ -1,5 +1,5 @@
 name: DigitalHouses Network App DEV
-version: 0.1.38-dev.3
+version: 0.1.38-dev.4
 slug: digitalhouses_network_app_dev
 description: Network inventory and source-verified monitored device availability.
 url: https://github.com/DigitalHouses/home-assistant-apps/tree/network-dev/digitalhouses_network_app/dev
