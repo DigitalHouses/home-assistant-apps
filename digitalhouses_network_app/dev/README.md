@@ -2,7 +2,7 @@
 
 Version: `0.1.38-dev.1` (amd64).
 
-Add the DEV repository to Home Assistant: `https://github.com/DigitalHouses/home-assistant-apps#dev/network`. Enable advanced mode if necessary, and install DigitalHouses Network App DEV. Stop the stable Network app before running DEV; the DEV installation has its own data and does not replace stable. Owner acceptance is pending.
+Add the DEV repository to Home Assistant: `https://github.com/DigitalHouses/home-assistant-apps#network-dev`. Enable advanced mode if necessary, and install DigitalHouses Network App DEV. Stop the stable Network app before running DEV; the DEV installation has its own data and does not replace stable. Owner acceptance is pending.
 
 Image: `ghcr.io/digitalhouses/digitalhouses_network_app:0.1.38-dev.1`
 
