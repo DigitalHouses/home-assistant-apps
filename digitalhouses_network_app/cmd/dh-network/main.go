@@ -87,6 +87,7 @@ func openDB(path string) (*DB, error) {
         "INSERT INTO schema_version(version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version);",
         "CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '', hostname TEXT NOT NULL DEFAULT '', display_name_source TEXT NOT NULL DEFAULT '', hostname_source TEXT NOT NULL DEFAULT '', mac TEXT NOT NULL DEFAULT '', ipv4 TEXT NOT NULL DEFAULT '', ipv6 TEXT NOT NULL DEFAULT '', presence TEXT NOT NULL DEFAULT 'unknown', first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');",
         "CREATE TABLE IF NOT EXISTS identities (device_id TEXT NOT NULL REFERENCES devices(id), kind TEXT NOT NULL, value TEXT NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, PRIMARY KEY(device_id,kind,value));",
+        "CREATE INDEX IF NOT EXISTS identity_lookup ON identities(kind,value,device_id);",
         "CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), source TEXT NOT NULL, observed_at TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}');",
         "CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, last_success TEXT, details_json TEXT NOT NULL DEFAULT '{}');",
         "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, event_type TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL, data_json TEXT NOT NULL DEFAULT '{}');",
