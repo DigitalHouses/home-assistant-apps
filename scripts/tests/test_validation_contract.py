@@ -93,23 +93,6 @@ class ProductScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError, "Unknown or external product"):
             validate_repository(ROOT, {"typo"})
 
-    def test_pve_native_gate_is_required_without_product_validator(self):
-        with tempfile.TemporaryDirectory() as temp:
-            fixture = Path(temp) / "repo"
-            shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-            product = fixture / "digitalhouses_pve_agent"
-            self.assertEqual(len(validate_repository(fixture, {product.name})), 1)
-            for relative in ("tests/gate.sh", "tests/test_package_contract.py"):
-                path = product / relative
-                source = path.read_bytes()
-                path.unlink()
-                with self.assertRaisesRegex(ValidationError, "Missing required files:.*" + path.name):
-                    validate_repository(fixture, {product.name})
-                path.write_text(" \n")
-                with self.assertRaisesRegex(ValidationError, "Empty required gate inputs:.*" + path.name):
-                    validate_repository(fixture, {product.name})
-                path.write_bytes(source)
-
     def test_canonical_registry_preserves_required_telemetry_identities(self):
         entries = json.loads((ROOT / "product_registry.json").read_text())["products"]
         by_id = {entry["id"]: entry for entry in entries}

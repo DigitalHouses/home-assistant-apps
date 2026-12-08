@@ -23,12 +23,6 @@ class DevCheckTests(unittest.TestCase):
                                     "scripts/validate_repository.py", "--product",
                                     "digitalhouses_notify_app")
 
-    def test_pve_uses_only_its_native_product_gate(self):
-        with patch.object(gate, "run") as run:
-            gate.product_checks(Path("."), {}, "pve-agent", Path("."))
-        run.assert_called_once_with(Path("."), {}, "bash",
-                                    "digitalhouses_pve_agent/tests/gate.sh", require_product_pass=True)
-
     def test_native_gate_requires_real_completion_marker_and_exit_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

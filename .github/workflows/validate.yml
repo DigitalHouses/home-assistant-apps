@@ -586,48 +586,8 @@ jobs:
         with:
           ref: ${{ needs.validation-scope.outputs.merge_sha }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: digitalhouses_pve_agent/requirements.txt
-
-      - name: Install test and runtime dependencies
-        run: |
-          python -m pip install --disable-pip-version-check pytest PyYAML Jinja2 \
-            -r digitalhouses_pve_agent/requirements.txt
-
-      - name: Compile Python
-        run: |
-          python -m compileall -q \
-            digitalhouses_pve_agent/app \
-            digitalhouses_pve_agent/tests
-
-      - name: Run unit tests
-        env:
-          PYTHONPATH: digitalhouses_pve_agent
-        run: python -m pytest digitalhouses_pve_agent/tests -q
-
-      - name: Check installer syntax
-        run: |
-          bash -n digitalhouses_pve_agent/install.sh
-          bash -n digitalhouses_pve_agent/uninstall.sh
-          bash -n digitalhouses_pve_agent/hardware/beelink/install.sh
-          bash -n digitalhouses_pve_agent/hardware/beelink/uninstall.sh
-
-      - name: Prepare systemd verification path
-        run: |
-          sudo install -d /opt/digitalhouses/digitalhouses_pve_agent/.venv/bin
-          sudo ln -sf "$(command -v python)" \
-            /opt/digitalhouses/digitalhouses_pve_agent/.venv/bin/python
-          sudo install -d /usr/local/libexec
-          sudo install -m 0755 \
-            digitalhouses_pve_agent/bin/digitalhouses-pve-agent-update-runner \
-            /usr/local/libexec/digitalhouses-pve-agent-update-runner
-
-      - name: Validate systemd unit
-        run: systemd-analyze verify digitalhouses_pve_agent/systemd/*.service
+      - name: Run functional product gate
+        run: bash digitalhouses_pve_agent/tests/gate.sh
 
 
   sync-app:
