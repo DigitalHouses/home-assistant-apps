@@ -1,4 +1,4 @@
-"""DigitalHouses Telemetry Protocol v2 client for HAOS Apps and Linux Agents."""
+"""DigitalHouses Telemetry Protocol v2 client for HAOS Apps."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +15,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.0.0"
 SCHEMA_VERSION = 2
 TELEMETRY_POLICY_VERSION = 3
 BASE_URL = "https://telemetry.digitalhouses.vip"
@@ -37,21 +37,13 @@ def supervisor_machine_id() -> str:
         return json.load(response)["data"]["machine_id"]
 
 
-def linux_machine_id(path: Path = Path("/etc/machine-id")) -> str:
-    """Read the OS identity only; never create, repair, or fall back to another ID."""
-    value = path.read_text(encoding="ascii").strip()
-    if not MACHINE_RE.fullmatch(value) or not any(bytes.fromhex(value)):
-        raise ValueError("Invalid Linux machine ID")
-    return value.lower()
-
-
 def derive_identity(machine_id: str, product: str) -> tuple[str, str]:
     """Stable, product-scoped UUIDv8 and credential. Never expose the source ID."""
     if not isinstance(machine_id, str) or not MACHINE_RE.fullmatch(machine_id):
-        raise ValueError("Invalid machine ID")
+        raise ValueError("Invalid Supervisor machine ID")
     key = bytes.fromhex(machine_id)
     if not any(key):
-        raise ValueError("Invalid machine ID")
+        raise ValueError("Invalid Supervisor machine ID")
     raw = bytearray(hmac.digest(key, ("digitalhouses:identity:v1:" + product).encode(), "sha256")[:16])
     raw[6] = (raw[6] & 15) | 128
     raw[8] = (raw[8] & 63) | 128
@@ -120,7 +112,7 @@ def send_heartbeat(payload: dict, token: str, file_token: str | None) -> int:
 
 
 class TelemetryClient:
-    """Product calls tick() in its existing telemetry worker. No MQTT or extra service."""
+    """App calls tick() in its existing telemetry worker. No MQTT or extra service."""
 
     def __init__(self, *, product: str, version: str, enabled: bool,
                  released: bool, state_file: Path = STATE_FILE,

@@ -37,7 +37,6 @@ type LANObservation struct {
 
 type DatabaseSnapshot struct {
     Devices []Device `json:"devices"`
-    ICMPPositive map[string]string `json:"-"`
     Sources []SourceInfo `json:"sources"`
     Events []Event `json:"events"`
     DeviceSources []DeviceOrigin `json:"device_sources"`
@@ -128,7 +127,6 @@ func (db *DB) snapshot() (DatabaseSnapshot,error) {
                 ID:field(stmt,0),DisplayName:field(stmt,1),Hostname:field(stmt,2),
                 MAC:field(stmt,3),IPv4:field(stmt,4),IPv6:field(stmt,5),
                 Presence:field(stmt,6),FirstSeen:field(stmt,7),LastSeen:field(stmt,8),Note:field(stmt,9),
-                MACVendor:macVendorFor(field(stmt,3)),
             })
         })
     if err!=nil{return result,fmt.Errorf("diagnostics devices: %w",err)}
@@ -175,15 +173,6 @@ func (db *DB) snapshot() (DatabaseSnapshot,error) {
     if err!=nil{return result,fmt.Errorf("diagnostics SSDP: %w",err)}
     result.WSDEndpoints,result.WSDUnmatched,err=db.wsdRecordsLocked()
     if err!=nil{return result,fmt.Errorf("diagnostics WSD: %w",err)}
-    // Only a real Echo Reply is positive; a confirmed state can outlive a failed probe.
-    result.ICMPPositive=map[string]string{}
-    _,err=db.prepared("SELECT target_json,last_check FROM monitor_states WHERE method='icmp' AND reason='icmp_echo_reply'",nil,func(stmt *C.sqlite3_stmt){
-        var target struct { Target string `json:"target"` }
-        if json.Unmarshal([]byte(field(stmt,0)),&target)==nil && target.Target!="" {
-            rememberPositive(result.ICMPPositive,target.Target,field(stmt,1))
-        }
-    })
-    if err!=nil{return result,fmt.Errorf("diagnostics ICMP evidence: %w",err)}
     if err:=db.exec("COMMIT");err!=nil{return result,err}
     committed=true
     result.DeviceSources=deriveDeviceSources(result.IdentityHistory,result.LANLastPositive)
