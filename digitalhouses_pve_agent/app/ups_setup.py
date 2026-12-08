@@ -19,7 +19,7 @@ from .ups_nut import read_ups
 from .ups_policy_preflight import read_policy_preflight
 from .ups_policy_host import read_passive_policy_facts
 from .ups_shutdown_policy import _directive_map
-from .ups_nut_settings import configured_values, read_files, revision, sections, DRIVER_FIELDS, MONITOR_FIELDS, missing_usb_settings
+from .ups_nut_settings import configured_values, read_files, revision, sections, DRIVER_FIELDS, MONITOR_FIELDS
 
 USB_VENDOR_IDS = frozenset({"0764", "051d", "0463", "09ae", "0d9f", "0665", "06da"})
 USB_HINT = re.compile(
@@ -32,7 +32,7 @@ DEFAULT_DRIVERS = ("usbhid-ups", "nutdrv_qx", "blazer_usb")
 USB_IDENTITY_DRIVERS = frozenset(DEFAULT_DRIVERS)
 POWERDOWN_FLAG = Path("/etc/killpower")
 GUIDED_STAGES = ("install", "driver", "server", "primary", "monitor", "activate")
-VALID_STAGES = (*GUIDED_STAGES, "configure", "configure_maintenance", "repair_driver")
+VALID_STAGES = (*GUIDED_STAGES, "configure", "configure_maintenance")
 
 
 def usb_ups_devices(root: Path = Path("/sys/bus/usb/devices")) -> list[dict[str, str]]:
@@ -208,16 +208,13 @@ def setup_snapshot(
             flag_ok = False
         checks["powerdownflag_configured"] = flag_ok
         if not flag_ok:
-            issues.append("POWERDOWNFLAG не подтверждён в upsmon.conf; проверьте параметры драйвера перед явным восстановлением.")
+            issues.append("POWERDOWNFLAG не подтверждён в upsmon.conf; действующая конфигурация требует ручного аудита.")
     role_ok = (checks.get("primary_role", False)
                and checks.get("nut_primary_role", False)
                and checks.get("credentials_consistent", False))
     monitor_ok = checks.get("monitor_active", False)
     shutdown_ok = checks.get("shutdown_enabled", False) and checks.get("helper_secure", False) and checks.get("powerdownflag_configured", True)
     editable = []
-    missing = {}
-    repair_possible = False
-    flag_repair = False
     if (config_revision and single and can_manage and len(usb) == 1 and installed and ups_online
             and configured.get("mode") == "standalone"
             and configured.get("port") == "auto"
@@ -229,30 +226,6 @@ def setup_snapshot(
             editable.extend(MONITOR_FIELDS)
             if configured.get("driver") == "usbhid-ups":
                 editable.extend(DRIVER_FIELDS)
-                if (unit_monitor == "active" and observed is not None
-                        and not set(getattr(observed, "status_tokens", ())) &
-                        {"OB", "LB", "FSD", "OVER", "DISCHRG", "RB", "OFF", "ALARM", "CAL"}
-                        and not os.path.lexists(POWERDOWN_FLAG)):
-                    try:
-                        raw = _directive_map(files["upsmon.conf"])
-                        monitor = raw.get("MONITOR", [])
-                        local_primary = (len(monitor) == 1 and len(monitor[0]) == 5
-                            and monitor[0][0] in {f"{name}@127.0.0.1", f"{name}@localhost",
-                                                 f"{name}@127.0.0.1:3493", f"{name}@localhost:3493"}
-                            and monitor[0][1] == "1" and monitor[0][-1] == "primary")
-                        flags = raw.get("POWERDOWNFLAG", [])
-                        physical = (actual.get("vendorid") == usb[0]["vid"]
-                                    and actual.get("productid") == usb[0]["pid"]
-                                    and (not usb[0]["serial"] or actual.get("serial") == usb[0]["serial"]))
-                        if (local_primary and physical and raw.get("SHUTDOWNCMD") == [["/sbin/shutdown -h now"]]
-                                and flags in ([], [[str(POWERDOWN_FLAG)]])):
-                            missing = missing_usb_settings(files["ups.conf"], name, usb[0])
-                            repair_possible = bool(missing)
-                            flag_repair = (not flags and not missing and
-                                           all(configured.get(key) == actual.get(key) for key in DRIVER_FIELDS)
-                                           and all(ok for key, ok in checks.items() if key != "powerdownflag_configured"))
-                    except (OSError, ValueError):
-                        pass
 
     # No USB requirement for existing external UPS. It remains read-only to this wizard.
     ready = installed and ups_online and all(checks.values()) and bool(checks)
@@ -271,7 +244,7 @@ def setup_snapshot(
         "checks": checks, "issues": issues[:30],
         "can_manage": can_manage,
         "configured": configured, "actual": actual,
-        "editable": editable, "repair_missing": missing, "flag_repair": flag_repair,
+        "editable": editable,
         "_config_revision": config_revision,
     }
     candidates = len(usb) == 1 and can_manage
@@ -285,8 +258,7 @@ def setup_snapshot(
                   unit_server != "active",
         "primary": candidates and installed and bool(driver_reported) and ups_online and not role_ok,
         "monitor": candidates and role_ok and ups_online and not monitor_ok,
-        "activate": candidates and monitor_ok and role_ok and ups_online and not shutdown_ok and (can_activate or flag_repair),
-        "repair_driver": repair_possible,
+        "activate": candidates and can_activate and monitor_ok and role_ok and ups_online and not shutdown_ok,
         "configure": bool(editable),
         "configure_maintenance": bool(set(editable) & DRIVER_FIELDS.keys()),
     }

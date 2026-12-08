@@ -168,19 +168,3 @@ def test_external_config_change_discards_pending_edits(setup):
     assert manager.pending == {}
     assert manager.latest["configured"]["offdelay"] == 120
     assert manager.operation["state"] == "error"
-
-
-@pytest.mark.parametrize("stage", ["repair_driver", "activate"])
-def test_legacy_repair_uses_explicit_revision_bound_request(setup, stage):
-    from app.ups_nut_settings import consume_request
-    manager, bridge, clock = setup
-    snapshot = {**_settings_snapshot(), "flag_repair": stage == "activate",
-                "repair_missing": {"vendorid": "0764"} if stage == "repair_driver" else {}}
-    snapshot["actions"][stage] = True
-    manager.tick()
-    manager.future.set_result(snapshot)
-    manager.tick()
-    bridge.ups_setup_requests.put(stage)
-    manager.tick()
-    assert manager.kind == "apply" and manager.stage == stage
-    assert consume_request(manager.state_dir) == ("a" * 64, snapshot["repair_missing"])

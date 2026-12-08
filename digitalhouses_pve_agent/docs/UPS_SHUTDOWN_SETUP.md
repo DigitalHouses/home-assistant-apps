@@ -105,30 +105,9 @@ the total HOSTSYNC/FINALDELAY wait budget requires a separate manual review.
 Native monitor timing reload does not expose a separate live numeric
 readback, so those Actual values remain unknown.
 
-### Existing local USB installations (explicit repair)
-
-Updating/installing the Agent does not change an existing NUT configuration.
-A read-only preview in HA lists missing USB HID selectors and, for the
-verified CyberPower profile, missing documented delay values (60/120 s).
-Existing directives are never overwritten by Complete USB settings. If
-existing delays are invalid, use the separate numeric controls; non-CyberPower
-UPS devices require explicit delays before repair. The confirmed preview and
-configuration revision must still match at apply time. Complete USB settings
-uses the same native Enumerator transaction as delay tuning.
-
-For an already active local PRIMARY with missing POWERDOWNFLAG, first complete
-and verify the driver parameters. Then explicitly select Restore POWERDOWNFLAG
-during a maintenance window. The root operation verifies local topology,
-physical identity, configured and reported delays, the package shutdown hook,
-the absence of an actual emergency flag and unchanged configuration. It adds
-only the missing directive, preserving the existing shutdown command and
-credentials. NUT's split-process model requires a Monitor restart for this
-directive (see https://networkupstools.org/historic/v2.8.1/docs/man/upsmon.html);
-a reload is insufficient. No flag file is created by the Agent. A failed
-operation attempts guarded recovery; do not continue if reported state is
-unconfirmed. Nonstandard paths, multiple UPSes, remote/SNMP, conflicting USB
-identity and unknown shutdown commands still require manual maintenance.
-These are supervised maintenance actions, not update-time migration.
+Existing USB configurations are preserved; an active monitor missing
+the directive requires a separate manual maintenance review. Remote,
+SNMP and multi-UPS configurations remain outside the guided write path.
 Readback is not physical proof of output-off/return behavior; validate
 that separately on an authorized test host, not a production server.
 

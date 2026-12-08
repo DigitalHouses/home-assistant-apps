@@ -399,7 +399,7 @@ sections:
                         chips:
                           - type: template
                             icon: mdi:power
-                            content: '{{ ''Восстановить POWERDOWNFLAG'' if state_attr(''sensor.dh_pve_agent_ups_setup'', ''flag_repair'') else ''Активировать'' }}'
+                            content: Активировать
                             icon_color: orange
                             tap_action:
                               action: perform-action
@@ -407,7 +407,7 @@ sections:
                               target:
                                 entity_id: button.dh_pve_agent_ups_setup_activate
                               confirmation:
-                                text: Применить POWERDOWNFLAG и политику Shutdown PVE? NUT Monitor будет перезапущен. Только в окно обслуживания.
+                                text: Активировать автоматическое выключение PVE после проверок?
                     - type: conditional
                       conditions:
                         - condition: state
@@ -475,13 +475,6 @@ sections:
 
               {% set p = state_attr('sensor.dh_pve_agent_ups_setup', 'pending') or {} %}
               {% if p %}**Ожидают применения:** {{ p | count }}{% endif %}
-
-              {% set missing = state_attr('sensor.dh_pve_agent_ups_setup', 'repair_missing') or {} %}
-              {% if missing %}**Недостающие параметры:**
-              {% for key, value in missing.items() %}
-              - {{ key }} = {{ value }}
-              {% endfor %}
-              {% endif %}
           - type: conditional
             conditions:
             - condition: state
@@ -543,22 +536,6 @@ sections:
                     confirmation:
                       text: Только в окно обслуживания. Связь с UPS может кратковременно прерваться. Monitor не отключается.
                         Продолжить?
-              - type: conditional
-                conditions:
-                - condition: state
-                  entity: binary_sensor.dh_pve_agent_ups_setup_can_repair_driver
-                  state: 'on'
-                card:
-                  type: button
-                  name: Дополнить параметры USB
-                  icon: mdi:wrench
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.dh_pve_agent_ups_setup_repair_driver
-                    confirmation:
-                      text: Добавить только показанные недостающие параметры? Драйвер может перезапуститься. Только в окно обслуживания.
               - type: button
                 name: Отменить изменения
                 icon: mdi:undo

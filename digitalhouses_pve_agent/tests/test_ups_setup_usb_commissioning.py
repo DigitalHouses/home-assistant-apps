@@ -245,12 +245,12 @@ def test_monitor_does_not_start_with_powerdownflag_in_commissioning(setup):
     assert setup.units["nut-monitor.service"] == "inactive"
 
 
-def test_active_legacy_monitor_missing_flag_requires_explicit_request(setup):
+def test_active_legacy_monitor_missing_flag_requires_manual_audit(setup):
     setup.prepare_monitor()
     path = setup.nut / "upsmon.conf"
     original = path.read_text().replace('SHUTDOWNCMD "/bin/true"', 'SHUTDOWNCMD "/sbin/shutdown -h now"')
     path.write_text(original)
-    with pytest.raises(apply.UpsSetupError, match="fresh"):
+    with pytest.raises(apply.UpsSetupError, match="ручного аудита"):
         setup.execute("activate")
     assert path.read_text() == original
 
@@ -318,13 +318,12 @@ def tuning(setup, monkeypatch):
                 return
             values = driver_values((setup.nut / "ups.conf").read_text(), "ups")
             if not setup.reject_new_delays:
-                setup.report["ups.delay.shutdown"] = values.get("offdelay", "20")
-                setup.report["ups.delay.start"] = values.get("ondelay", "30")
+                setup.report["ups.delay.shutdown"] = values["offdelay"]
+                setup.report["ups.delay.start"] = values["ondelay"]
             if not setup.stale_checksum:
                 record_checksums()
 
     setup.native_reconcile = reconcile
-    setup.record_checksums = record_checksums
     record_checksums()
 
     def runner(command, **kwargs):
@@ -688,100 +687,3 @@ def test_safe_prewrite_abort_restores_original_watcher_without_restart(tuning, m
     assert tuning.units[apply.ENUMERATOR_PATH] == "active"
     assert tuning.units["nut-monitor.service"] == "active"
     assert tuning.native_restarts == tuning.recovery_restarts == 0
-
-
-def legacy_without_flag(setup):
-    path = setup.nut / "upsmon.conf"
-    path.write_text(path.read_text().replace('SHUTDOWNCMD "/bin/true"', 'SHUTDOWNCMD "/sbin/shutdown -h now"'))
-    return path
-
-
-def test_repair_missing_usb_settings_then_explicitly_restore_flag(tuning):
-    mon = legacy_without_flag(tuning)
-    original_mon = mon.read_bytes()
-    path = tuning.nut / "ups.conf"
-    original = "\n".join(line for line in path.read_text().splitlines()
-                         if not any(line.strip().startswith(key + " ") for key in
-                                    ("vendorid", "productid", "serial", "offdelay", "ondelay"))) + "\n"
-    path.write_text(original)
-    tuning.report["ups.delay.shutdown"] = "20"
-    tuning.report["ups.delay.start"] = "30"
-    tuning.record_checksums()
-    from app.ups_setup import setup_snapshot
-    from app.ups_nut import parse_upsc_output
-    from app.ups_policy_preflight import UpsPolicyPreflight, PreflightCheck
-    def snapshot():
-        return setup_snapshot(load_config(tuning.app), state_dir=tuning.state,
-                              nut_dir=tuning.nut, sysfs_root=tuning.usb,
-                              which=lambda cmd: cmd, runner=tuning.runner,
-                              ups_reader=lambda cfg: parse_upsc_output("".join(
-                                  f"{key}: {value}\n" for key, value in tuning.report.items())),
-                              preflight=lambda cfg: UpsPolicyPreflight("Ready", True, tuple(
-                                  PreflightCheck(key, True, "") for key in (
-                                      "primary_role", "nut_primary_role", "credentials_consistent",
-                                      "monitor_active", "shutdown_enabled", "helper_secure")), 100))
-    before = snapshot()
-    assert before["actions"]["repair_driver"]
-    assert before["repair_missing"]["offdelay"] == "60"
-    assert not before["actions"]["activate"]
-    # A flag cannot be activated with missing driver selectors or delays.
-    _request(tuning, {})
-    with pytest.raises(apply.UpsSetupError):
-        tuning.execute("activate")
-    assert mon.read_bytes() == original_mon
-    _request(tuning, {"vendorid": "0764", "productid": "0601", "serial": "TEST[.]001",
-                      "offdelay": "60", "ondelay": "120"})
-    tuning.execute("repair_driver")
-    assert path.read_text().startswith(original)
-    assert "vendorid = 0764" in path.read_text()
-    assert "productid = 0601" in path.read_text()
-    assert 'serial = "TEST[.]001"' in path.read_text()
-    assert tuning.report["ups.delay.shutdown"] == "60"
-    assert tuning.report["ups.delay.start"] == "120"
-    assert mon.read_bytes() == original_mon
-    assert tuning.native_restarts == 1
-    assert ("systemctl", "restart", "nut-monitor.service") not in tuning.commands
-    after = snapshot()
-    assert not after["actions"]["repair_driver"]
-    assert after["actions"]["activate"] and after["flag_repair"]
-    _request(tuning, {})
-    tuning.execute("activate")
-    assert mon.read_bytes().startswith(original_mon)
-    assert _directive_map(mon.read_text())["POWERDOWNFLAG"] == [[str(tuning.flag)]]
-    assert not tuning.flag.exists()
-    assert tuning.native_restarts == 1
-    assert tuning.units["nut-monitor.service"] == "active"
-
-
-@pytest.mark.parametrize("case", ["wrong-id", "stale-request", "unsafe", "arbitrary-setting", "no-hook"])
-def test_legacy_repair_preserves_existing_configuration_when_blocked(tuning, monkeypatch, case):
-    mon = legacy_without_flag(tuning)
-    path = tuning.nut / "ups.conf"
-    if case == "wrong-id":
-        path.write_text(path.read_text().replace("vendorid = 0764", "vendorid = 051d"))
-        tuning.record_checksums()
-    _request(tuning, {"offdelay": 120} if case == "arbitrary-setting" else {})
-    if case == "stale-request":
-        path.write_text(path.read_text() + "# external edit\n")
-    if case == "unsafe":
-        tuning.report["ups.status"] = "OB"
-    if case == "no-hook":
-        monkeypatch.setattr(apply, "_native_powerdown_hook", lambda: False)
-    before = (path.read_bytes(), mon.read_bytes())
-    with pytest.raises(apply.UpsSetupError):
-        tuning.execute("activate" if case == "no-hook" else "repair_driver")
-    assert (path.read_bytes(), mon.read_bytes()) == before
-    assert tuning.native_restarts == 0
-
-
-def test_active_flag_repair_rolls_back_on_monitor_restart_failure(tuning):
-    mon = legacy_without_flag(tuning)
-    before = mon.read_bytes()
-    tuning.fail_restart = True
-    _request(tuning, {})
-    with pytest.raises(apply.UpsSetupError):
-        tuning.execute("activate")
-    assert mon.read_bytes() == before
-    assert tuning.units["nut-monitor.service"] == "active"
-    assert tuning.native_restarts == 0
-    assert not tuning.flag.exists()
