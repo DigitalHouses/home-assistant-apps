@@ -184,7 +184,6 @@ Where a DigitalHouses application exposes a discoverable TCP service, publish DN
 - Every device header is an interactive ascending/descending control with `aria-sort`; default IP sorting uses numerical IPv4 octets, and missing IPs remain last.
 - Search focus and selected sort persist through the 30-second UI refresh.
 - `browser_view` exports `sort_column`, `sort_direction` and visible device IDs **in the displayed order**. The complete server inventory remains available.
-- `node --test digitalhouses_network_app/tests/ui_sort.test.cjs` exercises IP ordering, each column, missing values, badge details, search and export-sort metadata.
 - Pure browser UI change: no SQLite schema migration or modified on-wire discovery, device UUIDs, Notes or Presence. Native HAOS App Store update only.
 
 ## Local IPv4 source-disagreement journal and SSDP pilot (0.1.7)
