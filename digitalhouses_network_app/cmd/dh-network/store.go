@@ -83,7 +83,7 @@ func (db *DB) readDevice(id string) (Device,error) {
     var device Device
     _,err:=db.prepared("SELECT id,display_name,hostname,mac,ipv4,ipv6,presence,first_seen,last_seen,note FROM devices WHERE id=?",
         []string{id},func(stmt *C.sqlite3_stmt){
-            device=Device{field(stmt,0),field(stmt,1),field(stmt,2),field(stmt,3),field(stmt,4),field(stmt,5),field(stmt,6),field(stmt,7),field(stmt,8),field(stmt,9)}
+            device=Device{field(stmt,0),field(stmt,1),field(stmt,2),field(stmt,3),field(stmt,4),field(stmt,5),field(stmt,6),field(stmt,7),field(stmt,8),field(stmt,9),macVendorFor(field(stmt,3))}
         })
     if err==nil && device.ID=="" { return device,fmt.Errorf("missing registered device %s",id) }
     return device,err

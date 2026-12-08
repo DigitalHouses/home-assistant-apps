@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.38
+
+- Show the IEEE MAC-block registrant below each device MAC when a globally administered unicast address matches the bundled MA-L, MA-M or MA-S registry. Prefer the most specific prefix; leave randomized/local MACs and unmatched addresses blank.
+- Bundle a local compressed IEEE registry snapshot. No network lookup, database migration, new scanner or additional service.
+
 ## 0.1.37
 
 - Edit custom device names inline with Save/Cancel and Enter/Escape, preserving the draft during background refreshes. Keep the existing UUID-based note API and show save errors in the row.

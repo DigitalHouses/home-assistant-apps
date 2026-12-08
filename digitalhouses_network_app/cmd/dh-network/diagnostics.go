@@ -127,6 +127,7 @@ func (db *DB) snapshot() (DatabaseSnapshot,error) {
                 ID:field(stmt,0),DisplayName:field(stmt,1),Hostname:field(stmt,2),
                 MAC:field(stmt,3),IPv4:field(stmt,4),IPv6:field(stmt,5),
                 Presence:field(stmt,6),FirstSeen:field(stmt,7),LastSeen:field(stmt,8),Note:field(stmt,9),
+                MACVendor:macVendorFor(field(stmt,3)),
             })
         })
     if err!=nil{return result,fmt.Errorf("diagnostics devices: %w",err)}

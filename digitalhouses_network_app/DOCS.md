@@ -2,6 +2,10 @@
 
 For installation, configuration and automation guidance, see the [user guide](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_network_app/README.md).
 
+## 0.1.38 — IEEE MAC registrant lookup
+
+The Devices table shows the IEEE registrant on a second line below MAC when a globally administered unicast address matches the bundled MA-L, MA-M or MA-S registry. Lookup uses the most specific prefix first (36, 28, then 24 bits). Locally administered/randomized MACs and unmatched addresses have no registrant line. The registry identifies the organization assigned the block; it does not guarantee the consumer-facing device brand. The compressed snapshot and source URLs, retrieval date and checksums are documented in [cmd/dh-network/data/README.md](cmd/dh-network/data/README.md). No SQLite schema, discovery, Presence or MQTT changes.
+
 ## Screenshots
 
 Actual Home Assistant OS Ingress, version 0.1.37. Device names and network identifiers have been replaced with demonstration values; the interface, counters, sources and event delivery states are retained.

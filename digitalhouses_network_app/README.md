@@ -19,7 +19,7 @@ Free · Open source · Local-first · English and Russian UI
 | Feature | What you get |
 | --- | --- |
 | Network inventory | Discover devices through on-link ARP and existing HA router trackers, without additional router credentials |
-| Device identification | Meaningful names from router data, Bonjour/mDNS and verified WS-Discovery computer names; SSDP service metadata |
+| Device identification | Meaningful names from router data, Bonjour/mDNS and verified WS-Discovery computer names; IEEE MA-L/MA-M/MA-S registrant lookup by MAC prefix; SSDP service metadata |
 | Custom names | Rename devices in place, retaining detected names separately; persistent UUID and IP/MAC history |
 | New devices | NEW badge for 24 hours after first positive discovery and optional new-device events |
 | Presence monitoring | Watch a specific IP or MAC address, with confirmation thresholds and optional notifications |
@@ -46,7 +46,7 @@ Use **Devices** to search, filter, sort and rename devices. Open an IP/MAC three
 
 **Online is not ping.** Online means a positive observation from ARP, the local interface or a Home Assistant router tracker. Offline means not currently observed, not proof of power-off. Unknown is separate.
 
-Discovery combines independent sources. DHCP address changes, stale router records and service announcements can disagree. The app prioritizes fresh direct observations and does not merge devices merely because they share an IP. Service discovery enriches devices with verified address associations; an advertised service alone does not establish presence.
+Discovery combines independent sources. DHCP address changes, stale router records and service announcements can disagree. The app prioritizes fresh direct observations and does not merge devices merely because they share an IP. Service discovery enriches devices with verified address associations; an advertised service alone does not establish presence. The organization shown below a MAC comes from the IEEE MA-L/MA-M/MA-S registries: it identifies the registered block holder, not necessarily the device brand. Locally administered or randomized MAC addresses are not mapped.
 
 The initial inventory on a new database or after Reset is quiet until both HA router and LAN ARP sources have reported successful snapshots. There is no fixed two-minute timeout. Initial devices are visible without generating a flood of new-device events.
 
