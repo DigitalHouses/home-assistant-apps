@@ -178,7 +178,7 @@ func field(stmt *C.sqlite3_stmt, n int) string {
 func (db *DB) devices() ([]Device, error) {
     result := make([]Device, 0)
     err := db.query("SELECT id,display_name,hostname,mac,ipv4,ipv6,presence,first_seen,last_seen,note FROM devices ORDER BY display_name,id;", func(stmt *C.sqlite3_stmt) {
-        result = append(result, Device{field(stmt,0),field(stmt,1),field(stmt,2),field(stmt,3),field(stmt,4),field(stmt,5),field(stmt,6),field(stmt,7),field(stmt,8),field(stmt,9),macVendorFor(field(stmt,3))})
+        result = append(result, Device{field(stmt,0),field(stmt,1),field(stmt,2),field(stmt,3),field(stmt,4),field(stmt,5),field(stmt,6),field(stmt,7),field(stmt,8),field(stmt,9),macVendorFor(field(stmt,3)),nil})
     })
     return result, err
 }
