@@ -40,6 +40,17 @@ class DocumentationIndependenceTests(unittest.TestCase):
 
 
 class ProductScopeTests(unittest.TestCase):
+    def test_retired_examples_directory_is_rejected_for_selected_product(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "repo"
+            shutil.copytree(ROOT, fixture, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            legacy = fixture / "digitalhouses_pve_agent/examples"
+            legacy.mkdir()
+            (legacy / "old.yaml").write_text("obsolete: true\n")
+            self.assertEqual(len(validate_repository(fixture, {"digitalhouses_notify_app"})), 1)
+            with self.assertRaisesRegex(ValidationError, "retired examples directory"):
+                validate_repository(fixture, {"digitalhouses_pve_agent"})
+
     def test_selected_product_ignores_unrelated_product_contract_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             fixture = Path(temp) / "repo"

@@ -67,8 +67,7 @@ entity, view title or `path` has been altered for the DH Sync transition.
 There is deliberately no `DH-Compatible-App` or `DH-Compatible-Agent` range.
 App version and `DH-View-Version` are informative and must not restrict the
 automatic Sync 0.4 resource fetch. No empty `packages/common` or
-`packages/locales/ru` files are created. Files under `examples/` never
-become DH Sync resources.
+`packages/locales/ru` files are created. Only canonical Views and Packages are DH Sync resources.
 
 ## Automatic installation and existing local files
 

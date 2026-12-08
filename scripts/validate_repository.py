@@ -235,6 +235,9 @@ def validate_repository(
         if products is not None and identifier not in products:
             continue
         app = root / entry["repository_directory"]
+        legacy = app / "examples"
+        if legacy.exists() or legacy.is_symlink():
+            raise ValidationError(f"{identifier}: retired examples directory is forbidden")
 
         metadata = parse_application_metadata(app / "digitalhouses.app")
         expected_application_type = PRODUCT_TYPE_TO_APPLICATION_TYPE[entry["type"]]
