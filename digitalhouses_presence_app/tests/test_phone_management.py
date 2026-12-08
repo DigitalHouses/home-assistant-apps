@@ -263,8 +263,9 @@ class PhoneManagementTests(unittest.TestCase):
 
     def test_dashboard_shows_network_tree_from_app_and_admin_interface_remains_secure(self):
         base = Path(__file__).resolve().parents[1]
-        card = (base / "examples/lovelace/presence_registered_phones_markdown_ru.yaml").read_text()
-        dash = (base / "examples/lovelace/dh_presence_app_dashboard.yaml").read_text()
+        import yaml
+        dash = (base / "dashboards/ru/presence.yaml").read_text()
+        card = yaml.safe_load(dash)["sections"][1]["cards"][1]["content"]
         self.assertIn("sensor.dh_presence_app_registered_phones", card)
         self.assertIn("sensor.dh_presence_app_registered_phones", dash)
         self.assertIn("tree | e", card)

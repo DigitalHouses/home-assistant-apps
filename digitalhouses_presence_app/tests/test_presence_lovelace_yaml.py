@@ -11,194 +11,16 @@ import yaml
 from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[1]
-CARD = ROOT / "examples/lovelace/presence_app_card_ru.yaml"
-DASH = ROOT / "examples/lovelace/dh_presence_app_dashboard.yaml"
-GPS_SOURCES = ROOT / "examples/lovelace/presence_gps_trackers_auto_entities_ru.yaml"
-WIFI_SOURCES = ROOT / "examples/lovelace/presence_wifi_trackers_auto_entities_ru.yaml"
-ZONE_COUNTS = ROOT / "examples/lovelace/presence_zones_auto_entities_ru.yaml"
-REGISTERED = ROOT / "examples/lovelace/presence_registered_phones_markdown_ru.yaml"
-RECENT = ROOT / "examples/lovelace/presence_recent_events_markdown_ru.yaml"
-ADMIN_SELECT = ROOT / "examples/lovelace/presence_admin_remove_phone_card_ru.yaml"
-NOTIFICATIONS_PACKAGE = ROOT / "examples/packages/dh_presence_app_notification_merge_named_ru.yaml"
-RESIDENTS = ROOT / "examples/lovelace/presence_residents_auto_entities_ru.yaml"
+DASH = ROOT / "dashboards/ru/presence.yaml"
 
 
 class PresenceLovelaceYamlTests(unittest.TestCase):
-    def test_notification_policy_emits_one_user_message_and_optional_wifi(self):
-        """Exercise the actual shipped HA package templates and switch policy.
-
-        This simulates HA's trigger.id / condition:state / Jinja template
-        evaluation, not a fabricated copy of the notification strings.
-        """
-        package = yaml.safe_load(NOTIFICATIONS_PACKAGE.read_text(encoding="utf-8"))
-        auto = package["dh_presence_app_notification"]["automation"][0]
-        self.assertEqual(auto["id"], "dh_presence_notifications")
-        self.assertEqual(auto["alias"], "DH Presence Notifications")
-        branches = auto["actions"][0]["choose"]
-        self.assertEqual(len(branches), 6)
-        self.assertEqual(len(auto["triggers"]), 6)
-        self.assertEqual(package["dh_presence_app_notification"]["homeassistant"]["customize"][
-            "automation.dh_presence_notifications"]["friendly_name"],
-            "DH Presence · Уведомления")
-        env = Environment()
-        home_key = hashlib.sha256(b"zone.home").hexdigest()[:16]
-        urban_key = hashlib.sha256(b"zone.urban_coffee").hexdigest()[:16]
-        self.assertEqual(home_key, "620b51c29b479984")
-
-        def fire(event_type, attrs=None, enabled=()):
-            payload = {"user_name": "Serzhan", "device_name": "13ProMAX .SKY"}
-            payload.update(attrs or {})
-            trigger = {"to_state": {"attributes": payload}}
-            on = set(enabled)
-
-            def is_state(entity, state):
-                return entity in on and state == "on"
-
-            vars_ = {
-                key: env.from_string(value).render(trigger=trigger).strip()
-                for key, value in auto["variables"].items()
-            }
-            delivered = []
-            for branch in branches:
-                satisfied = True
-                for cond in branch["conditions"]:
-                    if cond["condition"] == "trigger":
-                        satisfied = event_type == cond["id"]
-                    elif cond["condition"] == "state":
-                        satisfied = is_state(cond["entity_id"], cond["state"])
-                    elif cond["condition"] == "template":
-                        rendered = env.from_string(cond["value_template"]).render(
-                            trigger=trigger, is_state=is_state).strip()
-                        satisfied = rendered == "True"
-                    else:
-                        raise AssertionError("Unexpected condition " + str(cond))
-                    if not satisfied:
-                        break
-                if satisfied:
-                    action = branch["sequence"][0]
-                    self.assertEqual(action["action"], "script.write2log")
-                    rendered = {
-                        key: env.from_string(value).render(
-                            trigger=trigger, **vars_).strip()
-                        for key, value in action["data"].items()
-                    }
-                    delivered.append(rendered)
-                    break  # Native HA choose executes the first matching branch.
-            return delivered
-
-        home = "switch.dh_presence_app_notify_zone_" + home_key
-        urban = "switch.dh_presence_app_notify_zone_" + urban_key
-        wifi = "switch.dh_presence_app_notify_wifi"
-        cases = [
-            ("arrival", {"first_arrival": True, "residents_home_after": 1}, (home,),
-             "🏠✅ Serzhan прибыл домой", "Статус дома: ПРИСУТСТВИЕ"),
-            ("arrival", {"first_arrival": False, "residents_home_after": 2}, (home,),
-             "🏠✅ Serzhan прибыл домой", "Дома 2 человека"),
-            ("departure", {"last_departure": False, "residents_home_after": 1}, (home,),
-             "🏠🚪 Serzhan покинул дом", "Дома 1 человек"),
-            ("departure", {"last_departure": True, "residents_home_after": 0}, (home,),
-             "🏠🚪 Serzhan покинул дом", "Статус дома: ОТСУТСТВИЕ"),
-            ("zone_enter", {"zone_entity_id": "zone.urban_coffee",
-                            "zone_name": "Urban coffee", "zone_key": urban_key}, (urban,),
-             "📍✅ Serzhan прибыл в Urban coffee", "Местоположение подтверждено GPS."),
-            ("zone_leave", {"zone_entity_id": "zone.urban_coffee",
-                            "zone_name": "Urban coffee", "zone_key": urban_key}, (urban,),
-             "📍🚪 Serzhan покинул Urban coffee", "Местоположение подтверждено GPS."),
-            ("wifi_in", {}, (wifi,),
-             "📶✅ Подключение к Wi-Fi сети",
-             "Устройство Serzhan (13ProMAX .SKY) подключено к домашней Wi-Fi сети."),
-            ("wifi_out", {}, (wifi,),
-             "📶❌ Отключение от Wi-Fi сети",
-             "Устройство Serzhan (13ProMAX .SKY) отключилось от домашней Wi-Fi сети."),
-        ]
-        for event_type, attrs, enabled, title, message in cases:
-            with self.subTest(event_type=event_type, attrs=attrs):
-                self.assertEqual(fire(event_type, attrs, enabled),
-                                 [{"title": title, "message": message}])
-
-        # Russian agreement for zero, singular, paucal (2-4), 5+, and
-        # the 11-14 exception, including all hundreds variants.
-        grammatical_cases = {
-            0: "человек",
-            1: "человек",
-            2: "человека",
-            3: "человека",
-            4: "человека",
-            5: "человек",
-            11: "человек",
-            12: "человек",
-            13: "человек",
-            14: "человек",
-            15: "человек",
-            20: "человек",
-            21: "человек",
-            22: "человека",
-            23: "человека",
-            24: "человека",
-            25: "человек",
-            101: "человек",
-            102: "человека",
-            104: "человека",
-            111: "человек",
-            112: "человек",
-            114: "человек",
-            121: "человек",
-            122: "человека",
-            125: "человек",
-        }
-        for count, word in grammatical_cases.items():
-            for kind, first_or_last in (("arrival", "first_arrival"),
-                                        ("departure", "last_departure")):
-                with self.subTest(event_type=kind, count=count):
-                    actual = fire(kind, {first_or_last: False,
-                                         "residents_home_after": count}, (home,))
-                    self.assertEqual(actual[0]["message"],
-                                     f"Дома {count} {word}")
-        for missing_count in (None, "?", ""):
-            self.assertEqual(
-                fire("arrival", {"first_arrival": False,
-                                 "residents_home_after": missing_count}, (home,))[0]["message"],
-                "Дома: нет данных"
-            )
-        # Do not replace explicit first/last household statuses with counts.
-        self.assertEqual(fire("arrival", {"first_arrival": True,
-                                          "residents_home_after": 1}, (home,))[0]["message"],
-                         "Статус дома: ПРИСУТСТВИЕ")
-        self.assertEqual(fire("departure", {"last_departure": True,
-                                            "residents_home_after": 0}, (home,))[0]["message"],
-                         "Статус дома: ОТСУТСТВИЕ")
-
-        # No second zone.home notification when an arrival/departure is
-        # already covered by the logical home state.
-        home_event = {"zone_entity_id": "zone.home", "zone_name": "Дом", "zone_key": home_key}
-        for event_type in ("zone_enter", "zone_leave"):
-            self.assertEqual(fire(event_type, home_event, (home,)), [])
-
-        self.assertEqual(fire("arrival", {"first_arrival": True}, ()), [])
-        self.assertEqual(fire("zone_enter", cases[4][1], ()), [])
-        self.assertEqual(fire("wifi_in", {}, ()), [])
-        self.assertEqual(fire("wifi_lost", {}, (wifi,)), [])
-        for event_type in ("gps_in", "gps_out"):
-            self.assertEqual(fire(event_type, {}, (home, wifi, urban)), [])
-        # Wi-Fi remains separately opt-in even when no zone switch is enabled.
-        self.assertEqual(len(fire("wifi_in", {}, (wifi,))), 1)
-        # Notifications are about the device, not the resident's grammatical gender.
-        female = {"user_name": "Anel", "device_name": "Anelkin15"}
-        self.assertEqual(
-            fire("wifi_in", female, (wifi,)),
-            [{"title": "📶✅ Подключение к Wi-Fi сети",
-              "message": "Устройство Anel (Anelkin15) подключено к домашней Wi-Fi сети."}])
-        self.assertEqual(
-            fire("wifi_out", female, (wifi,)),
-            [{"title": "📶❌ Отключение от Wi-Fi сети",
-              "message": "Устройство Anel (Anelkin15) отключилось от домашней Wi-Fi сети."}])
 
     def test_portable_auto_entities_use_live_registered_roster_only(self):
-        for path, field in ((GPS_SOURCES, "gps_tracker"),
-                            (WIFI_SOURCES, "wifi_tracker")):
-            with self.subTest(card=path.name):
-                text = path.read_text(encoding="utf-8")
-                config = yaml.safe_load(text)
+        for path, field in ((4, "gps_tracker"), (5, "wifi_tracker")):
+            with self.subTest(card=path):
+                config = yaml.safe_load(DASH.read_text())["sections"][1]["cards"][path]
+                text = str(config)
                 self.assertEqual(config["type"], "custom:auto-entities")
                 self.assertEqual(config["card"]["type"], "entities")
                 self.assertEqual(config["sort"]["method"], "name")
@@ -230,10 +52,9 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
             {},
         ]
         for roster in cases:
-            for path, field in ((GPS_SOURCES, "gps_tracker"),
-                                (WIFI_SOURCES, "wifi_tracker")):
-                with self.subTest(roster=roster, card=path.name):
-                    template = yaml.safe_load(path.read_text(encoding="utf-8"))["filter"]["template"]
+            for path, field in ((4, "gps_tracker"), (5, "wifi_tracker")):
+                with self.subTest(roster=roster, card=path):
+                    template = yaml.safe_load(DASH.read_text())["sections"][1]["cards"][path]["filter"]["template"]
                     actual = env.from_string(template).render(
                         state_attr=lambda entity, attr: roster).strip()
                     expected = ", ".join(r[field] for r in roster.values()
@@ -246,7 +67,7 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
         dashboard = yaml.safe_load(DASH.read_text(encoding="utf-8"))
         residents = dashboard["sections"][1]["cards"]
         notifications = dashboard["sections"][2]["cards"]
-        cards = ((REGISTERED, residents[1]), (RECENT, notifications[3]))
+        cards = (("registered", residents[1]), ("recent", notifications[3]))
         env = Environment()
         events = [
             {"title": "GPS: дома", "details": "Serzhan (iPhone)",
@@ -261,41 +82,39 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
                 "   ├─ IP (рег.) · 192.168.8.54\n"
                 "   └─ MAC (рег.) · 88:b9:45:80:a7:55")
         for path, embedded in cards:
-            standalone = yaml.safe_load(path.read_text(encoding="utf-8"))
-            with self.subTest(card=path.name):
-                self.assertEqual(standalone, embedded)
-                for card in (standalone, embedded):
-                    template = env.from_string(card["content"])
+            with self.subTest(card=path):
+                card = embedded
+                template = env.from_string(card["content"])
 
-                    def render(tree_value, event_rows):
-                        return template.render(
-                            state_attr=lambda _, attr: tree_value if attr == "tree" else event_rows,
-                            as_datetime=datetime.fromisoformat,
-                            as_local=lambda value: value,
-                        ).strip()
+                def render(tree_value, event_rows):
+                    return template.render(
+                        state_attr=lambda _, attr: tree_value if attr == "tree" else event_rows,
+                        as_datetime=datetime.fromisoformat,
+                        as_local=lambda value: value,
+                    ).strip()
 
-                    output = render(tree, events)
-                    self.assertNotIn("──────────────────", output)
-                    if path == REGISTERED:
-                        opening = ("<pre style=\"margin:0; padding:0; line-height:1; "
-                                   "font-family:'Courier New',monospace; white-space:pre;\">")
-                        self.assertEqual(output, opening + tree + "</pre>")
-                        self.assertIn("IP (рег.) · 192.168.8.54", output)
-                        self.assertIn("MAC (рег.) · 88:b9:45:80:a7:55", output)
-                        self.assertNotIn("residents_home", card["content"])
-                        self.assertNotIn("phone.", card["content"])
-                        self.assertIn("sensor.dh_presence_app_registered_phones", card["content"])
-                        self.assertEqual(render(None, events),
-                                         "_Реестр телефонов пока недоступен._")
-                        self.assertIn("&lt;script&gt;", render("<script>", events))
-                        self.assertEqual(card["grid_options"], {"columns": 12})
-                    else:
-                        self.assertTrue(output.startswith(
-                            "| № | Дата и время | Событие | Детали |\n"
-                            "|:--:|:--|:--|:--|\n"))
-                        self.assertEqual(len(output.splitlines()), 4)
-                        self.assertIn("GPS: дома", output)
-                        self.assertEqual(render(tree, []), "_Событий пока нет._")
+                output = render(tree, events)
+                self.assertNotIn("──────────────────", output)
+                if path == "registered":
+                    opening = ("<pre style=\"margin:0; padding:0; line-height:1; "
+                               "font-family:'Courier New',monospace; white-space:pre;\">")
+                    self.assertEqual(output, opening + tree + "</pre>")
+                    self.assertIn("IP (рег.) · 192.168.8.54", output)
+                    self.assertIn("MAC (рег.) · 88:b9:45:80:a7:55", output)
+                    self.assertNotIn("residents_home", card["content"])
+                    self.assertNotIn("phone.", card["content"])
+                    self.assertIn("sensor.dh_presence_app_registered_phones", card["content"])
+                    self.assertEqual(render(None, events),
+                                     "_Реестр телефонов пока недоступен._")
+                    self.assertIn("&lt;script&gt;", render("<script>", events))
+                    self.assertEqual(card["grid_options"], {"columns": 12})
+                else:
+                    self.assertTrue(output.startswith(
+                        "| № | Дата и время | Событие | Детали |\n"
+                        "|:--:|:--|:--|:--|\n"))
+                    self.assertEqual(len(output.splitlines()), 4)
+                    self.assertIn("GPS: дома", output)
+                    self.assertEqual(render(tree, []), "_Событий пока нет._")
 
     def test_dashboard_four_independent_sections_and_dynamic_source_filters(self):
         dashboard = yaml.safe_load(DASH.read_text(encoding="utf-8"))
@@ -314,14 +133,10 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
         self.assertEqual(presence[2]["name"], "Регистрация телефона")
         self.assertEqual(residents[0]["heading"], "Жильцы")
         self.assertEqual(len(residents), 7)
-        self.assertEqual(residents[1], yaml.safe_load(REGISTERED.read_text(encoding="utf-8")))
         # Like the DH PVE Agent VM/LXC tree, the monospace layout needs a
         # full 12-column span to avoid wrapped tracker IDs looking double-spaced.
         self.assertEqual(residents[1]["grid_options"], {"columns": 12})
-        self.assertEqual(yaml.safe_load(REGISTERED.read_text(encoding="utf-8"))["grid_options"],
-                         {"columns": 12})
         administrator = residents[2]
-        self.assertEqual(administrator, yaml.safe_load(ADMIN_SELECT.read_text(encoding="utf-8")))
         self.assertEqual(administrator["type"], "custom:button-card")
         self.assertIn("hass.user?.is_admin !== true", administrator["hidden"])
         wrapper = administrator["custom_fields"]["manager"]["card"]
@@ -340,11 +155,6 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
         self.assertEqual(residents[3]["card_param"], "cards")
         self.assertEqual(residents[3]["filter"]["include"][0]["entity_id"],
                          "binary_sensor.dh_presence_app_*_wifi_home")
-        for card, source_file in ((residents[4], GPS_SOURCES),
-                                  (residents[5], WIFI_SOURCES),
-                                  (residents[6], ZONE_COUNTS)):
-            source_card = yaml.safe_load(source_file.read_text(encoding="utf-8"))
-            self.assertEqual(card, source_card)
         self.assertEqual(notifications[0]["heading"], "Уведомления")
         self.assertEqual(notifications[1]["type"], "custom:auto-entities")
         self.assertEqual(notifications[1]["filter"]["include"][0]["entity_id"],
@@ -364,10 +174,9 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
         durations, missing timestamps, and router source wording. The template
         contains now(), which triggers HA to re-render once per minute.
         """
-        standalone = yaml.safe_load(RESIDENTS.read_text(encoding="utf-8"))
         dashboard = yaml.safe_load(DASH.read_text(encoding="utf-8"))
         embedded = dashboard["sections"][1]["cards"][3]
-        self.assertEqual(embedded, standalone)
+        standalone = embedded
         self.assertEqual(standalone["type"], "custom:auto-entities")
         self.assertEqual(standalone["filter"]["include"][0]["entity_id"],
                          "binary_sensor.dh_presence_app_*_wifi_home")
@@ -454,8 +263,8 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
     def test_dynamic_zone_people_card_uses_native_zone_domain(self):
         # HA zone entity state is its number of person entities inside
         # the zone. We intentionally do not duplicate or recompute counts.
-        text = ZONE_COUNTS.read_text(encoding="utf-8")
-        card = yaml.safe_load(text)
+        card = yaml.safe_load(DASH.read_text())["sections"][1]["cards"][6]
+        text = str(card)
         self.assertEqual(card["type"], "custom:auto-entities")
         self.assertEqual(card["card"]["type"], "entities")
         self.assertIn("количество людей", card["card"]["title"])
@@ -469,13 +278,10 @@ class PresenceLovelaceYamlTests(unittest.TestCase):
         self.assertNotIn("state:", text)
 
     def test_yaml_and_styles_icon_js_block(self):
-        for path in (CARD, DASH):
+        for path in (DASH,):
             with self.subTest(path=path.name):
                 document = yaml.safe_load(path.read_text(encoding="utf-8"))
-                if path == CARD:
-                    status = document["cards"][0]
-                else:
-                    status = document["sections"][0]["cards"][1]["cards"][0]
+                status = document["sections"][0]["cards"][1]["cards"][0]
                 self.assertEqual(status["type"], "custom:button-card")
                 styles = status["styles"]
                 icon = styles["icon"]

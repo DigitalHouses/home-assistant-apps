@@ -159,8 +159,7 @@ require private scripts, personal recipients or secrets.
 
 Home Assistant installations may separately maintain customized local delivery
 (`script.write2log`, `notify.mobile_app_*`, Telegram, email, etc.). These
-site-specific files are **not canonical**, and files under `examples/` are
-never synchronized by DH Sync.
+site-specific files are **not canonical** and are not distributed by DH Sync.
 
 The App/Agent must work correctly without either notification package.
 
@@ -457,18 +456,11 @@ Owns:
 
 ---
 
-## 17. Public examples
+## 17. Public notification resources
 
-A product may include optional notification examples under `examples/` for
-documentation. DH Sync ignores them even when their contents resemble a live
-package.
-
-An example is not a reusable notification protocol and must not introduce an
-intermediate DigitalHouses event or Envelope.
-
-Public examples should use a replaceable placeholder/familiar Home Assistant delivery action rather than depend on a private service that users do not have.
-
-The repository owner's actual `script.write2log` package remains private and installation-specific.
+Only portable canonical Packages are maintained in product repositories.
+Installation-specific notification routing belongs to the site or DH Notify.
+Historical examples remain in Git history; no parallel example tree.
 
 ---
 

@@ -42,7 +42,7 @@ Recorder OFF:
 ### Предварительные сущности
 
 Ниже перечислены **предлагаемые** `default_entity_id`; они уже используются
-в UI-first Dashboard `examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml`.
+в UI-first Dashboard `../dashboards/ru/zigbee_monitor.yaml`.
 Стабильность `unique_id` обязательна; пользовательское переименование
 собственных HA-сущностей может потребовать обновления ссылок в Dashboard.
 
@@ -135,8 +135,7 @@ Dashboard показывает отсутствие данных, а не фик
 
 ## Recorder пакет
 
-Согласованный пример:
-`examples/packages/dh_zigbee_monitor_app_global_package.yaml`.
+Политика Recorder применяется администратором дома; отдельный YAML не поставляется.
 
 - `recorder.include.entities`: только четыре реально вычисляемых исторических
   показателя: networks, devices, offline и messages_rate_5m, а также
@@ -151,11 +150,11 @@ Dashboard показывает отсутствие данных, а не фик
 - нельзя заменять уже существующие фильтры `recorder` дома;
 - при site-level `include` и переназначениях entity IDs проверять правила
   фактического включения/исключения в работающем HA.
-- этот файл сейчас **пример**, а не установленное изменение конфигурации HA.
+- политика не изменяет конфигурацию HA автоматически.
 
 CI: `digitalhouses_zigbee_monitor_app/tests/test_zigbee_monitor_ui_design.py`.
 Он проверяет разбор YAML, стандартную статусную карточку, использование
-детальных сущностей, их исключение из Recorder и отсутствие расчётов HA.
+детальных сущностей и отсутствие расчётов HA. Фактические фильтры Recorder проверяются на объекте.
 
 ## Принцип UI-first
 

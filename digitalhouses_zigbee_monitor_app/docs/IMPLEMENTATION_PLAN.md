@@ -21,7 +21,7 @@ Supervisor config, Discovery и релизные файлы будут в сле
   расширение валидаторов и выделенный CI job.
 - `config.yaml`, `Dockerfile`, `rootfs/run.sh`, `rootfs/app/`,
   `translations/ru.yaml`, `translations/en.yaml`, `icon.png`, `logo.png`,
-  `CHANGELOG.md`, `DOCS.md`, `tests/`, `examples/lovelace/`, `examples/packages/`.
+  `CHANGELOG.md`, `DOCS.md`, `tests/`, `dashboards/`, `packages/` (при наличии переносимых пакетов).
 - Release-версия из `config.yaml`, стандартная статусная карточка, MQTT
   Discovery, runtime `Version` и `Started at`.
 - Supervisor MQTT Service; согласие на телеметрию и выпуск по действующим

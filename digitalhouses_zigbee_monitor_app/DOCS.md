@@ -159,7 +159,7 @@ invented zero. This is independent of Ping and infrastructure FSM.
 
 Include `sensor.dh_zigbee_monitor_app_*_offline` in the site's Recorder
 allowlist (the sample package has been updated). Use
-`examples/lovelace/dh_zigbee_monitor_app_offline_trends_ru.yaml` to
+`dashboards/ru/zigbee_monitor.yaml` to
 render per-network lines and a single "ИТОГО" total with
 `custom:auto-entities` and HA's `history-graph`.
 New series have no history before App v0.1.21 is installed.
@@ -193,7 +193,7 @@ No entity-name matching, Registry writes or extra Supervisor permissions.
 Missing/unreadable/ambiguous records have no device link.
 
 Standalone Lovelace Markdown card:
-`examples/lovelace/dh_zigbee_monitor_app_offline_card_ru.yaml`.
+`dashboards/ru/zigbee_monitor.yaml`.
 The device name opens the HA Device page when a verified registry ID exists.
 The Dashboard in GitHub is an example; existing local HA dashboards must
 be updated separately. Scalar `sensor.dh_zigbee_monitor_app_offline`
@@ -254,15 +254,13 @@ MQTT sensor `sensor.dh_zigbee_monitor_app_<network_id>_rpm`
 Скалярные состояния не содержат динамических JSON-атрибутов.
 
 Готовая Lovelace-карточка:
-`examples/lovelace/dh_zigbee_monitor_app_rpm_trends_ru.yaml`.
+`dashboards/ru/zigbee_monitor.yaml`.
 Содержит два штатных `history-graph` (24 часа и 7 дней), каждый
 внутри `custom:auto-entities` с фильтром по
 `sensor.dh_zigbee_monitor_app_*_rpm`.
 Любая новая сеть добавится в оба графика автоматически.
 
-**Для появления истории обязательно обновить локальный Recorder
-package** из
-`examples/packages/dh_zigbee_monitor_app_global_package.yaml`.
+**Для появления истории настройте локальный Recorder** согласно контракту данных.
 Добавится `recorder.include.entity_globs:
 [sensor.dh_zigbee_monitor_app_*_rpm]`; старые четыре
 `include.entities` сохранятся. Применять изменения с учётом
@@ -526,8 +524,7 @@ other monitoring details to DigitalHouses telemetry.
 
 ## Recorder policy
 
-Install or merge the reference policy:
-`examples/packages/dh_zigbee_monitor_app_global_package.yaml`.
+Configure the site-owned Recorder policy according to the data contract.
 
 **Do not overwrite a site's Recorder include/exclude.** Confirm that only
 historical scalar sensors are recorded; detail, event and app-card entities
@@ -646,7 +643,7 @@ topic `DigitalHouses/Global/dh_zigbee_monitor_app/event`
 типы событий без удвоения уведомлений.
 
 UI:
-- `examples/lovelace/dh_zigbee_monitor_app_problems_card_ru.yaml` — самостоятельная
+- `dashboards/ru/zigbee_monitor.yaml` — самостоятельная
   Mushroom-карточка в стиле PVE Agent;
 - полный Dashboard — сводная таблица всех сетей с RPM и
   auto-entities для настройки порогов. Для auto-entities нужна
@@ -738,11 +735,7 @@ Zigbee2MQTT baseline устройств сбрасывается, чтобы в�
 в HA. События не доставляются задним числом после простоя HA.
 
 Включать уведомления для пользователей должен **локальный HA-пакет**.
-Опциональный пример:
-`examples/packages/dh_zigbee_monitor_notifications_example.yaml`.
-Он иллюстрирует прямой `event.received` + `trigger.id` + `choose`
-+ `persistent_notification.create`; для production замените действие
-на действующий `script.write2admins` или выбранный `notify.*`.
+Используйте локальную автоматизацию HA или DH Notify; отдельный пакет не поставляется.
 
 Ограничение: `bridge/state` различает запущен/остановлен, **но не
 измеряет перегрузку**, зависание без MQTT LWT, длительность задержек
@@ -818,7 +811,7 @@ MQTT-трафиком, списком Offline или информацией о �
 ## Dashboard
 
 Reference Lovelace:
-`examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml`.
+`dashboards/ru/zigbee_monitor.yaml`.
 The layout is `sections` and uses Mushroom and custom:button-card. It is
 intentionally a view: calculations, filtering and history are App-owned.
 

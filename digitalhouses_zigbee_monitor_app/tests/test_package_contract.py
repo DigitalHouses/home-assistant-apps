@@ -16,8 +16,7 @@ class PackageContractTests(unittest.TestCase):
             "rootfs/app/zigbee_monitor/service.py",
             "rootfs/app/zigbee_monitor/storage.py",
             "rootfs/app/zigbee_monitor/telemetry.py",
-            "examples/packages/dh_zigbee_monitor_app_global_package.yaml",
-            "examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml",
+            "dashboards/ru/zigbee_monitor.yaml",
             "tests/test_haos_contract.py",
         ):
             self.assertTrue((APP / path).is_file(), path)

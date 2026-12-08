@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-CARD = ROOT / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
+CARD = ROOT / "dashboards/ru/zigbee_monitor.yaml"
 NODE = r"""
 const fs = require('fs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -49,9 +49,10 @@ class ZigbeeCardRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.card_yaml = CARD.read_text(encoding="utf-8")
-        standalone = yaml.safe_load(cls.card_yaml)["cards"]
+        standalone = yaml.safe_load(cls.card_yaml)["sections"][0]["cards"][1]["cards"]
         cls.card = standalone[0]
         cls.chips = standalone[1]["chips"]
+        cls.card_yaml = yaml.safe_dump(standalone, allow_unicode=True)
 
     def run_card(self, overrides=None):
         states = {

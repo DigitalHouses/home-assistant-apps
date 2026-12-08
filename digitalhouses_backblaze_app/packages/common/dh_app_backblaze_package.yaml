@@ -1,7 +1,7 @@
 # =============================================================================
 # DigitalHouses Backblaze Package
 # =============================================================================
-# Canonical package managed by DH Sync; original manual example remains under examples/
+# Canonical package managed by DH Sync; use this same file for manual installation.
 #
 # Recorder is intentionally narrow:
 #   - account-wide Total used

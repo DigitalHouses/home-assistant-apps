@@ -550,7 +550,7 @@ digitalhouses_<function>_app/
 │   └── ru.yaml
 ├── images/
 │   └── ...
-└── examples/                  # optional
+└── dashboards/                # when applicable
     ├── packages/
     └── lovelace/
 ```
@@ -752,11 +752,9 @@ Russian is mandatory for DigitalHouses-maintained HAOS add-ons.
 
 ---
 
-## 20. HAOS examples contract
+## 20. Canonical HAOS resources
 
-`examples/` is optional.
-
-Reusable examples must not introduce private site dependencies.
+Maintain only canonical Views and portable Packages. Do not keep duplicate sample trees or private site dependencies.
 
 For Internet/Speedtest architecture:
 
@@ -836,7 +834,7 @@ digitalhouses_<function>_agent/
 │   └── <runtime-service>.service
 ├── tests/
 │   └── test_*.py
-└── examples/                  # optional / conditional
+└── dashboards/                # when applicable
     └── <runtime-name>.conf.example
 ```
 
@@ -983,7 +981,7 @@ Rules:
 When configuration is required, the repository should provide:
 
 ```text
-examples/<app-name>.conf.example
+config/<app-name>.conf.example
 ```
 
 ---
@@ -1321,7 +1319,7 @@ templates/linux_agent/
 │   └── digitalhouses_example.service
 ├── tests/
 │   └── test_smoke.py
-└── examples/
+└── config/
     └── digitalhouses_example.conf.example
 ```
 

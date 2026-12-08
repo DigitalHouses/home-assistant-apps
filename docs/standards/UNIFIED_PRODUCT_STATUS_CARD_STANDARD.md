@@ -107,8 +107,7 @@ Localized labels and explanation belong to the HA dashboard; machine state value
 
 For **Linux Agents**, the maintained
 [PVE canonical Dashboard](../../digitalhouses_pve_agent/dashboards/ru/10_pve_proxmox.yaml)
-and [PVE reference card](../../digitalhouses_pve_agent/examples/dh_pve_agent_card_ru.yaml)
-are the **required starting point** for product status-and-control UX. The
+is the **required starting point** for product status-and-control UX. The
 operational reference is the **current** PVE source on `main`, not an
 assistant-authored approximation or an earlier release screenshot.
 
@@ -168,16 +167,16 @@ An App-specific `binary_sensor.<prefix>_update_available` may describe the verif
 
 Current maintained reference YAMLs:
 
-- [PVE Agent](../../digitalhouses_pve_agent/examples/dh_pve_agent_card_ru.yaml)
-- [Plex Agent](../../digitalhouses_plex_agent/examples/lovelace/plex_agent_card_ru.yaml)
-- [Internet App](../../digitalhouses_internet_app/examples/lovelace/internet_app_card_ru.yaml)
+- [PVE Agent](../../digitalhouses_pve_agent/dashboards/ru/10_pve_proxmox.yaml)
+- [Plex Agent](../../digitalhouses_plex_agent/dashboards/ru/12_plex.yaml)
+- [Internet App](../../digitalhouses_internet_app/dashboards/ru/13_internet.yaml)
 - [Recorder App](../../digitalhouses_recorder_app/dashboards/ru/10_recorder.yaml)
 
 These examples establish the working shape, **not a claim that every implementation already passes every clause**. Observed parity gaps (for example PVE's tenths-of-a-second foreground display and product-specific Refresh implementations) should be aligned during the respective product's next focused change without rewriting already functioning business logic.
 
 Backblaze App and active products hosted separately (e.g., Climate) adopt the same contract in their product repos. Deprecated Speedtest App requires no retrofit.
 
-Keep the canonical maintained card YAML in each product's `examples/` and reference/embed it in that product's maintained dashboard. Do not maintain conflicting copies with divergent behavior.
+Keep the maintained card directly in the canonical View under `dashboards/`. Do not keep a separate duplicate.
 
 ## 7. Acceptance and change control
 

@@ -70,8 +70,7 @@ Healer и PoE всегда отключены до отдельной приём
 ## Проектные документы
 
 - [Каноническая View для DH Sync](dashboards/ru/zigbee_monitor.yaml)
-- [Исходный UI-пример](examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml)
-- [Recorder include/exclude (пример HA-пакета)](examples/packages/dh_zigbee_monitor_app_global_package.yaml)
+- Recorder: политика описана в [контракте данных](docs/UI_DATA_CONTRACT.md).
 - [Инструкция и конфигурация](DOCS.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [Контракт Dashboard, MQTT и Recorder](docs/UI_DATA_CONTRACT.md)
@@ -80,9 +79,7 @@ Healer и PoE всегда отключены до отдельной приём
 Каноническая самостоятельная View устанавливается DH Sync по паре
 `digitalhouses_zigbee_monitor_app` + `zigbee-monitor`. Регистрирующий retained MQTT
 `/sync` публикуется существующим клиентом при MQTT connect/reconnect. Панель,
-её порядок и права доступа определяет только DH Sync. Примеры Recorder-политики
-и локальных уведомлений намеренно остаются в `examples/` и автоматически
-не устанавливаются: они требуют выбора администратора дома.
+её порядок и права доступа определяет только DH Sync. Recorder и локальные уведомления настраивает администратор дома; автоматической установки нет.
 
 ## Соответствие репозиторию
 

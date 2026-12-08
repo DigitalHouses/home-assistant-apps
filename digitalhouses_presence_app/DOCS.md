@@ -33,7 +33,7 @@ Three MQTT switches are part of the single DH Presence MQTT Device: `switch.dh_p
 
 ## Home Assistant local notification package
 
-For the user's existing `homeassistant: packages: !include_dir_merge_named packages` loader, use [the keyed notifications YAML](examples/packages/dh_presence_app_notification_merge_named_ru.yaml) as `dh_presence_app_notification.yaml` and keep `dh_presence_app.yaml` (Recorder) separate. Do not install the canonical keyless `!include_dir_named` example into a merge-named directory. In v0.1.17 the `wifi_out` notification explicitly describes *15 minutes of completed ARP misses*, not independently verified Wi-Fi radio disconnection.
+Local notification packages are site-owned; no portable notification package is shipped.
 
 ## Configuration
 The App Store's native **Configuration** tab is the supported installation and settings UI. This build deliberately does not register any custom Home Assistant frontend panel.
@@ -126,7 +126,7 @@ Supervisor persists `resident_names` alongside the App's other settings. Only en
 
 ## Local Recorder and notifications
 
-- Install [the Russian HA package](examples/packages/dh_presence_app_notification_local_package_ru.yaml) at `/config/packages/dh_presence_app_notification_local_package_ru.yaml`; use `homeassistant: packages: !include_dir_named packages`. The file's top-level key is `automation:`.
+- Configure notification delivery locally, or use DH Notify; no site-specific package is shipped.
 - `arrival`, `departure`, `wifi_in`, `wifi_lost`, and future verified `wifi_out` each uses `event.received → trigger.id → choose → script.write2log`, exactly one direct call with `title` and `message`. No duplicate `logbook.log`, `persistent_notification.create` or intermediate notification event.
 - The MQTT Event entity may be retained in Recorder history according to existing Recorder filters and retention. Any logging performed inside `script.write2log` itself remains a local responsibility; this package does not write SQL.
 - `first_arrival` / `last_departure` are machine event facts, not inferred from the later aggregate state. `Режим дома: присутствие/отсутствие` is notification text only, not a security-mode change.
@@ -135,8 +135,7 @@ Supervisor persists `resident_names` alongside the App's other settings. Only en
 
 ## Lovelace dashboard and status card
 
-- [Standalone Russian card](examples/lovelace/presence_app_card_ru.yaml) — paste into Home Assistant as **Manual card (YAML)**.
-- [Full sections view](examples/lovelace/dh_presence_app_dashboard.yaml) — paste into a complete Lovelace view YAML editor.
+- [Full sections view](dashboards/ru/presence.yaml) — paste into a complete Lovelace view YAML editor.
 - Requires Mushroom, `custom:button-card >= 5.0` and **HACS Auto Entities** (`custom:auto-entities`). Install Auto Entities before pasting the maintained card/dashboard YAML; otherwise the universal entity list cannot render.
 - Universal auto-entities list discovers `*dh_presence_app_*` across domains (sensors, binary sensors, event, select and native button entities), plus the optional Supervisor `update.digitalhouses_presence_app_update`. New enrolled phones are picked up automatically; no resident key is hardcoded. The existing unified chip actions remain at the top for direct use.
 - `sensor.dh_presence_app_last_refresh` is visible in the list and as a timestamp chip. `unknown` after App restart and before the first **successful manual** `REFRESH` is expected; a periodic GPS poll does not advance it.

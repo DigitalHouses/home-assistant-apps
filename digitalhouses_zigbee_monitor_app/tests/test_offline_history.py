@@ -143,8 +143,7 @@ class OfflineHistoryTests(unittest.TestCase):
         # Recovery must be earned by new observations, not stale retained data.
 
     def test_dynamic_graph_includes_total_and_all_networks(self):
-        graph = yaml.safe_load((APP / "examples/lovelace/"
-                       "dh_zigbee_monitor_app_offline_trends_ru.yaml").read_text())
+        graph = yaml.safe_load((APP / "dashboards/ru/zigbee_monitor.yaml").read_text())["sections"][1]["cards"][18]
         self.assertEqual(graph["type"], "custom:auto-entities")
         self.assertEqual(graph["card"]["type"], "history-graph")
         include = graph["filter"]["include"]
@@ -152,10 +151,6 @@ class OfflineHistoryTests(unittest.TestCase):
                        "options": {"name": "ИТОГО"}}, include)
         self.assertIn({"entity_id": "sensor.dh_zigbee_monitor_app_*_offline"}, include)
         self.assertNotIn("exclude", graph["filter"])
-        package = yaml.safe_load((APP / "examples/packages/"
-                       "dh_zigbee_monitor_app_global_package.yaml").read_text())
-        globs = package["dh_zigbee_monitor_app_global_package"]["recorder"]["include"]["entity_globs"]
-        self.assertIn("sensor.dh_zigbee_monitor_app_*_offline", globs)
 
 
 if __name__ == "__main__":

@@ -6,11 +6,10 @@ import shutil
 import subprocess
 import textwrap
 import unittest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-CARD = ROOT / "examples/lovelace/presence_app_card_ru.yaml"
-DASHBOARD = ROOT / "examples/lovelace/dh_presence_app_dashboard.yaml"
-CANONICAL_VIEW = ROOT / "dashboards/ru/presence.yaml"
+DASHBOARD = ROOT / "dashboards/ru/presence.yaml"
 
 
 def status_js(path: Path, key: str) -> str:
@@ -36,18 +35,14 @@ def status_js(path: Path, key: str) -> str:
 class LovelaceCardTests(unittest.TestCase):
 
     def test_canonical_sync_view_preserves_existing_sections_and_path(self):
-        content = CANONICAL_VIEW.read_text(encoding="utf-8")
-        self.assertTrue(content.startswith(
-            "# DH-View-Version: 1.0.0\n# DH-View-Date: 2026-11-18\n"))
-        view = "\n".join(content.splitlines()[2:]) + "\n"
-        self.assertEqual(view, DASHBOARD.read_text(encoding="utf-8"))
+        content = DASHBOARD.read_text(encoding="utf-8")
         self.assertEqual(content.count("\npath: presence\n"), 1)
         self.assertIn("\ntype: sections\n", content)
         self.assertNotIn("dh_dashboard_admin_only", content.lower())
 
     def test_native_supervisor_update_is_reflected_in_primary_status(self):
         """Only Supervisor can authorize installing an App update."""
-        for path in (CARD, DASHBOARD):
+        for path in (DASHBOARD,):
             code = path.read_text(encoding="utf-8")
             for key in ("icon", "name", "label", "color"):
                 expression = status_js(path, key)
@@ -63,15 +58,10 @@ class LovelaceCardTests(unittest.TestCase):
             self.assertNotIn("entity: binary_sensor.dh_presence_app_update_available\\n"
                              "            state: \"on\"", code)
 
-    def test_card_and_dashboard_status_js_do_not_diverge(self):
-        for key in ("icon", "name", "label", "color"):
-            with self.subTest(template=key):
-                self.assertEqual(status_js(CARD, key), status_js(DASHBOARD, key))
-
     @unittest.skipUnless(shutil.which("node"), "Node is not available for UI behavior test")
     def test_status_behavior_with_asynchronous_app_and_supervisor_updates(self):
         """Execute real JS templates under the combinations that caused the bug."""
-        fragments = {key: status_js(CARD, key)
+        fragments = {key: status_js(DASHBOARD, key)
                      for key in ("icon", "name", "label", "color")}
         script = r"""
 const src = JSON.parse(process.argv[1]);
@@ -182,16 +172,13 @@ console.log('PASSED '+cases.length+' status scenarios');
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_presence_entities_and_dynamic_resident_roster(self):
-        code = CARD.read_text(encoding="utf-8")
+        code = DASHBOARD.read_text(encoding="utf-8")
         for expected in (
             "binary_sensor.dh_presence_app_residents_home",
             "select.dh_presence_app_mode",
             "sensor.dh_presence_app_version",
             "sensor.dh_presence_app_card",
-            "event.dh_presence_app_event",
-            "sensor.dh_presence_app_started_at",
             "sensor.dh_presence_app_",
-            "attributes?.residents",
             "custom:mushroom-template-card",
             "entity: this.entity_id",
             "binary_sensor.dh_presence_app_*_wifi_home",
@@ -204,7 +191,7 @@ console.log('PASSED '+cases.length+' status scenarios');
                 self.assertIn(expected, code)
 
     def test_notification_switches_visible_in_both_cards(self):
-        for path in (CARD, DASHBOARD):
+        for path in (DASHBOARD,):
             s = path.read_text(encoding="utf-8")
             self.assertIn("switch.dh_presence_app_notify_zone_*", s)
             self.assertNotIn("switch.dh_presence_app_notify_presence", s)
@@ -212,14 +199,14 @@ console.log('PASSED '+cases.length+' status scenarios');
                 self.assertIn("switch.dh_presence_app_notify_" + key, s)
 
     def test_router_tracker_replaces_legacy_detection_switches(self):
-        for path in (CARD, DASHBOARD):
+        for path in (DASHBOARD,):
             s = path.read_text(encoding="utf-8")
             self.assertNotIn("switch.dh_presence_app_ping", s)
             self.assertNotIn("switch.dh_presence_app_arp", s)
             self.assertIn("трекер роутера", s)
 
     def test_real_operations_and_native_supervisor_boundaries(self):
-        code = CARD.read_text(encoding="utf-8")
+        code = DASHBOARD.read_text(encoding="utf-8")
         runtime = (ROOT / "rootfs/app/app.py").read_text(encoding="utf-8")
         for expected in (
             "button.dh_presence_app_refresh",
@@ -236,14 +223,11 @@ console.log('PASSED '+cases.length+' status scenarios');
         self.assertIn("fetch_latest_release()", runtime)
         self.assertIn("publish_controls", runtime)
         self.assertIn("action: none", code)
-        self.assertIn("type: select-options", code)
-        self.assertIn("Последнее подтверждение:", code)
-        self.assertIn("По последним GPS-данным:", code)
         self.assertIn("r.get('gps_changed_at')", code)
         self.assertIn("Последние данные проверены", code)
 
     def test_universal_registry_and_controls_are_visible_without_resident_ids(self):
-        code = CARD.read_text(encoding="utf-8")
+        code = DASHBOARD.read_text(encoding="utf-8")
         for item in (
             "custom:auto-entities",
             'entity_id: "*dh_presence_app_*"',
@@ -252,17 +236,14 @@ console.log('PASSED '+cases.length+' status scenarios');
             "button.dh_presence_app_refresh",
             "button.dh_presence_app_check_updates",
             "select.dh_presence_app_mode",
-            "sensor.dh_presence_app_last_refresh",
-            "Refresh не выполнялся",
         ):
             with self.subTest(item=item):
                 self.assertIn(item, code)
         # The dynamically discovered resident ID is not a hardcoded key.
         self.assertNotIn("39fb60fca44a2aa6", code)
-        self.assertEqual(code.count("custom:auto-entities"), 3)
 
     def test_dynamic_mushroom_roster_has_names_states_and_transition_times(self):
-        card = CARD.read_text(encoding="utf-8")
+        card = DASHBOARD.read_text(encoding="utf-8")
         self.assertIn('entity_id: "binary_sensor.dh_presence_app_*_wifi_home"', card)
         self.assertIn("entity: this.entity_id", card)
         self.assertIn("custom:mushroom-template-card", card)
@@ -279,7 +260,7 @@ console.log('PASSED '+cases.length+' status scenarios');
         self.assertNotIn("roster | dictsort", card)
 
     def test_single_install_ingress_without_custom_registration_resources(self):
-        card = CARD.read_text(encoding="utf-8")
+        card = DASHBOARD.read_text(encoding="utf-8")
         config = (ROOT / "config.yaml").read_text(encoding="utf-8")
         ui = (ROOT / "rootfs/app/dh_presence/ui.py").read_text(encoding="utf-8")
         self.assertNotIn("custom:dh-presence-register-card", card)
@@ -292,63 +273,43 @@ console.log('PASSED '+cases.length+' status scenarios');
         self.assertFalse((ROOT / "registration_bridge").exists())
 
     def test_phone_registration_launcher_is_safe_and_single_install(self):
-        card = CARD.read_text(encoding="utf-8")
-        launcher = (ROOT / "examples/lovelace/presence_registration_card_ru.yaml").read_text(encoding="utf-8")
+        card = DASHBOARD.read_text(encoding="utf-8")
+        launcher = yaml.safe_load(card)["sections"][0]["cards"][2]
+        self.assertEqual(launcher["type"], "custom:button-card")
+        launcher = str(launcher)
         config = (ROOT / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("ingress: true", config)
         self.assertIn("registration_ready", launcher)
         self.assertIn("version[2] >= 11", launcher)
-        self.assertIn("variables.registration_ready ? 'navigate' : 'none'", launcher)
+        self.assertIn("variables.registration_ready", launcher)
+        self.assertIn("navigate", launcher)
         self.assertIn("/app/8133339d_digitalhouses_presence_app", launcher)
         self.assertNotIn("/hassio/ingress/", launcher)
         self.assertNotIn("/hassio/ingress/", card)
         self.assertIn("Пока недоступно", launcher)
         self.assertIn("Регистрация телефона", launcher)
-        self.assertIn("type: custom:button-card", launcher)
         self.assertNotIn("custom:dh-presence-register-card", card)
         self.assertEqual(card.count("name: Регистрация телефона"), 1)
-        # The same launcher is embedded in the maintained card, not duplicated
-        # as a separate public system or custom frontend resource.
-        noncomment = [line for line in launcher.splitlines()
-                      if line.strip() and not line.startswith("#")]
-        embedded = "  - " + noncomment[0] + "\n" + "\n".join(
-            "    " + line for line in noncomment[1:])
-        self.assertIn(embedded, "\n".join(
-            line for line in card.splitlines() if line.strip()))
 
     def test_admin_diagnostics_card_remains_frontend_admin_only(self):
-        card = CARD.read_text(encoding="utf-8")
-        launch = (ROOT / "examples/lovelace/presence_admin_debug_card_ru.yaml").read_text(encoding="utf-8")
+        card = DASHBOARD.read_text(encoding="utf-8")
+        launch = yaml.safe_dump(yaml.safe_load(card)["sections"][1]["cards"][2], allow_unicode=True)
         self.assertIn("hidden:", launch)
         self.assertIn("hass.user?.is_admin !== true", launch)
-        self.assertIn("Управление телефонами · администратор", card)
+        self.assertIn("Удаление телефона · администратор", card)
 
     def test_auto_entities_uses_native_filter_not_generated_json(self):
-        # The CI Presence runner deliberately has no PyYAML dependency; the
-        # standalone YAML is checked for structure independently of it.
-        standalone = ROOT / "examples/lovelace/presence_residents_auto_entities_ru.yaml"
-        source = standalone.read_text(encoding="utf-8")
-        self.assertTrue(source.startswith("type: custom:auto-entities\n"))
-        for required in (
-            "card_param: cards",
-            "  include:",
-            'entity_id: "binary_sensor.dh_presence_app_*_wifi_home"',
-            "type: custom:mushroom-template-card",
-            "entity: this.entity_id",
-            "multiline_secondary: true",
-            "status_changed_at",
-            "gps_changed_at",
-            "wifi_changed_at",
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, source)
-        self.assertNotIn("  template: |", source)
-        self.assertNotIn("roster | dictsort", source)
-        for file in (CARD, DASHBOARD):
-            content = file.read_text(encoding="utf-8")
-            self.assertIn('entity_id: "binary_sensor.dh_presence_app_*_wifi_home"', content)
-            self.assertIn("entity: this.entity_id", content)
-            self.assertNotIn("roster | dictsort", content)
+        source = yaml.safe_load(DASHBOARD.read_text())["sections"][1]["cards"][3]
+        self.assertEqual(source["type"], "custom:auto-entities")
+        self.assertEqual(source["card_param"], "cards")
+        self.assertNotIn("template", source["filter"])
+        rule = source["filter"]["include"][0]
+        self.assertEqual(rule["entity_id"], "binary_sensor.dh_presence_app_*_wifi_home")
+        self.assertEqual(rule["options"]["type"], "custom:mushroom-template-card")
+        self.assertTrue(rule["options"]["multiline_secondary"])
+        for field in ("status_changed_at", "gps_changed_at", "wifi_changed_at"):
+            self.assertIn(field, rule["options"]["secondary"])
+        self.assertNotIn("roster | dictsort", str(source))
 
     def test_dashboard_uses_four_column_resident_layout(self):
         dashboard = DASHBOARD.read_text(encoding="utf-8")
@@ -357,10 +318,6 @@ console.log('PASSED '+cases.length+' status scenarios');
                         "Временная карточка (debug)"):
             with self.subTest(heading=heading):
                 self.assertIn(heading, dashboard)
-        # The status logic is deliberately shared, while sections are
-        # composed independently according to the approved layout.
-        for key in ("icon", "name", "label", "color"):
-            self.assertEqual(status_js(CARD, key), status_js(DASHBOARD, key))
         self.assertIn("name: Регистрация телефона", dashboard)
         self.assertIn("binary_sensor.dh_presence_app_*_wifi_home", dashboard)
         self.assertIn("attribute='gps_tracker'", dashboard)

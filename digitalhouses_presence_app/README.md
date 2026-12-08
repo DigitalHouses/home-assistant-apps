@@ -34,7 +34,7 @@ This application belongs to `DigitalHouses/home-assistant-apps/digitalhouses_pre
 
 По запросу владельца дома заголовок `wifi_out` изменён на **«📶❌ Отключение от Wi-Fi сети»**, а тело — **«Устройство Сержан (13ProMAX .SKY) отключилось от домашней Wi-Fi сети.»**. Для `wifi_in` заголовок **«📶✅ Подключение к Wi-Fi сети»**, тело **«Устройство Сержан (13ProMAX .SKY) подключено к домашней Wi-Fi сети.»**. Имя и устройство берутся из MQTT Event; это пример оформления, не жёстко заданный житель. Не используем `📵` (значок запрещённого телефона) для сетевых событий. `wifi_out` описывает только отключение устройства от домашней сети; оно **не означает**, что жилец покинул дом, и не должно подменять отдельное событие `departure`.
 
-**Обновление только HA-пакета**: правки находятся в обеих поставляемых YAML-версиях — `examples/packages/dh_presence_app_notification_merge_named_ru.yaml` и `examples/packages/dh_presence_app_notification_local_package_ru.yaml`. Установленный локальный YAML не обновляется вместе с App из Supervisor; файл в `/config/packages` нужно заменить отдельно и выполнить `ha core check`, затем перезагрузить автоматизации. Версия App 0.1.38 остаётся прежней.
+Исторические локальные пакеты уведомлений сняты с публикации. Уже установленные конфигурации остаются ответственностью администратора дома.
 
 ## Имена жильцов из Ingress (0.1.37)
 
@@ -58,7 +58,7 @@ This application belongs to `DigitalHouses/home-assistant-apps/digitalhouses_pre
 
 ## HA package: каноническое имя автоматизации уведомлений
 
-Оба поддерживаемых варианта пакета (`examples/packages/dh_presence_app_notification_merge_named_ru.yaml` и `examples/packages/dh_presence_app_notification_local_package_ru.yaml`) задают один и тот же стандарт:
+Историческая локальная политика уведомлений (не поставляется App):
 
 - **Технический `entity_id`:** `automation.dh_presence_notifications` (английский).
 - **`id` автоматизации:** `dh_presence_notifications` (английский, уникальный).
@@ -71,7 +71,7 @@ This application belongs to `DigitalHouses/home-assistant-apps/digitalhouses_pre
 
 ## Lovelace: относительное время статуса жильцов
 
-Отдельная карточка жильцов `examples/lovelace/presence_residents_auto_entities_ru.yaml` и поддерживаемый `examples/lovelace/dh_presence_app_dashboard.yaml` показывают `Итог`, `GPS` и `Wi-Fi` вместе с **возрастом текущего состояния**, например `1 минуту назад`, `2 часа назад`, `1 день назад`. Точная дата/время из карты жильцов убрана; исходные поля `status_changed_at`, `gps_changed_at` и `wifi_changed_at` продолжают поступать из App.
+Отдельная карточка жильцов `dashboards/ru/presence.yaml` и поддерживаемый `dashboards/ru/presence.yaml` показывают `Итог`, `GPS` и `Wi-Fi` вместе с **возрастом текущего состояния**, например `1 минуту назад`, `2 часа назад`, `1 день назад`. Точная дата/время из карты жильцов убрана; исходные поля `status_changed_at`, `gps_changed_at` и `wifi_changed_at` продолжают поступать из App.
 
 Вычисление выполняет сам шаблон Mushroom через `as_timestamp(now())`, поэтому текст естественно обновляется при каждом минутном обновлении шаблонов HA. Русские формы для минут, часов и дней реализованы прямо в Jinja; при отсутствии времени выводится `—`, при возрасте меньше минуты — `только что`. Упоминание старого ARP-режима удалено: состояние Wi-Fi определяется интеграцией роутера.
 
@@ -110,13 +110,13 @@ App конвертирует время в `time_zone` из HA Core config (об
 
 **App полностью владеет логикой:** принимает `select`, проверяет его наличие в реестре и исключениях, по отдельному нажатию кнопки атомарно удаляет регистрацию и записывает tombstone в прежний `/data/presence_registrations.json`. Затем синхронизирует состав жильцов и MQTT Discovery, убирает устройство из дерева и выпадающего списка и сбрасывает выбор. Никакого ложного ухода или входа в зоны. Дублированное, некорректное и retained MQTT-нажатие не удаляет следующий телефон. После перезапуска App выбор пустой. Дополнительных датчиков, HA helpers, автоматизаций и Recorder-записей нет.
 
-[Администраторская Lovelace-карточка](examples/lovelace/presence_admin_remove_phone_card_ru.yaml) и поддерживаемый дашборд отображают **обычные HA select и button** и запрашивают подтверждение перед нажатием. Уже используемый `custom:button-card` скрывает карточку от не-администраторов; **Ingress iframe / HACS addon-iframe-card больше не нужны**. Установить App 0.1.33 и обновить YAML вручную. Предыдущая iframe-форма из 0.1.32 удалена. Старый независимый административный Ingress для просмотра/удаления регистраций остаётся доступен через Apps.
+[Администраторская Lovelace-карточка](dashboards/ru/presence.yaml) и поддерживаемый дашборд отображают **обычные HA select и button** и запрашивают подтверждение перед нажатием. Уже используемый `custom:button-card` скрывает карточку от не-администраторов; **Ingress iframe / HACS addon-iframe-card больше не нужны**. Установить App 0.1.33 и обновить YAML вручную. Предыдущая iframe-форма из 0.1.32 удалена. Старый независимый административный Ingress для просмотра/удаления регистраций остаётся доступен через Apps.
 
 **Граница безопасности:** стандартный MQTT не удостоверяет роль пользователя Home Assistant, отправившего команду. Скрытие карточки `hass.user.is_admin` ограничивает *видимость*, **не запрещает** пользователю с доступом к MQTT или разрешённым HA services отправить `button.press` и команды select. Использовать только с доверенными пользователями/настроенными ACL брокера. Для удаления с реальной серверной проверкой роли администратора использовать существующий native Supervisor Ingress. Не утверждать, что MQTT-удаление защищено per-user HA authorization.
 
 ## IP/MAC in the Home Assistant dashboard tree (0.1.31)
 
-The previous 0.1.30 feature put enrollment IP/MAC **only inside administrator Ingress**, which did not change the **Lovelace Markdown card**. Version 0.1.31 addresses the actual dashboard request. The App, not HA, generates a fully formatted `├─/└─` phone tree with GPS, Wi-Fi, **IP (рег.)**, and **MAC (рег.)** branches. It publishes this display-only read model through one MQTT diagnostic sensor, `sensor.dh_presence_app_registered_phones`, state = registered count, attribute `tree`. The maintained dashboard and [standalone Markdown card](examples/lovelace/presence_registered_phones_markdown_ru.yaml) only show this text in a compact PVE-style `<pre>`, with HTML escaping. Deleted/excluded phones are omitted. The addresses describe the moment of enrollment, not current network attachment.
+The previous 0.1.30 feature put enrollment IP/MAC **only inside administrator Ingress**, which did not change the **Lovelace Markdown card**. Version 0.1.31 addresses the actual dashboard request. The App, not HA, generates a fully formatted `├─/└─` phone tree with GPS, Wi-Fi, **IP (рег.)**, and **MAC (рег.)** branches. It publishes this display-only read model through one MQTT diagnostic sensor, `sensor.dh_presence_app_registered_phones`, state = registered count, attribute `tree`. The maintained dashboard and [standalone Markdown card](dashboards/ru/presence.yaml) only show this text in a compact PVE-style `<pre>`, with HTML escaping. Deleted/excluded phones are omitted. The addresses describe the moment of enrollment, not current network attachment.
 
 **Security tradeoff:** the dashboard is backed by MQTT. Unlike the private admin-only Ingress, registration IP/MAC in this diagnostic topic are readable by authorized MQTT subscribers and HA users who can access entity state; hiding the Markdown card from non-admins would not enforce backend access control. On deployments where private IP/MAC must stay admin-only, do not deploy this public tree; use the verified private Ingress view instead. The existing aggregate `binary_sensor.dh_presence_app_residents_home` and machine events continue to exclude IP/MAC.
 
@@ -142,7 +142,7 @@ The App's **existing administrator-only Ingress view** (the `Управлени�
 
 ## Registered phones and administrator deletion (0.1.29)
 
-The existing MQTT resident roster exposes only the enrolled, eligible phone's stable source tracker IDs and two new **non-secret** fields: `registered` and the App-prepared `registration_label`. An App-configured legacy GPS tracker **without** a verified Ingress enrollment is not misrepresented as registered. The maintained dashboard contains a portable [registered phones Markdown card](examples/lovelace/presence_registered_phones_markdown_ru.yaml), which simply reads those fields. This does not create new entities or counters; no registration IP/MAC is published via MQTT or Recorder. Phones excluded through `exclude_users` are absent from the public roster.
+The existing MQTT resident roster exposes only the enrolled, eligible phone's stable source tracker IDs and two new **non-secret** fields: `registered` and the App-prepared `registration_label`. An App-configured legacy GPS tracker **without** a verified Ingress enrollment is not misrepresented as registered. The maintained dashboard contains a portable [registered phones Markdown card](dashboards/ru/presence.yaml), which simply reads those fields. This does not create new entities or counters; no registration IP/MAC is published via MQTT or Recorder. Phones excluded through `exclude_users` are absent from the public roster.
 
 **To delete a phone:** open **DH Presence → Open Web UI** or use the dashboard's admin launcher **Управление телефонами · администратор**. The existing administrator-only Ingress section now lists all registrations (including private enrollment IP/MAC) and provides a per-phone **Удалить регистрацию** button. Confirm the exact user/device/GPS tracker. The backend independently checks authenticated Supervisor Ingress identity, live HA administrator membership and the action-specific request header; non-admins cannot delete. Unlike phone registration, administrative removal is allowed through an existing remote Cloudflare HA session. No direct ARP probe is attempted for deletion.
 
@@ -156,7 +156,7 @@ The App maintains a private durable **bounded ring of MQTT machine Events confir
 
 The App publishes the display snapshot via the existing MQTT Device's diagnostic `sensor.dh_presence_app_recent_events`, retained topic `DigitalHouses/Global/dh_presence_app/events/history`. Its state is the number of stored entries; attributes contain `count`, `limit` and **already prepared** `items` (`title`, `details`, `timestamp`). The timestamp denotes when App acknowledged publication of the machine Event; GPS source observation timestamps are preserved in the original machine Events and the private durable journal. Names and zone labels in the UI summary are bounded to 120 characters; IP/MAC/token and unlisted machine-event fields are never copied into this history.
 
-The [recent-events Markdown card](examples/lovelace/presence_recent_events_markdown_ru.yaml) only iterates the supplied items and formats timestamps in the browser's Home Assistant timezone; it does **not** collect, process, classify or store events. The maintained four-column dashboard includes the same card in the Notifications column. No HA helper, template sensor, history automation or extra notifications are required. Installation of a new App release does not automatically replace previously pasted dashboard YAML.
+The [recent-events Markdown card](dashboards/ru/presence.yaml) only iterates the supplied items and formats timestamps in the browser's Home Assistant timezone; it does **not** collect, process, classify or store events. The maintained four-column dashboard includes the same card in the Notifications column. No HA helper, template sensor, history automation or extra notifications are required. Installation of a new App release does not automatically replace previously pasted dashboard YAML.
 
 **Recorder requirement:** exclude the UI history sensor from Recorder, since every new Event changes its attributes. Merge this entity into your existing Recorder exclusion list, for example:
 
@@ -175,14 +175,14 @@ The existing MQTT roster attribute `residents` on `binary_sensor.dh_presence_app
 
 Two portable Lovelace **Auto Entities** YAML cards automatically display only active DH Presence source trackers:
 
-- [GPS trackers](examples/lovelace/presence_gps_trackers_auto_entities_ru.yaml)
-- [Wi-Fi router trackers](examples/lovelace/presence_wifi_trackers_auto_entities_ru.yaml)
+- [GPS trackers](dashboards/ru/presence.yaml)
+- [Wi-Fi router trackers](dashboards/ru/presence.yaml)
 
 Paste each into a separate **Manual YAML** Lovelace card. Both work unchanged on every DigitalHouses site with DH Presence 0.1.26+ and HACS `custom:auto-entities` installed. Newly registered residents and new router bindings appear without manually editing entity IDs. Wi-Fi unlinked residents are omitted from the Wi-Fi card, but still appear in the GPS card. Entity states `home`, `not_home`, and `unavailable` are not filtered, so the list tracks registration membership, not current connection.
 
 ## Zone person count card (dashboard-only)
 
-The portable [zone count Auto Entities card](examples/lovelace/presence_zones_auto_entities_ru.yaml) lists all Home Assistant `zone.*` entities in the **Жильцы** column of the maintained dashboard, with their native numeric states (persons in each zone, including zones with **0** persons). There are no per-house zone names, filters for only occupied zones, extra helpers, or new DH Presence MQTT entities.
+The portable [zone count Auto Entities card](dashboards/ru/presence.yaml) lists all Home Assistant `zone.*` entities in the **Жильцы** column of the maintained dashboard, with their native numeric states (persons in each zone, including zones with **0** persons). There are no per-house zone names, filters for only occupied zones, extra helpers, or new DH Presence MQTT entities.
 
 **Scope:** Home Assistant computes each `zone.*` state from its `person` entities. This is *not* a count of DH Presence registrations or raw GPS/Wi-Fi `device_tracker` entities. For the displayed number to include a DH Presence resident, Home Assistant must have a corresponding `person` entity correctly associated with that resident's tracker. This card does not change tracking, registration, or the Presence App version.
 
@@ -257,17 +257,17 @@ The native DH Presence interface includes a private **Диагностика р�
 
 The App authorizes each private request server-side by using its existing Supervisor token to query Home Assistant Core's administrator list and match the Ingress user ID. Ordinary residents get HTTP 403; authorization failures get 503 without any IP/MAC payload. The ordinary `/api/status` response no longer includes addresses. MQTT/Recorder still do not publish them.
 
-An optional [Lovelace administrator debug launcher](examples/lovelace/presence_admin_debug_card_ru.yaml) uses `hass.user.is_admin` to hide itself for non-admins. The full dashboard and canonical Presence card also include this launcher. No separate integration or additional credential is required.
+The canonical View contains an administrator-only phone management card. No separate integration or additional credential is required.
 
 ## Presence Lovelace card
 
-The maintained [Russian Presence card](examples/lovelace/presence_app_card_ru.yaml) is a `vertical-stack` that displays the aggregate “Мы дома” state, the actual `select.dh_presence_app_mode` control, and **all** configured residents with their per-phone GPS availability and distance. Residents are resolved dynamically from the shared MQTT binary sensor's `residents` attribute: adding another `device_tracker` to the App configuration does not require editing the card.
+The maintained [Russian Presence card](dashboards/ru/presence.yaml) is a `vertical-stack` that displays the aggregate “Мы дома” state, the actual `select.dh_presence_app_mode` control, and **all** configured residents with their per-phone GPS availability and distance. Residents are resolved dynamically from the shared MQTT binary sensor's `residents` attribute: adding another `device_tracker` to the App configuration does not require editing the card.
 
-The maintained [four-column dashboard YAML](examples/lovelace/dh_presence_app_dashboard.yaml) organizes the status and phone registration, dynamic resident Mushroom cards plus GPS/Wi-Fi source trackers and native HA zone person counts, independent notification switches, and a temporary debug entity list into separate `sections` grids. It shares the canonical status-card JavaScript and action behavior, without embedding the entire standalone vertical-stack card. Both examples require `custom:button-card >= 5.0`, Mushroom and **[Auto Entities](https://github.com/thomasloven/lovelace-auto-entities)** (install through HACS before opening the dashboard). The universal `auto-entities` section matches every entity containing `dh_presence_app_` (including button/select/event entities) plus the optional native Supervisor update entity. New residents appear without editing YAML. Actions remain at the top in the standard chips and are also accessible as native rows in the entity list; the Refresh stamp chip distinguishes no manual refresh from a completed one. Paste the *card* file under a dashboard **Manual YAML card**; paste the *dashboard* file when editing the complete dashboard view in YAML.
+The maintained [four-column dashboard YAML](dashboards/ru/presence.yaml) organizes the status and phone registration, dynamic resident Mushroom cards plus GPS/Wi-Fi source trackers and native HA zone person counts, independent notification switches, and a temporary debug entity list into separate `sections` grids. It shares the canonical status-card JavaScript and action behavior, without embedding the entire standalone vertical-stack card. The canonical View requires `custom:button-card >= 5.0`, Mushroom and **[Auto Entities](https://github.com/thomasloven/lovelace-auto-entities)** (install through HACS before opening the dashboard). The universal `auto-entities` section matches every entity containing `dh_presence_app_` (including button/select/event entities) plus the optional native Supervisor update entity. New residents appear without editing YAML. Actions remain at the top in the standard chips and are also accessible as native rows in the entity list; the Refresh stamp chip distinguishes no manual refresh from a completed one. Import the canonical View in the complete View YAML editor, or use DH Sync.
 
 **UI update indicator:** The main status header, warning icon, and idle message use both the Supervisor-owned `update.digitalhouses_presence_app_update` state and the App's own release-check binary sensor. The native Supervisor `update` entity is authoritative for the **Новая версия** install chip, which only appears when installation is actually offered; its `latest_version` attribute takes precedence for the version arrow when a native update is available. An ordinary App release check may detect a newer published release before Supervisor makes it installable, and must not activate a nonworking install chip. During installation the Supervisor's real `in_progress` and optional percent drive the progress label. Foreground operations and errors take priority in the status card.
 
-**Card installation is separate from App installation.** Existing manually pasted Lovelace YAML does not update when upgrading DH Presence in the HA App Store. To adopt a UI fix, replace the Manual YAML card with the latest [standalone YAML](examples/lovelace/presence_app_card_ru.yaml), or update the full [dashboard YAML](examples/lovelace/dh_presence_app_dashboard.yaml). No app configuration change or app version bump is needed for dashboard-only fixes.
+**Card installation is separate from App installation.** Existing manually pasted Lovelace YAML does not update when upgrading DH Presence in the HA App Store. To adopt a UI fix, update the canonical View through DH Sync or import it manually. No app configuration change or app version bump is needed for dashboard-only fixes.
 
 The mode selector is functional. The status and resident rows are observational. The App exposes genuine operation entities (`sensor.dh_presence_app_card`, `button.dh_presence_app_refresh`, `button.dh_presence_app_check_updates`, refresh-state and version diagnostics) following the [DigitalHouses Unified Status Card](../docs/standards/UNIFIED_PRODUCT_STATUS_CARD_STANDARD.md). Refresh reads currently stored HA tracker states immediately and succeeds when all configured GPS sources have valid last-known evidence and the MQTT state was published. This does not request a new GPS fix from iOS. Version checks query stable product-tagged GitHub Releases. Installation/restart remain Supervisor-owned. GPS last-known `home`/`not_home` and distance remain available even after days without iOS movement; this is **last-known evidence, not live GPS**. Each GPS sensor exposes actual `gps_reported_at`, and the card shows the report time and labels aged results as last-known. An unknown/unavailable/malformed source is still unavailable, and the last confirmed logical state is retained without inventing an arrival/departure. `last_reported` is preferred to `last_updated`; polling HA never fabricates a new report. Distance requires last-known valid coordinates. Each registered phone also gets a Wi-Fi binary sensor sourced exclusively from the linked HA router tracker. If no tracker is linked or HA cannot confirm the source, that Wi-Fi sensor reports unavailable rather than inventing absence.
 
@@ -275,7 +275,7 @@ The mode selector is functional. The status and resident rows are observational.
 
 The maintained Russian dashboard includes a **Регистрация телефона**
 `custom:button-card` launcher. A standalone card is available as
-[`presence_registration_card_ru.yaml`](examples/lovelace/presence_registration_card_ru.yaml).
+[`presence_registration_card_ru.yaml`](dashboards/ru/presence.yaml).
 No separate HA frontend resource or adapter is needed.
 
 - On released `0.1.10`, the launcher states registration is unavailable and
@@ -335,7 +335,7 @@ Each entry explicitly associates **one registered tracker** with a person's name
 
 ## Recorder and notifications package
 
-[The local Russian HA package](examples/packages/dh_presence_app_notification_local_package_ru.yaml) processes the existing `event.dh_presence_app_event` directly. For enabled `arrival`, `departure`, non-home `zone_enter` / `zone_leave`, `wifi_in` and `wifi_out`, it calls the site's existing `script.write2log` **once** with `title` and `message`; source-only `gps_in` / `gps_out` never send duplicate notices. No duplicate `logbook.log`, `persistent_notification.create` or extra MQTT device is introduced. The MQTT Event entity can be stored by Home Assistant Recorder, subject to the local Recorder filters and retention. Whether `write2log` also logs anything is specific to that local script.
+The machine event is published via `event.dh_presence_app_event`. Configure notifications locally or through DH Notify. Existing local automations and Recorder settings are not changed by the App.
 
 First confirmed arrival (whole-house `not_home → home`) adds `Статус дома: ПРИСУТСТВИЕ`; final confirmed departure (`home → not_home`) adds `Статус дома: ОТСУТСТВИЕ`. On other resident transitions, the same notice only states `Дома N человек/человека`. These are messages, not physical alarm/security mode changes.
 

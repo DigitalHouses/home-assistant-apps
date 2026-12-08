@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import fnmatch
 import unittest
 from pathlib import Path
 
@@ -11,16 +10,8 @@ import yaml
 
 
 APP = Path(__file__).resolve().parents[1]
-DASHBOARD = APP / "examples/lovelace/dh_zigbee_monitor_app_dashboard.yaml"
-RECORDER = APP / "examples/packages/dh_zigbee_monitor_app_global_package.yaml"
+DASHBOARD = APP / "dashboards/ru/zigbee_monitor.yaml"
 
-HISTORICAL = {
-    "sensor.dh_zigbee_monitor_app_networks",
-    "sensor.dh_zigbee_monitor_app_devices",
-    "sensor.dh_zigbee_monitor_app_offline",
-    "sensor.dh_zigbee_monitor_app_messages_rate_5m",
-    "sensor.dh_zigbee_monitor_app_fsm",
-}
 DETAILS = {
     "sensor.dh_zigbee_monitor_app_networks_details",
     "sensor.dh_zigbee_monitor_app_repeaters_details",
@@ -37,9 +28,6 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
     def setUpClass(cls):
         cls.raw_dashboard = DASHBOARD.read_text(encoding="utf-8")
         cls.dashboard = yaml.safe_load(cls.raw_dashboard)
-        cls.raw_recorder = RECORDER.read_text(encoding="utf-8")
-        cls.package = yaml.safe_load(cls.raw_recorder)
-        cls.recorder = cls.package["dh_zigbee_monitor_app_global_package"]["recorder"]
 
     def test_dashboard_is_sections_with_a_title(self):
         self.assertEqual(self.dashboard["type"], "sections")
@@ -80,49 +68,12 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
                          "hassio.app_restart")
         self.assertEqual(status["tap_action"]["action"], "none")
 
-    def test_every_detail_sensor_is_explicitly_excluded(self):
+    def test_view_reads_only_declared_detail_sensors(self):
         used = set(re.findall(r"state_attr\('([^']+)'", self.raw_dashboard))
         self.assertEqual(used, DETAILS)
-        excluded = set(self.recorder["exclude"]["entities"])
-        globs = set(self.recorder["exclude"]["entity_globs"])
-        self.assertIn("sensor.dh_zigbee_monitor_app_*", globs)
-        self.assertIn("event.dh_zigbee_monitor_app_*", globs)
-        self.assertIn("binary_sensor.dh_zigbee_monitor_app_*", globs)
-        self.assertTrue(all(name.startswith("sensor.dh_zigbee_monitor_app_")
-                            for name in DETAILS))
-        self.assertEqual(self.recorder["exclude"]["entities"],
-                         ["update.digitalhouses_zigbee_monitor_app_update"])
-
-    def test_canonical_card_equals_embedded_dashboard_card(self):
-        source = APP / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
-        standalone = yaml.safe_load(source.read_text(encoding="utf-8"))
-        self.assertEqual(standalone["type"], "vertical-stack")
-        self.assertEqual(standalone["grid_options"]["columns"], 12)
-        embedded = next(
-            c for section in self.dashboard["sections"] for c in section["cards"]
-            if c.get("type") == "vertical-stack"
-        )
-        self.assertEqual(standalone["cards"], embedded["cards"])
-        actions = standalone["cards"][1]["chips"]
-        self.assertEqual(
-            [a.get("content") or a.get("chip", {}).get("content") for a in actions],
-            ["Обновить", "Версия", actions[2]["chip"]["content"], "Перезапуск"],
-        )
-        self.assertEqual(actions[2]["conditions"][0]["entity"],
-                         "update.digitalhouses_zigbee_monitor_app_update")
-        self.assertEqual(actions[2]["conditions"][0]["state"], "on")
-        self.assertEqual(actions[2]["chip"]["tap_action"]["perform_action"], "update.install")
-        self.assertEqual(actions[2]["chip"]["tap_action"]["target"]["entity_id"],
-                         "update.digitalhouses_zigbee_monitor_app_update")
-        self.assertTrue(actions[2]["chip"]["tap_action"]["data"]["backup"])
-        self.assertNotIn("navigation_path", actions[2]["chip"]["tap_action"])
-        self.assertEqual(actions[3]["tap_action"]["perform_action"], "hassio.app_restart")
-        self.assertEqual(actions[3]["tap_action"]["data"]["app"],
-                         "8133339d_digitalhouses_zigbee_monitor_app")
 
     def test_version_pair_shown_by_status_and_install_chip(self):
-        source = APP / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
-        card = yaml.safe_load(source.read_text(encoding="utf-8"))
+        card = self.dashboard["sections"][0]["cards"][1]
         status = card["cards"][0]
         self.assertIn("sensor.dh_zigbee_monitor_app_latest_version",
                       status["triggers_update"])
@@ -154,25 +105,18 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         self.assertIn("{{ arm }}", self.raw_dashboard)
         self.assertIn("{{ tab }}", self.raw_dashboard)
 
-    def test_problems_card_identical_in_dashboard(self):
-        standalone = yaml.safe_load(
-            (APP / "examples/lovelace/dh_zigbee_monitor_app_problems_card_ru.yaml")
-            .read_text(encoding="utf-8")
-        )
+    def test_problems_card_in_dashboard(self):
         embedded = next(
             c for section in self.dashboard["sections"] for c in section["cards"]
             if c.get("entity") == "sensor.dh_zigbee_monitor_app_problems"
         )
-        self.assertEqual(standalone, embedded)
+        standalone = embedded
         self.assertEqual(standalone["type"], "custom:mushroom-template-card")
         self.assertIn("state_attr(entity, 'active')", standalone["primary"])
         self.assertNotIn("tojson", self.raw_dashboard)
 
     def test_card_is_strictly_app_status_no_business_metrics(self):
-        standalone = yaml.safe_load(
-            (APP / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml")
-            .read_text(encoding="utf-8")
-        )
+        standalone = self.dashboard["sections"][0]["cards"][1]
         card = standalone["cards"][0]
         self.assertEqual(set(card["triggers_update"]), {
             "sensor.dh_zigbee_monitor_app_card",
@@ -194,8 +138,7 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         self.assertIn("Приложение запущено", serialized)
 
     def test_verified_supervisor_update_drives_install_chip(self):
-        source = APP / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
-        standalone = yaml.safe_load(source.read_text(encoding="utf-8"))
+        standalone = self.dashboard["sections"][0]["cards"][1]
         chip = standalone["cards"][1]["chips"][2]
         self.assertEqual(chip["conditions"][0]["entity"],
                          "update.digitalhouses_zigbee_monitor_app_update")
@@ -210,9 +153,7 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         self.assertNotIn("navigation_path", action)
 
     def test_elapsed_and_result_duration_are_whole_seconds(self):
-        source = APP / "examples/lovelace/dh_zigbee_monitor_app_card_ru.yaml"
-        content = source.read_text(encoding="utf-8")
-        for yaml_text in (content, self.raw_dashboard):
+        for yaml_text in (self.raw_dashboard,):
             self.assertIn("Math.floor((performance.now() - since) / 1000)", yaml_text)
             self.assertIn("Math.round(Math.max(0, value))", yaml_text)
             self.assertNotIn("t.toFixed(1)", yaml_text)
@@ -247,15 +188,11 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         self.assertIn("📡 Repeaters:", self.raw_dashboard)
         self.assertIn("Репитеры без подтверждённой сети", self.raw_dashboard)
         self.assertIn("r.availability == 'online'", self.raw_dashboard)
-        standalone = yaml.safe_load(
-            (APP / "examples/lovelace/dh_zigbee_monitor_app_tree_ru.yaml")
-            .read_text(encoding="utf-8")
-        )
         cards = [c for section in self.dashboard["sections"] for c in section["cards"]]
         idx = next(i for i, c in enumerate(cards)
                    if c.get("type") == "heading" and
                    c.get("heading") == "Дерево Zigbee2MQTT")
-        self.assertEqual(cards[idx + 1], standalone)
+        self.assertEqual(cards[idx + 1]["type"], "markdown")
         self.assertIn("n.ping == 'reachable'", self.raw_dashboard)
         self.assertNotIn("Настройки агентов", self.raw_dashboard)
         self.assertNotIn("entity_id: text.dh_zigbee_monitor_app_*_agent_", self.raw_dashboard)
@@ -265,17 +202,12 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         self.assertIn("{{ tab }}", self.raw_dashboard)
 
     def test_offline_card_navigates_to_registry_verified_ha_device(self):
-        standalone = yaml.safe_load(
-            (APP / "examples/lovelace/dh_zigbee_monitor_app_offline_card_ru.yaml")
-            .read_text(encoding="utf-8")
-        )
         cards = [c for section in self.dashboard["sections"]
                  for c in section["cards"]]
         idx = next(i for i, card in enumerate(cards)
                    if card.get("type") == "heading"
                    and card.get("heading") == "Offline-устройства")
         embedded = cards[idx + 1]
-        self.assertEqual(embedded, standalone)
         self.assertEqual(embedded["type"], "markdown")
         template = embedded["content"]
         self.assertIn("device.ha_device_id", template)
@@ -331,78 +263,15 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         self.assertIn("item.power_label", self.raw_dashboard)
         self.assertIn("item.last_mqtt_message_at", self.raw_dashboard)
         self.assertIn("Последний MQTT", self.raw_dashboard)
-        self.assertIn("sensor.dh_zigbee_monitor_app_*",
-                      self.recorder["exclude"]["entity_globs"])
-        self.assertEqual(
-            set(self.recorder["include"]["entities"]), HISTORICAL,
-        )
 
     def test_inventory_diagnostics_are_ui_only(self):
         self.assertIn("availability_reason_label", self.raw_dashboard)
         self.assertIn("availability_unknown", self.raw_dashboard)
-        self.assertIn("sensor.dh_zigbee_monitor_app_*",
-                      self.recorder["exclude"]["entity_globs"])
-        self.assertNotIn("sensor.dh_zigbee_monitor_app_refresh_state",
-                         self.recorder["include"]["entities"])
 
-    def test_recorder_is_bounded_to_recorder_safe_history_metrics(self):
-        historical = set(self.recorder["include"]["entities"])
-        self.assertEqual(historical, HISTORICAL)
-        self.assertEqual(len(historical), 5)
-        self.assertNotIn("sensor.dh_zigbee_monitor_app_spammers", historical)
-        self.assertNotIn("sensor.dh_zigbee_monitor_app_incidents", historical)
-        self.assertNotIn("sensor.dh_zigbee_monitor_app_card", historical)
-        self.assertNotIn("event.dh_zigbee_monitor_app_event", historical)
-        self.assertEqual(set(self.recorder["exclude"]["entity_globs"]), {
-            "sensor.dh_zigbee_monitor_app_*_details",
-            "sensor.dh_zigbee_monitor_app_*",
-            "binary_sensor.dh_zigbee_monitor_app_*",
-            "switch.dh_zigbee_monitor_app_*",
-            "select.dh_zigbee_monitor_app_*",
-            "text.dh_zigbee_monitor_app_*",
-            "button.dh_zigbee_monitor_app_*",
-            "event.dh_zigbee_monitor_app_*",
-        })
-        self.assertNotIn("domains", self.recorder["include"])
-        self.assertEqual(self.recorder["include"]["entity_globs"], [
-            "sensor.dh_zigbee_monitor_app_*_rpm",
-            "sensor.dh_zigbee_monitor_app_*_offline",
-            "sensor.dh_zigbee_monitor_app_*_fsm",
-            "sensor.dh_zigbee_monitor_app_*_rpm_threshold_effective",
-        ])
 
-    def test_dynamic_rpm_only_allowed_by_recorder_glob(self):
-        includes = self.recorder["include"]["entity_globs"]
-        excluded = self.recorder["exclude"]["entity_globs"]
-        # HA Recorder case 4: matching include-glob outranks exclude-glob,
-        # while unrelated diagnostics remain excluded.
-        allowed = [
-            "sensor.dh_zigbee_monitor_app_z2m_00124b002e1330dd_rpm",
-            "sensor.dh_zigbee_monitor_app_floor_1_rpm",
-            "sensor.dh_zigbee_monitor_app_floor_1_offline",
-            "sensor.dh_zigbee_monitor_app_floor_1_fsm",
-            "sensor.dh_zigbee_monitor_app_floor_1_rpm_threshold_effective",
-        ]
-        denied = [
-            "sensor.dh_zigbee_monitor_app_networks_details",
-            "sensor.dh_zigbee_monitor_app_version",
-            "sensor.dh_zigbee_monitor_app_card",
-            "sensor.dh_zigbee_monitor_app_messages_rate_5m_copy",
-            "binary_sensor.dh_zigbee_monitor_app_critical",
-            "number.dh_zigbee_monitor_app_floor_1_rpm_threshold",
-        ]
-        for entity in allowed:
-            self.assertTrue(any(fnmatch.fnmatchcase(entity, p) for p in includes))
-        for entity in denied:
-            self.assertFalse(any(fnmatch.fnmatchcase(entity, p) for p in includes))
-            self.assertTrue(
-                any(fnmatch.fnmatchcase(entity, p) for p in excluded)
-                or not entity.startswith("sensor.dh_zigbee_monitor_app_")
-            )
 
     def test_dynamic_rpm_graphs_follow_discovery_in_both_periods(self):
-        source = APP / "examples/lovelace/dh_zigbee_monitor_app_rpm_trends_ru.yaml"
-        standalone = yaml.safe_load(source.read_text(encoding="utf-8"))
+        standalone = self.dashboard["sections"][1]["cards"][11]
         self.assertEqual(standalone["type"], "grid")
         self.assertEqual(len(standalone["cards"]), 2)
         cards = [c for sec in self.dashboard["sections"]
@@ -410,7 +279,6 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         embedded = next(c for c in cards if c.get("type") == "grid"
                         and any(x.get("type") == "custom:auto-entities"
                                 for x in c.get("cards", [])))
-        self.assertEqual(embedded, standalone)
         for index, hours in enumerate((24, 168)):
             config = standalone["cards"][index]
             self.assertEqual(config["type"], "custom:auto-entities")
@@ -424,11 +292,6 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
             self.assertFalse(config["show_empty"])
             self.assertEqual(config["sort"]["method"], "name")
 
-    def test_recorder_include_only_scalars(self):
-        self.assertEqual(set(self.recorder["include"]["entities"]), HISTORICAL)
-        self.assertFalse(HISTORICAL & set(self.recorder["exclude"]["entities"]))
-        self.assertFalse(any(s.endswith("_details") for s in HISTORICAL))
-        self.assertFalse(any("event." in s for s in HISTORICAL))
 
     def test_dashboard_is_presentation_only(self):
         forbidden = (
@@ -437,7 +300,6 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
         )
         for expression in forbidden:
             self.assertNotIn(expression, self.raw_dashboard)
-        self.assertNotIn("tojson", self.raw_recorder)
         for item in DETAILS:
             self.assertIn("states('" + item + "') in ['unknown', 'unavailable']",
                           self.raw_dashboard)

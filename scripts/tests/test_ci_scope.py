@@ -28,7 +28,7 @@ class ScopeTests(unittest.TestCase):
         for name in ("install.sh", "app/install_config.py", "app/main.py",
                      "app/telemetry.py", "app/topics.py", "app/unknown.py",
                      "app/ups_nut.py", "app/storage.py", "tests/gate.sh",
-                     "tests/test_installer_flow.py", "examples/packages/contract.yaml"):
+                     "tests/test_installer_flow.py", "packages/common/contract.yaml"):
             with self.subTest(name=name):
                 self.assertEqual(select_jobs([prefix + name]), {"pve-agent"})
         # PBS still reads two PVE files directly. Do not hide this real dependency.

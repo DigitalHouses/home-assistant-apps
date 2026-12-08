@@ -29,22 +29,14 @@ second client, heartbeat, or extra timer is introduced.
 - One self-contained Lovelace `sections` View, retaining the existing
   four-column layout and stable entity IDs.
 - Frontend dependencies: Mushroom, Button Card >= 5.0, and HACS Auto Entities.
-  These are required by the maintained four-column view in `examples/`
-  as well. Installing the View is not a method of installing these resources.
+  Installing the View is not a method of installing these resources.
 
-The matching legacy example remains in `examples/lovelace/` for manual
-use; only `dashboards/ru/` is published to DH Sync.
+Use the same canonical View for manual installation and DH Sync.
 
 ## Packages
 
 There is currently **no portable canonical Package** for automatic
-installation. The two existing Russian notification packages stay under
-`examples/packages/` for opt-in, manual local use: they deliberately call
-the private per-home `script.write2log`. Automatically installing either
-one would violate the DH Sync portability rule and could duplicate an
-already installed automation. Existing automation IDs, event schemas, and
-notification behavior are unchanged. Recorder exclusions also remain
-managed per home; do not overwrite an existing Recorder configuration.
+installation. Notification delivery and Recorder exclusions are site-owned; no private scripts or local notification package are distributed. Existing event schemas remain unchanged. Recorder exclusions remain managed per home; do not overwrite an existing Recorder configuration.
 
 The presence App does not create or modify any DH Sync Dashboard. To place
 this View in a panel, send the following to the DH Sync maintainers:
