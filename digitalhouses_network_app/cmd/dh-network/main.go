@@ -41,8 +41,6 @@ type Device struct {
     FirstSeen string `json:"first_seen"`
     LastSeen string `json:"last_seen"`
     Note string `json:"note"`
-    MACVendor string `json:"mac_vendor,omitempty"`
-    PositiveObservations map[string]string `json:"positive_observations,omitempty"`
 }
 
 type Event struct {
@@ -178,7 +176,7 @@ func field(stmt *C.sqlite3_stmt, n int) string {
 func (db *DB) devices() ([]Device, error) {
     result := make([]Device, 0)
     err := db.query("SELECT id,display_name,hostname,mac,ipv4,ipv6,presence,first_seen,last_seen,note FROM devices ORDER BY display_name,id;", func(stmt *C.sqlite3_stmt) {
-        result = append(result, Device{field(stmt,0),field(stmt,1),field(stmt,2),field(stmt,3),field(stmt,4),field(stmt,5),field(stmt,6),field(stmt,7),field(stmt,8),field(stmt,9),macVendorFor(field(stmt,3)),nil})
+        result = append(result, Device{field(stmt,0),field(stmt,1),field(stmt,2),field(stmt,3),field(stmt,4),field(stmt,5),field(stmt,6),field(stmt,7),field(stmt,8),field(stmt,9)})
     })
     return result, err
 }
@@ -298,9 +296,7 @@ func (s *Service) routes() http.Handler {
         snap,err:=s.db.snapshot()
         if err!=nil{http.Error(w,"inventory unavailable",500);return}
         arp,ha:=s.db.evidenceWindows()
-        now:=time.Now().UTC()
-        ip:=resolveIPv4Evidence(snap.IPv4Evidence,now.Format(time.RFC3339),arp,ha)
-        applyUIObservations(&snap,ip,now)
+        ip:=resolveIPv4Evidence(snap.IPv4Evidence,time.Now().UTC().Format(time.RFC3339),arp,ha)
         lastARP:=0
         for _,src:=range snap.Sources {
             if src.Kind!="lan_arp"{continue}
