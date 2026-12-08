@@ -44,7 +44,7 @@ Use **Devices** to search, filter, sort and rename devices. Open an IP/MAC three
 
 ## How discovery and presence work
 
-**Online is not ping.** Online means a positive observation from ARP, the local interface or a Home Assistant router tracker. Offline means not currently observed, not proof of power-off. Unknown is separate.
+**Online** means a positive observation from ARP, the local interface or a Home Assistant router tracker. The Devices view also counts recent positive replies for configured ICMP watches on a currently resolved IP. Hover over the status to see the available positive observations by source. Offline means not currently observed, not proof of power-off. Unknown is separate.
 
 Discovery combines independent sources. DHCP address changes, stale router records and service announcements can disagree. The app prioritizes fresh direct observations and does not merge devices merely because they share an IP. Service discovery enriches devices with verified address associations; an advertised service alone does not establish presence. The organization shown in the Manufacturer column comes from the IEEE MA-L/MA-M/MA-S registries: it identifies the registered block holder, not necessarily the device brand. Locally administered or randomized MAC addresses are not mapped.
 

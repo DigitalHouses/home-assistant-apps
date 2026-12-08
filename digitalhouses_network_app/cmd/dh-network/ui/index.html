@@ -187,7 +187,7 @@ const messages={
  "table_columns":["Колонки таблицы","Table columns"],
  "columns_default":["По умолчанию","Default"],
  "manufacturer":["Производитель","Manufacturer"],
- "mac_vendor_source":["Регистрант блока MAC в IEEE; не обязательно бренд устройства", "IEEE registrant for this MAC block; not necessarily the device brand"],
+ "manufacturer_help":["Название производителя определяется по реестру IEEE. Это владелец блока MAC-адресов, не обязательно бренд устройства.", "The manufacturer is identified using the IEEE registry. It is the registered MAC-block holder, not necessarily the device brand."],
  "devices_and_network_monitoring":["Устройства и наблюдение за сетью · ", "Devices and network monitoring · "],
  "devices":["Устройства", "Devices"],
  "sources":["Источники", "Sources"],
@@ -196,9 +196,9 @@ const messages={
  "help":["Помощь", "Help"],
  "network_status_and_diagnostics_2":["Состояние сети и диагностика ", "Network status and diagnostics "],
  "connecting":["Подключение…", "Connecting…"],
- "source_summary_diagnostics_and_export":["Сводка источников, диагностика и экспорт. Статус Online не означает ответ на ICMP ping.", "Source summary, diagnostics and export. Online status does not indicate an ICMP ping response."],
+ "source_summary_diagnostics_and_export":["Сводка источников, диагностика и экспорт.", "Source summary, diagnostics and export."],
  "devices_in_inventory":["Устройств в реестре", "Devices in inventory"],
- "online_arp_ha_evidence":["Online (ARP / HA, не ping)", "Online (ARP / HA evidence)"],
+ "online_arp_ha_evidence":["Online", "Online"],
  "last_arp_scan":["Последний ARP-скан", "Last ARP scan"],
  "previously_found_by_arp":["Ранее найдено ARP", "Previously found by ARP"],
  "ipv4_discrepancies_including_source_disagreements":["Расхождений IPv4 (включая источники)", "IPv4 discrepancies (including source disagreements)"],
@@ -224,9 +224,7 @@ const messages={
  "value":["значение", "value"],
  "no_data":["Нет данных", "No data"],
  "no_confirmed_observations":["Нет подтверждений", "No confirmed observations"],
- "last_positive_online_observation":["Последнее положительное подтверждение Online: ", "Last positive online observation: "],
- "source_arp_and_or_home":["\nИсточник: ARP и/или Home Assistant (роутер)", "\nSource: ARP and/or Home Assistant (router)"],
- "this_is_the_time_of":["\nICMP ping не выполняется; это время последнего принятого наблюдения.", "\nThis is the time of the latest accepted observation. The app does not use ICMP ping."],
+
  "no_timestamp":["нет даты", "no timestamp"],
  "bonjour_services_2":["Bonjour-сервисы (", "Bonjour services ("],
  "ssdp_services_2":["SSDP-сервисы (", "SSDP services ("],
@@ -331,7 +329,7 @@ const messages={
  "help_network_app":["Помощь · Network App", "Help · Network App"],
  "the_app_automatically_discovers_devices":["Приложение автоматически обнаруживает устройства в локальной сети и показывает адреса, имена и историю. Для просмотра устройств ничего настраивать не нужно.", "The app automatically discovers devices on the local network and shows their addresses, names and history. Open Devices to see what it has found."],
  "what_does_online_mean":["Что означает Online?", "What does Online mean?"],
- "online_uses_the_latest_arp":["Это состояние по последним данным ARP или подключённой интеграции роутера. Оно не гарантирует, что устройство прямо сейчас отвечает на Ping. Если источник недоступен, отсутствие ответа нельзя считать отключением устройства.", "Online uses the latest ARP or router integration evidence. It does not guarantee that the device responds to ping. If a source is unavailable, a lack of response does not establish absence."],
+ "online_uses_the_latest_arp":["Статус основан на данных ARP, роутера HA и локального интерфейса. Для настроенного ICMP-мониторинга учитывается свежий ответ по текущему IP. Отсутствие ответа ICMP не отменяет обнаружение другими источниками.", "Online uses ARP, HA router and local interface evidence. A recent ICMP reply for a configured watch on the current IP also counts in the table. A missing ICMP reply does not override other sources."],
  "how_do_i_enable_ip":["Как включить IP Presence?", "How do I enable IP Presence?"],
  "in_devices_select_next_to":["В разделе «Устройства» нажми ⋮ рядом с IP и включи «Отслеживать адрес». Приложение будет наблюдать за этим адресом на основе фонового обнаружения и генерировать события при подтверждённом изменении. Для IP вне локального сегмента ARP-наблюдение не подходит.", "In Devices, select ⋮ next to an IP and enable Track address. The app watches the address using background discovery and generates events when it confirms a change. ARP cannot watch addresses outside the local segment."],
  "how_do_i_enable_mac":["Как включить MAC Presence?", "How do I enable MAC Presence?"],
@@ -692,9 +690,10 @@ function formatTime(t, fallback){
   :tr(fallback);
 }
 function onlineTooltip(d){
- return (d.presence==='not_observed'?tr('offline_evidence')+'\n':'')+tr('last_positive_online_observation')+exactTime(d.last_seen)+
-  tr('source_arp_and_or_home')+
-  tr('this_is_the_time_of');
+ const evidence=d.positive_observations||{};
+ return [['icmp','ICMP'],['arp','ARP'],['ha_router',sourceTitle('HA Router')],['local_interface',sourceTitle('Local Interface')]]
+  .filter(([key])=>evidence[key]&&Number.isFinite(Date.parse(evidence[key])))
+  .map(([key,label])=>label+' — '+relativeTime(evidence[key])).join('\n');
 }
 function originsForDevice(id) {
  return origins.filter(o=>o.device_id===id).sort((a,b)=>a.source.localeCompare(b.source));
@@ -1001,13 +1000,18 @@ function renderTable(){
    name:'<td class="name-cell">'+(nameEdit?.id===d.id?nameEditor(d):'<div class="name-content"><strong class="name-value'+(custom?' custom-name':'')+'" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+noteAction(d)+'</div>'+(custom&&discovered&&custom!==discovered?'<small class="discovered-name" title="'+esc(discovered)+'">'+esc(discovered)+'</small>':'')+copyAction(name,tr('name_2')))+'</td>',
    ip:'<td class="ip-cell"><div class="address-content"><span class="address-value" title="'+esc(address)+'">'+esc(d.ipv4||d.ipv6||'—')+(d.ipv4&&d.ipv6?'<small> / '+esc(d.ipv6)+'</small>':'')+'</span>'+presenceCellAction('ip',d.ipv4)+'</div></td>',
    mac:'<td class="mac-cell"><div class="address-content"><span class="address-value" title="'+esc(d.mac||'')+'">'+esc(d.mac||'—')+'</span>'+presenceCellAction('mac',d.mac)+'</div></td>',
-   vendor:'<td class="vendor-cell" title="'+esc(d.mac_vendor?d.mac_vendor+' — '+tr('mac_vendor_source'):'')+'">'+esc(d.mac_vendor||'')+'</td>',
-   presence:'<td><span class="tag '+esc(d.presence)+'" tabindex="0" title="'+esc(onlineTooltip(d))+'" aria-label="'+esc(statusTitle(d.presence)+'. '+onlineTooltip(d))+'">'+esc(statusTitle(d.presence))+'</span>'+copyAction(d.presence,tr('presence_2'))+'</td>',
+   vendor:'<td class="vendor-cell" title="'+esc(d.mac_vendor||'')+'">'+esc(d.mac_vendor||'')+'</td>',
+   presence:'<td><span class="tag '+esc(d.presence)+'" tabindex="0" data-online-device="'+esc(d.id)+'" title="'+esc(onlineTooltip(d))+'" aria-label="'+esc([statusTitle(d.presence),onlineTooltip(d)].filter(Boolean).join('\n'))+'">'+esc(statusTitle(d.presence))+'</span>'+copyAction(d.presence,tr('presence_2'))+'</td>',
    sources:'<td class="source-cell">'+sourcesForDisplay(d.id)+copyAction(from,tr('sources_2'))+'</td>',
    last_seen:'<td class="time-cell" title="'+esc(noteTime(d.last_seen))+'"><span class="relative-time">'+esc(relativeTime(d.last_seen))+'</span>'+(d.last_seen?'<small>'+esc(noteTime(d.last_seen))+'</small>':'')+copyAction(time,tr('last_online_2'))+'</td>'};
   return '<tr>'+visibleColumns.map(key=>cells[key]).join('')+'</tr>';
  }).join('')+'</tbody></table></div>';
  const grid=body.querySelector('.device-grid');if(grid){grid.scrollTop=scrollTop;grid.scrollLeft=scrollLeft;}
+ body.querySelectorAll('[data-online-device]').forEach(b=>{
+  const update=()=>{const d=devices.find(x=>x.id===b.dataset.onlineDevice);if(d)b.title=onlineTooltip(d)};
+  b.addEventListener('pointerenter',update);
+  b.addEventListener('focus',update);
+ });
  body.querySelectorAll('button[data-sort]').forEach(b=>b.addEventListener('click',()=>changeSort(b.dataset.sort)));
  body.querySelectorAll('button[data-id]').forEach(b=>b.addEventListener('click',()=>edit(b.dataset.id)));
  connectNameEditor();
@@ -1127,6 +1131,7 @@ function renderHelp(){
  body.innerHTML='<section class="help-section"><h2>'+tr('help_network_app')+'</h2>'+
   '<p>'+tr('the_app_automatically_discovers_devices')+'</p>'+
   '<details open><summary>'+tr('what_does_online_mean')+'</summary><p>'+tr('online_uses_the_latest_arp')+'</p></details>'+
+  '<details><summary>'+tr('manufacturer')+'</summary><p>'+tr('manufacturer_help')+'</p></details>'+
   '<details><summary>'+tr('how_do_i_enable_ip')+'</summary><p>'+tr('in_devices_select_next_to')+'</p></details>'+
   '<details><summary>'+tr('how_do_i_enable_mac')+'</summary><p>'+tr('select_next_to_a_mac')+'</p></details>'+
   '<details><summary>'+tr('what_does_the_green_eye')+'</summary><p>'+tr('a_presence_watch_is_enabled')+'</p></details>'+

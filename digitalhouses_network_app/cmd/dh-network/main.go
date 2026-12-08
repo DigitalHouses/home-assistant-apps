@@ -42,6 +42,7 @@ type Device struct {
     LastSeen string `json:"last_seen"`
     Note string `json:"note"`
     MACVendor string `json:"mac_vendor,omitempty"`
+    PositiveObservations map[string]string `json:"positive_observations,omitempty"`
 }
 
 type Event struct {
@@ -297,7 +298,9 @@ func (s *Service) routes() http.Handler {
         snap,err:=s.db.snapshot()
         if err!=nil{http.Error(w,"inventory unavailable",500);return}
         arp,ha:=s.db.evidenceWindows()
-        ip:=resolveIPv4Evidence(snap.IPv4Evidence,time.Now().UTC().Format(time.RFC3339),arp,ha)
+        now:=time.Now().UTC()
+        ip:=resolveIPv4Evidence(snap.IPv4Evidence,now.Format(time.RFC3339),arp,ha)
+        applyUIObservations(&snap,ip,now)
         lastARP:=0
         for _,src:=range snap.Sources {
             if src.Kind!="lan_arp"{continue}

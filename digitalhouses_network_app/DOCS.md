@@ -6,6 +6,8 @@ For installation, configuration and automation guidance, see the [user guide](ht
 
 The Devices table shows the IEEE registrant in the Manufacturer column when a globally administered unicast address matches the bundled MA-L, MA-M or MA-S registry. Lookup uses the most specific prefix first (36, 28, then 24 bits). Locally administered/randomized MACs and unmatched addresses have an empty Manufacturer cell. The registry identifies the organization assigned the block; it does not guarantee the consumer-facing device brand. The compressed snapshot and source URLs, retrieval date and checksums are documented in [cmd/dh-network/data/README.md](cmd/dh-network/data/README.md). No SQLite schema, discovery, Presence or MQTT changes.
 
+The Online tooltip lists available positive observation ages, not raw source polling timestamps. ARP and local interface use positive IPv4 claims; router entries require a home claim. Configured ICMP watches contribute only recorded Echo Replies for the currently resolved IPv4; a reply within 60 seconds can set the Devices view Online and advance its displayed last seen. Missing historical positive timestamps are not invented. The underlying inventory, Presence subscriptions and MQTT event contracts are unchanged.
+
 The Columns menu controls all eight columns in fixed order, with at least one visible. Browser-local storage preserves visibility and widths. Manufacturer uses ordinary table text, supports sorting and search, and displays the full registrant in its tooltip.
 
 ## Screenshots
