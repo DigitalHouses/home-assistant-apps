@@ -10,7 +10,7 @@ fi
 
 bash "$@"
 
-deadline=$((SECONDS + 300))
+deadline=$((SECONDS + 30))
 while :; do
     if status=$(dh-pve-agent status 2>&1) &&
         grep -Eq '^[[:space:]]*Service:[[:space:]]+active/running' <<<"$status" &&
