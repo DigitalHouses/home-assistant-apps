@@ -448,102 +448,245 @@ sections:
         card:
           type: vertical-stack
           cards:
-          - type: markdown
-            title: NUT configuration
-            content: |-
-              {% set c = state_attr('sensor.dh_pve_agent_ups_setup', 'configured') or {} %}
-              {% set a = state_attr('sensor.dh_pve_agent_ups_setup', 'actual') or {} %}
-              Configured = NUT files. Actual = live driver evidence. Pending changes require Apply.
-
-              | Setting | Configured | Actual |
-              |:---|:---|:---|
-              | Driver | {{ c.get('driver') if c.get('driver') is not none else 'Not configured' }} | {{ a.get('driver') if a.get('driver') is not none else '—' }} |
-              | Port | {{ c.get('port') if c.get('port') is not none else 'Not configured' }} | {{ a.get('port') if a.get('port') is not none else '—' }} |
-              | Vendor ID | {{ c.get('vendorid') if c.get('vendorid') is not none else 'Not configured' }} | {{ a.get('vendorid') if a.get('vendorid') is not none else '—' }} |
-              | Product ID | {{ c.get('productid') if c.get('productid') is not none else 'Not configured' }} | {{ a.get('productid') if a.get('productid') is not none else '—' }} |
-              | Serial | {{ c.get('serial') if c.get('serial') is not none else 'Not configured' }} | {{ a.get('serial') if a.get('serial') is not none else '—' }} |
-              | Off Delay (s) | {{ c.get('offdelay') if c.get('offdelay') is not none else 'Not configured' }} | {{ a.get('offdelay') if a.get('offdelay') is not none else '—' }} |
-              | On Delay (s) | {{ c.get('ondelay') if c.get('ondelay') is not none else 'Not configured' }} | {{ a.get('ondelay') if a.get('ondelay') is not none else '—' }} |
-              | HOSTSYNC (s) | {{ c.get('hostsync') if c.get('hostsync') is not none else 'Not configured' }} | {{ a.get('hostsync') if a.get('hostsync') is not none else '—' }} |
-              | FINALDELAY (s) | {{ c.get('finaldelay') if c.get('finaldelay') is not none else 'Not configured' }} | {{ a.get('finaldelay') if a.get('finaldelay') is not none else '—' }} |
-              | POLLFREQ (s) | {{ c.get('pollfreq') if c.get('pollfreq') is not none else 'Not configured' }} | {{ a.get('pollfreq') if a.get('pollfreq') is not none else '—' }} |
-              | POLLFREQALERT (s) | {{ c.get('pollfreqalert') if c.get('pollfreqalert') is not none else 'Not configured' }} | {{ a.get('pollfreqalert') if a.get('pollfreqalert') is not none else '—' }} |
-              | DEADTIME (s) | {{ c.get('deadtime') if c.get('deadtime') is not none else 'Not configured' }} | {{ a.get('deadtime') if a.get('deadtime') is not none else '—' }} |
-              | MINSUPPLIES | {{ c.get('minsupplies') if c.get('minsupplies') is not none else 'Not configured' }} | {{ a.get('minsupplies') if a.get('minsupplies') is not none else '—' }} |
-              | Mode | {{ c.get('mode') if c.get('mode') is not none else 'Not configured' }} | {{ a.get('mode') if a.get('mode') is not none else '—' }} |
-              | POWERDOWNFLAG | {{ c.get('powerdownflag') if c.get('powerdownflag') is not none else 'Not configured' }} | {{ a.get('powerdownflag') if a.get('powerdownflag') is not none else '—' }} |
-
-              {% set p = state_attr('sensor.dh_pve_agent_ups_setup', 'pending') or {} %}
-              {% if p %}**Pending changes:** {{ p | count }}{% endif %}
-          - type: conditional
-            conditions:
-            - condition: state
-              entity: binary_sensor.dh_pve_agent_ups_nut_settings_editable
-              state: 'on'
-            card:
-              type: vertical-stack
-              cards:
-              - type: entities
-                title: Edit parameters
-                show_header_toggle: false
-                entities:
-                - entity: number.dh_pve_agent_ups_nut_offdelay
-                  name: Off Delay (s)
-                - entity: number.dh_pve_agent_ups_nut_ondelay
-                  name: On Delay (s)
-                - entity: number.dh_pve_agent_ups_nut_hostsync
-                  name: HOSTSYNC (s)
-                - entity: number.dh_pve_agent_ups_nut_finaldelay
-                  name: FINALDELAY (s)
-                - entity: number.dh_pve_agent_ups_nut_pollfreq
-                  name: POLLFREQ (s)
-                - entity: number.dh_pve_agent_ups_nut_pollfreqalert
-                  name: POLLFREQALERT (s)
-                - entity: number.dh_pve_agent_ups_nut_deadtime
-                  name: DEADTIME (s)
-              - type: conditional
-                conditions:
-                - condition: state
-                  entity: binary_sensor.dh_pve_agent_ups_setup_can_configure
-                  state: 'on'
-                card:
-                  type: button
-                  name: Apply
-                  icon: mdi:check
-                  show_state: false
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.dh_pve_agent_ups_setup_configure
-                    confirmation:
-                      text: Save NUT settings and reload Monitor?
-              - type: conditional
-                conditions:
-                - condition: state
-                  entity: binary_sensor.dh_pve_agent_ups_setup_can_configure_maintenance
-                  state: 'on'
-                card:
-                  type: button
-                  name: Apply with driver restart
-                  icon: mdi:restart
-                  show_state: false
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.dh_pve_agent_ups_setup_configure_maintenance
-                    confirmation:
-                      text: Maintenance window only. UPS communication may be briefly interrupted; Monitor stays enabled.
-                        Continue?
-              - type: button
-                name: Discard changes
+          - type: entities
+            title: NUT settings
+            show_header_toggle: false
+            entities:
+            - entity: sensor.dh_pve_agent_ups_nut_mode
+              name: Mode
+              icon: mdi:cog-outline
+            - entity: sensor.dh_pve_agent_ups_nut_role
+              name: Role
+              icon: mdi:shield-account-outline
+            - type: section
+              label: Driver · ups.conf
+            - entity: sensor.dh_pve_agent_ups_nut_driver
+              name: Driver
+              icon: mdi:usb
+            - entity: sensor.dh_pve_agent_ups_nut_port
+              name: Port
+              icon: mdi:connection
+            - entity: sensor.dh_pve_agent_ups_nut_vendorid
+              name: Vendor ID
+              icon: mdi:identifier
+            - entity: sensor.dh_pve_agent_ups_nut_productid
+              name: Product ID
+              icon: mdi:identifier
+            - entity: sensor.dh_pve_agent_ups_nut_serial
+              name: Serial
+              icon: mdi:barcode
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_offdelay
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_offdelay
+                name: Off Delay
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_offdelay
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_offdelay
+                name: Off Delay
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_ondelay
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_ondelay
+                name: On Delay
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_ondelay
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_ondelay
+                name: On Delay
+                icon: mdi:timer-outline
+            - type: section
+              label: Monitor · upsmon.conf
+            - entity: sensor.dh_pve_agent_ups_nut_monitor_ups
+              name: UPS
+              icon: mdi:power-plug-battery
+            - entity: sensor.dh_pve_agent_ups_nut_minsupplies
+              name: MINSUPPLIES
+              icon: mdi:counter
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_hostsync
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_hostsync
+                name: HOSTSYNC
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_hostsync
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_hostsync
+                name: HOSTSYNC
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_finaldelay
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_finaldelay
+                name: FINALDELAY
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_finaldelay
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_finaldelay
+                name: FINALDELAY
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_pollfreq
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_pollfreq
+                name: POLLFREQ
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_pollfreq
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_pollfreq
+                name: POLLFREQ
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_pollfreqalert
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_pollfreqalert
+                name: POLLFREQALERT
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_pollfreqalert
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_pollfreqalert
+                name: POLLFREQALERT
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_deadtime
+                state_not: unavailable
+              row:
+                entity: number.dh_pve_agent_ups_nut_deadtime
+                name: DEADTIME
+                icon: mdi:timer-outline
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: number.dh_pve_agent_ups_nut_deadtime
+                state: unavailable
+              row:
+                entity: sensor.dh_pve_agent_ups_nut_deadtime
+                name: DEADTIME
+                icon: mdi:timer-outline
+            - entity: sensor.dh_pve_agent_ups_nut_powerdownflag
+              name: POWERDOWNFLAG
+              icon: mdi:flag-outline
+            - type: divider
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_setup_can_configure
+                state: 'on'
+              row:
+                type: button
+                name: Apply changes
+                icon: mdi:check
+                action_name: Apply
+                tap_action:
+                  action: perform-action
+                  perform_action: button.press
+                  target:
+                    entity_id: button.dh_pve_agent_ups_setup_configure
+                  confirmation:
+                    text: Save NUT settings and reload Monitor?
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_setup_can_configure_maintenance
+                state: 'on'
+              row:
+                type: button
+                name: Apply changes
+                icon: mdi:check
+                action_name: Apply
+                tap_action:
+                  action: perform-action
+                  perform_action: button.press
+                  target:
+                    entity_id: button.dh_pve_agent_ups_setup_configure_maintenance
+                  confirmation:
+                    text: Maintenance window only. The UPS driver may restart; Monitor remains enabled. Continue?
+            - type: conditional
+              conditions:
+              - condition: state
+                entity: binary_sensor.dh_pve_agent_ups_nut_settings_editable
+                state: 'on'
+              row:
+                type: button
+                name: Discard draft
                 icon: mdi:undo
+                action_name: Discard
                 tap_action:
                   action: perform-action
                   perform_action: button.press
                   target:
                     entity_id: button.dh_pve_agent_ups_nut_discard
+          - type: markdown
+            content: |-
+              {% set e = 'sensor.dh_pve_agent_ups_setup' %}
+              {% set c = state_attr(e, 'configured') or {} %}
+              {% set a = state_attr(e, 'actual') or {} %}
+              {% set p = state_attr(e, 'pending') or {} %}
+              {% set o = state_attr(e, 'operation') or {} %}
+              {% set labels = {'offdelay':'Off Delay','ondelay':'On Delay','hostsync':'HOSTSYNC','finaldelay':'FINALDELAY','pollfreq':'POLLFREQ','pollfreqalert':'POLLFREQALERT','deadtime':'DEADTIME'} %}
+              {% if p %}
+              **Pending changes**
+
+              {% for key, value in p.items() if key in labels and value != c.get(key) %}
+              - {{ labels[key] }}: {{ c.get(key) if c.get(key) is not none else 'not configured' }} → **{{ value }}** s
+              {% endfor %}
+              {% else %}
+              No pending changes.
+              {% endif %}
+              {% for key in ['offdelay', 'ondelay'] if a.get(key) is not none and a.get(key) != c.get(key) %}
+
+              - {{ labels[key] }} · reported by NUT: {{ a[key] }} s
+              {% endfor %}
+              {% if o.get('stage') in ['configure', 'configure_maintenance'] and o.get('state') in ['running','success','error'] %}
+
+              **{{ {'running':'Applying…','success':'Completed','error':'Error'}.get(o.get('state')) }}**{% if o.get('message') %} · {{ o.message }}{% endif %}
+              {% endif %}
         grid_options:
           columns: 12
           rows: auto

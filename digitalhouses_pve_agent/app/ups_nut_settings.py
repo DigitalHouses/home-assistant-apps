@@ -20,7 +20,7 @@ MONITOR_FIELDS = {"hostsync": (0, 120), "finaldelay": (0, 5),
                   "deadtime": (6, 90)}
 NUMBER_FIELDS = {**DRIVER_FIELDS, **MONITOR_FIELDS}
 READ_ONLY_FIELDS = ("driver", "port", "vendorid", "productid", "serial",
-                    "minsupplies", "mode", "powerdownflag")
+                    "minsupplies", "mode", "powerdownflag", "role", "monitor_ups")
 CONFIG_FILES = ("ups.conf", "upsmon.conf", "nut.conf")
 
 
@@ -123,6 +123,16 @@ def configured_values(files: dict[str, str], name: str) -> dict[str, object]:
     mode = re.findall(r"^[ \t]*MODE[ \t]*=[ \t]*([a-z]+)[ \t]*(?:#.*)?$", files["nut.conf"], re.M)
     values["mode"] = mode[0] if len(mode) == 1 else None
     values["powerdownflag"] = _one(monitor, "POWERDOWNFLAG")
+    # Show the exact local MONITOR role and UPS target, never credentials.
+    monitors = monitor.get("MONITOR", [])
+    values["role"] = values["monitor_ups"] = None
+    if len(monitors) == 1 and len(monitors[0]) == 5:
+        target, _, _, _, role = monitors[0]
+        if (target.split("@", 1)[0] == name
+                and re.fullmatch(r"[A-Za-z0-9_.-]+@[A-Za-z0-9_.:\[\]-]+", target)
+                and role.lower() in {"primary", "secondary", "master", "slave"}):
+            values["role"] = role.upper()
+            values["monitor_ups"] = target
     return values
 
 
