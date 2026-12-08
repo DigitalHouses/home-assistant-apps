@@ -4,7 +4,9 @@ For installation, configuration and automation guidance, see the [user guide](ht
 
 ## 0.1.38 — IEEE MAC registrant lookup
 
-The Devices table shows the IEEE registrant on a second line below MAC when a globally administered unicast address matches the bundled MA-L, MA-M or MA-S registry. Lookup uses the most specific prefix first (36, 28, then 24 bits). Locally administered/randomized MACs and unmatched addresses have no registrant line. The registry identifies the organization assigned the block; it does not guarantee the consumer-facing device brand. The compressed snapshot and source URLs, retrieval date and checksums are documented in [cmd/dh-network/data/README.md](cmd/dh-network/data/README.md). No SQLite schema, discovery, Presence or MQTT changes.
+The Devices table shows the IEEE registrant in the Manufacturer column when a globally administered unicast address matches the bundled MA-L, MA-M or MA-S registry. Lookup uses the most specific prefix first (36, 28, then 24 bits). Locally administered/randomized MACs and unmatched addresses have an empty Manufacturer cell. The registry identifies the organization assigned the block; it does not guarantee the consumer-facing device brand. The compressed snapshot and source URLs, retrieval date and checksums are documented in [cmd/dh-network/data/README.md](cmd/dh-network/data/README.md). No SQLite schema, discovery, Presence or MQTT changes.
+
+The Columns menu controls all eight columns in fixed order, with at least one visible. Browser-local storage preserves visibility and widths. Manufacturer uses ordinary table text, supports sorting and search, and displays the full registrant in its tooltip.
 
 ## Screenshots
 

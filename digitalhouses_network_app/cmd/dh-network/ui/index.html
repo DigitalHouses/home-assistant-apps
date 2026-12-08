@@ -23,6 +23,14 @@ h1{font-size:20px;margin:0 0 3px}h2{font-size:18px;margin:18px 0}
 .devices-tools h2{margin:0;white-space:nowrap}
 .devices-tools #filterarea{flex:0 1 380px;min-width:160px}
 .devices-tools #search{width:100%;min-width:0}
+.column-settings{position:relative;margin-left:auto;flex:0 0 auto}
+.column-settings-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:225px;padding:12px;background:#192b41;border:1px solid #526d86;border-radius:9px;box-shadow:0 12px 34px #0008}
+.column-settings-menu[hidden]{display:none}
+.column-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid #41536a}
+.column-settings-menu label{display:flex;align-items:center;gap:9px;padding:5px 0;cursor:pointer}
+.column-settings-menu input{margin:0;width:16px;height:16px;accent-color:#16a899}
+.column-settings-menu button{width:100%;margin-top:10px;padding:6px 10px}
+.devices-table .vendor-cell{cursor:help}
 .devices-tools+.grid-scroll{margin-top:0}
 small,.muted{color:#aebed1} main{padding:14px 22px 22px;width:100%;margin:auto}main[data-page="settings"],main[data-page="help"]{max-width:1250px}
 nav{display:flex;gap:10px;margin:20px 0;flex-wrap:wrap}.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 20px}.export{background:#176761;border-color:#3aa99d}a.export{display:inline-block;color:#f1f7fb;text-decoration:none;padding:9px 13px;border:1px solid #3aa99d;border-radius:8px;cursor:pointer}a.export:hover{filter:brightness(1.16)}#diagnostic-json-preview[hidden]{display:none}#diagnostic-json-preview textarea{width:100%;max-width:100%;height:300px;box-sizing:border-box;font:12px/1.5 monospace;resize:vertical;background:#0d1e31;color:#eef7fb;border:1px solid #536e83;border-radius:7px;padding:10px}.source-tag{display:inline-block;margin:3px 4px 3px 0}button{cursor:pointer;padding:9px 13px;background:#284059;color:#f1f7fb;border:1px solid #536e83;border-radius:8px}
@@ -39,7 +47,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0}
 .devices-table .col-resizer:focus-visible{outline:2px solid #82efc7;outline-offset:-2px}
 body.table-resizing,body.table-resizing *{cursor:col-resize!important;user-select:none!important}
 .devices-table td:not(.num-cell){position:relative;padding-right:29px;overflow:hidden;text-overflow:ellipsis}
-.devices-table .presence-controls{display:inline-flex;align-items:center;gap:1px;flex:0 0 auto;z-index:2}.devices-table .address-content{display:flex;align-items:center;justify-content:space-between;gap:3px;min-width:0}.devices-table .address-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.devices-table .mac-details{display:flex;flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;overflow:hidden}.devices-table .mac-details .address-value{max-width:100%}.devices-table .mac-vendor{display:block;max-width:100%;font-size:12px;line-height:1.2;color:#aebed1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help}
+.devices-table .presence-controls{display:inline-flex;align-items:center;gap:1px;flex:0 0 auto;z-index:2}.devices-table .address-content{display:flex;align-items:center;justify-content:space-between;gap:3px;min-width:0}.devices-table .address-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .devices-table .presence-trigger{height:22px;width:22px;display:grid;place-items:center;padding:1px;border:0;border-radius:4px;background:transparent;color:#a9c1d1;opacity:.65}
 .devices-table td:hover .presence-trigger,.devices-table td:focus-within .presence-trigger,.devices-table .presence-trigger[aria-expanded="true"]{opacity:1}
 .devices-table .presence-trigger:hover,.devices-table .presence-trigger:focus-visible,.devices-table .presence-trigger[aria-expanded="true"]{background:#294057;color:#fff}
@@ -163,7 +171,7 @@ input{font:inherit;padding:10px;color:#f0f4f9;background:#203147;border:1px soli
     </div>
 </section>
 <div id="ip-conflict-summary" class="notice" style="display:none"></div>
-<div id="devices-tools" class="devices-tools" hidden><h2 id="devices-count" data-i18n="devices_2">Устройства (—)</h2><div id="filterarea"></div></div><div id="device-filters" class="device-filters" hidden></div>
+<div id="devices-tools" class="devices-tools" hidden><h2 id="devices-count" data-i18n="devices_2">Устройства (—)</h2><div id="filterarea"></div><div class="column-settings" id="column-settings"><button type="button" id="columns-toggle" aria-expanded="false" aria-controls="columns-menu"><span aria-hidden="true">▥ </span><span data-i18n="columns">Колонки</span><span aria-hidden="true"> ▾</span></button><div class="column-settings-menu" id="columns-menu" hidden><div class="column-heading"><strong data-i18n="table_columns">Колонки таблицы</strong><small id="columns-count"></small></div><div id="columns-options"></div><button id="columns-default" type="button" data-i18n="columns_default">По умолчанию</button></div></div></div><div id="device-filters" class="device-filters" hidden></div>
 <section id="body" data-i18n="loading">Загрузка…</section>
 <div id="copy-feedback" class="copy-feedback" role="status" aria-live="polite" hidden></div><div id="presence-menu" class="presence-menu" role="dialog" aria-label="Параметры Presence" data-i18n-aria-label="presence_settings" hidden></div>
 </main>
@@ -175,6 +183,10 @@ const messages={
  "metrics_and_diagnostics":["Показатели и диагностика", "Metrics and diagnostics"],
  "full_diagnostic_json_for_copying":["Полный диагностический JSON для копирования", "Full diagnostic JSON for copying"],
  "presence_settings":["Параметры Presence", "Presence settings"],
+ "columns":["Колонки","Columns"],
+ "table_columns":["Колонки таблицы","Table columns"],
+ "columns_default":["По умолчанию","Default"],
+ "manufacturer":["Производитель","Manufacturer"],
  "mac_vendor_source":["Регистрант блока MAC в IEEE; не обязательно бренд устройства", "IEEE registrant for this MAC block; not necessarily the device brand"],
  "devices_and_network_monitoring":["Устройства и наблюдение за сетью · ", "Devices and network monitoring · "],
  "devices":["Устройства", "Devices"],
@@ -487,6 +499,7 @@ function changeLanguage(next){
  language=next;
  try{localStorage.setItem(languageStorageKey,language)}catch(_){}
  closePresenceMenu();
+ closeColumnsMenu();
  applyLanguage();
  document.getElementById('copy-feedback').hidden=true;
  document.getElementById('reset-status').textContent='';
@@ -503,11 +516,60 @@ let appStatus;
 let page='devices',devices=[],origins=[],mdnsServices=[],ssdpServices=[],wsdEndpoints=[],filter='',deviceBirths={};
 let presenceSubscriptions=[],presenceSelection=null,globalSettings=null;
 let sortKey='ip',sortDirection='asc',deviceFilter='all',nameEdit=null;
-function deviceColumns(){return [['name',tr('name')],['ip','IP'],['mac','MAC'],['presence',tr('presence')],['sources',tr('discovered_via')],['last_seen',tr('last_online')]]}
-const widthDefaults={index:42,name:230,ip:165,mac:205,presence:110,sources:272,last_seen:157};
-const widthMinimums={name:110,ip:92,mac:120,presence:105,sources:115,last_seen:125};
+function deviceColumns(){return [['index','№'],['name',tr('name')],['ip','IP'],['mac','MAC'],['vendor',tr('manufacturer')],['presence',tr('presence')],['sources',tr('discovered_via')],['last_seen',tr('last_online')]]}
+const allColumnKeys=deviceColumns().map(([key])=>key);
+const columnVisibilityKey='dh-network-device-visible-columns-v1';
+function loadVisibleColumns(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(columnVisibilityKey));
+  const valid=Array.isArray(saved)?allColumnKeys.filter(key=>saved.includes(key)):[];
+  if(valid.length)return valid;
+ }catch(_){}
+ return [...allColumnKeys];
+}
+let visibleColumns=loadVisibleColumns();
+function shownColumns(){return deviceColumns().filter(([key])=>visibleColumns.includes(key))}
+function setVisibleColumns(keys){
+ if(nameEdit||!keys.length)return;
+ visibleColumns=allColumnKeys.filter(key=>keys.includes(key));
+ try{localStorage.setItem(columnVisibilityKey,JSON.stringify(visibleColumns))}catch(_){}
+ closePresenceMenu();
+ syncColumnOptions();
+ renderTable();
+}
+const columnsToggle=document.getElementById('columns-toggle'),columnsMenu=document.getElementById('columns-menu'),columnsOptions=document.getElementById('columns-options');
+function syncColumnOptions(){
+ document.getElementById('columns-count').textContent=visibleColumns.length+'/'+allColumnKeys.length;
+ columnsOptions.querySelectorAll('input').forEach(input=>{
+  input.checked=visibleColumns.includes(input.value);
+  input.disabled=!!nameEdit||(input.checked&&visibleColumns.length===1);
+ });
+}
+function closeColumnsMenu(){
+ columnsMenu.hidden=true;
+ columnsToggle.setAttribute('aria-expanded','false');
+}
+columnsToggle.addEventListener('click',()=>{
+ if(!columnsMenu.hidden){closeColumnsMenu();return}
+ if(nameEdit)return;
+ closePresenceMenu();
+ columnsOptions.innerHTML=deviceColumns().map(([key,title])=>'<label><input type="checkbox" value="'+esc(key)+'">'+esc(title)+'</label>').join('');
+ syncColumnOptions();
+ columnsMenu.hidden=false;
+ columnsToggle.setAttribute('aria-expanded','true');
+});
+columnsOptions.addEventListener('change',event=>{
+ const input=event.target;
+ if(input.type!=='checkbox')return;
+ setVisibleColumns(input.checked?[...visibleColumns,input.value]:visibleColumns.filter(key=>key!==input.value));
+});
+document.getElementById('columns-default').addEventListener('click',()=>setVisibleColumns(allColumnKeys));
+document.addEventListener('click',event=>{if(!document.getElementById('column-settings').contains(event.target))closeColumnsMenu()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!columnsMenu.hidden){closeColumnsMenu();columnsToggle.focus()}});
+const widthDefaults={index:42,name:230,ip:165,mac:205,vendor:200,presence:110,sources:272,last_seen:157};
+const widthMinimums={name:110,ip:92,mac:120,vendor:100,presence:105,sources:115,last_seen:125};
 const widthStorageKey='dh-network-device-column-widths-v1';
-const widthKeys=deviceColumns().map(x=>x[0]);
+const widthKeys=allColumnKeys.filter(key=>key!=='index');
 function clampWidth(key,value){
  const number=Number(value);
  if(!Number.isFinite(number))return widthDefaults[key];
@@ -522,9 +584,9 @@ let columnWidths=loadColumnWidths();
 function storeColumnWidths(){
  try{localStorage.setItem(widthStorageKey,JSON.stringify(columnWidths))}catch(_){}
 }
-function columnTotalWidth(){return widthDefaults.index+widthKeys.reduce((sum,key)=>sum+columnWidths[key],0)}
+function columnTotalWidth(){return visibleColumns.reduce((sum,key)=>sum+(key==='index'?widthDefaults.index:columnWidths[key]),0)}
 function columnGroup(){
- return '<colgroup><col style="width:'+widthDefaults.index+'px">'+widthKeys.map(key=>'<col data-column="'+esc(key)+'" style="width:'+columnWidths[key]+'px">').join('')+'</colgroup>';
+ return '<colgroup>'+visibleColumns.map(key=>'<col data-column="'+esc(key)+'" style="width:'+(key==='index'?widthDefaults.index:columnWidths[key])+'px">').join('')+'</colgroup>';
 }
 function updateColumnWidth(key,value,save=true){
  if(!widthKeys.includes(key))return;
@@ -709,6 +771,7 @@ function deviceValue(d,column){
  case 'ip':return d.ipv4||d.ipv6||'';
  case 'name':return effectiveDeviceName(d);
  case 'mac':return d.mac||'';
+ case 'vendor':return d.mac_vendor||'';
  case 'presence':return d.presence||'';
  case 'sources':return sourcesForSort(d.id);
  case 'last_seen':return d.last_seen||'';
@@ -768,18 +831,19 @@ function renderDeviceFilters(){
 }
 function sortedDeviceRows(){
  const q=filter.toLowerCase();
- return devices.filter(d=>deviceMatchesFilter(d,deviceFilter)&&[d.display_name,d.hostname,d.mac,d.ipv4,d.ipv6,d.note,...mdnsForDevice(d.id).map(s=>s.instance+' '+s.type),...ssdpForDevice(d.id).map(s=>s.st+' '+s.usn+' '+s.server),...wsdForDevice(d.id).map(x=>x.endpoint+' '+x.types+' '+x.scopes)].some(s=>String(s||'').toLowerCase().includes(q))).sort(compareDevices);
+ return devices.filter(d=>deviceMatchesFilter(d,deviceFilter)&&[d.display_name,d.hostname,d.mac,d.mac_vendor,d.ipv4,d.ipv6,d.note,...mdnsForDevice(d.id).map(s=>s.instance+' '+s.type),...ssdpForDevice(d.id).map(s=>s.st+' '+s.usn+' '+s.server),...wsdForDevice(d.id).map(x=>x.endpoint+' '+x.types+' '+x.scopes)].some(s=>String(s||'').toLowerCase().includes(q))).sort(compareDevices);
 }
 function visibleDeviceIDs(){return sortedDeviceRows().map(d=>d.id)}
 function changeSort(column){
  if(nameEdit)return;
- if(!deviceColumns().some(([id])=>id===column))return;
+ if(!widthKeys.includes(column))return;
  if(sortKey===column)sortDirection=sortDirection==='asc'?'desc':'asc';
  else{sortKey=column;sortDirection='asc'}
  renderTable();
 }
 function sortedHeaders(){
- return '<th scope="col" class="index-col" title="'+tr('row_number_in_the_current')+'">№</th>'+deviceColumns().map(([key,title])=>{
+ return shownColumns().map(([key,title])=>{
+  if(key==='index')return '<th scope="col" class="index-col" title="'+tr('row_number_in_the_current')+'">№</th>';
   const active=sortKey===key;
   const direction=active?(sortDirection==='asc'?'ascending':'descending'):'none';
   const symbol=active?(sortDirection==='asc'?'↑':'↓'):'↕';
@@ -933,13 +997,15 @@ function renderTable(){
   const address=[d.ipv4,d.ipv6].filter(Boolean).join(' / ');
   const time=d.last_seen?noteTime(d.last_seen):'';
   const from=sourcesForSort(d.id);
-  return '<tr><td class="num-cell">'+(index+1)+'</td>'+
-   '<td class="name-cell">'+(nameEdit?.id===d.id?nameEditor(d):'<div class="name-content"><strong class="name-value'+(custom?' custom-name':'')+'" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+noteAction(d)+'</div>'+(custom&&discovered&&custom!==discovered?'<small class="discovered-name" title="'+esc(discovered)+'">'+esc(discovered)+'</small>':'')+copyAction(name,tr('name_2')))+'</td>'+
-   '<td class="ip-cell"><div class="address-content"><span class="address-value" title="'+esc(address)+'">'+esc(d.ipv4||d.ipv6||'—')+(d.ipv4&&d.ipv6?'<small> / '+esc(d.ipv6)+'</small>':'')+'</span>'+presenceCellAction('ip',d.ipv4)+'</div></td>'+
-   '<td class="mac-cell"><div class="address-content"><span class="mac-details"><span class="address-value" title="'+esc(d.mac||'')+'">'+esc(d.mac||'—')+'</span>'+(d.mac_vendor?'<small class="mac-vendor" title="'+esc(d.mac_vendor+' — '+tr('mac_vendor_source'))+'">'+esc(d.mac_vendor)+'</small>':'')+'</span>'+presenceCellAction('mac',d.mac)+'</div></td>'+
-   '<td><span class="tag '+esc(d.presence)+'" tabindex="0" title="'+esc(onlineTooltip(d))+'" aria-label="'+esc(statusTitle(d.presence)+'. '+onlineTooltip(d))+'">'+esc(statusTitle(d.presence))+'</span>'+copyAction(d.presence,tr('presence_2'))+'</td>'+
-   '<td class="source-cell">'+sourcesForDisplay(d.id)+copyAction(from,tr('sources_2'))+'</td>'+
-   '<td class="time-cell" title="'+esc(noteTime(d.last_seen))+'"><span class="relative-time">'+esc(relativeTime(d.last_seen))+'</span>'+(d.last_seen?'<small>'+esc(noteTime(d.last_seen))+'</small>':'')+copyAction(time,tr('last_online_2'))+'</td></tr>';
+  const cells={index:'<td class="num-cell">'+(index+1)+'</td>',
+   name:'<td class="name-cell">'+(nameEdit?.id===d.id?nameEditor(d):'<div class="name-content"><strong class="name-value'+(custom?' custom-name':'')+'" title="'+esc(name)+'">'+esc(name||'—')+'</strong>'+newBadge(d)+noteAction(d)+'</div>'+(custom&&discovered&&custom!==discovered?'<small class="discovered-name" title="'+esc(discovered)+'">'+esc(discovered)+'</small>':'')+copyAction(name,tr('name_2')))+'</td>',
+   ip:'<td class="ip-cell"><div class="address-content"><span class="address-value" title="'+esc(address)+'">'+esc(d.ipv4||d.ipv6||'—')+(d.ipv4&&d.ipv6?'<small> / '+esc(d.ipv6)+'</small>':'')+'</span>'+presenceCellAction('ip',d.ipv4)+'</div></td>',
+   mac:'<td class="mac-cell"><div class="address-content"><span class="address-value" title="'+esc(d.mac||'')+'">'+esc(d.mac||'—')+'</span>'+presenceCellAction('mac',d.mac)+'</div></td>',
+   vendor:'<td class="vendor-cell" title="'+esc(d.mac_vendor?d.mac_vendor+' — '+tr('mac_vendor_source'):'')+'">'+esc(d.mac_vendor||'')+'</td>',
+   presence:'<td><span class="tag '+esc(d.presence)+'" tabindex="0" title="'+esc(onlineTooltip(d))+'" aria-label="'+esc(statusTitle(d.presence)+'. '+onlineTooltip(d))+'">'+esc(statusTitle(d.presence))+'</span>'+copyAction(d.presence,tr('presence_2'))+'</td>',
+   sources:'<td class="source-cell">'+sourcesForDisplay(d.id)+copyAction(from,tr('sources_2'))+'</td>',
+   last_seen:'<td class="time-cell" title="'+esc(noteTime(d.last_seen))+'"><span class="relative-time">'+esc(relativeTime(d.last_seen))+'</span>'+(d.last_seen?'<small>'+esc(noteTime(d.last_seen))+'</small>':'')+copyAction(time,tr('last_online_2'))+'</td>'};
+  return '<tr>'+visibleColumns.map(key=>cells[key]).join('')+'</tr>';
  }).join('')+'</tbody></table></div>';
  const grid=body.querySelector('.device-grid');if(grid){grid.scrollTop=scrollTop;grid.scrollLeft=scrollLeft;}
  body.querySelectorAll('button[data-sort]').forEach(b=>b.addEventListener('click',()=>changeSort(b.dataset.sort)));
@@ -961,7 +1027,9 @@ function edit(id){
 }
 function lockNameEditControls(){
  const locked=!!nameEdit;
- document.querySelectorAll?.('nav button, #language, #search, #device-filters button').forEach(b=>b.disabled=locked);
+ document.querySelectorAll?.('nav button, #language, #search, #device-filters button, #columns-toggle, #columns-default').forEach(b=>b.disabled=locked);
+ if(locked)closeColumnsMenu();
+ syncColumnOptions();
  body.querySelectorAll('button[data-sort], button[data-id], button[data-presence-kind]').forEach(b=>b.disabled=locked);
 }
 function connectNameEditor(){
@@ -1188,7 +1256,7 @@ async function diagnosticWithBrowserView(){
    visible_device_count:shown.length,
    sort_column:selectedTab==='devices'?sortKey:null,
    sort_direction:selectedTab==='devices'?sortDirection:null,
-   displayed_columns:selectedTab==='devices'?['№',...deviceColumns().map(([key,title])=>title)]:[],
+   displayed_columns:selectedTab==='devices'?shownColumns().map(([key,title])=>title):[],
    counters_as_displayed:{
     devices:document.getElementById('known').textContent,
     online:document.getElementById('online').textContent,
@@ -1287,7 +1355,7 @@ document.addEventListener('keydown',handlePresenceKeydown);
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{
  if(nameEdit)return;
  document.querySelectorAll('nav button').forEach(a=>a.classList.remove('active'));
- b.classList.add('active');page=b.dataset.page;filter='';closePresenceMenu();load();
+ b.classList.add('active');page=b.dataset.page;filter='';closePresenceMenu();closeColumnsMenu();load();
 }));
 if(document.documentElement){
  applyLanguage();

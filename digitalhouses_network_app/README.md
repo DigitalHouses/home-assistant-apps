@@ -46,7 +46,9 @@ Use **Devices** to search, filter, sort and rename devices. Open an IP/MAC three
 
 **Online is not ping.** Online means a positive observation from ARP, the local interface or a Home Assistant router tracker. Offline means not currently observed, not proof of power-off. Unknown is separate.
 
-Discovery combines independent sources. DHCP address changes, stale router records and service announcements can disagree. The app prioritizes fresh direct observations and does not merge devices merely because they share an IP. Service discovery enriches devices with verified address associations; an advertised service alone does not establish presence. The organization shown below a MAC comes from the IEEE MA-L/MA-M/MA-S registries: it identifies the registered block holder, not necessarily the device brand. Locally administered or randomized MAC addresses are not mapped.
+Discovery combines independent sources. DHCP address changes, stale router records and service announcements can disagree. The app prioritizes fresh direct observations and does not merge devices merely because they share an IP. Service discovery enriches devices with verified address associations; an advertised service alone does not establish presence. The organization shown in the Manufacturer column comes from the IEEE MA-L/MA-M/MA-S registries: it identifies the registered block holder, not necessarily the device brand. Locally administered or randomized MAC addresses are not mapped.
+
+Use the Columns menu to choose which columns are visible. Changes and column widths are remembered in the browser. Hover over a manufacturer to see its full name.
 
 The initial inventory on a new database or after Reset is quiet until both HA router and LAN ARP sources have reported successful snapshots. There is no fixed two-minute timeout. Initial devices are visible without generating a flood of new-device events.
 
