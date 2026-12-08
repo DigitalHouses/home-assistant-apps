@@ -17,7 +17,7 @@ UI_ASSETS={
     "/notify-ui.css": ("notify-ui.css","text/css"),
     "/notify-ui.js": ("notify-ui.js","application/javascript"),
 }
-ALLOWED={"internal/notifications/"+action for action in ("config","test","clear","vacuum","language")}
+ALLOWED={"internal/notifications/"+action for action in ("config","test","clear","vacuum","language")} | {"internal/ha/retry"}
 
 
 def serve(service,*,host,port,allowed):

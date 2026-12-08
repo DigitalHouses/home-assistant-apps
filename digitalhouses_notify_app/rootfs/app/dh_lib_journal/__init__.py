@@ -10,7 +10,7 @@ import sqlite3
 import time
 import uuid
 
-VERSION = "2.5.0"
+VERSION = "2.7.0"
 LIMIT = 3000
 MAX_RECORD_BYTES = 8192
 MAX_PARAMS_BYTES = MAX_RECORD_BYTES - 256
@@ -104,6 +104,7 @@ class Journal:
         self.rejected = 0
         self.last_error_log = -float("inf")
         self.messages = {}
+        self._ha_diagnostics = {"connected": False, "ws_error": None, "cache": None, "subscriptions": None, "resources": {}, "events": {}}
         for lang in ("ru", "en"):
             try:
                 common = json.loads((ROOT / "locales" / (lang + ".json")).read_text())
@@ -183,8 +184,71 @@ class Journal:
         self.app_version = clean(version)
         self.record("lifecycle", "app_started", product_name=self.product_name, version=version, journal=VERSION)
 
+    def stopping(self):
+        self.record("lifecycle", "app_stopping")
+
     def stop(self):
         self.record("lifecycle", "app_stopped")
+
+    def ha_status(self, snapshot):
+        """Record ordered HAClient status transitions on the App's existing worker.
+
+        This writes to the existing Journal. Do not call it from the WS reader.
+        Snapshot data is diagnostic only; no raw HA payloads are persisted.
+        """
+        try:
+            with self.lock:
+                prev = self._ha_diagnostics
+                connected = snapshot["connected"] is True
+                phase = snapshot.get("phase")
+                reason = snapshot.get("reason")
+                if connected and not prev["connected"]:
+                    self.info("ha_ws_connected")
+                    prev["ws_error"] = None
+                elif not connected:
+                    error = reason or ("Application shutdown" if phase == "STOPPED" else None)
+                    if prev["connected"] or (reason and reason != prev["ws_error"]):
+                        self.record("info" if phase == "STOPPED" else "warning",
+                                    "ha_ws_disconnected", reason=error or "Connection lost")
+                    if error:
+                        prev["ws_error"] = error
+                prev["connected"] = connected
+
+                def errors(items, remembered, code, recovered, identity, is_ready):
+                    # Suppress repeated failure/retry transitions. Clear only
+                    # after verified recovery or removal of an optional item.
+                    for key in remembered.keys() - items.keys():
+                        remembered.pop(key)
+                    for key, item in items.items():
+                        if is_ready(item):
+                            if key in remembered:
+                                self.success(recovered, **{identity: key})
+                                remembered.pop(key)
+                        elif item.get("error") and remembered.get(key) != item["error"]:
+                            self.warning(code, **{identity: key, "reason": item["error"]})
+                            remembered[key] = item["error"]
+                resources = snapshot.get("resources", {})
+                events = snapshot.get("events", {})
+                errors(resources, prev["resources"], "ha_resource_error", "ha_resource_recovered",
+                       "resource", lambda item: item.get("fresh") is True)
+                errors(events, prev["events"], "ha_subscription_error", "ha_subscription_recovered",
+                       "event", lambda item: item.get("state") == "active")
+                for key, ready, fault, ok_code, bad_code in (
+                    ("cache", snapshot.get("cache_ready") is True,
+                     bool(prev["resources"]), "ha_cache_ready", "ha_cache_unavailable"),
+                    ("subscriptions", snapshot.get("subscriptions_ready") is True,
+                     bool(prev["events"]), "ha_subscriptions_active", "ha_subscriptions_unavailable"),
+                ):
+                    # A normal event-driven refresh or in-flight subscription
+                    # is not an error. Log failure only on explicit error/loss.
+                    if ready and prev[key] is not True:
+                        self.success(ok_code)
+                        prev[key] = True
+                    elif not ready and (fault or (not connected and (prev[key] is True or reason))) and prev[key] is not False:
+                        self.record("info" if phase == "STOPPED" else "warning", bad_code)
+                        prev[key] = False
+        except Exception:
+            self.report_failure()
 
     def clear(self):
         """Acknowledge only after committed disk deletion; refuse when SQLite is unavailable."""

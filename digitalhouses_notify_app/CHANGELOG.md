@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.19
+
+- Automatically retry failed HA connections, registry reads and event subscriptions every 30 seconds; recover without restarting Notify. Add manual Reconnect and accurate readiness diagnostics.
+- Compact shared Status with application version, HA timezone, telemetry, WebSocket, subscription counts and resource table with HA-local timestamps and load times in milliseconds.
+- Preserve settings drafts and prevent stale HA catalog selections; keep strict recipient identity validation and existing queue semantics.
+- Log HA connection, cache, subscription and graceful shutdown transitions; use a themed confirmation dialog for LOG clear.
+- Adopt DH Lib HA 2.2.0, UI 0.11.1 and Journal 2.7.0; Telemetry 1.1.0 unchanged.
+- No new transport or database schema; existing configuration, queue and history retained.
+
 ## 0.1.18
 
 - Reliability audit: recover transient storage/startup errors; preserve accepted queue, uncertain delivery outcomes and internet transitions.

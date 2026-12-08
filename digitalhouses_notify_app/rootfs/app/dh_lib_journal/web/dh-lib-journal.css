@@ -47,3 +47,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
  #viewer-columns[data-status-columns="true"],#rows[data-status-columns="true"] .entry{grid-template-columns:75px minmax(0,1fr) minmax(76px,27%) 39px;gap:4px}
  #rows[data-status-columns="true"] .viewer-time{white-space:normal;overflow-wrap:normal}
 }
+
+/* Standalone native confirmation follows the shared DH dialog visual contract. */
+.dh-journal-dialog{width:min(480px,calc(100% - 24px));max-height:88dvh;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:16px;background:var(--surface);color:var(--fg);font:inherit}
+.dh-journal-dialog::backdrop{background:#0008}
+.dh-journal-dialog h2{font-size:1.1rem;margin:0 0 12px}
+.dh-journal-dialog p{margin:0 0 12px;overflow-wrap:anywhere}
+.dh-journal-dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.dh-journal-dialog .dh-journal-destructive{color:#fff;background:#a32b38;border-color:#a32b38}
+.dh-journal-dialog button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+#clear-error{color:var(--error)}
