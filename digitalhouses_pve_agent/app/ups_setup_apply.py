@@ -567,6 +567,12 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
 
     def restore_watcher():
         if watcher == "active" and service_status(ENUMERATOR_PATH, runner=runner) != "active":
+            # Re-arming a path unit can itself initiate reconciliation.
+            _enum_idle(runner=runner)
+            _enum_checksums(script, name, runner=runner)
+            guard_restart(config, state_dir=state_dir)
+            if os.path.lexists(POWERDOWN_FLAG) or not live_ol(name, runner=runner):
+                raise UpsSetupError("Питание не подтверждено; восстановление watcher запрещено")
             run_checked(["systemctl", "start", ENUMERATOR_PATH], runner=runner)
         if service_status(ENUMERATOR_PATH, runner=runner) != watcher:
             raise UpsSetupError("NUT configuration watcher не восстановлен")
@@ -579,7 +585,7 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
             _enum_checksums(script, name, runner=runner)
             applied = read_ups(UpsConfig(enabled=True, name=name), runner=runner)
             _verify_tuning_identity(applied, expected, device, require_delays=True)
-        if read_files(nut_dir) != contents:
+        if read_files(nut_dir) != contents or _read(nut_dir / "upsd.conf") != server_conf:
             raise UpsSetupError("Конфигурация NUT не подтверждена после записи")
 
     try:
@@ -674,7 +680,15 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
                 recovery_errors.append(str(exc))
         elif driver_changed:
             try:
-                restore_watcher()
+                # No backup was returned. The operator or native services
+                # may have changed the configuration while we paused the
+                # watcher, or power may have become unsafe. Never trigger
+                # native reconciliation by blindly restoring the path unit.
+                if service_status(ENUMERATOR_PATH, runner=runner) != watcher:
+                    old_expected = {**configured, **{key: int(value) for key, value in old_actual.items()}}
+                    verify(old_expected, files)
+                    restore_watcher()
+                    verify(old_expected, files)
             except Exception as exc:
                 recovery_errors.append(str(exc))
         if recovery_errors:

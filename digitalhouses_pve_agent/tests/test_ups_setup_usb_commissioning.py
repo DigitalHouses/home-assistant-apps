@@ -276,6 +276,7 @@ def tuning(setup, monkeypatch):
     setup.fail_native_driver = False
     setup.fail_native_service = False
     setup.power_lost_during_apply = False
+    setup.change_on_pause = None
     setup.recovery_restarts = 0
     setup.fail_recovery_start = False
 
@@ -338,6 +339,16 @@ def tuning(setup, monkeypatch):
         if command[:2] == ["systemctl", "show"]:
             setup.commands.append(tuple(command))
             return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if command == ["systemctl", "stop", apply.ENUMERATOR_PATH] and setup.change_on_pause:
+            result = original_runner(command, **kwargs)
+            if setup.change_on_pause == "external":
+                path = setup.nut / "ups.conf"
+                path.write_text(path.read_text().replace("offdelay = 60", "offdelay = 90"))
+            else:
+                setup.report["ups.status"] = "OB LB FSD"
+                setup.flag.write_text("fixture")
+            setup.change_on_pause = None
+            return result
         if command == ["systemctl", "start", apply.ENUMERATOR_SERVICE]:
             setup.commands.append(tuple(command))
             assert setup.units[apply.ENUMERATOR_PATH] == "inactive"
@@ -645,3 +656,34 @@ def test_committed_shutdown_during_apply_blocks_further_config_changes(tuning):
     assert tuning.recovery_restarts == 0
     assert tuning.units[apply.ENUMERATOR_PATH] == "inactive"
     assert tuning.units["nut-monitor.service"] == "active"
+
+
+@pytest.mark.parametrize("event", ["external", "unsafe"])
+def test_prewrite_abort_does_not_rearm_watcher_on_changed_config_or_power(tuning, event):
+    tuning.execute("activate")
+    tuning.change_on_pause = event
+    original = (tuning.nut / "ups.conf").read_text()
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(apply.UpsSetupError, match="восстановление не подтверждено"):
+        tuning.execute("configure_maintenance")
+    expected = original.replace("offdelay = 60", "offdelay = 90") if event == "external" else original
+    assert (tuning.nut / "ups.conf").read_text() == expected
+    assert tuning.units[apply.ENUMERATOR_PATH] == "inactive"
+    assert tuning.units["nut-monitor.service"] == "active"
+    assert tuning.native_restarts == tuning.recovery_restarts == 0
+    assert ("systemctl", "start", apply.ENUMERATOR_PATH) not in tuning.commands
+
+
+def test_safe_prewrite_abort_restores_original_watcher_without_restart(tuning, monkeypatch):
+    tuning.execute("activate")
+    before = (tuning.nut / "ups.conf").read_bytes()
+    def failed_backup(*args, **kwargs):
+        raise OSError("fixture: backup failed before writing")
+    monkeypatch.setattr(apply, "_backup_and_write", failed_backup)
+    _request(tuning, {"offdelay": 120, "ondelay": 180})
+    with pytest.raises(OSError, match="backup failed"):
+        tuning.execute("configure_maintenance")
+    assert (tuning.nut / "ups.conf").read_bytes() == before
+    assert tuning.units[apply.ENUMERATOR_PATH] == "active"
+    assert tuning.units["nut-monitor.service"] == "active"
+    assert tuning.native_restarts == tuning.recovery_restarts == 0
