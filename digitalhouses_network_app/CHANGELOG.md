@@ -5,6 +5,7 @@
 - Show the IEEE MAC-block registrant in a separate Manufacturer column when a globally administered unicast address matches the bundled MA-L, MA-M or MA-S registry. Prefer the most specific prefix; leave randomized/local MACs and unmatched addresses blank.
 - Add a Columns menu with instant visibility changes, browser-local preferences, and a reset to defaults. Manufacturer supports sorting, search, resizing and a full-name tooltip.
 - Simplify manufacturer and Online tooltips: full organization name, and relative times of available positive ARP, HA, local-interface and configured ICMP observations. Recent ICMP replies on the verified current IP count as Online in the Devices view; a failed ping never overrides other evidence.
+- Adopt published DH Lib Sync 1.1.0 and DH Lib Telemetry 1.1.0; HAOS interfaces and protocol contracts unchanged.
 - Bundle a local compressed IEEE registry snapshot. No network lookup, database migration, new scanner or additional service.
 
 ## 0.1.37
