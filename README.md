@@ -23,7 +23,7 @@ Install these apps through Home Assistant Supervisor. Select a product to read i
 | [Zigbee Monitor App](digitalhouses_zigbee_monitor_app/README.md) | Experimental | Automatic Zigbee2MQTT discovery, read-only device inventory, availability and MQTT activity monitoring. |
 | [Sync App](digitalhouses_sync_app/README.md) | Experimental | Discovers DigitalHouses products through retained MQTT announcements and synchronizes Home Assistant dashboards and YAML packages from GitHub. |
 
-Stage labels follow each app's Supervisor package metadata. Experimental apps are available for testing but may require additional field acceptance.
+Stage labels follow each app's Supervisor package metadata. Experimental apps are available for owner-led field acceptance and may require additional real-world validation.
 
 ## Linux agents
 
@@ -93,7 +93,7 @@ GitHub is the source of truth for reusable DigitalHouses product code, canonical
 
 ## Development and feedback
 
-Each product owns its implementation, tests, compatibility contract and release version. Repository validation enforces common standards and product-specific checks. See [CONTRIBUTING.md](.github/CONTRIBUTING.md) and [SECURITY.md](.github/SECURITY.md).
+Each product owns its implementation, compatibility contract and release version. The owner accepts product behavior in its intended real environment; build and release tooling verifies artifact delivery. See [CONTRIBUTING.md](.github/CONTRIBUTING.md) and [SECURITY.md](.github/SECURITY.md).
 
 For questions, bug reports and feature requests, use [GitHub Issues](https://github.com/DigitalHouses/home-assistant-apps/issues). Include the product name and version, relevant logs and anonymized diagnostics.
 

@@ -1,1 +1,0 @@
-"""DigitalHouses repository validators."""
