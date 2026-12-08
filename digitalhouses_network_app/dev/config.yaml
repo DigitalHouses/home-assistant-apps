@@ -1,0 +1,38 @@
+name: DigitalHouses Network App DEV
+version: 0.1.38-dev.1
+slug: digitalhouses_network_app_dev
+description: Network inventory and source-verified monitored device availability.
+url: https://github.com/DigitalHouses/home-assistant-apps/tree/dev/network/digitalhouses_network_app/dev
+arch:
+  - amd64
+image: ghcr.io/digitalhouses/digitalhouses_network_app
+startup: application
+boot: manual
+init: false
+stage: experimental
+backup: cold
+ingress: true
+ingress_port: 0
+panel_title: DH Network DEV
+panel_icon: mdi:lan
+panel_admin: true
+homeassistant_api: true
+services:
+  - mqtt:want
+host_network: true
+privileged:
+  - NET_RAW
+options:
+  poll_interval_seconds: 60
+  scan_interval_seconds: 180
+  mdns_interval_seconds: 300
+  ssdp_interval_seconds: 300
+  wsd_interval_seconds: 300
+  telemetry_enabled: false
+schema:
+  poll_interval_seconds: int(15,3600)
+  scan_interval_seconds: int(60,3600)
+  mdns_interval_seconds: int(120,3600)
+  ssdp_interval_seconds: int(120,3600)
+  wsd_interval_seconds: int(120,3600)
+  telemetry_enabled: bool
