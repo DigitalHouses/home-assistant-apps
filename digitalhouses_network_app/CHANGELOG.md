@@ -8,6 +8,8 @@
 - Adopt published DH Lib Sync 1.1.0 and DH Lib Telemetry 1.1.0; HAOS interfaces and protocol contracts unchanged.
 - Bundle a local compressed IEEE registry snapshot. No network lookup, database migration, new scanner or additional service.
 
+- Add a covering SQLite index for HA router and ARP identity lookups; no inventory migration or data changes.
+
 ## 0.1.37
 
 - Edit custom device names inline with Save/Cancel and Enter/Escape, preserving the draft during background refreshes. Keep the existing UUID-based note API and show save errors in the row.
