@@ -1,9 +1,9 @@
 {
   "repository": "https://github.com/DigitalHouses/dh-app-libraries",
-  "tag": "dh-lib-telemetry-v1.0.0",
-  "commit": "217fc33279c9aed690653f7f6ea0cb594d6c40d7",
-  "version": "1.0.0",
+  "tag": "dh-lib-telemetry-v1.1.0",
+  "commit": "028471ad65bcabf989640212e0ad17b09ff08b73",
+  "version": "1.1.0",
   "files": {
-    "__init__.py": "8d4cdb87d37905ae0f1172447efcd354eb82ff9836f70331f55712ddd1641f9d"
+    "__init__.py": "4caa78c92c3eeabd1f2b0529a12bf04e6d3458cb579e495acd25d114992b6e4f"
   }
 }
