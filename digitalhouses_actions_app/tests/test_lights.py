@@ -266,6 +266,79 @@ class LightsTests(TestCase):
             ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
                 "data":{"brightness_pct":data.get("brightness_pct",30),"color_temp_kelvin":3500}})
 
+    def test_named_global_key_retains_selected_brightness_and_zero_off(self):
+        import test_ha_native_output as native
+        from test_profiles import publish_profiles
+        for brightness in (100,0):
+            app,ha,_=native.NativeLightIntegration().build([TV],tv="off")
+            app.target_catalog={TV:CAP}
+            app.light_settings={TV:{"brightness":{"mode":"day_night"},"cct":{"mode":"adaptive"}}}
+            app.config["rooms"][0]["switches"][0]["bindings"]["double"]=parse_rule({"assignments":[
+                {"entity_id":TV,"operation":"on","data":{"profile":"day","color_source":"cct"}}]})
+            snap=deepcopy(SNAP)
+            snap["day"]["brightness"]=brightness
+            snap["night"]["brightness"]=0
+            publish_profiles(app,values={m:snap[m] for m in ("day","night")})
+            app._next_adaptive=float("inf")
+            with patch.object(app.solar_clock,"factor",return_value=.5):
+                native.NativeLightIntegration().run_button(app)
+            if brightness:
+                ha.execute.assert_called_once_with({"service":"light.turn_on","target":{"entity_id":[TV]},
+                    "data":{"brightness_pct":brightness,"color_temp_kelvin":3500}})
+            else:
+                # A zero-illumination profile must not wake a light with CCT.
+                self.assertFalse(any(c.args[0]["service"]=="light.turn_on" for c in ha.execute.call_args_list))
+
+    def test_named_global_sensor_profiles_use_adaptive_cct_from_first_on(self):
+        import test_presence_modes as presence
+        from test_sensor_engine import SOURCE,motion
+        h=presence.PresenceModeTests()
+        self.addCleanup(h.doCleanups)
+        for mode,factor,expected in (("day",0,2700),("night",.5,3500),("day",None,4300)):
+            a={"entity_id":TV,"operation":"on","modes":{"day":{"enabled":True,"data":{"profile":"day"},"off_delay_seconds":0},"night":{"enabled":True,"data":{"profile":"night"},"off_delay_seconds":0}}}
+            helper,app,ha,engine=h.build(a,mode)
+            app.target_catalog={TV:{**CAP,"rgb":False}}
+            app._next_adaptive=float("inf")
+            app.light_settings={TV:{"cct":{"mode":"adaptive"}}}
+            engine.changed(SOURCE,motion("on"))
+            with patch.object(app.solar_clock,"factor",return_value=factor):
+                self.assertEqual(helper.run_job(app)[0]["state"],"sent")
+            data=ha.execute.call_args.args[0]["data"]
+            self.assertEqual(data["brightness_pct"],SNAP[mode]["brightness"])
+            self.assertEqual(data["color_temp_kelvin"],expected)
+
+    def test_named_global_schedule_and_custom_values(self):
+        import test_schedules as schedules
+        h=schedules.ScheduleTests()
+        self.addCleanup(h.doCleanups)
+        for data,expected in (({"profile":"day"},3500),({"color_temp_kelvin":5000},5000)):
+            r=schedules.row(assignments=[{"entity_id":TV,"operation":"on","data":data}])
+            helper,app,ha,engine=h.build(r)
+            app.target_catalog={TV:{**CAP,"rgb":False}}
+            app._next_adaptive=float("inf")
+            app.light_settings={TV:{"cct":{"mode":"adaptive"}}}
+            h.queue_now(engine,r)
+            with patch.object(app.solar_clock,"factor",return_value=.5):
+                self.assertEqual(helper.run_job(app)[0]["state"],"sent")
+            self.assertEqual(ha.execute.call_args.args[0]["data"]["color_temp_kelvin"],expected)
+
+    def test_adaptive_scheduler_reports_pause_once_and_recovers(self):
+        from unittest.mock import Mock
+        app,ha,_=auto_tests.AutoProfileTests().app()
+        app.light_settings={TV:{"cct":{"mode":"adaptive"}}}
+        app._home_profile=deepcopy(SNAP)
+        app.sensor_engine.ready=True
+        app.diagnostic=Mock()
+        app._next_adaptive=0
+        with patch.object(app,"_ha_metadata_current",return_value=False):
+            app._tick_adaptive();app._tick_adaptive()
+        app.diagnostic.assert_called_once_with("warning","adaptive_paused",reason="HA metadata unavailable")
+        self.assertTrue(app._jobs.empty())
+        with patch.object(app.solar_clock,"factor",return_value=.5):
+            app._tick_adaptive()
+        self.assertEqual(app._jobs.get_nowait()[3],"ADAPTIVE_CCT")
+        app.diagnostic.assert_called_with("success","adaptive_resumed")
+
     def test_turn_on_with_fixed_policy_without_globals(self):
         import test_ha_native_output as native
         app,ha,_=native.NativeLightIntegration().build([TV],tv="off")

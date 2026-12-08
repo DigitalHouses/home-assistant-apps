@@ -208,6 +208,7 @@ class Application:
             self.light_settings_error = str(exc)
         self.solar_clock = lights.SolarClock()
         self._next_adaptive = 0.
+        self._adaptive_block = None
         self._global_mode = None
         self._global_profiles = None
         self._global_schedule = None
@@ -1083,20 +1084,37 @@ class Application:
     def _tick_adaptive(self):
         """One bounded periodic job on the existing serialized worker."""
         now=time.monotonic()
-        if now < self._next_adaptive or self.globals["maintenance_mode"]:
+        if now < self._next_adaptive:
             return
-        if (not self._ha_metadata_current() or not self.sensor_engine.ready or not self._home_profile
-                or not any(lights.has_mode(r,"adaptive") for r in self.light_settings.values())):
+        if not any(lights.has_mode(r,"adaptive") for r in self.light_settings.values()):
+            self._adaptive_block=None
             return
-        if not {"day","night"} <= self._home_profile.keys():
-            return
-        if self.solar_clock.factor() is None:
+        reason=None
+        if self.globals["maintenance_mode"]:reason="maintenance mode"
+        elif not self._ha_metadata_current():reason="HA metadata unavailable"
+        elif not self.sensor_engine.ready:reason="HA state baseline unavailable"
+        elif not self._home_profile or not {"day","night"} <= self._home_profile.keys():reason="global profiles unavailable"
+        elif any(type(self._home_profile[m].get("color_temp_kelvin")) is not int for m in ("day","night")):reason="global CCT unset"
+        elif self.solar_clock.factor() is None:reason="solar parameters unavailable"
+        if reason:
+            self._adaptive_status(reason)
             return
         try:
             self._jobs.put_nowait((None,None,"Lights","ADAPTIVE_CCT",[],None,self._home_profile))
             self._next_adaptive=now+self.globals.get("adaptive_interval_minutes",lights.DEFAULT_INTERVAL_MINUTES)*60
+            self._adaptive_status(None)
         except queue.Full:
-            pass
+            self._adaptive_status("action queue full")
+
+    def _adaptive_status(self,reason):
+        if reason==self._adaptive_block:return
+        self._adaptive_block=reason
+        if reason:
+            LOG.warning("Adaptive CCT paused: %s",reason)
+            self.diagnostic("warning","adaptive_paused",reason=reason)
+        else:
+            LOG.info("Adaptive CCT scheduler resumed")
+            self.diagnostic("success","adaptive_resumed")
 
     def _adaptive_step_matches(self,eid,desired,ha_state=None):
         step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K)
@@ -1434,7 +1452,7 @@ class Application:
                         merged=[]
                         conflicts=lights.overlaps(self.light_settings,self.config.get("light_routes",{}))
                         factor=self.solar_clock.factor() if self._ha_metadata_current() else None
-                        current_refs={eid for c in all_commands if c.get("data",{}).get("profile")=="current"
+                        profile_refs={eid:c["data"]["profile"] for c in all_commands if c.get("data",{}).get("profile") in ("current","day","night")
                                       for eid in c["target"]["entity_id"]}
                         for call in commands:
                             if call["service"] not in ("light.turn_on","light.toggle"):
@@ -1448,7 +1466,18 @@ class Application:
                                     try:
                                         lights.validate_target(eid,row,target)
                                         params=lights.parameters(row,target,self._home_profile,factor,step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K))
-                                        explicit=lights.without_managed(data,row,target) if eid in current_refs else data
+                                        ref=profile_refs.get(eid)
+                                        explicit=lights.without_managed(data,row,target) if ref=="current" else data
+                                        # Named global profiles still select their own brightness.
+                                        # Adaptive CCT owns inherited color, never explicit custom data.
+                                        if ref in ("day","night"):
+                                            if data.get("brightness_pct")==0:
+                                                params={k:v for k,v in params.items() if k in ("brightness_pct","transition")}
+                                            elif lights.has_mode(row,"adaptive"):
+                                                adaptive=lights.parameters(row,target,self._home_profile,factor,phase="adaptive",step=self.globals.get("adaptive_cct_step_k",lights.DEFAULT_CCT_STEP_K))
+                                                if "color_temp_kelvin" in adaptive:
+                                                    params.update(adaptive)
+                                                    explicit={k:v for k,v in data.items() if k not in ("color_temp_kelvin","rgb_color","xy_color","hs_color")}
                                         combined=lights.with_defaults(explicit,params)
                                         if combined!=data:
                                             data=combined;policy_lights.add(eid)

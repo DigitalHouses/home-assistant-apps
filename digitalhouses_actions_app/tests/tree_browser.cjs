@@ -33,6 +33,7 @@ const server=http.createServer((req,res)=>{
       });return;
     }
     if(pathname==="/api/state")return res.end(JSON.stringify({version:"0.4.18",adaptive_cct_step_k:cctStep,targets,devices,sensors,schedules,lights:lighting,light_readings:lightReadings,lighting_fallback:lightingFallback,lights_revision:"lights-test",home_profiles:{day:{brightness:100,color_temp_kelvin:4300},night:{brightness:30,color_temp_kelvin:2700}},home_mode:"night",home_schedule:{auto_switch:true,night_start:"23:00",night_end:"07:00",timezone:"Asia/Almaty"},solar_factor:.5,solar_elevation:-24.5,solar:{phase:.5,target:3500,timezone:"Asia/Almaty",events:{next_rising:"06:00",next_noon:"12:00",next_setting:"18:00"},estimated:[],points:[[0,2700],[.25,2700],[.375,3500],[.5,4300],[.75,2700],[1,2700]],now:.375,time:"09:00",anchors:{next_rising:.25,next_noon:.5,next_setting:.75},ticks:[{x:0,label:"00:00"},{x:.5,label:"12:00"},{x:1,label:"24:00"}]},scan:{state:"idle"},revision:"test",schedule_timezone:"Asia/Almaty",ha_timezone:"Asia/Almaty",schedule_next:{"schedule.test":"2026-12-01T03:00:00Z"},sensor_runtime_ready:true,sensor_deadlines:{"light.rgb":Date.now()/1000+90},sensor_deadline_sources:{"light.rgb":"binary_sensor.motion"}}));
+    if(pathname==="/api/bindings")return res.end(JSON.stringify({schema:1,rows:[]}));
     if(pathname==="/api/action-log")return res.end(JSON.stringify({rows:logs,states:live,cursor:logs.length,generation:"test",limit:500,timezone:"Asia/Almaty"}));
     res.writeHead(404);return res.end("{}");
   }
@@ -43,11 +44,32 @@ const server=http.createServer((req,res)=>{
 });
 (async()=>{
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
-  const browser=await puppeteer.launch({headless:true,executablePath:process.env.DH_CHROME,args:["--no-sandbox","--disable-dev-shm-usage"]});
+  const browser=await puppeteer.launch({headless:true,executablePath:process.env.DH_CHROME,args:["--no-sandbox","--disable-dev-shm-usage","--no-proxy-server","--host-resolver-rules=MAP actions.test 127.0.0.1"]});
   try{
     const page=await browser.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.goto("http://127.0.0.1:"+server.address().port);
     await page.waitForSelector(".dh-lib-ui-tree-row");
+    // Native Clipboard is unavailable on ordinary HTTP (not localhost).
+    const httpPage=await browser.newPage();
+    try{
+      await httpPage.goto("http://actions.test:"+server.address().port);
+      await httpPage.waitForSelector(".dh-lib-ui-tree-row");
+      assert.equal(await httpPage.evaluate(()=>isSecureContext),false);
+      await httpPage.evaluate(async()=>{await showJSON()});
+      const expected=await httpPage.$eval("#json-text",x=>x.value);
+      await httpPage.click("#json-copy");
+      assert.equal(await httpPage.$eval("#json-status",x=>x.textContent),"Скопировано");
+      await httpPage.evaluate(()=>{
+        const area=document.createElement("textarea");area.id="paste-check";
+        document.querySelector("#json-dialog").append(area);area.focus();
+      });
+      await httpPage.keyboard.down("Control");await httpPage.keyboard.press("v");await httpPage.keyboard.up("Control");
+      assert.equal(await httpPage.$eval("#paste-check",x=>x.value),expected);
+      await httpPage.evaluate(()=>{document.execCommand=()=>false});
+      await httpPage.click("#json-copy");
+      assert.equal(await httpPage.$eval("#json-status",x=>x.textContent),"Нажмите Ctrl+C / Cmd+C");
+      assert.equal(await httpPage.$eval("#json-text",x=>x.selectionEnd-x.selectionStart),expected.length);
+    }finally{await httpPage.close()}
     const row=".dh-lib-ui-tree-row";
     assert.equal(await page.evaluate(()=>{
       const bulbs=[{}, {rgb:true}, {cct:true}, {brightness:true}, {group:true}].map(t=>targetIcon(t,"light.test"));
