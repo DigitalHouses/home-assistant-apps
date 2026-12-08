@@ -81,7 +81,12 @@ def transitions(payload: dict, store: StateStore) -> list[dict]:
             continue
         recovered = RECOVERIES.get(old["type"])
         if recovered:
-            events.append({"category": old["category"], "payload": make(old, recovered)})
+            event = make(old, recovered)
+            # The recovery is confirmed against a fresh ONLINE observation.
+            # Never describe the old DEGRADED state as the current state.
+            if recovered == "zfs_pool_recovered":
+                event["zpool_state"] = "ONLINE"
+            events.append({"category": old["category"], "payload": event})
         active.pop(key, None)
     store.save({"active": active})
     return events

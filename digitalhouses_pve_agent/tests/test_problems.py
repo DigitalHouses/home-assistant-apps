@@ -190,3 +190,17 @@ def test_aggregate_is_deterministic_and_machine_only():
         }
         assert "summary" not in item
         assert "details" not in item
+
+
+def test_smart_missing_and_passthrough_do_not_recover_confirmed_failure():
+    engine = PveProblemEngine()
+    limits = thresholds()
+    engine.observe(0.0, {"smart": {"disk0": {"smart_passed": True}}}, limits)
+    started = engine.observe(1.0, {"smart": {"disk0": {"smart_passed": False}}}, limits)
+    assert len(started) == 1
+    for now, smart in ((2.0, {}), (3.0, {"disk0": {"smart_passed": None, "available": False}})):
+        assert engine.observe(now, {"smart": smart}, limits) == ()
+        assert "disk_disk0_smart" in active_ids(engine)
+    recovered = engine.observe(4.0, {"smart": {"disk0": {"smart_passed": True}}}, limits)
+    assert len(recovered) == 1
+    assert recovered[0].event_type == "problem_recovered"
