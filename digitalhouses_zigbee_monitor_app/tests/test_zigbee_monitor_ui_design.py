@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import fnmatch
 import unittest
 from pathlib import Path
 
@@ -12,6 +13,15 @@ import yaml
 APP = Path(__file__).resolve().parents[1]
 DASHBOARD = APP / "dashboards/ru/zigbee_monitor.yaml"
 
+RECORDER = APP / "config/recorder.yaml"
+
+HISTORICAL = {
+    "sensor.dh_zigbee_monitor_app_networks",
+    "sensor.dh_zigbee_monitor_app_devices",
+    "sensor.dh_zigbee_monitor_app_offline",
+    "sensor.dh_zigbee_monitor_app_messages_rate_5m",
+    "sensor.dh_zigbee_monitor_app_fsm",
+}
 DETAILS = {
     "sensor.dh_zigbee_monitor_app_networks_details",
     "sensor.dh_zigbee_monitor_app_repeaters_details",
@@ -28,6 +38,7 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
     def setUpClass(cls):
         cls.raw_dashboard = DASHBOARD.read_text(encoding="utf-8")
         cls.dashboard = yaml.safe_load(cls.raw_dashboard)
+        cls.recorder = yaml.safe_load(RECORDER.read_text())["dh_zigbee_monitor_app_global_package"]["recorder"]
 
     def test_dashboard_is_sections_with_a_title(self):
         self.assertEqual(self.dashboard["type"], "sections")
@@ -68,9 +79,83 @@ class ZigbeeMonitorUiDesignTests(unittest.TestCase):
                          "hassio.app_restart")
         self.assertEqual(status["tap_action"]["action"], "none")
 
-    def test_view_reads_only_declared_detail_sensors(self):
+    def test_every_detail_sensor_is_explicitly_excluded(self):
         used = set(re.findall(r"state_attr\('([^']+)'", self.raw_dashboard))
         self.assertEqual(used, DETAILS)
+        excluded = set(self.recorder["exclude"]["entities"])
+        globs = set(self.recorder["exclude"]["entity_globs"])
+        self.assertIn("sensor.dh_zigbee_monitor_app_*", globs)
+        self.assertIn("event.dh_zigbee_monitor_app_*", globs)
+        self.assertIn("binary_sensor.dh_zigbee_monitor_app_*", globs)
+        self.assertTrue(all(name.startswith("sensor.dh_zigbee_monitor_app_")
+                            for name in DETAILS))
+        self.assertEqual(self.recorder["exclude"]["entities"],
+                         ["update.digitalhouses_zigbee_monitor_app_update"])
+
+
+    def test_recorder_is_bounded_to_recorder_safe_history_metrics(self):
+        historical = set(self.recorder["include"]["entities"])
+        self.assertEqual(historical, HISTORICAL)
+        self.assertEqual(len(historical), 5)
+        self.assertNotIn("sensor.dh_zigbee_monitor_app_spammers", historical)
+        self.assertNotIn("sensor.dh_zigbee_monitor_app_incidents", historical)
+        self.assertNotIn("sensor.dh_zigbee_monitor_app_card", historical)
+        self.assertNotIn("event.dh_zigbee_monitor_app_event", historical)
+        self.assertEqual(set(self.recorder["exclude"]["entity_globs"]), {
+            "sensor.dh_zigbee_monitor_app_*_details",
+            "sensor.dh_zigbee_monitor_app_*",
+            "binary_sensor.dh_zigbee_monitor_app_*",
+            "switch.dh_zigbee_monitor_app_*",
+            "select.dh_zigbee_monitor_app_*",
+            "text.dh_zigbee_monitor_app_*",
+            "button.dh_zigbee_monitor_app_*",
+            "event.dh_zigbee_monitor_app_*",
+        })
+        self.assertNotIn("domains", self.recorder["include"])
+        self.assertEqual(self.recorder["include"]["entity_globs"], [
+            "sensor.dh_zigbee_monitor_app_*_rpm",
+            "sensor.dh_zigbee_monitor_app_*_offline",
+            "sensor.dh_zigbee_monitor_app_*_fsm",
+            "sensor.dh_zigbee_monitor_app_*_rpm_threshold_effective",
+        ])
+
+
+    def test_dynamic_rpm_only_allowed_by_recorder_glob(self):
+        includes = self.recorder["include"]["entity_globs"]
+        excluded = self.recorder["exclude"]["entity_globs"]
+        # HA Recorder case 4: matching include-glob outranks exclude-glob,
+        # while unrelated diagnostics remain excluded.
+        allowed = [
+            "sensor.dh_zigbee_monitor_app_z2m_00124b002e1330dd_rpm",
+            "sensor.dh_zigbee_monitor_app_floor_1_rpm",
+            "sensor.dh_zigbee_monitor_app_floor_1_offline",
+            "sensor.dh_zigbee_monitor_app_floor_1_fsm",
+            "sensor.dh_zigbee_monitor_app_floor_1_rpm_threshold_effective",
+        ]
+        denied = [
+            "sensor.dh_zigbee_monitor_app_networks_details",
+            "sensor.dh_zigbee_monitor_app_version",
+            "sensor.dh_zigbee_monitor_app_card",
+            "sensor.dh_zigbee_monitor_app_messages_rate_5m_copy",
+            "binary_sensor.dh_zigbee_monitor_app_critical",
+            "number.dh_zigbee_monitor_app_floor_1_rpm_threshold",
+        ]
+        for entity in allowed:
+            self.assertTrue(any(fnmatch.fnmatchcase(entity, p) for p in includes))
+        for entity in denied:
+            self.assertFalse(any(fnmatch.fnmatchcase(entity, p) for p in includes))
+            self.assertTrue(
+                any(fnmatch.fnmatchcase(entity, p) for p in excluded)
+                or not entity.startswith("sensor.dh_zigbee_monitor_app_")
+            )
+
+
+    def test_recorder_include_only_scalars(self):
+        self.assertEqual(set(self.recorder["include"]["entities"]), HISTORICAL)
+        self.assertFalse(HISTORICAL & set(self.recorder["exclude"]["entities"]))
+        self.assertFalse(any(s.endswith("_details") for s in HISTORICAL))
+        self.assertFalse(any("event." in s for s in HISTORICAL))
+
 
     def test_version_pair_shown_by_status_and_install_chip(self):
         card = self.dashboard["sections"][0]["cards"][1]

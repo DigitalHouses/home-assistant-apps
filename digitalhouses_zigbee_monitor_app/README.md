@@ -70,7 +70,7 @@ Healer и PoE всегда отключены до отдельной приём
 ## Проектные документы
 
 - [Каноническая View для DH Sync](dashboards/ru/zigbee_monitor.yaml)
-- Recorder: политика описана в [контракте данных](docs/UI_DATA_CONTRACT.md).
+- [Recorder — рабочий конфигурационный шаблон](config/recorder.yaml), только для согласованного ручного применения; [контракт данных](docs/UI_DATA_CONTRACT.md).
 - [Инструкция и конфигурация](DOCS.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [Контракт Dashboard, MQTT и Recorder](docs/UI_DATA_CONTRACT.md)

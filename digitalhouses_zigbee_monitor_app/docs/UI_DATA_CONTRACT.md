@@ -135,11 +135,9 @@ Dashboard показывает отсутствие данных, а не фик
 
 ## Recorder пакет
 
-Политика Recorder применяется администратором дома; отдельный YAML не поставляется.
+Единственный конфигурационный шаблон: [config/recorder.yaml](../config/recorder.yaml). Применяется администратором дома после проверки действующей политики. DH Sync его не устанавливает.
 
-- `recorder.include.entities`: только четыре реально вычисляемых исторических
-  показателя: networks, devices, offline и messages_rate_5m, а также
-  три числовые динамические семьи RPM/raw, RPM/EMA, effective threshold.
+- `recorder.include.entities`: пять исторических показателей: networks, devices, offline, messages_rate_5m, fsm; динамические семьи RPM, offline, FSM и effective threshold.
 - заглушка `spammers` удалена из Discovery в 0.1.17; `incidents` реализован;
   при внедрении отдельным изменением можно добавить их в Recorder.
 - `recorder.exclude.entity_globs`: исключить все `sensor/binary_sensor/button/event`
@@ -154,7 +152,7 @@ Dashboard показывает отсутствие данных, а не фик
 
 CI: `digitalhouses_zigbee_monitor_app/tests/test_zigbee_monitor_ui_design.py`.
 Он проверяет разбор YAML, стандартную статусную карточку, использование
-детальных сущностей и отсутствие расчётов HA. Фактические фильтры Recorder проверяются на объекте.
+детальных сущностей, их исключение из Recorder и отсутствие расчётов HA. Фактические фильтры Recorder проверяются на объекте.
 
 ## Принцип UI-first
 
