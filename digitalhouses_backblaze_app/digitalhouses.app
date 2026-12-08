@@ -1,1 +1,0 @@
-type = haos_addon

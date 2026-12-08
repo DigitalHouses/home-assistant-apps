@@ -1,1 +1,0 @@
-type = linux_agent
