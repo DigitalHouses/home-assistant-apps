@@ -6,7 +6,7 @@ Status: normative policy. Public activation remains subject to the [Telemetry Pr
 
 Measure observed/active product installations, versions and countries for adoption and release support. Telemetry is not remote management, usage tracking or diagnostics. Counts are installations, not users or the complete installed base.
 
-The registered products are defined by `digitalhouses-stats/digitalhouses_stats/product_registry.json`.
+The registered products are defined by `product_registry.json`.
 
 | Client | Protocol | Policy |
 | --- | --- | --- |
