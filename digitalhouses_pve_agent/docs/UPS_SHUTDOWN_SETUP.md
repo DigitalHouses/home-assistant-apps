@@ -24,6 +24,91 @@ The helper scripts in `tools/ups/` are commissioning tools. Commands in this gui
 
 None of these scripts issues FSD, switches UPS output off, runs arbitrary `upscmd`, or performs a live shutdown test.
 
+## Guided Home Assistant commissioning (local USB)
+
+The Agent's explicit HA setup buttons run a separate root-owned one-shot
+service. They do not change NUT settings during normal monitoring or on
+automatic Agent updates.
+
+For a newly commissioned single USB UPS, the supported usbhid-ups,
+nutdrv_qx and blazer_usb driver paths use the detected VID/PID and a safely
+representable, non-truncated serial number when present. For CyberPower USB
+HID (VID 0764, driver usbhid-ups), the configuration explicitly sets
+offdelay = 60 and ondelay = 120 seconds, following
+[the Debian NUT driver documentation](https://manpages.debian.org/bookworm/nut-server/usbhid-ups.8.en.html).
+These values are not copied to other drivers; other hardware may require
+different values or units. Startup must confirm line power and the settings
+using live NUT readback. Failed verification restores the previous
+configuration and attempts to restore service state.
+
+PRIMARY commissioning retains HOSTSYNC 120, FINALDELAY 5 and
+SHUTDOWNCMD "/bin/true", without a configured powerdown flag. On explicit
+final activation, the Agent verifies the local USB identity, readable
+positive power-off and restore delays (restore must be longer), the
+installed Debian NUT late-shutdown hook, and absence of a stale flag.
+Only then does it write the real shutdown command together with
+POWERDOWNFLAG "/etc/killpower" and restart the monitor. The flag file must
+not exist during normal operation: NUT creates it during emergency shutdown.
+The Agent never creates it or executes the late-shutdown hook.
+
+### NUT settings in Home Assistant
+
+The NUT configuration card is shown independently of the guided protection
+wizard. It reports the explicit local file values (Configured), the values
+published by the running NUT driver where available (Actual), and a separate
+Pending edit. Missing values remain unknown, not invented NUT defaults.
+Actual delay readback is driver evidence, not measured physical switching
+time. The existing setup MQTT JSON carries the allowlisted fields; it never
+carries MONITOR credentials or arbitrary configuration text.
+
+The MQTT Number controls can tune offdelay/ondelay (USB HID only), HOSTSYNC,
+FINALDELAY, POLLFREQ, POLLFREQALERT, and DEADTIME. Driver selection is retained
+for commissioning; port, USB IDs/serial, MODE, Role, MONITOR target, MINSUPPLIES and POWERDOWNFLAG
+are read-only once configured. A single managed UPS requires MINSUPPLIES=1.
+Do not attempt to edit arbitrary drivers, monitor targets, paths or shell
+commands through MQTT.
+
+Draft values remain in the running agent, never automatically written.
+Apply checks that the exact local configuration has not changed since it
+was read, revalidates all changed values and confirms safe line power.
+Monitor timing changes use the native NUT reload without restarting the
+monitor. NUT 2.8.1 usbhid-ups delay options are read at startup; Apply explicitly requests driver restart during a maintenance window when a delay changes. The active emergency monitor is not stopped, but UPS communications
+may briefly be unavailable. The native Debian NUT Enumerator owns driver
+and server reconfiguration; the Agent does not independently restart the
+driver. Before changing delays, verify the single configured UPS, its
+registered native instance, the absence of custom instance overrides and
+native global/device checksums. Temporarily quiesce the configuration
+watcher, write the new file and invoke the native enumeration service.
+Confirm the native checksums using its own normalized configuration output;
+restore the watcher and check the driver, server, monitor and live delays
+again before reporting success. No checksum files are written by the Agent.
+Failure attempts to restore the previous files and reconcile through the
+same native service. Recovery may start a failed service from the previous
+configuration to regain telemetry. If a successful native live reload left
+an old checksum and different runtime delays, a recovery-only restart is
+allowed only with restored native checksums, verified identity, safe power
+and a paused watcher. Check the old actual delays before restoring the
+watcher and again afterwards. Do not rewrite a committed shutdown's
+configuration. If power or native service state prevents safe recovery,
+report an explicit manual-maintenance error; the watcher may remain stopped
+(not disabled) rather than trigger another uncontrolled reconfiguration.
+A watcher that fails to resume is itself a transaction failure. A previously
+unreconciled/custom NUT installation is not automatically repaired. Writes and rollback recheck power and the expected file immediately before replacement; a concurrent edit is not overwritten.
+
+CyberPower HID delay tuning is limited to whole minutes, with at least
+60 s off and 120 s on, and ondelay greater than offdelay. The monitor
+polling interval is at least 2 s; POLLFREQALERT cannot exceed POLLFREQ;
+DEADTIME must be at least three times the larger poll interval. Increasing
+the total HOSTSYNC/FINALDELAY wait budget requires a separate manual review.
+Native monitor timing reload does not expose a separate live numeric
+readback, so those Actual values remain unknown.
+
+Existing USB configurations are preserved; an active monitor missing
+the directive requires a separate manual maintenance review. Remote,
+SNMP and multi-UPS configurations remain outside the guided write path.
+Readback is not physical proof of output-off/return behavior; validate
+that separately on an authorized test host, not a production server.
+
 ## What "ready" means
 
 A normal local PRIMARY installation is ready when all of the following are true:

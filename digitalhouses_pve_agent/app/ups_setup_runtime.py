@@ -14,6 +14,7 @@ from pathlib import Path
 from .config import load_config
 from .state_store import StateStore
 from .ups_setup import VALID_STAGES, driver_options, setup_snapshot
+from .ups_nut_settings import save_request, REQUEST_FILE, DRIVER_FIELDS
 
 LOG = logging.getLogger(__name__)
 REFRESH_SECONDS = 120.0
@@ -48,6 +49,8 @@ class UpsSetupManager:
         self.stage: str | None = None
         self.last_inspected = -REFRESH_SECONDS
         self.latest: dict[str, object] = {}
+        self.pending: dict[str, int] = {}
+        self.pending_revision: str | None = None
         self.force_refresh = True
         self.operation: dict[str, str] = {"state": "idle", "stage": "", "message": ""}
 
@@ -58,12 +61,23 @@ class UpsSetupManager:
         return self.inspect(load_config(self.config_path), state_dir=self.state_dir)
 
     def _publish(self) -> None:
-        payload = dict(self.latest)
+        payload = {key: value for key, value in self.latest.items() if not key.startswith("_")}
+        payload["pending"] = dict(self.pending)
+        payload["editing"] = bool(self.pending)
         payload["operation"] = dict(self.operation)
         # A busy or not-yet-refreshed snapshot must not advertise stale
         # permissions to the dashboard. The root oneshot still revalidates.
         if self.operation.get("state") == "running" or self.force_refresh:
             payload["actions"] = {}
+            payload["editable"] = []
+        else:
+            payload["actions"] = dict(payload.get("actions") or {})
+            if "configure" in payload["actions"]:
+                pending_ok = bool(self.pending and self.pending_revision == self.latest.get("_config_revision")
+                                  and set(self.pending) <= set(self.latest.get("editable") or []))
+                driver_edit = bool(set(self.pending) & DRIVER_FIELDS.keys())
+                payload["actions"]["configure"] = pending_ok and not driver_edit
+                payload["actions"]["configure_maintenance"] = pending_ok and driver_edit
         self.bridge.publish_ups_setup_state(payload)
 
     def tick(self) -> bool:
@@ -72,10 +86,41 @@ class UpsSetupManager:
         restart_required = False
         while not self.bridge.ups_setup_driver_updates.empty():
             driver = self.bridge.ups_setup_driver_updates.get_nowait()
-            if driver not in driver_options():
+            if driver not in driver_options() or (self.latest.get("configured") or {}).get("driver"):
                 continue
             StateStore(self.state_dir / "ups_setup_driver.json").save({"driver": driver})
             self.force_refresh = True
+            self._publish()
+
+        requested: str | None = None
+        updates = getattr(self.bridge, "ups_nut_setting_updates", None)
+        edited = False
+        while updates is not None and not updates.empty() and self.kind != "inspect":
+            key, value = updates.get_nowait()
+            if key == "discard":
+                if self.kind != "apply":
+                    self.pending.clear()
+                    self.pending_revision = None
+                    self.operation = {"state": "idle", "stage": "", "message": ""}
+                    edited = True
+                continue
+            if key in {"configure", "configure_maintenance"}:
+                if self.future is None and not self.force_refresh:
+                    requested = key
+                    break
+                continue
+            rev = self.latest.get("_config_revision")
+            if (self.future is not None and self.kind == "apply") or self.force_refresh or not rev or key not in (self.latest.get("editable") or []):
+                continue
+            if self.pending_revision != rev:
+                self.pending.clear()
+                self.pending_revision = rev
+            if value == (self.latest.get("configured") or {}).get(key):
+                self.pending.pop(key, None)
+            else:
+                self.pending[key] = value
+            edited = True
+        if edited:
             self._publish()
 
         if self.future is not None and self.future.done():
@@ -90,12 +135,16 @@ class UpsSetupManager:
                 self.last_inspected = current
             elif previous == "apply":
                 self.force_refresh = True
+                if stage in {"configure", "configure_maintenance"}:
+                    (self.state_dir / REQUEST_FILE).unlink(missing_ok=True)
             try:
                 response = future.result()
             except Exception as exc:
                 LOG.warning("UPS setup %s: %s", stage, exc)
                 if previous == "inspect":
                     # A failed read cannot authorize a stale setup action.
+                    self.pending.clear()
+                    self.pending_revision = None
                     self.latest = {"ready": False, "state": "blocked", "actions": {},
                                    "issues": ["Preflight UPS/NUT недоступен"]}
                 try:
@@ -109,26 +158,53 @@ class UpsSetupManager:
                 if previous == "apply":
                     self.operation = {"state": "success", "stage": stage or "",
                                       "message": "Этап успешно выполнен"}
-                    if stage in ("driver", "primary"):
+                    if stage in {"configure", "configure_maintenance"}:
+                        try:
+                            persisted = StateStore(self.state_dir / "ups_setup_operation.json").load()
+                            if persisted.get("state") == "success" and persisted.get("stage") == stage:
+                                self.operation["message"] = str(persisted.get("message", ""))[:200]
+                        except Exception:
+                            pass
+                    if stage in {"configure", "configure_maintenance"}:
+                        self.pending.clear()
+                        self.pending_revision = None
+                    if stage in ("driver", "primary", "configure", "configure_maintenance"):
                         self.bridge.ups_scan_requested.set()
                     if stage in ("install", "primary"):
                         restart_required = True
                 elif isinstance(response, dict):
+                    if self.pending and response.get("_config_revision") != self.pending_revision:
+                        self.pending.clear()
+                        self.pending_revision = None
+                        self.operation = {"state": "error", "stage": "configure",
+                                          "message": "NUT configuration changed; draft discarded"}
                     self.latest = response
             self._publish()
 
-        requested: str | None = None
         while not self.bridge.ups_setup_requests.empty():
             stage = self.bridge.ups_setup_requests.get_nowait()
             if stage in VALID_STAGES and requested is None:
                 requested = stage
         if requested is not None and self.future is None and not self.force_refresh:
             allowed = (self.latest.get("actions") or {}).get(requested) is True
+            if requested in {"configure", "configure_maintenance"}:
+                driver_edit = bool(set(self.pending) & DRIVER_FIELDS.keys())
+                allowed = (allowed and bool(self.pending)
+                           and self.pending_revision == self.latest.get("_config_revision")
+                           and set(self.pending) <= set(self.latest.get("editable") or [])
+                           and driver_edit == (requested == "configure_maintenance"))
             if not allowed:
                 self.operation = {"state": "error", "stage": requested,
                                   "message": "Недоступен этап или не выполнены его условия"}
                 self._publish()
             else:
+                if requested in {"configure", "configure_maintenance"}:
+                    try:
+                        save_request(self.state_dir, self.pending_revision, dict(self.pending))
+                    except (OSError, ValueError):
+                        self.operation = {"state": "error", "stage": requested, "message": "Cannot stage NUT settings request"}
+                        self._publish()
+                        return restart_required
                 self.operation = {"state": "running", "stage": requested, "message": ""}
                 self._publish()
                 self.future = self.worker.submit(self.apply, requested)

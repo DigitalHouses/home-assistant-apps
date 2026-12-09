@@ -279,11 +279,7 @@ conditionally visible only while their task is active (or, for Updates,
 while a newer stable release is available). Existing control chips remain
 separate, with confirmation on Update and Restart.
 
-The [drop-in cards fragment](../examples/dh_pve_agent_status_cards_ru.yaml)
-contains the five sibling items (four status cards and the controls).
-The [standalone card](../examples/dh_pve_agent_card_ru.yaml) wraps those items
-in a vertical stack; the [full Russian Dashboard](../examples/dh_pve_agent_dashboard_ru.yaml)
-contains the exact same cards under its first section.
+The [canonical Proxmox View](../dashboards/ru/10_pve_proxmox.yaml) is the maintained source for the status cards and controls.
 
 Only existing MQTT entities are used: the operation state, `started_at`,
 stable versions, shutdown readiness, UPS state, and PVE problems. No extra

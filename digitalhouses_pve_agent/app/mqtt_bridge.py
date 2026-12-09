@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .ups_setup import VALID_STAGES, driver_options
+from .ups_nut_settings import NutSettingsError, parse_number
 from .config import MqttConfig
 from .runtime_settings import LEGACY_SETTING_KEYS, RuntimeSettingError, RuntimeSettings
 from .sync_discovery import build_sync_payload
@@ -82,6 +83,7 @@ class MqttEvents:
         self.reconnect_requested = threading.Event()
         self.ups_setup_requests: queue.SimpleQueue[str] = queue.SimpleQueue()
         self.ups_setup_driver_updates: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self.ups_nut_setting_updates: queue.SimpleQueue[tuple[str, int | None]] = queue.SimpleQueue()
         self.ups_scan_requested = threading.Event()
         self.ups_scan_in_progress = threading.Event()
         self.fan_max_rpm_updates: queue.SimpleQueue[FanMaxRpmUpdate] = queue.SimpleQueue()
@@ -147,8 +149,21 @@ class MqttEvents:
                 self.ups_setup_driver_updates.put(text)
                 return True
             return False
+        if topic.startswith(setup_prefix + "/settings/") and topic.endswith("/set"):
+            key = topic[len(setup_prefix + "/settings/"):-len("/set")]
+            try:
+                value = parse_number(key, text)
+            except NutSettingsError:
+                return False
+            self.ups_nut_setting_updates.put((key, value))
+            return True
         if topic.startswith(setup_prefix + "/"):
             stage = topic[len(setup_prefix) + 1:]
+            if stage in {"configure", "configure_maintenance", "discard"} and text.upper() == "PRESS":
+                # Ordered with numeric draft edits; a subsequent edit cannot
+                # accidentally become part of a previously pressed Apply.
+                self.ups_nut_setting_updates.put((stage, None))
+                return True
             if stage in VALID_STAGES and text.upper() == "PRESS":
                 self.ups_setup_requests.put(stage)
                 return True
@@ -359,6 +374,7 @@ class MqttBridge(MqttEvents):
         client.subscribe(self.topics.ups_scan, qos=1)
         client.subscribe(f"{self.topics.base}/ups/setup/+", qos=1)
         client.subscribe(f"{self.topics.base}/ups/setup/driver/set", qos=1)
+        client.subscribe(f"{self.topics.base}/ups/setup/settings/+/set", qos=1)
         client.subscribe(f"{self.topics.fan_max_rpm_prefix}/+/max_rpm/set", qos=1)
         client.subscribe(f"{self.topics.base}/ups/refresh", qos=1)
         client.subscribe(f"{self.topics.base}/ups/beeper/set", qos=1)

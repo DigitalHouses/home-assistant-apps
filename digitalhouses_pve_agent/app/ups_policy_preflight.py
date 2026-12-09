@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import stat
 import subprocess
@@ -444,15 +445,15 @@ def read_policy_preflight(
     legacy_ok, legacy_detail = _legacy_timer_check(upssched_path)
     checks.append(PreflightCheck("legacy_upssched_retired", legacy_ok, legacy_detail))
 
-    killpower_exists = killpower_path.exists()
+    killpower_exists = os.path.lexists(killpower_path)
     checks.append(
         PreflightCheck(
             "killpower_absent",
             not killpower_exists,
             (
-                f"POWERDOWNFLAG отсутствует: {killpower_path}."
+                f"Файл аварийного флага отсутствует (норма): {killpower_path}."
                 if not killpower_exists
-                else f"Обнаружен POWERDOWNFLAG: {killpower_path}."
+                else f"Обнаружен файл аварийного флага: {killpower_path}."
             ),
         )
     )

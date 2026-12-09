@@ -69,7 +69,7 @@ See `hardware/beelink/README.md` for the standalone install/repair command, read
 
 Passive, read-only memory diagnostics sample the host and running LXC guests every 10 minutes by default. Set `number.dh_pve_agent_memory_check_interval` in Home Assistant to 10, 20, 30, 40, 50 or 60 minutes. Kernel OOM messages and LXC cgroup-v2 OOM counters are always recorded without a threshold. PSI `full total` becomes a Home Assistant incident only when the increase reaches at least 5% of the actual elapsed observation window (30 seconds per 10 minutes, 180 seconds per hour); consecutive nonzero intervals are merged into one episode once the threshold is reached. Events seen only inside a VM's guest OS cannot be detected by the PVE host.
 
-The agent retains 30 days of events **and every PSI interval delta, including zero and small delays**, at `/var/lib/digitalhouses_pve_agent/memory_diagnostics.json`. Raw PSI samples are local-only and never published to Home Assistant. Pressure events recorded before 0.5.57 remain in local 30-day history but are excluded from the new HA incident table because their severity was not verified against an elapsed observation window. `sensor.dh_pve_agent_memory_history` publishes the newest 60 events, the full count and a truncation indicator to avoid oversized Home Assistant attributes; an unreadable source is marked unknown rather than treated as healthy. Example dashboard card: [Memory events](../examples/dh_pve_agent_memory_diagnostics_card.yaml). No guest commands, memory tuning or restart actions are performed by this collector. OOM and PSI start/recovery events are documented in [Events](EVENTS.md).
+The agent retains 30 days of events **and every PSI interval delta, including zero and small delays**, at `/var/lib/digitalhouses_pve_agent/memory_diagnostics.json`. Raw PSI samples are local-only and never published to Home Assistant. Pressure events recorded before 0.5.57 remain in local 30-day history but are excluded from the new HA incident table because their severity was not verified against an elapsed observation window. `sensor.dh_pve_agent_memory_history` publishes the newest 60 events, the full count and a truncation indicator to avoid oversized Home Assistant attributes; an unreadable source is marked unknown rather than treated as healthy. Memory diagnostics are displayed in the [canonical Proxmox View](../dashboards/ru/10_pve_proxmox.yaml). No guest commands, memory tuning or restart actions are performed by this collector. OOM and PSI start/recovery events are documented in [Events](EVENTS.md).
 
 ## Fixed collection cadence
 
@@ -100,7 +100,7 @@ count and online/offline/unknown durations remain authoritative. The existing
 its `outages` attribute, with the full month's events retained locally.
 NUT Boost/Trim/Bypass/Overload intervals are recorded in the same monthly event view without incrementing the outages counter. Uncertain observations and collection-start dates are explicit, and earlier
 aggregates are not fabricated as individual incidents. Dashboard example:
-[Monthly power-event table](../examples/dh_pve_agent_ups_outages_card.yaml).
+[Canonical UPS View](../dashboards/ru/11_pve_ups.yaml).
 
 ## Passive NFS monitoring
 
