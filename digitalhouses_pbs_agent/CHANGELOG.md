@@ -1,5 +1,12 @@
 # DigitalHouses PBS Agent
 
+## 0.1.22
+
+- Bundle DH Lib Storage 0.2.2 verbatim. Collect physical disk SMART, temperature, health and wear via shared library.
+- One existing collection loop: temperature 60 s, SMART 3600 s, capacity/ZFS 900 s; retain native PBS job interval and force all due sources through Refresh.
+- Publish independent PBS device/instance discovery and numeric history sensors; display compact physical disk details in PBS dashboard. Existing entity IDs and PBS alerts remain unchanged.
+- Install smartmontools only if missing. No new background collector, duplicate full SMART or journal event stream.
+
 ### Dashboard hotfix 0.1.21.2 (no Agent binary update)
 
 - Replace chart-specific Jinja card generation with native auto-entities

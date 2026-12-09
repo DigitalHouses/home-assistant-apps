@@ -109,6 +109,60 @@ def job_components(config: Config, sample: dict | None) -> dict:
     return rows
 
 
+DISK_METRICS = ("health", "temperature", "wear")
+
+
+def disk_identity(sample: dict | None) -> tuple[str, ...]:
+    return tuple(sorted({str(row["id"]) for row in (sample or {}).get("disks", [])
+                         if isinstance(row, dict) and row.get("id")}))
+
+
+def disk_component_key(ident: str, metric: str) -> str:
+    return "disk_" + hashlib.sha256(ident.encode()).hexdigest()[:16] + "_" + metric
+
+
+def disk_components(config: Config, sample: dict | None) -> dict:
+    ident = instance_id(config)
+    base = f"DigitalHouses/Global/{PRODUCT_ID}/{ident}"
+    device_id = f"dh_pbs_agent_{ident}"
+    components = {}
+    for row in (sample or {}).get("disks", []):
+        disk = row.get("id")
+        if not disk:
+            continue
+        arr = f"(value_json.disks | default([]) | selectattr('id', 'equalto', {json.dumps(disk)}) | list | first | default({{}}))"
+        label = row.get("model") or row.get("device_path") or disk
+        for metric, field, title, icon in (
+            ("health", "health", "Состояние", "mdi:harddisk"),
+            ("temperature", "temperature_c", "Температура", "mdi:thermometer"),
+            ("wear", "wear_used_percent", "Износ", "mdi:chip"),
+        ):
+            key = disk_component_key(disk, metric)
+            item = {
+                "platform": "sensor", "name": f"{label} · {title}",
+                "unique_id": f"{device_id}_{key}",
+                "default_entity_id": f"sensor.dh_pbs_agent_{ident}_{key}",
+                "state_topic": base + "/disks/state",
+                "value_template": "{{ " + arr + "." + field + " | default(none) }}",
+                "availability": [{"topic": base + "/availability", "payload_available": "online",
+                                  "payload_not_available": "offline"}],
+                "entity_category": "diagnostic", "icon": icon,
+            }
+            if metric in ("temperature", "wear"):
+                item.update(unit_of_measurement="°C" if metric == "temperature" else "%",
+                            state_class="measurement", suggested_display_precision=1)
+                if metric == "temperature":
+                    item["device_class"] = "temperature"
+            if metric == "health":
+                metadata = {"pbs_product": PRODUCT_ID, "pbs_section": "disk",
+                            "pbs_metric": "health", "pbs_instance": ident,
+                            "pbs_disk_id": disk}
+                item["json_attributes_topic"] = base + "/disks/state"
+                item["json_attributes_template"] = "{{ dict(" + arr + ", **" + json.dumps(metadata) + ") | tojson }}"
+            components[key] = item
+    return components
+
+
 def discovery(config: Config, sample: dict | None = None) -> dict:
     ident = instance_id(config)
     base = f"DigitalHouses/Global/{PRODUCT_ID}/{ident}"
@@ -187,6 +241,11 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
     sensor("sync_state", "Синхронизация копий", "value_json.sync_overall", icon="mdi:cloud-upload-outline")
     sensor("sync_last_success", "Последняя успешная синхронизация", "value_json.sync_last_success_at | default('unknown', true)")
     sensor("zfs_pool_health", "Состояние ZFS", "value_json.zfs.status", icon="mdi:database-check")
+    sensor("disk_scan", "Диагностика дисков", "value_json.disk_scan_status | default('UNKNOWN')",
+           icon="mdi:harddisk", section="disk", metric="scan",
+           extra_attributes="'diagnostics': value_json.storage_diagnostics | default({})")
+    components["disk_scan"].update(state_topic=base + "/disks/state",
+                                   json_attributes_topic=base + "/disks/state")
     # Native HA MQTT Number controls, in the same device as all PBS entities.
     for key, title in (("backup_groups", "Групп резервных копий"),
                        ("task_events", "Последних событий")):
@@ -361,6 +420,7 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
         "entity_category": "config", "icon": "mdi:autorenew",
     }
     components.update(job_components(config, sample))
+    components.update(disk_components(config, sample))
     return {
         "device": {"identifiers": [device_id], "name": "DigitalHouses PBS Agent " + ident,
                    "manufacturer": "DigitalHouses", "model": "PBS Agent",
@@ -467,14 +527,15 @@ class Publisher:
                 self._discovery_primed = False
             else:
                 self._announce_jobs(client, current)
+            enqueue(self.base + "/disks/state", self._disk_payload(current or {}))
             client.subscribe(self.base + "/set/view/+", qos=1)
         client.subscribe(self.base + "/command/+", qos=1)
         client.subscribe(HA_TIMEZONE_TOPIC, qos=1)
         if self.last_control is not None:
             enqueue(self.base + "/operation", self.last_control)
-            if current is not None:
-                enqueue(self.base + "/state", current)
-                self._publish_trees(client, current)
+        if current is not None:
+            enqueue(self.base + "/state", self._native_payload(current))
+            self._publish_trees(client, current)
 
     def _on_message(self, client: Any, userdata: Any, message: Any) -> None:
         if message.topic == HA_TIMEZONE_TOPIC:
@@ -491,7 +552,7 @@ class Publisher:
                         updated = {**self.last_state, "ha_timezone": value}
                         self.last_state = updated
                         client.publish(self.base + "/state",
-                                       json.dumps(updated, ensure_ascii=False, separators=(",", ":")),
+                                       json.dumps(self._native_payload(updated), ensure_ascii=False, separators=(",", ":")),
                                        qos=1, retain=True)
                         self._publish_trees(client, updated)
             return
@@ -528,7 +589,7 @@ class Publisher:
                 new_state = {**self.last_state, "view_limits": limits}
                 self.last_state = new_state
                 client.publish(self.base + "/state",
-                               json.dumps(new_state, ensure_ascii=False, separators=(",", ":")),
+                               json.dumps(self._native_payload(new_state), ensure_ascii=False, separators=(",", ":")),
                                qos=1, retain=True)
                 self._publish_trees(client, new_state)
 
@@ -544,15 +605,34 @@ class Publisher:
                                   keepalive=self.config.mqtt_keepalive_seconds)
         self.client.loop_start()
 
+    def _discovery_sample(self, sample: dict) -> dict:
+        jobs = list(sample.get("maintenance_jobs", []))
+        disks = list(sample.get("disks", []))
+        known_jobs = set(job_identity(sample))
+        known_disks = set(disk_identity(sample))
+        if sample.get("status") == "UNAVAILABLE":
+            jobs.extend({"type": kind, "id": name} for kind, name in self._known_jobs
+                        if kind != "disk" and (kind, name) not in known_jobs)
+        if sample.get("disk_scan_status") != "AVAILABLE":
+            disks.extend({"id": name} for kind, name in self._known_jobs
+                         if kind == "disk" and name not in known_disks)
+        return {**sample, "maintenance_jobs": jobs, "disks": disks}
+
     def _announce_jobs(self, client: Any, sample: dict | None) -> None:
         """Publish device discovery only on change; remove obsolete job entities."""
-        current = set(job_identity(sample)) if sample is not None else set(self._known_jobs)
+        if sample is not None:
+            sample = self._discovery_sample(sample)
+        current = (set(job_identity(sample)) | {("disk", disk) for disk in disk_identity(sample)}
+                   if sample is not None else set(self._known_jobs))
         removed = self._known_jobs - current
         discovered = discovery(self.config, sample)
         if removed:
             deleting = discovery(self.config, sample)
             for kind, name in removed:
-                deleting["components"][job_component_key(kind, name)] = {"platform": "sensor"}
+                keys = ([disk_component_key(name, metric) for metric in DISK_METRICS]
+                        if kind == "disk" else [job_component_key(kind, name)])
+                for key in keys:
+                    deleting["components"][key] = {"platform": "sensor"}
             client.publish(self.discovery_topic, json.dumps(deleting, ensure_ascii=False), qos=1, retain=True)
         client.publish(self.discovery_topic, json.dumps(discovered, ensure_ascii=False), qos=1, retain=True)
         if sample is not None and self._known_jobs != current:
@@ -561,11 +641,23 @@ class Publisher:
             self._known_jobs = current
         self._discovery_primed = True
 
-    def state(self, payload: dict) -> bool:
-        # Queue while locked so an incoming Number command cannot be overwritten
-        # by a concurrent polling publish with older view settings.
+    @staticmethod
+    def _disk_payload(payload: dict) -> dict:
+        return {"disks": payload.get("disks", []),
+                "disk_scan_status": payload.get("disk_scan_status", "UNKNOWN"),
+                "storage_diagnostics": payload.get("storage_diagnostics", {})}
+
+    @staticmethod
+    def _native_payload(payload: dict) -> dict:
+        return {key: value for key, value in payload.items()
+                if key not in ("disks", "disk_scan_status", "storage_diagnostics")}
+
+    def state(self, payload: dict, *, disks_only: bool = False) -> bool:
+        # One publisher. The minute temperature update sends only disk facts;
+        # it must not serialize and republish all PBS job trees.
         with self._state_lock:
             updated = {
+                **((self.last_state or {}) if disks_only else {}),
                 **payload,
                 "view_limits": self.view_limits.snapshot(),
                 "ha_timezone": getattr(self, "ha_timezone", None),
@@ -573,19 +665,22 @@ class Publisher:
             self.last_state = updated
             if not self.connected:
                 return False
-            data = json.dumps(updated, ensure_ascii=False, separators=(",", ":"))
-            current_jobs = set(job_identity(updated))
-            if updated.get("status") != "UNAVAILABLE" and (
-                not self._discovery_primed or current_jobs != self._known_jobs
-            ):
+            sample = self._discovery_sample(updated)
+            current_jobs = set(job_identity(sample)) | {("disk", disk) for disk in disk_identity(sample)}
+            if not self._discovery_primed or current_jobs != self._known_jobs:
                 self._announce_jobs(self.client, updated)
-            info = self.client.publish(self.base + "/state", data, qos=1, retain=True)
-            self._publish_trees(self.client, updated)
-        if info.rc != 0:
-            return False
-        info.wait_for_publish(timeout=5)
-        if not info.is_published():
-            return False
+            data = json.dumps(self._disk_payload(updated), ensure_ascii=False, separators=(",", ":"))
+            messages = [self.client.publish(self.base + "/disks/state", data, qos=1, retain=True)]
+            if not disks_only:
+                data = json.dumps(self._native_payload(updated), ensure_ascii=False, separators=(",", ":"))
+                messages.append(self.client.publish(self.base + "/state", data, qos=1, retain=True))
+                self._publish_trees(self.client, updated)
+        for info in messages:
+            if info.rc != 0:
+                return False
+            info.wait_for_publish(timeout=5)
+            if not info.is_published():
+                return False
         from datetime import datetime, timezone
         self.last_ack_at = datetime.now(timezone.utc).isoformat()
         return True

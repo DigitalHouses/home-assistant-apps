@@ -1,5 +1,5 @@
-# DH-View-Version: 0.1.21.2
-# DH-View-Date: 2026-11-22
+# DH-View-Version: 0.1.22
+# DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
 icon: mdi:backup-restore
@@ -251,6 +251,71 @@ sections:
           method: entity_id
         grid_options:
           columns: 12
+      - type: heading
+        heading: Физические диски
+        heading_style: subtitle
+        icon: mdi:harddisk
+      - type: custom:auto-entities
+        show_empty: false
+        unique: true
+        card:
+          type: grid
+          columns: 1
+          square: false
+        card_param: cards
+        filter:
+          template: |-
+            {% set ns = namespace(items=[]) %}
+            {% for disk in states.sensor | sort(attribute='entity_id') %}
+              {% set entity = disk.entity_id %}
+              {% if state_attr(entity, 'pbs_product') == 'digitalhouses_pbs_agent'
+                    and state_attr(entity, 'pbs_section') == 'disk'
+                    and state_attr(entity, 'pbs_metric') == 'health' %}
+                {% set a = disk.attributes %}
+                {% set temp = entity | replace('_health', '_temperature') %}
+                {% set name = a.get('model') or a.get('device_path') or disk.name %}
+                {% set kind = a.get('disk_type') or 'Disk' %}
+                {% set cap = a.get('capacity_bytes') or 0 %}
+                {% set temp_value = a.get('temperature_c') %}
+                {% set lines = namespace(items=[
+                  '├─ ' ~ (a.get('device_path') or '—') ~ ' · ' ~ kind
+                  ~ (' · %g GB' | format((cap / 1000000000) | round(1)) if cap else '')
+                  ~ (' · ' ~ temp_value ~ ' °C' if temp_value is number else ' · Температура недоступна'),
+                  '├─ SMART: ' ~ ('OK' if a.get('smart_passed') is sameas true else 'ERROR' if a.get('smart_passed') is sameas false else '—')
+                  ~ ' · ' ~ disk.state
+                ]) %}
+                {% set facts = namespace(items=[]) %}
+                {% for key, title in [('wear_used_percent','Износ %'), ('power_on_hours','Часы'), ('media_errors','Media'), ('reallocated_sectors','Reallocated'), ('pending_sectors','Pending'), ('crc_errors','CRC'), ('unsafe_shutdowns','Unsafe shutdowns')] %}
+                  {% if a.get(key) is number %}
+                    {% set facts.items = facts.items + [title ~ ': ' ~ a.get(key)] %}
+                  {% endif %}
+                {% endfor %}
+                {% if facts.items %}
+                  {% set lines.items = lines.items + ['└─ ' ~ facts.items | join(' · ')] %}
+                {% endif %}
+                {% set ns.items = ns.items + [{
+                  'type': 'custom:mushroom-template-card',
+                  'entity': temp if states(temp) not in ['unknown', 'unavailable'] else entity,
+                  'primary': name,
+                  'secondary': lines.items | join('\n'),
+                  'icon': 'mdi:expansion-card' if kind | upper == 'NVME' else 'mdi:chip' if kind | upper == 'SSD' else 'mdi:harddisk',
+                  'icon_color': 'red' if disk.state == 'CRITICAL' else 'orange' if disk.state == 'WARNING' else 'green' if disk.state == 'HEALTHY' else 'grey',
+                  'multiline_secondary': true,
+                  'tap_action': {'action': 'more-info'}
+                }] %}
+              {% endif %}
+            {% endfor %}
+            {{- ns.items -}}
+        grid_options:
+          columns: 12
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: sensor.dh_pbs_agent_disk_scan
+            state_not: AVAILABLE
+        card:
+          type: markdown
+          content: "Данные SMART недоступны."
       - type: heading
         heading: Резервные копии
         heading_style: subtitle

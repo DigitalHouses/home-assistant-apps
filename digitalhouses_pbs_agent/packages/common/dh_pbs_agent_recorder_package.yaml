@@ -1,7 +1,7 @@
 # DigitalHouses PBS Agent — Home Assistant Recorder.
 # Managed by DH Sync; applicable to every local PBS datastore/installation.
 #
-# Record only the two numeric datastore capacity time series:
+# Record numeric datastore capacity and physical disk time series:
 # occupied GiB (30-day statistics-graph) and occupied % (tap more-info graph).
 # Do not record rich backup/task trees or MQTT events.
 # Recorder database settings (db_url, purge_keep_days, etc.) remain owned
@@ -15,3 +15,5 @@ dh_pbs_agent_recorder_package:
       entity_globs:
         - sensor.dh_pbs_agent_datastore_*_used_gib
         - sensor.dh_pbs_agent_datastore_*_used_percent
+        - sensor.dh_pbs_agent_*_disk_*_temperature
+        - sensor.dh_pbs_agent_*_disk_*_wear
