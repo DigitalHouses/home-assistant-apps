@@ -2,6 +2,7 @@
 
 ## 0.7.8
 
+- Read existing Proxmox storage capacity data every 15 minutes instead of every minute; startup and explicit manual refresh remain unchanged.
 - Reuse the Storage diagnostics cache on manual refresh; normal scheduled SMART/Storage collection still runs once per hour, independently of manual refresh timing. Preserve explicit SMART refresh and original collected_at.
 - Avoid reprojecting cached Storage diagnostics or republishing unchanged diagnostic payloads. Keep pending event handoff and forced reconnect publication.
 - No new polls, workers, MQTT identities, history changes or library-local modifications.
