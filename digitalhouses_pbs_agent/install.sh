@@ -77,6 +77,7 @@ for cmd in systemctl proxmox-backup-debug; do
 done
 need_packages=()
 command -v git >/dev/null 2>&1 || need_packages+=(git)
+command -v smartctl >/dev/null 2>&1 || need_packages+=(smartmontools)
 command -v python3 >/dev/null 2>&1 || need_packages+=(python3 python3-venv)
 if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
   need_packages+=(python3-venv)
