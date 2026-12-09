@@ -12,12 +12,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .collector import collect
+from .collector import PBSClient, collect
 from .control import Controller
 from .config import DEFAULT_CONFIG, load_config
 from .events import transitions
 from .mqtt import Publisher, _read_version, host_ip
 from .state import StateStore, ViewLimits
+from .storage import StoragePoll
 from .telemetry import TelemetryClient, TelemetryRunner
 
 STATE_DIR = Path("/var/lib/digitalhouses_pbs_agent")
@@ -140,6 +141,8 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
         last_success_at = None
     # In-process only; repeated polls do not re-query immutable snapshot stats.
     upload_cache: dict = {}
+    storage = StoragePoll()
+    native_sample = None
     stop = threading.Event()
 
     def stopped(_signal, _frame):
@@ -175,21 +178,36 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     controller.start_check(manual=True)
                 elif command in {"install", "restart"}:
                     controller.queue_worker(command)
-            if not refresh and now < next_collection:
-                stop.wait(min(1, max(0.05, next_collection - now)))
+            if not refresh and now < next_collection and not storage.due(now):
+                stop.wait(min(1, max(0.05, min(next_collection, storage.next_smart, storage.next_temperature, storage.next_capacity) - now)))
                 continue
             started = time.monotonic()
-            next_collection = started + config.poll_seconds
-            ip = host_ip(config.mqtt_host, config.mqtt_port)
+            native_due = refresh or native_sample is None or started >= next_collection
+            if native_due:
+                next_collection = started + config.poll_seconds
+            ip = None
             try:
-                sample = collect(config, upload_cache=upload_cache)
-                if sample["status"] in ("HEALTHY", "DEGRADED", "CRITICAL"):
+                pbs = PBSClient(config)
+                if native_due:
+                    native_sample = collect(config, pbs=pbs, upload_cache=upload_cache, storage=storage)
+                storage_now = time.monotonic()
+                reports = storage.refresh_disks(storage_now, force=refresh)
+                capacity_due = storage.refresh_capacity(storage_now, config, pbs, reports, force=refresh)
+                if not native_due and not capacity_due:
+                    publisher.state(storage.disk_payload(), disks_only=True)
+                    continue
+                ip = host_ip(config.mqtt_host, config.mqtt_port)
+                sample = storage.apply(native_sample, config)
+                if capacity_due and not native_due:
+                    sample["observed_at"] = datetime.now(timezone.utc).isoformat()
+                if native_due and sample["status"] in ("HEALTHY", "DEGRADED", "CRITICAL"):
                     last_success_at = sample["observed_at"]
                 state = display_state(sample, config, ip)
                 state["last_success_at"] = last_success_at
-                ev = transitions(sample, last_problem_state)
+                ev = transitions(sample, last_problem_state) if native_due or capacity_due else []
                 success = publisher.state(state)
-                controller.collection_at(last_success_at)
+                if native_due:
+                    controller.collection_at(last_success_at)
                 if refresh:
                     good = sample["status"] in ("HEALTHY", "DEGRADED", "CRITICAL")
                     controller.finish(
@@ -202,30 +220,32 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 if success:
                     for item in ev:
                         publisher.event(item["category"], item["payload"])
-                current_status.save({
-                    "pid": os.getpid(),
-                    "observed_at": sample["observed_at"],
-                    "last_success_at": last_success_at,
-                    "status": sample["status"], "mqtt": "CONNECTED" if publisher.connected else "DISCONNECTED",
-                    "mqtt_last_ack": publisher.last_ack_at,
-                    "mqtt_publish_state": success,
-                    "pbs_version": sample.get("pbs_version"),
-                    "datastores": [{
-                        "name": x.get("name"), "health": x.get("health"),
-                        "used_percent": x.get("used_percent"),
-                    } for x in sample.get("datastores", []) if isinstance(x, dict)],
-                    "summary": {
-                        "backup_groups": len(sample.get("backup_groups", [])),
-                        "maintenance_jobs": len(sample.get("maintenance_jobs", [])),
-                        "active_problems": sample.get("summary", {}).get("active_problems"),
-                        "sync_overall": sample.get("sync_overall"),
-                    },
-                    "error_count": len(sample["errors"]),
-                    "pbs_errors": sample["errors"][:8],
-                    "mqtt_connect_error": publisher.last_connect_error,
-                })
+                if native_due or capacity_due:
+                    current_status.save({
+                        "pid": os.getpid(),
+                        "observed_at": sample["observed_at"],
+                        "last_success_at": last_success_at,
+                        "status": sample["status"], "mqtt": "CONNECTED" if publisher.connected else "DISCONNECTED",
+                        "mqtt_last_ack": publisher.last_ack_at,
+                        "mqtt_publish_state": success,
+                        "pbs_version": sample.get("pbs_version"),
+                        "datastores": [{
+                            "name": x.get("name"), "health": x.get("health"),
+                            "used_percent": x.get("used_percent"),
+                        } for x in sample.get("datastores", []) if isinstance(x, dict)],
+                        "summary": {
+                            "backup_groups": len(sample.get("backup_groups", [])),
+                            "maintenance_jobs": len(sample.get("maintenance_jobs", [])),
+                            "active_problems": sample.get("summary", {}).get("active_problems"),
+                            "sync_overall": sample.get("sync_overall"),
+                        },
+                        "error_count": len(sample["errors"]),
+                        "pbs_errors": sample["errors"][:8],
+                        "mqtt_connect_error": publisher.last_connect_error,
+                    })
             except Exception as exc:
                 LOG.exception("PBS collection failed")
+                native_sample = None
                 observed = datetime.now(timezone.utc).isoformat()
                 # Never leave an old retained green state after a collector
                 # crash: publish explicit unavailability instead.
@@ -238,7 +258,8 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     "gc": [], "maintenance_jobs": [], "task_history": [],
                     "task_history_status": "UNAVAILABLE", "backup_groups": [],
                     "backup_groups_status": "UNAVAILABLE", "pull_sync_jobs": [], "zfs": {"status": "UNKNOWN", "pools": []},
-                    "summary": {}, "errors": [f"{type(exc).__name__}: {str(exc)[:160]}"],
+                    "summary": {}, "disks": [], "disk_scan_status": "UNKNOWN",
+                    "errors": [f"{type(exc).__name__}: {str(exc)[:160]}"],
                     "backup_last_success_at": None, "backup_age_hours": None,
                     "sync_overall": "UNKNOWN", "sync_last_success_at": None,
                 }

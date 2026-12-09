@@ -207,42 +207,6 @@ class PBSClient:
         return response
 
 
-def zfs_pools() -> dict:
-    try:
-        proc = subprocess.run(
-            ["zpool", "list", "-Hp", "-o", "name,health"],
-            capture_output=True, text=True, check=False, timeout=7,
-        )
-    except FileNotFoundError:
-        return {"status": "NOT_APPLICABLE", "pools": []}
-    except (OSError, subprocess.SubprocessError):
-        return {"status": "UNKNOWN", "pools": []}
-    if proc.returncode:
-        return {"status": "UNKNOWN", "pools": []}
-    pools = []
-    for line in proc.stdout.splitlines():
-        split = line.split("\t")
-        if len(split) != 2:
-            return {"status": "UNKNOWN", "pools": []}
-        pools.append({"pool": split[0], "health": split[1]})
-    state = "NOT_APPLICABLE" if not pools else (
-        "HEALTHY" if all(x["health"] == "ONLINE" for x in pools) else "DEGRADED"
-    )
-    return {"status": state, "pools": pools}
-
-
-def root_filesystem() -> dict:
-    try:
-        v = os.statvfs("/")
-        return {
-            "mountpoint": "/", "total_bytes": v.f_blocks * v.f_frsize,
-            "available_bytes": v.f_bavail * v.f_frsize,
-            "used_bytes": (v.f_blocks - v.f_bfree) * v.f_frsize,
-        }
-    except OSError:
-        return {"mountpoint": "/", "status": "UNAVAILABLE"}
-
-
 def _job_id(row: dict) -> str:
     return str(row.get("id") or row.get("job-id") or "")
 
@@ -535,7 +499,7 @@ def _backup_inventory(config: Config, pbs: PBSClient, now: float) -> tuple[list[
 
 
 def collect(config: Config, pbs: PBSClient | None = None, now: float | None = None,
-            upload_cache: dict | None = None) -> dict:
+            upload_cache: dict | None = None, storage=None) -> dict:
     """Each missing source yields UNKNOWN/UNAVAILABLE, never healthy zeroes."""
     pbs = pbs or PBSClient(config)
     now = time.time() if now is None else now
@@ -545,8 +509,8 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         "datastores": [], "backups": [], "backup_sessions": {"active": None, "failed_tasks": [], "last_error": None}, "sync_jobs": [], "verify_jobs": [],
         "prune_jobs": [], "gc": [], "maintenance_jobs": [], "task_history": [],
         "task_history_status": "UNAVAILABLE", "backup_groups": [],
-        "backup_groups_status": "UNAVAILABLE", "pull_sync_jobs": [], "zfs": zfs_pools(),
-        "root_fs": root_filesystem(), "filesystems": [], "errors": [], "problems": [],
+        "backup_groups_status": "UNAVAILABLE", "pull_sync_jobs": [],
+        "errors": [], "problems": [],
         "summary": {},
     }
     problems = result["problems"]
@@ -563,69 +527,18 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
 
     statuses: list[str] = []
     datastore_config: dict[str, dict] = {}
-    # Filesystem paths are from the official datastore configuration, not
-    # inferred from snapshot names. Deduplicate by filesystem device ID.
+    # Native PBS config remains part of the existing job poll.
     try:
         config_rows = pbs.get("config/datastore")
         if not isinstance(config_rows, list):
             raise SourceError("PBS datastore config is not a list")
         datastore_config = {str(x["name"]): x for x in config_rows
                             if isinstance(x, dict) and x.get("name")}
-        paths = {
-            str(row.get("name")): str(row["path"])
-            for row in config_rows
-            if isinstance(row, dict) and row.get("name") and isinstance(row.get("path"), str)
-        }
-        filesystems = {}
-        for path in ("/", *[paths.get(store) for store in config.datastores]):
-            if not path:
-                continue
-            if not Path(path).is_absolute():
-                raise SourceError("PBS datastore path is not absolute")
-            try:
-                device = os.stat(path).st_dev
-                vfs = os.statvfs(path)
-            except OSError as exc:
-                raise SourceError(f"filesystem unavailable at {path}") from exc
-            filesystems.setdefault(str(device), {
-                "mountpoint": path,
-                "total_bytes": int(vfs.f_blocks * vfs.f_frsize),
-                "used_bytes": int((vfs.f_blocks - vfs.f_bfree) * vfs.f_frsize),
-                "available_bytes": int(vfs.f_bavail * vfs.f_frsize),
-            })
-        result["filesystems"] = list(filesystems.values())
+        if storage is not None:
+            storage.datastore_config = datastore_config
     except SourceError as exc:
-        result["errors"].append(f"datastore filesystems: {exc}")
+        result["errors"].append(f"datastore config: {exc}")
         statuses.append("UNAVAILABLE")
-
-    for store in config.datastores:
-        try:
-            info = _store_status(pbs, store, now)
-            info["backend"] = _datastore_backend(datastore_config.get(store, {}))
-            pct = info["used_percent"]
-            severity = "CRITICAL" if pct >= config.critical_percent else (
-                "DEGRADED" if pct >= config.warning_percent else "HEALTHY"
-            )
-            info["health"] = severity
-            statuses.append(severity)
-            if severity != "HEALTHY":
-                problems.append({
-                    "key": f"capacity:{store}", "type": "disk_space_low",
-                    "category": "storage", "facts": {
-                        "datastore": store, "used_percent": pct,
-                        "available_bytes": info["available_bytes"],
-                        "threshold_percent": (
-                            config.critical_percent if severity == "CRITICAL"
-                            else config.warning_percent
-                        ),
-                    },
-                })
-        except SourceError as exc:
-            info = {"name": store, "status": "UNAVAILABLE", "health": "UNAVAILABLE",
-                    "backend": _datastore_backend(datastore_config.get(store, {}))}
-            statuses.append("UNAVAILABLE")
-            result["errors"].append(f"{store}: {exc}")
-        result["datastores"].append(info)
 
     snapshot_cache: dict[tuple[str, str], list[dict] | None] = {}
     for rule in config.backup_rules:
@@ -878,18 +791,6 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                     for reason in ("API_ERROR", "NO_STATISTICS", "NO_MATCH",
                                    "AMBIGUOUS", "UNAVAILABLE")},
     }
-
-    if result["zfs"]["status"] == "DEGRADED":
-        statuses.append("CRITICAL")
-        for pool in result["zfs"]["pools"]:
-            if pool["health"] != "ONLINE":
-                problems.append({
-                    "key": f"zfs:{pool['pool']}", "type": "zfs_pool_degraded",
-                    "category": "storage",
-                    "facts": {"pool": pool["pool"], "zpool_state": pool["health"]},
-                })
-    elif result["zfs"]["status"] == "UNKNOWN":
-        statuses.append("UNKNOWN")
 
     # No green status when mandatory evidence is incomplete.
     result["status"] = (

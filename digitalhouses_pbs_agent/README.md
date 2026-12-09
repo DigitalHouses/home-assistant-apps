@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.21
+# DigitalHouses PBS Agent v0.1.22
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -14,6 +14,20 @@ does not claim current CLI/HA implementations have full PVE parity.**
 Standalone **read-only** Linux/systemd monitoring agent for a local Proxmox Backup
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
+
+## Physical storage monitoring (0.1.22)
+
+PBS bundles DH Lib Storage 0.2.2 unchanged. The existing main collection loop
+uses monotonic due times: disk temperature 60 seconds, full SMART 3600 seconds,
+ZFS and datastore/filesystem capacity 900 seconds. Native PBS job polling retains
+the configured interval. Refresh forces all sources in the same existing loop;
+there is no parallel collector. Full SMART already provides temperature.
+Only the PBS MQTT namespace and per-instance PBS discovery identifiers are used.
+Minute temperature updates publish only compact disk state, not PBS job trees.
+Physical disk cards show health, temperature and supported SMART counters; missing
+metrics remain unknown. Local filesystem facts and ZFS come from Storage, native
+PBS datastore status remains authoritative for logical capacity. No new storage
+event stream is added. Existing PBS job/capacity/ZFS alerts are preserved.
 
 ## Source of truth
 
