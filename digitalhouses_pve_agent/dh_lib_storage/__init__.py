@@ -1,5 +1,5 @@
 """DH Lib Storage. No daemon, network, repair, or consumer dependencies."""
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 from .smart import parse_smart, classify_disk_health
 from .parsers import kernel_fact, zfs_status, lvm_thin, mountinfo
 from .state import State
