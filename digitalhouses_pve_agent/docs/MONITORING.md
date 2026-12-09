@@ -159,3 +159,11 @@ generation cannot be verified; the library rejects unverified ownership
 and explains why. Ambiguous scan basenames remain explicit product context.
 The RU/EN View shows these details, including unavailable/last-known
 observations, without new acquisition or publication schedules.
+
+### NVMe SMART coverage (Agent 0.7.7)
+
+Storage 0.2.2 evaluates the already acquired local SMART report independently
+of namespace topology. Existing controller paths such as /dev/nvme0 remain
+unchanged. Stable report identity deduplicates shared diagnostics; verified
+controller/namespace association is only required for local kernel and pool
+attribution. Guest reports remain product-owned. No additional scan or read.
