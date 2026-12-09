@@ -39,7 +39,7 @@ PVE
    └─ 🟢 10004 · Documentation
 ```
 
-A disk behind a passed-through SATA controller is normally invisible to host SMART tools. With QEMU Guest Agent and smartctl available in the guest, the agent can retrieve physical disk SMART data, temperature and wear while preserving stable disk identity. A temporary guest-agent failure is reported as telemetry unavailable, not a missing or healthy disk.
+A disk behind a passed-through SATA controller is normally invisible to host SMART tools. Its SMART and temperature are monitored by the local PBS Agent inside the receiving VM. Install and verify PBS disk monitoring before upgrading an installation that uses PVE guest SMART. PCI passthrough topology remains visible in PVE.
 
 PCI-passed GPUs remain identifiable with PCI address and VM owner; temperature and usage are not invented when the host cannot measure them. PCI/USB assignment inventory reads current VM configuration, mappings and sysfs directly for supported configurations. Complex or uncertain inputs retain the native Proxmox helper fallback; ambiguous ownership is never guessed.
 

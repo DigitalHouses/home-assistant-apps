@@ -218,6 +218,7 @@ def build_runtime(
         problem_event_debounce_seconds=config.events.pve_problem_debounce_seconds,
         disk_event_store=disk_state_store,
         storage_diagnostics_reader=production.storage_diagnostics,
+        storage_update=production.update_storage,
         fan_max_rpm_registry=fan_max_rpm_registry,
         fan_source=lambda: collect_fans(production.sys_root / "class" / "hwmon"),
         fan_presence_state_store=fan_presence_store,

@@ -413,27 +413,6 @@ class PveProblemEngine:
             if transition is not None:
                 transitions.append(transition)
 
-        smart = _mapping(subsystem_states.get("smart"))
-        for disk_id, raw in sorted(smart.items(), key=lambda item: str(item[0])):
-            item = _mapping(raw)
-            passed = item.get("smart_passed")
-            if item.get("available") is False or not isinstance(passed, bool):
-                continue
-            did = str(disk_id)
-            name = str(item.get("model") or did)
-            transition = self._observe_discrete(
-                problem_id=f"disk_{_slug(did)}_smart",
-                category="disk",
-                severity="critical",
-                object_id=did,
-                object_name=name,
-                metric="smart_passed",
-                active=passed is False,
-                value=passed,
-            )
-            if transition is not None:
-                transitions.append(transition)
-
         return tuple(transitions)
 
     def reevaluate_threshold(

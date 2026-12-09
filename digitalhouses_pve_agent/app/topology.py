@@ -16,9 +16,7 @@ from .collectors.guests import (
     PassthroughDevice,
     UsbDevice,
     UsbPassthroughConfig,
-    is_physical_guest_disk,
     parse_lspci_catalog,
-    parse_qga_lsblk,
     parse_udev_properties,
     usb_display_name,
 )
@@ -52,20 +50,6 @@ class UsbAssignment:
 
 
 @dataclass(frozen=True)
-class GuestStorageSource:
-    guest_id: str
-    guest_name: str
-    guest_status: str
-    device_path: str
-    model: str | None
-    serial: str | None
-    wwn: str | None
-    size_bytes: int | None
-    transport: str | None
-    passthrough_hostpci: str
-
-
-@dataclass(frozen=True)
 class TopologySnapshot:
     vms: Mapping[str, GuestRecord]
     lxcs: Mapping[str, GuestRecord]
@@ -74,7 +58,6 @@ class TopologySnapshot:
     host_usb: Mapping[str, UsbDevice]
     gpu_owners: Mapping[str, GpuOwner]
     qga: Mapping[str, str]
-    storage_sources: tuple[GuestStorageSource, ...]
     revision: str
 
 
@@ -151,7 +134,6 @@ class TopologyManager:
         self._usb_inventory_errors: dict[str, str] = {}
         self._gpu_catalog_text = ""
         self._qga_last_probe: dict[str, float] = {}
-        self._storage_sources: dict[tuple[str, str], GuestStorageSource] = {}
 
     @property
     def snapshot(self) -> TopologySnapshot | None:
@@ -214,53 +196,6 @@ class TopologyManager:
         except Exception:
             return "unavailable"
         return "available"
-
-    @staticmethod
-    def _storage_passthrough(devices: tuple[PassthroughDevice, ...]) -> tuple[PassthroughDevice, ...]:
-        return tuple(item for item in devices if item.pci_class.startswith("01"))
-
-    def _probe_guest_storage(
-        self,
-        guest: GuestRecord,
-        devices: tuple[PassthroughDevice, ...],
-        qga_state: str,
-    ) -> None:
-        storage_devices = self._storage_passthrough(devices)
-        if not storage_devices or guest.status != "running" or qga_state != "available":
-            return
-        command = "lsblk -J -b -d -o NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,TRAN,ROTA"
-        try:
-            raw = self._run(
-                ["qm", "guest", "exec", guest.guest_id, "--", "/bin/sh", "-c", command],
-                timeout=12,
-            )
-            block_devices = parse_qga_lsblk(raw)
-        except Exception:
-            return
-
-        hostpci = ",".join(sorted({item.config_key for item in storage_devices}))
-        seen: set[tuple[str, str]] = set()
-        for block in block_devices:
-            if not is_physical_guest_disk(block):
-                continue
-            key = (guest.guest_id, block.path)
-            seen.add(key)
-            self._storage_sources[key] = GuestStorageSource(
-                guest_id=guest.guest_id,
-                guest_name=guest.name,
-                guest_status=guest.status,
-                device_path=block.path,
-                model=block.model,
-                serial=block.serial,
-                wwn=block.wwn,
-                size_bytes=block.size_bytes,
-                transport=block.transport,
-                passthrough_hostpci=hostpci,
-            )
-
-        for key in list(self._storage_sources):
-            if key[0] == guest.guest_id and key not in seen:
-                self._storage_sources.pop(key, None)
 
     @staticmethod
     def _read_optional(path: Path) -> str | None:
@@ -629,14 +564,6 @@ class TopologyManager:
         usb = self._build_usb_assignments(vms)
         host_usb = self._host_usb_devices(usb)
         gpu_owners = self._build_gpu_owners(vms, lxcs, pci)
-        sources = tuple(
-            replace(
-                source,
-                guest_name=vms.get(source.guest_id, GuestRecord("vm", source.guest_id, source.guest_name, "unknown")).name,
-                guest_status=vms.get(source.guest_id, GuestRecord("vm", source.guest_id, source.guest_name, "unknown")).status,
-            )
-            for _key, source in sorted(self._storage_sources.items())
-        )
         return TopologySnapshot(
             vms=dict(vms),
             lxcs=dict(lxcs),
@@ -645,7 +572,6 @@ class TopologyManager:
             host_usb=host_usb,
             gpu_owners=gpu_owners,
             qga=dict(qga),
-            storage_sources=sources,
             revision=self._revision(vms, lxcs, pci, usb, host_usb),
         )
 
@@ -667,11 +593,6 @@ class TopologyManager:
         for guest_id, guest in vms.items():
             config = self._vm_configs.get(guest_id, "")
             qga[guest_id] = self._qga_state(guest, config, force=True)
-            devices = tuple(
-                assignment.device for assignment in self._pci_assignments.values()
-                if assignment.owner_id == guest_id
-            )
-            self._probe_guest_storage(guest, devices, qga[guest_id])
 
         self._snapshot = self._compose_snapshot(vms, lxcs, qga)
         return self._snapshot
@@ -694,11 +615,6 @@ class TopologyManager:
             self._vm_configs[guest_id] = config
             self._refresh_native_pci(vms, (guest_id,))
             qga[guest_id] = self._qga_state(guest, config, force=True)
-            devices = tuple(
-                assignment.device for assignment in self._pci_assignments.values()
-                if assignment.owner_id == guest_id
-            )
-            self._probe_guest_storage(guest, devices, qga[guest_id])
         else:
             guest = lxcs.get(guest_id)
             if guest is None:
@@ -748,11 +664,6 @@ class TopologyManager:
             lxcs=self._snapshot.lxcs,
             changed=tuple(changed),
         )
-
-    def vm_storage_sources(self) -> tuple[GuestStorageSource, ...]:
-        if self._snapshot is None:
-            return ()
-        return self._snapshot.storage_sources
 
     def gpu_catalog_text(self) -> str:
         return self._gpu_catalog_text

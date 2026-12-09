@@ -30,7 +30,7 @@ Free · Open source · Local-first · English and Russian Views
 
 ## Quick start
 
-**Requirements:** root access on a Proxmox VE host, a reachable MQTT broker and HA MQTT integration. PVE 8.x was previously verified; PVE 9.x code support is present, but full live acceptance remains incomplete. The supported topology is one PVE Agent per Home Assistant instance. NUT and guest SMART access are optional.
+**Requirements:** root access on a Proxmox VE host, a reachable MQTT broker and HA MQTT integration. PVE 8.x was previously verified; PVE 9.x code support is present, but full live acceptance remains incomplete. The supported topology is one PVE Agent per Home Assistant instance. NUT is optional.
 
 Before installation, read the [Product Telemetry Policy](../docs/standards/PRODUCT_TELEMETRY_POLICY.md). Explicit Policy 3 consent is required for activation.
 
@@ -59,7 +59,7 @@ Before installation, read the [Product Telemetry Policy](../docs/standards/PRODU
 
 Detect thermal throttling from hardware counters, OOM and memory pressure, and assess physical disk health using supported SMART attributes and changes.
 
-Disks behind a PCI-passed SATA controller can be monitored through QEMU Guest Agent and smartctl inside the VM. Temporary guest-agent failure is reported as unavailable telemetry, not a missing or healthy disk. Disk identity prefers WWN or serial number.
+DH Lib Storage monitors physical disks accessible to the local Proxmox OS. SMART and temperature of disks behind a passed-through controller belong to the local PBS Agent in the receiving VM. **Install and verify local PBS monitoring before upgrading from a release that monitors guest disks.** Local MQTT disk IDs and history are preserved; unavailable evidence is not a healthy reading.
 
 Fan RPM can be compared against a manually configured reference per fan. CPU package power uses supported RAPL counters and is not whole-server power consumption. Unsupported measurements remain unavailable. See [hardware monitoring](docs/MONITORING.md).
 

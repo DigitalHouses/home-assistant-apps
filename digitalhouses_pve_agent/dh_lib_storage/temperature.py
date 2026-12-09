@@ -83,6 +83,8 @@ def parse_smart_temperature(text: str) -> float | None:
         payload = json.loads(text)
     except (json.JSONDecodeError, TypeError):
         return None
+    if isinstance(payload, Mapping) and (payload.get("smartctl", {}).get("exit_status") or 0) & 7:
+        return None
     return smart_temperature(payload)
 
 
@@ -98,20 +100,18 @@ class DiskTemperatureReader:
 
     def _sysfs_temperature(self, device_path: str) -> float | None:
         name = Path(device_path).name
-        candidates = list(
-            (self.sys_root / "class" / "block" / name / "device" / "hwmon").glob(
-                "hwmon*/temp*_input"
-            )
-        )
-
-        match = re.fullmatch(r"(nvme[0-9]+)n[0-9]+(?:p[0-9]+)?", name)
+        # NVMe hwmon is attached directly to the controller on Linux.
+        match = re.fullmatch(r"(nvme[0-9]+)(?:n[0-9]+(?:p[0-9]+)?)?", name)
         if match:
-            controller = match.group(1)
-            candidates.extend(
-                (self.sys_root / "class" / "nvme" / controller / "device" / "hwmon").glob(
-                    "hwmon*/temp*_input"
-                )
-            )
+            root = self.sys_root / "class" / "nvme" / match.group(1)
+            # temp1 is the NVMe composite temperature, matching SMART current.
+            candidates = list(root.glob("hwmon*/temp1_input"))
+            if not candidates:
+                candidates = list((root / "device" / "hwmon").glob("hwmon*/temp1_input"))
+            if not candidates:
+                candidates = list((self.sys_root / "class" / "block" / name / "device" / "hwmon").glob("hwmon*/temp1_input"))
+        else:
+            candidates = list((self.sys_root / "class" / "block" / name / "device" / "hwmon").glob("hwmon*/temp*_input"))
 
         values: list[float] = []
         for path in candidates:
@@ -125,10 +125,10 @@ class DiskTemperatureReader:
                 values.append(current)
         return max(values) if values else None
 
-    def _smartctl_temperature(self, device_path: str) -> float | None:
+    def _smartctl_temperature(self, device_path: str, device_args=()) -> float | None:
         try:
             raw = self.runner(
-                ["smartctl", "-A", "-j", "-n", "standby", device_path],
+                ["smartctl", "-A", "-j", "-n", "standby", device_path, *device_args],
                 timeout=8.0,
                 check=False,
             )
@@ -136,7 +136,7 @@ class DiskTemperatureReader:
             return None
         return parse_smart_temperature(raw)
 
-    def read(self, device_path: str) -> DiskTemperatureSample:
+    def read(self, device_path: str, *, device_args=()) -> DiskTemperatureSample:
         sysfs = self._sysfs_temperature(device_path)
         if sysfs is not None:
             return DiskTemperatureSample(
@@ -145,7 +145,7 @@ class DiskTemperatureReader:
                 source="sysfs",
             )
 
-        smart = self._smartctl_temperature(device_path)
+        smart = self._smartctl_temperature(device_path, device_args)
         if smart is not None:
             return DiskTemperatureSample(
                 device_path=device_path,

@@ -58,12 +58,6 @@ def _event_type(transition: ProblemTransition) -> str | None:
         and state.problem_id.endswith("_control_restore")
     ):
         return "fan_control_restore_failed" if started else "fan_control_restored"
-    if (
-        state.problem_id.startswith("disk_")
-        and state.problem_id.endswith("_smart")
-        and state.metric == "smart_passed"
-    ):
-        return "disk_smart_failed" if started else "disk_smart_restored"
     return None
 
 

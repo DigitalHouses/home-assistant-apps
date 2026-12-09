@@ -355,19 +355,6 @@ def physical_disk_vm_assignments(
 
 def disk_vm_passthrough(info: Mapping[str, object], direct: Mapping[str, tuple[str, str]]) -> str | None:
     """Describe a proven physical disk assignment, not an inferred owner."""
-    source = info.get('source_type')
-    if source == 'guest':
-        vmid = info.get('source_guest_id')
-        if not isinstance(vmid, str) or not vmid.isdigit():
-            return None
-        pci = info.get('passthrough_pci_address')
-        if isinstance(pci, str) and re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]', pci):
-            return f'PCI Passthrough (controller) | {pci} | VM {vmid}'
-        # Multiple controllers cannot be mapped to an individual disk.
-        hostpci = info.get('passthrough_hostpci')
-        if isinstance(hostpci, str) and hostpci:
-            return f'PCI Passthrough (controller) | VM {vmid} | address unresolved'
-        return f'Guest SMART | VM {vmid} | passthrough type unknown'
     device = info.get('device_path')
     if not isinstance(device, str) or not device.startswith('/dev/'):
         return None

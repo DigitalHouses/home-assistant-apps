@@ -1,7 +1,8 @@
 """Single-consumer, cache-first storage incident classification."""
 from __future__ import annotations
 import time
-from .smart import parse_smart
+from .smart import parse_smart, smart_conditions, health_from_conditions, legacy_baseline, MEDIA_FIELDS, TEMPERATURE_LIMITS, stable_disk_id
+from .temperature import DiskTemperatureReader
 from .parsers import kernel_fact, zfs_data_error_state
 from .state import State, StateLimitError
 from copy import deepcopy
@@ -15,8 +16,11 @@ def isolated(method):
     """
     @wraps(method)
     def run(self, *args, **kwargs):
-        backup = (deepcopy(self.state.data), self.dirty, deepcopy(self.events),
-                  deepcopy(self.target_due), self.cached)
+        # Public operations commit their changes before returning. Reload the
+        # existing durable state only on failure, not copy up to 8 MiB on every
+        # successful operation. Cache updates remain copy-on-write.
+        old_cache = self.cached
+        old_targets = self.target_due.copy()
         try:
             if self.state.load_status == "unknown":
                 raise RuntimeError("storage state unavailable")
@@ -24,12 +28,14 @@ def isolated(method):
             if method.__name__ == "_tick":
                 self.last_error = None
                 self.collection_error = None
-            elif method.__name__ == "acknowledge" and self.collection_error:
-                # Retry the same journal cursor promptly after queue pressure clears.
+            elif method.__name__ == "_acknowledge" and self.collection_error:
                 self.next_due = 0
             return result
         except Exception as exc:
-            self.state.data, self.dirty, self.events, self.target_due, self.cached = backup
+            if self.state.load_status != "unknown":
+                self.state = State(self.state.path)
+            self.dirty = False
+            self.target_due, self.cached = old_targets, old_cache
             self.last_error = type(exc).__name__
             if method.__name__ == "_tick":
                 self.collection_error = self.last_error
@@ -48,11 +54,11 @@ class StorageMonitor:
         self.cached = None
         self.next_due = 0
         self.dirty = False
-        self.events = []
         self.target_due = {}
         self.last_error = None
         self.collection_error = None
         self.occurrence_interval = 60
+        self.temperature_reader = DiskTemperatureReader()
 
     def _unavailable_snapshot(self):
         # Do not pass stale facts as a fresh observation.
@@ -60,10 +66,10 @@ class StorageMonitor:
                 "collected_at": self.cached.get("collected_at") if self.cached else None,
                 "capabilities": {"storage": "unknown"}}
 
-    def _event(self, object_id, layer, code, severity, confidence, impact, action, facts, source, at, lifecycle="active", occurrence=False, condition="observed"):
+    def _event(self, object_id, layer, code, severity, confidence, impact, action, facts, source, at, lifecycle="active", occurrence=False, condition="observed", transient=False):
         key = object_id + "|" + code
         active = self.state.data["active"]
-        previous = active.get(key)
+        previous = None if transient else active.get(key)
         signature = [severity, confidence, lifecycle]
         pending = self.state.data["pending"]
         repeat = (previous and occurrence and previous["signature"] == signature
@@ -71,6 +77,10 @@ class StorageMonitor:
                   and not any(e["event_id"] == previous["event"]["event_id"] for e in pending))
         if previous and previous["signature"] == signature and not repeat:
             event = previous["event"]
+            if (not occurrence and source in event["sources"] and event.get("evidence", {}).get(source) == facts
+                    and event.get("condition") == condition):
+                event["last_seen"] = max(event.get("last_seen", at), at)
+                return
             if source not in event["sources"]:
                 event["sources"].append(source)
             event.setdefault("evidence", {})[source] = facts
@@ -92,7 +102,7 @@ class StorageMonitor:
             return
         if len(pending) >= self.state.max_pending:
             raise StateLimitError("pending event limit; acknowledge durable deliveries before resuming")
-        if not previous and len(active) >= self.state.max_objects:
+        if not transient and not previous and len(active) >= self.state.max_objects:
             self.state.compact(at)
             if len(active) >= self.state.max_objects:
                 raise StateLimitError("active incident limit")
@@ -103,16 +113,15 @@ class StorageMonitor:
                  "impact": impact, "action": action, "facts": facts, "sources": [source],
                  "timestamp": at, "last_seen": at, "lifecycle": lifecycle, "evidence": {source: facts},
                  "last_occurrence": at, "occurrences": 1, "condition": condition}
-        active[key] = {"signature": signature, "generation": generation, "event": event}
-        self.events.append(event)
-        self.events = self.events[-self.state.max_pending:]
+        if not transient:
+            active[key] = {"signature": signature, "generation": generation, "event": event}
         self.state.data["pending"].append(event)
         self.dirty = True
     def _recover(self, obj, layer, code, facts, source, at):
         old = self.state.data["active"].get(obj+"|"+code)
         if old and old["signature"][2] != "recovered":
             self._event(obj, layer, code, "info", "high", "condition_cleared", "observe", facts, source, at, "recovered")
-    def ingest_kernel(self, records, *, owned_locators, boot, at):
+    def ingest_kernel(self, records, *, owned_locators, boot, at, scoped=False):
         """Input journal records, explicitly scoped to OS-owned locators.
 
         owned_locators maps a kernel name or ATA port to a stable object ID.
@@ -140,10 +149,12 @@ class StorageMonitor:
         # Correlate within a short burst, not unrelated historical messages
         # on the same port in a long journal page.
         transport = {}
+        parsed = {}
         for row in records:
             if row.get("_BOOT_ID", "").replace("-", "") != boot.replace("-", ""):
                 continue
-            f = kernel_fact(str(row.get("MESSAGE", "")))
+            f = row.get("_storage_fact") if scoped else kernel_fact(str(row.get("MESSAGE", "")))
+            parsed[id(row)] = f
             if f and f["code"] == "ata_transport_error" and row.get("__CURSOR") not in seen_set:
                 try:
                     ts = int(row["__REALTIME_TIMESTAMP"])/1_000_000
@@ -163,7 +174,7 @@ class StorageMonitor:
             watermark = self.state.data.get("journal_watermark")
             if mono is not None and watermark is not None and mono < watermark:
                 continue
-            fact = kernel_fact(str(row.get("MESSAGE", "")))
+            fact = parsed.get(id(row))
             timestamp = at
             try:
                 timestamp = int(row["__REALTIME_TIMESTAMP"]) / 1_000_000
@@ -218,7 +229,7 @@ class StorageMonitor:
                 self.state.data["journal_watermark"] = mono
             self.dirty = True
         self.state.data["seen"] = seen[-4096:]
-    def evaluate(self, snapshot, *, at=None):
+    def evaluate(self, snapshot, *, at=None, legacy_checkpoints=None):
         at = time.time() if at is None else at
         supplied = snapshot.pop("_parsed_smart", [])
         snapshot["smart_facts"] = []
@@ -230,6 +241,12 @@ class StorageMonitor:
                 data = {"status": "unknown", "reason": "malformed_smart_report"}
             obj = data.get("id")
             snapshot["smart_facts"].append(data)
+            data["smart_collected_at"] = at
+            projection = data.get("projection")
+            if projection:
+                data["disk_id"] = stable_disk_id(wwn=projection.get("wwn"), serial=projection.get("serial"),
+                                                 path=projection.get("device_path"), model=projection.get("model"),
+                                                 size_bytes=projection.get("capacity_bytes"))
             if not obj or data["status"] != "ok":
                 capabilities = snapshot.get("capabilities")
                 if capabilities is not None:
@@ -240,10 +257,27 @@ class StorageMonitor:
                     detail.setdefault("devices", {})[device or obj or "unknown"] = data.get("reason", "insufficient_smart_evidence")
                 continue
             seen_before = self.state.data["baseline_seen"].get(obj)
-            delta = self.state.delta(obj, data["counters"], data["counter_sources"], at=at)
+            counters = dict(data["counters"])
+            sources = dict(data["counter_sources"])
+            wear = data["wear_used_percent"]
+            if wear is not None and data["wear_source"]:
+                counters["wear.used_percent"] = wear
+                sources["wear.used_percent"] = data["wear_source"]
+            if legacy_checkpoints:
+                baseline = legacy_baseline(data, legacy_checkpoints)
+                existing = self.state.data["baselines"].get(obj, {})
+                missing = {key: value for key, value in baseline.items() if key not in existing}
+                if missing and (obj in self.state.data["baselines"] or len(self.state.data["baselines"]) < self.state.max_objects):
+                    self.state.data["baselines"][obj] = {**existing, **missing}
+                    self.dirty = True
+            delta = self.state.delta(obj, counters, sources, at=at)
             if seen_before != self.state.data["baseline_seen"].get(obj) or any(v["status"] != "unchanged" for v in delta.values()):
                 self.dirty = True
             data["deltas"] = delta
+            conditions = data["conditions"] = smart_conditions(data, delta)
+            data["health"] = health_from_conditions(data, conditions, (data.get("projection") or {}).get("temperature_c"), TEMPERATURE_LIMITS.get(data.get("kind")))
+            data["temperature_source"] = "smartctl" if (data.get("projection") or {}).get("temperature_c") is not None else "unavailable"
+            data["temperature_collected_at"] = at
             crc = delta.get("interface.crc_errors")
             active_interface = self.state.data["active"].get(obj+"|storage_interface_fault")
             if crc and (crc["status"] == "increase" or (crc["current"] > 0 and active_interface
@@ -253,26 +287,32 @@ class StorageMonitor:
                             condition="observed" if crc["status"] == "increase" else "historical")
             media = {k: v for k,v in delta.items() if k.startswith("media.") and v["current"] > 0}
             if media:
-                growing = any(v["status"] == "increase" for v in media.values())
+                growing = any(conditions.get(field+"_growth") == "critical" for field in MEDIA_FIELDS.values())
                 old = self.state.data["active"].get(obj+"|storage_media_errors")
                 severity = "critical" if growing or (old and old["signature"][0] == "critical") else "warning"
                 self._event(obj, "media", "storage_media_errors", severity,
                             "high", "data_integrity_risk", "verify_backup_and_assess_media", media, "smart", at, occurrence=growing,
                             condition="observed" if growing else "historical")
-            if data["passed"] is False:
+            if "smart_failed" in conditions:
                 self._event(obj, "device", "smart_failed", "critical", "high",
                             "device_health_risk", "verify_backup_and_assess_device", {}, "smart", at)
             elif data["passed"] is True:
                 self._recover(obj, "device", "smart_failed", {}, "smart", at)
             unsafe = delta.get("power.unsafe_shutdowns")
-            if unsafe and unsafe["status"] == "increase":
+            if "unsafe_shutdown_growth" in conditions:
                 self._event(obj, "power", "unsafe_shutdown_growth", "warning", "high",
-                            "unclean_shutdown", "inspect_power", unsafe, "smart", at, occurrence=True)
-            wear = data["wear_used_percent"]
-            if wear is not None and wear >= 70:
-                self._event(obj, "wear", "storage_wearout", "critical" if wear >= 90 else "warning", "high",
+                            "unclean_shutdown", "inspect_power", unsafe, "smart", at, occurrence=True, transient=True)
+            if "wearout" in conditions:
+                self._event(obj, "wear", "storage_wearout", conditions["wearout"], "high",
                             "endurance_consumed", "assess_endurance", {"used_percent": wear, "source": data["wear_source"]}, "smart", at)
-            if data["critical_warning"]:
+            wear_delta = delta.get("wear.used_percent")
+            if wear_delta and wear_delta["status"] == "increase":
+                thresholds = [n for n in (70, 90) if wear_delta["previous"] < n <= wear_delta["current"]]
+                self._event(obj, "wear", "wearout_growth", conditions.get("wearout", "info"), "high",
+                            "endurance_consumed", "assess_endurance",
+                            {**wear_delta, "source": data["wear_source"], "thresholds_crossed": thresholds},
+                            "smart", at, occurrence=True, transient=True)
+            if "nvme_critical_warning" in conditions:
                 self._event(obj, "device", "nvme_critical_warning", "critical", "high", "device_health_risk",
                             "investigate_device", {"bitmask": data["critical_warning"]}, "smart", at)
             elif data["critical_warning"] == 0:
@@ -296,7 +336,7 @@ class StorageMonitor:
                     if rid not in current["event"]["related_event_ids"]:
                         current["event"]["related_event_ids"] = (current["event"]["related_event_ids"] + [rid])[-32:]
                         self.dirty = True
-            error_state, count = zfs_data_error_state(pool.get("data_errors"))
+            error_state, count = (pool["data_error_state"], pool.get("data_error_count")) if "data_error_state" in pool else zfs_data_error_state(pool.get("data_errors"))
             if error_state == "present":
                 old = self.state.data["active"].get(obj+"|zfs_data_errors")
                 prior_count = (old or {}).get("event", {}).get("facts", {}).get("data_error_count")
@@ -399,25 +439,122 @@ class StorageMonitor:
         return self._tick(source, **collect_options)
 
     @isolated
-    def _tick(self, source, **collect_options):
+    def _tick(self, source, *, legacy_checkpoints=None, **collect_options):
         """Consumer calls its existing normal loop. Cache hit does no I/O."""
         now = self.clock()
         snapshot = source.collect(cursor=self.state.data["cursor"], boot=self.state.data["boot"], **collect_options)
         at = time.time()
         snapshot["collected_at"] = at
         self.ingest_kernel(snapshot.get("kernel", []), owned_locators=snapshot.get("journal_locators", snapshot.get("owned_locators", {})),
-                           boot=snapshot.get("boot") or "", at=at)
-        self.evaluate(snapshot, at=at)
+                           boot=snapshot.get("boot") or "", at=at, scoped="journal_locators" in snapshot)
+        self.evaluate(snapshot, at=at, legacy_checkpoints=legacy_checkpoints)
         if snapshot.get("unattributed_kernel_count") or snapshot.get("capabilities", {}).get("kernel") == "gap_possible":
             self.state.data["last_kernel_gap"] = {"timestamp": at,
                 "status": snapshot.get("capabilities", {}).get("kernel"),
                 "unattributed_count": snapshot.get("unattributed_kernel_count", 0)}
             self.dirty = True
-        self.checkpoint()
+        if self.cached is not None:
+            previous = {tuple(f.get("entry") or ()): f for f in self.cached.get("smart_facts", []) if f.get("entry")}
+            failed = {tuple(row["entry"]): row for row in snapshot.get("smart_inventory", []) if row["status"] != "ok"}
+            fresh = {tuple(f.get("entry") or ()) for f in snapshot["smart_facts"] if f.get("status") == "ok"}
+            if snapshot.get("smart_scan_failed"):
+                snapshot["smart_facts"] = [{**facts, "stale": True,
+                                            "health": {"state": "UNKNOWN", "reasons": ("smart_scan_failed",)}}
+                                           for facts in self.cached.get("smart_facts", [])]
+            else:
+                for entry, row in failed.items():
+                    old = previous.get(entry)
+                    if old and entry not in fresh and row.get("generation") is not None and old.get("generation") == row["generation"]:
+                        snapshot["smart_facts"] = [f for f in snapshot["smart_facts"] if tuple(f.get("entry") or ()) != entry]
+                        snapshot["smart_facts"].append({**old, "stale": True,
+                                                       "health": {"state": "UNKNOWN", "reasons": ("smart_unavailable",)}})
+        if collect_options.get("zfs") is False and self.cached is not None:
+            snapshot["zfs"] = self.cached.get("zfs", [])
+            if "zfs" in self.cached.get("capabilities", {}):
+                snapshot["capabilities"]["zfs"] = self.cached["capabilities"]["zfs"]
+            snapshot["capability_details"].pop("zfs", None)
+            if "zfs" in self.cached.get("capability_details", {}):
+                snapshot["capability_details"]["zfs"] = self.cached["capability_details"]["zfs"]
+            snapshot["zfs_collected_at"] = self.cached.get("zfs_collected_at")
+        elif collect_options.get("logical", True):
+            snapshot["zfs_collected_at"] = at
         snapshot["status"] = "ok"
+        self.checkpoint()
         self.cached = snapshot
+        if collect_options.get("smart_reports") is None and not snapshot.get("smart_scan_failed"):
+            self.target_due.clear()
         self.next_due = now + self.interval
         return snapshot
+    def update(self, source, *, smart=False, temperature=False, zfs=False, legacy_checkpoints=None):
+        """Call once in the existing loop with the work that is due.
+
+        At start request smart=True, zfs=True. Full SMART also samples
+        temperature; simultaneous ZFS is collected only once.
+        """
+        if self.state.load_status == "unknown":
+            return self._unavailable_snapshot()
+        started = time.time()
+        if smart:
+            result = self.tick(source, force=True, capacity=False, zfs=zfs, legacy_checkpoints=legacy_checkpoints)
+            if not result or result.get("status") != "ok":
+                return result
+            if temperature:
+                self.refresh_temperatures(source, fresh_since=started)
+        else:
+            if not self.refresh_due(source):
+                return self._unavailable_snapshot()
+            if zfs and self.refresh_zfs(source) is False:
+                return self._unavailable_snapshot()
+            if temperature:
+                self.refresh_temperatures(source, fresh_since=started)
+        return self._unavailable_snapshot() if self.collection_error else self.cached
+
+    def refresh_temperatures(self, source, *, fresh_since=None):
+        """Use the cached physical inventory; no scan, delta, or state write."""
+        if self.cached is None or self.state.load_status == "unknown":
+            return None
+        facts_list = []
+        for original in self.cached.get("smart_facts", []):
+            if fresh_since is not None and original.get("temperature_collected_at", 0) >= fresh_since and (original.get("projection") or {}).get("temperature_c") is not None:
+                facts_list.append(original)
+                continue
+            facts = dict(original)
+            projection = dict(facts.get("projection") or {})
+            entry = tuple(facts.get("entry") or (projection.get("device_path"),))
+            if not entry[0]:
+                continue
+            if source.physical_entry(entry):
+                sample = self.temperature_reader.read(entry[0], device_args=entry[1:])
+                temperature, sample_source = sample.temperature_c, sample.source
+            else:
+                temperature, sample_source = None, "unavailable"
+            projection["temperature_c"] = temperature
+            facts["projection"] = projection
+            facts["temperature_source"] = sample_source
+            facts["temperature_collected_at"] = time.time()
+            if not facts.get("stale"):
+                facts["health"] = health_from_conditions(facts, facts.get("conditions", {}), temperature, TEMPERATURE_LIMITS.get(facts.get("kind")))
+            facts_list.append(facts)
+        self.cached = {**self.cached, "smart_facts": facts_list}
+        return facts_list
+
+    @isolated
+    def refresh_zfs(self, source):
+        """Refresh only ZFS on the existing consumer cycle."""
+        snapshot = source.collect_zfs()
+        at = time.time()
+        self.evaluate(snapshot, at=at)
+        snapshot["collected_at"] = at
+        snapshot["status"] = "ok"
+        cached = self.cached or {}
+        updated = {**cached, "status": cached.get("status", "ok"), "zfs": snapshot["zfs"],
+                       "capabilities": {**cached.get("capabilities", {}), **snapshot["capabilities"]},
+                       "capability_details": {k: v for k, v in cached.get("capability_details", {}).items() if k != "zfs"} | snapshot["capability_details"],
+                       "zfs_collected_at": at}
+        self.checkpoint()
+        self.cached = updated
+        return snapshot
+
     @isolated
     def on_kernel(self, records, *, owned_locators, boot, at=None):
         """Event-driven entry point for a consumer's existing journal stream."""
@@ -425,12 +562,13 @@ class StorageMonitor:
         if len(records) > 4096:
             raise StateLimitError("kernel batch limit; retry in ordered batches of at most 4096")
         previous_seen = set(self.state.data["seen"])
+        records = [{**row, "_storage_fact": kernel_fact(str(row.get("MESSAGE", "")))} for row in records]
         self.ingest_kernel(records, owned_locators=owned_locators, boot=boot,
-                           at=time.time() if at is None else at)
+                           at=time.time() if at is None else at, scoped=True)
         for row in records:
             if row.get("__CURSOR") in previous_seen or row.get("_BOOT_ID", "").replace("-", "") != boot.replace("-", ""):
                 continue
-            fact = kernel_fact(str(row.get("MESSAGE", "")))
+            fact = row["_storage_fact"]
             if fact and fact["layer"] in ("interface", "block", "controller") and fact["locator"] in owned_locators and (
                 fact["layer"] != "controller" or owned_locators[fact["locator"]].startswith("nvme-controller:")):
                 if len(self.target_due) >= self.state.max_objects and fact["locator"] not in self.target_due:
@@ -450,21 +588,36 @@ class StorageMonitor:
     @isolated
     def _refresh_due(self, source):
         """Debounced targeted reads, no full inventory scan; consumer loop owns timing."""
-        self.cached = deepcopy(self.cached)
+        # Only these two keys change; no copy of the full SMART/ZFS snapshot.
+        if self.cached is not None:
+            self.cached = {**self.cached, "target_refresh": dict(self.cached.get("target_refresh", {}))}
+        refreshed = set()
+        physical_targets = set()
         for locator, (due, expected_id) in list(self.target_due.items()):
-            if self.clock() >= due:
-                del self.target_due[locator]
-                raw = source.refresh_device(locator, expected_id=expected_id)
-                if raw is not None:
-                    partial = {"smart": [raw]}
-                    self.evaluate(partial)
-                    if self.cached is not None:
-                        obj = partial["smart_facts"][0].get("id")
-                        self.cached.setdefault("target_refresh", {})[locator] = "ok" if obj else "unknown"
-                        if obj:
-                            self.cached["smart_facts"] = [x for x in self.cached.get("smart_facts", []) if x.get("id") != obj] + partial["smart_facts"]
-                elif self.cached is not None:
-                    self.cached.setdefault("target_refresh", {})[locator] = "unknown"
+            if self.clock() < due:
+                continue
+            del self.target_due[locator]
+            physical_target = source.refresh_key(locator)
+            if expected_id in refreshed or (physical_target and physical_target in physical_targets):
+                continue
+            cached_facts = (self.cached or {}).get("smart_facts", [])
+            old = next((f for f in cached_facts if f.get("id") == expected_id), None)
+            observation = source.refresh_device(locator, expected_id=expected_id,
+                                                entry=tuple(old["entry"]) if old and old.get("entry") else None)
+            if observation is not None:
+                facts = {**observation["facts"], "entry": observation["entry"], "generation": observation.get("generation")}
+                if facts["id"] in refreshed:
+                    continue
+                refreshed.update((expected_id, facts["id"]))
+                if physical_target:
+                    physical_targets.add(physical_target)
+                partial = {"smart": [observation["report"]], "_parsed_smart": [facts]}
+                self.evaluate(partial)
+                if self.cached is not None:
+                    self.cached["target_refresh"][locator] = "ok"
+                    self.cached["smart_facts"] = [x for x in cached_facts if x.get("id") != facts["id"]] + partial["smart_facts"]
+            elif self.cached is not None:
+                self.cached["target_refresh"][locator] = "unknown"
         self.checkpoint()
         return True
 
@@ -482,9 +635,14 @@ class StorageMonitor:
         """Durable at-least-once handoff; consumer ACKs after durable delivery/queueing."""
         return [] if self.state.load_status == "unknown" else deepcopy(self.state.data["pending"])
 
-    @isolated
     def acknowledge(self, event_ids):
         ids = set(event_ids)
+        if not ids or not any(e["event_id"] in ids for e in self.state.data["pending"]):
+            return self.state.load_status != "unknown"
+        return self._acknowledge(ids)
+
+    @isolated
+    def _acknowledge(self, ids):
         pending = self.state.data["pending"]
         remaining = [e for e in pending if e["event_id"] not in ids]
         if len(remaining) != len(pending):
@@ -498,9 +656,5 @@ class StorageMonitor:
             self.state.compact(time.time())
             self.state.save()
             self.dirty = False
-    def drain_events(self):
-        """New transitions for current process. Persisted active facts are separately readable."""
-        out, self.events = self.events, []
-        return out
     def active_events(self):
         return [] if self.state.load_status == "unknown" else deepcopy([x["event"] for x in self.state.data["active"].values() if x["signature"][2] != "recovered"])

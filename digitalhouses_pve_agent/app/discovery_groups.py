@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 
@@ -365,6 +366,12 @@ def _problem_components(
             name=f"SMART {disk_id} problem",
             entity_id=f"binary_sensor.dh_pve_agent_disk_{slug}_smart_problem",
         )
+        result[smart_key]["availability"].append({
+            "topic": state_group_topic(topics, f"disk/{_state_slug(disk_id)}/status"),
+            "value_template": "{{ 'online' if value_json.subsystems.smart.data.get("
+                              + json.dumps(str(disk_id)) + ", {}).get('smart_problem') is boolean else 'offline' }}",
+            "payload_available": "online", "payload_not_available": "offline",
+        })
         item = _mapping(raw)
         disk_type = str(item.get("disk_type") or "").strip().upper()
         if disk_type in _KNOWN_DISK_TYPES:

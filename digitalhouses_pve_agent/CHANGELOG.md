@@ -2,6 +2,8 @@
 
 ## 0.7.8
 
+- Adopt exact DH Lib Storage 0.3.0. Use one scheduled update for local physical SMART, temperature, ZFS, Health, Delta, reasons and events; preserve local disk MQTT IDs and history. Remove QGA storage polling only after verified PBS handoff. Keep non-storage QGA and passthrough topology.
+- Project the library durable event outbox into existing diagnostic and legacy SMART/power/wear envelopes; remove redundant SMART classifiers, counter calculations and event suppression.
 - Read existing Proxmox storage capacity data every 15 minutes instead of every minute; startup and explicit manual refresh remain unchanged.
 - Make the main PVE Refresh operational-only: refresh topology, guests, host, CPU, memory, storage capacity, fans, disk temperature and GPU; retain the last SMART/Storage diagnostics reports. Do not trigger full SMART, Storage diagnostics, UPS refresh or memory incident scans from this button. Keep their independent schedules, timestamps and dedicated UPS actions.
 - No new polls, workers, MQTT identities, history changes or library-local modifications.

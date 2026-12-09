@@ -4,7 +4,7 @@ import queue
 from collections.abc import Mapping
 
 from .problems import PveProblemEngine, ProblemState, ProblemTransition
-from .production_v1 import PENDING_DISK_EVENTS_KEY
+from .storage_diagnostics import PENDING_DISK_EVENTS_KEY
 from .machine_event_outbox import flush_checkpoint_events
 from .pve_problem_events import (
     PveProblemEventDebouncer,
@@ -19,6 +19,28 @@ class _RuntimeProblemEngine(PveProblemEngine):
 
     def states(self) -> tuple[ProblemState, ...]:
         return tuple(self._states[key] for key in sorted(self._states))
+
+    def project_smart(self, disks):
+        """Project Storage's existing SMART condition into legacy binary sensors.
+        No independent diagnostic transition or notification is generated.
+        """
+        changed = set()
+        for disk_id, disk in disks.items():
+            active = disk.get("smart_problem")
+            if not isinstance(active, bool):
+                continue
+            key = f"disk_{disk_id}_smart"
+            state = ProblemState(key, "disk", "critical", disk_id,
+                                 disk.get("model") or disk_id, "smart_passed",
+                                 active, not active, None, None)
+            if self._states.get(key) != state:
+                self._states[key] = state
+                changed.add(key)
+        for key, state in list(self._states.items()):
+            if state.metric == "smart_passed" and state.object_id not in disks:
+                del self._states[key]
+                changed.add(key)
+        return changed
 
     def threshold_key(self, problem_id: str) -> str | None:
         binding = self._numeric.get(problem_id)
@@ -38,10 +60,11 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         )
         disk_event_store = kwargs.pop("disk_event_store", None)
         self.storage_diagnostics_reader = kwargs.pop("storage_diagnostics_reader", None)
+        self.storage_update = kwargs.pop("storage_update", None)
         super().__init__(*args, **kwargs)
         self.disk_event_store = disk_event_store
         self._next_disk_event_retry = 0.0
-        # Only the serialized SMART collector produces these events.
+        # Only the serialized Storage update produces these events.
         # Read pending state once on startup, then only after collection or
         # while delivery is incomplete; no 5-second JSON reads when empty.
         self._disk_events_pending = True
@@ -219,19 +242,18 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         except Exception:
             return False
 
-    def _publish_storage_diagnostics(self) -> bool:
+    def _publish_storage_diagnostics(self, *, force=False) -> bool:
         # Keep the large hourly report out of the fast-loop inventory and
         # reuse existing retained group/retry cache. Reconnect is cache-only.
         if not callable(self.storage_diagnostics_reader):
             return True
         data = self.storage_diagnostics_reader()
-        smart_state = self._subsystems.get("smart")
-        if smart_state is None or not smart_state.available:
-            data = {**data, "status": "UNKNOWN", "reason": "SMART collector unavailable"}
         group = "subsystem/storage_diagnostics"
         payload = {"subsystems": {"storage_diagnostics": {
             "data": data, "available": data.get("status") != "UNKNOWN",
         }}}
+        if not force and group not in self._pending_groups and self._published_groups.get(group) == payload:
+            return True
         if self.bridge.publish_state_group(group, payload):
             self._published_groups[group] = payload
             self._pending_groups.pop(group, None)
@@ -244,7 +266,7 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         had_samples = bool(self._subsystems)
         ok = super().republish_after_reconnect()
         if had_samples:
-            return self._publish_storage_diagnostics() and ok
+            return self._publish_storage_diagnostics(force=True) and ok
         return ok
 
     def observe_agent_cpu(self, usage_percent: float, overloaded: bool, *, online: bool) -> None:
@@ -276,6 +298,29 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             pending_ok = self._flush_due_problem_events()
 
         selected = tuple(self.collectors) if names is None else tuple(names)
+        storage_work = bool({"smart", "disk_temperature", "storage"}.intersection(selected))
+        diagnostics_changed = False
+        if storage_work and callable(self.storage_update):
+            smart = "smart" in selected
+            temperature = "disk_temperature" in selected
+            zfs = "storage" in selected
+            manual = self.bridge.refresh_in_progress.is_set()
+            if manual:
+                # The button requests only operational data. A coincident full
+                # SMART cycle is left to Scheduler so due sources coalesce.
+                due = set(self.scheduler.due(self.now_monotonic()))
+                temperature = temperature and "disk_temperature" in due and "smart" not in due
+                zfs = zfs and "storage" in due and "smart" not in due
+            changed, diagnostics_changed, queued = self.storage_update(
+                smart=smart, temperature=temperature, zfs=zfs)
+            if queued:
+                self._disk_events_pending = True
+            if changed and not smart:
+                selected = (*selected, "smart")  # cached projection only
+            if manual:
+                for name, done in (("disk_temperature", temperature), ("storage", zfs)):
+                    if done:
+                        self.scheduler.mark_run(name, now=self.now_monotonic())
         state_ok = super().run_collection(
             selected,
             force=force,
@@ -283,9 +328,14 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         )
 
         storage_ok = True
-        if "smart" in selected:
-            self._disk_events_pending = True
+        if storage_work and (diagnostics_changed or "smart" in selected or "storage" in selected):
             storage_ok = self._publish_storage_diagnostics()
+        if "smart" in selected:
+            state = self._subsystems.get("smart")
+            if state is not None and state.available and isinstance(state.data, Mapping):
+                changed = self.problem_engine.project_smart(state.data)
+                self._published_problem_ids.difference_update(changed)
+                self._problem_snapshot_dirty |= bool(changed)
 
         if not pending_ok:
             # Sampling is independent; defer semantic transitions until the
@@ -305,7 +355,7 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         snapshot_ok = self._sync_current_problem_states()
         disk_events_ok = (
             self._flush_disk_events()
-            if "smart" in selected and state_ok and transitions_ok and snapshot_ok
+            if storage_work and state_ok and transitions_ok and snapshot_ok
             else True
         )
         return state_ok and transitions_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok

@@ -2,6 +2,8 @@
 from __future__ import annotations
 import hashlib
 import json
+import re
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,7 +15,7 @@ def identity(data):
     # are intentionally aggregated at controller level for NVMe health logs.
     protocol = str(data.get("device", {}).get("protocol", "")).upper()
     serial = data.get("serial_number")
-    model = data.get("model_name")
+    model = data.get("model_name") or data.get("scsi_model_name")
     wwn = data.get("wwn")
     if protocol == "NVME" and serial and model:
         key = [protocol, model, serial]
@@ -24,6 +26,18 @@ def identity(data):
     else:
         return None
     return "disk:" + hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:32]
+
+def stable_disk_id(*, wwn, serial, path, model, size_bytes):
+    """Legacy MQTT identity calculation shared by PVE and PBS."""
+    def normalize(value):
+        return re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_"))
+    if wwn and wwn.strip():
+        return "wwn_" + normalize(wwn)
+    if serial and serial.strip():
+        return "serial_" + normalize(serial)
+    seed = f"{model or ''}|{size_bytes or ''}|{path}"
+    return "fallback_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
 
 # Match known decoded attribute names; do not interpret arbitrary vendor IDs.
 ATA = {
@@ -61,7 +75,7 @@ def parse_smart(data, *, device_path=None):
     except (TypeError, AttributeError, ValueError, KeyError, OverflowError):
         projection = None
     display = vars(projection) if projection is not None else None
-    if protocol not in ("ATA", "NVME"):
+    if protocol not in ("ATA", "NVME", "SCSI"):
         return {"status": "unknown", "reason": "unsupported_protocol", "projection": display}
     passed = data.get("smart_status", {}).get("passed")
     passed = passed if type(passed) is bool else None
@@ -83,7 +97,7 @@ def parse_smart(data, *, device_path=None):
             add(group, name, nvme.get(source), "nvme:" + source)
         wear = integer(nvme.get("percentage_used"))
         wear_source = "nvme:percentage_used" if wear is not None else None
-    else:
+    elif protocol == "ATA":
         for attr in table:
             name = attr.get("name")
             raw = attr.get("raw", {}).get("value")
@@ -207,7 +221,7 @@ def _disk_type(data: dict) -> str:
         return "HDD"
     if protocol == "NVME":
         return "NVMe"
-    return "SSD"
+    return "SSD" if rotation == 0 else "UNKNOWN"
 
 
 def _project_smart(data: dict, device_path: str, attrs: dict) -> SmartSnapshot:
@@ -337,46 +351,92 @@ def _project_smart(data: dict, device_path: str, attrs: dict) -> SmartSnapshot:
         crc_errors=raw_int(("CRC_Error_Count", "UDMA_CRC_Error_Count")),
     )
 
-def classify_disk_health(facts, previous=None, *, temperature_limits=None):
-    """Shared SMART classification; consumer owns thresholds, identity and text.
-    Previous is the same disk's legacy checkpoint, not a new persistent store.
-    Unsupported protocol / unavailable report must use the existing fallback.
-    """
-    if facts.get("status") != "ok":
-        return {"state": "UNKNOWN", "reasons": ()}
+TEMPERATURE_LIMITS = {"hdd": (50, 60), "ssd": (70, 80), "nvme": (75, 85)}
+
+# Common reason names retain the existing consumer display contract.
+MEDIA_FIELDS = {
+    "media_errors": "media_errors", "reallocated": "reallocated_sectors",
+    "pending": "pending_sectors", "offline_uncorrectable": "offline_uncorrectable",
+    "reported_uncorrectable": "uncorrectable_errors", "program_failures": "program_failures",
+    "erase_failures": "erase_failures", "runtime_bad_blocks": "runtime_bad_blocks",
+}
+
+def legacy_baseline(facts, checkpoints):
+    """Migrate only the existing stable local identity and equivalent sources."""
     projection = facts.get("projection") or {}
-    counters = facts.get("counters") or {}
-    previous = previous or {}
-    critical, warning = [], []
+    if not projection or not facts.get("id"):
+        return {}
+    ident = facts.get("disk_id") or stable_disk_id(wwn=projection.get("wwn"), serial=projection.get("serial"),
+                           path=projection.get("device_path"), model=projection.get("model"), size_bytes=projection.get("capacity_bytes"))
+    if not ident.startswith(("wwn_", "serial_")):
+        return {}
+    previous = checkpoints.get(ident) or {}
+    out = {}
+    # NVMe counter names are fixed by the specification; ATA aliases may
+    # have changed, so do not infer their provenance from a legacy number.
+    for key, field in (("media.media_errors", "media_errors"), ("power.unsafe_shutdowns", "unsafe_shutdowns")):
+        source = (facts.get("counter_sources") or {}).get(key)
+        value = previous.get(field)
+        if source == "nvme:"+field and type(value) in (int, float) and math.isfinite(value) and value >= 0:
+            out[key] = {"value": value, "source": source}
+    value = previous.get("wear_used_percent")
+    source = facts.get("wear_source")
+    old_source = previous.get("wear_event_source")
+    equivalents = {"nvme:percentage_used": "nvme_percentage_used",
+                   "ata:Percentage_Used:raw": "ata_Percentage_Used",
+                   "ata:Percent_Lifetime_Used:raw": "ata_Percent_Lifetime_Used",
+                   "ata:samsung_850_evo_1tb:177:normalized": "ata_samsung_850_evo_1tb_177"}
+    if source and old_source and old_source == equivalents.get(source, source) and old_source == projection.get("wear_event_source") and type(value) in (int, float) and math.isfinite(value) and 0 <= value <= (255 if source == "nvme:percentage_used" else 100):
+        out["wear.used_percent"] = {"value": value, "source": source}
+    return out
+
+
+def smart_conditions(facts, deltas):
+    """One classification of fresh normalized counters for events and Health."""
+    if facts.get("status") != "ok":
+        return {}
+    conditions = {}
     if facts.get("passed") is False:
-        critical.append("smart_failed")
+        conditions["smart_failed"] = "critical"
     if facts.get("critical_warning"):
-        critical.append("nvme_critical_warning")
+        conditions["nvme_critical_warning"] = "critical"
     wear = facts.get("wear_used_percent")
     if wear is not None and wear >= 70:
-        (critical if wear >= 90 else warning).append("wearout")
-    for code, field in (
-        ("media_errors", "media_errors"), ("reallocated", "reallocated_sectors"),
-        ("pending", "pending_sectors"), ("offline_uncorrectable", "offline_uncorrectable"),
-        ("reported_uncorrectable", "uncorrectable_errors"), ("program_failures", "program_failures"),
-        ("erase_failures", "erase_failures"), ("runtime_bad_blocks", "runtime_bad_blocks"),
-    ):
-        value = counters.get("media." + code)
-        if value is None or value <= 0:
-            continue
-        old = previous.get(field)
-        if old is not None and value > old:
-            critical.append(field + "_growth")
-        else:
-            warning.append(field)
-    unsafe = counters.get("power.unsafe_shutdowns")
-    old = previous.get("unsafe_shutdowns")
-    if unsafe is not None and old is not None and unsafe > old:
-        warning.append("unsafe_shutdown_growth")
-    temperature = projection.get("temperature_c")
+        conditions["wearout"] = "critical" if wear >= 90 else "warning"
+    for code, field in MEDIA_FIELDS.items():
+        value = (facts.get("counters") or {}).get("media."+code)
+        if value is not None and value > 0:
+            growing = deltas.get("media."+code, {}).get("status") == "increase"
+            conditions[field + ("_growth" if growing else "")] = "critical" if growing else "warning"
+    if deltas.get("power.unsafe_shutdowns", {}).get("status") == "increase":
+        conditions["unsafe_shutdown_growth"] = "warning"
+    return conditions
+
+
+def health_from_conditions(facts, conditions, temperature=None, temperature_limits=None):
+    """Combine cached non-thermal assessment with a new temperature sample."""
+    critical = [code for code, level in conditions.items() if level == "critical"]
+    warning = [code for code, level in conditions.items() if level == "warning"]
     if temperature_limits is not None and temperature is not None:
         warn, crit = temperature_limits
         if temperature >= warn:
             (critical if temperature >= crit else warning).append("temperature")
-    return {"state": "CRITICAL" if critical else "WARNING" if warning else "HEALTHY" if facts.get("passed") is True else "UNKNOWN",
+    return {"state": "CRITICAL" if critical else "WARNING" if warning else "HEALTHY" if facts.get("passed") is True and facts.get("status") == "ok" else "UNKNOWN",
             "reasons": tuple(critical or warning)}
+
+
+def classify_disk_health(facts, previous=None, *, temperature_limits=None):
+    """Compatibility projection; fresh monitor results already carry conditions."""
+    conditions = facts.get("conditions")
+    if conditions is None:
+        # Legacy consumers supply their own previous checkpoint until migrated.
+        deltas = facts.get("deltas")
+        if deltas is None:
+            deltas = {}
+            for key, value in (facts.get("counters") or {}).items():
+                field = MEDIA_FIELDS.get(key.removeprefix("media.")) if key.startswith("media.") else "unsafe_shutdowns" if key == "power.unsafe_shutdowns" else None
+                old = (previous or {}).get(field) if field else None
+                if type(old) in (int, float) and value > old:
+                    deltas[key] = {"status": "increase"}
+        conditions = smart_conditions(facts, deltas)
+    return health_from_conditions(facts, conditions, (facts.get("projection") or {}).get("temperature_c"), temperature_limits)
