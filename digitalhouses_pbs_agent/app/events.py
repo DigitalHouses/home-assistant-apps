@@ -10,7 +10,6 @@ RECOVERIES = {
     "sync_failed": "sync_recovered",
     "sync_overdue": "sync_recovered",
     "disk_space_low": "disk_space_recovered",
-    "zfs_pool_degraded": "zfs_pool_recovered",
     "service_unavailable": "service_recovered",
 }
 
@@ -47,11 +46,6 @@ def _confirmed_recovery(key: str, old: dict, payload: dict) -> bool:
             "capacity:" + str(x["name"]) == key and x.get("health") == "HEALTHY"
             for x in payload.get("datastores", [])
         )
-    if kind == "zfs_pool_degraded":
-        return any(
-            "zfs:" + x["pool"] == key and x.get("health") == "ONLINE"
-            for x in payload.get("zfs", {}).get("pools", [])
-        )
     return False
 
 
@@ -83,5 +77,11 @@ def transitions(payload: dict, store: StateStore) -> list[dict]:
         if recovered:
             events.append({"category": old["category"], "payload": make(old, recovered)})
         active.pop(key, None)
-    store.save({"active": active})
+    # The old ZFS baseline is superseded by the library; never emit a
+    # second ZFS recovery. Legacy PBS had no durable pending event queue.
+    if payload.get("zfs", {}).get("status") != "UNKNOWN":
+        active = {key: value for key, value in active.items()
+                  if value.get("type") != "zfs_pool_degraded"}
+    if active != previous:
+        store.save({"active": active})
     return events

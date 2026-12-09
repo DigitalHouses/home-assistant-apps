@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.22
+# DigitalHouses PBS Agent v0.1.23
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -15,19 +15,25 @@ Standalone **read-only** Linux/systemd monitoring agent for a local Proxmox Back
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
 
-## Physical storage monitoring (0.1.22)
+## Physical storage monitoring (0.1.23)
 
-PBS bundles DH Lib Storage 0.2.2 unchanged. The existing main collection loop
-uses monotonic due times: disk temperature 60 seconds, full SMART 3600 seconds,
-ZFS and datastore/filesystem capacity 900 seconds. Native PBS job polling retains
-the configured interval. Refresh forces all sources in the same existing loop;
-there is no parallel collector. Full SMART already provides temperature.
-Only the PBS MQTT namespace and per-instance PBS discovery identifiers are used.
-Minute temperature updates publish only compact disk state, not PBS job trees.
-Physical disk cards show health, temperature and supported SMART counters; missing
-metrics remain unknown. Local filesystem facts and ZFS come from Storage, native
-PBS datastore status remains authoritative for logical capacity. No new storage
-event stream is added. Existing PBS job/capacity/ZFS alerts are preserved.
+DH Lib Storage 0.3.0 is bundled unchanged. One LinuxSource and StorageMonitor
+in the existing collection loop own physical disk inventory, identity, SMART,
+Delta, Health, Reasons and common diagnostic events. Temperature 60 s,
+ZFS/capacity 900 s, SMART/topology/LVM/ext4 and bounded kernel journal fallback
+3600 s. Refresh coalesces temperature, ZFS, capacity and native PBS collection;
+full SMART remains due-driven. No extra worker, remote probes, or virtual SMART.
+Native PBS datastore policy and backup/job APIs remain product-owned.
+Local filesystem capacity reuses fresh library mountinfo at coincident cycles.
+
+The persistent library outbox uses the existing PBS storage event topic.
+Acknowledge only after successful MQTT QoS1 PUBACK; this confirms broker
+acceptance, not Home Assistant notification processing. Threshold/growth from
+the same observation are combined. Existing entity IDs and native PBS alerts
+remain. No existing ZED/udev/kernel consumer is wired; use the library's
+bounded journal fallback and 15-minute ZFS reconciliation, no new reader.
+0.1.22 had no persistent SMART baselines or pending Storage outbox to migrate;
+keep existing product incident records except the superseded ZFS baseline.
 
 ## Source of truth
 

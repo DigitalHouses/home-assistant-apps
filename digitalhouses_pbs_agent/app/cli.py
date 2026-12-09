@@ -304,6 +304,16 @@ def status(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR,
             used = item.get("used_percent")
             percent = f"{used:.1f}%" if type(used) in (int, float) else "unavailable"
             line("Datastore", f"{name} | {item.get('health') or 'UNKNOWN'} | used {percent}")
+        for problem in runtime.get("problems", []):
+            facts = problem.get("facts", {})
+            kind = problem.get("type", "unknown")
+            if problem.get("library") and facts.get("object_id"):
+                details = facts.get("facts", {})
+                subject = details.get("name") or facts.get("object_id")
+                detail = f"{subject} | {facts.get('condition')} | {facts.get('action')}"
+            else:
+                detail = ", ".join(f"{k}={v}" for k, v in facts.items() if v is not None)
+            line("Problem", f"{problem.get('severity', '')} {kind}: {detail}".strip())
         for item in runtime.get("pbs_errors", [])[:4]:
             if isinstance(item, str):
                 line("Error", " ".join(item.split())[:120])

@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.22
+# DH-View-Version: 0.1.23
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -207,6 +207,18 @@ sections:
           - entity: sensor.dh_pbs_agent_zfs_pool_health
             name: ZFS
       - type: markdown
+        content: |-
+          {% set problems = state_attr('sensor.dh_pbs_agent_health', 'problems') or [] %}
+          {% if problems %}
+          **Активные проблемы ({{ problems | count }})**
+          {% for p in problems %}
+          {% set f = p.facts or {} %}
+          - {{ '🔴' if p.severity == 'CRITICAL' else '🟠' }} **{{ p.type }}** · {{ f.object_id or f.backup_group or f.job_id or f.datastore or f.disk or '' }}
+            {% if f.age_hours is number %}Возраст {{ f.age_hours | round(1) }} ч{% endif %}{% if f.threshold_hours is number %} · предел {{ f.threshold_hours }} ч{% endif %}
+            {% if f.reason_code %} · {{ f.reason_code }}{% endif %}{% if f.action %} · {{ f.action }}{% endif %}{% if f.reasons %} · {{ f.reasons | join(', ') }}{% endif %}
+          {% endfor %}
+          {% endif %}
+      - type: markdown
         content: |
           <pre style="margin:0; padding:0; line-height:1.2; white-space:pre-wrap;">{{ state_attr('sensor.dh_pbs_agent_summary_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
   - type: grid
@@ -284,6 +296,12 @@ sections:
                   '├─ SMART: ' ~ ('OK' if a.get('smart_passed') is sameas true else 'ERROR' if a.get('smart_passed') is sameas false else '—')
                   ~ ' · ' ~ disk.state
                 ]) %}
+                {% if a.get('health_reasons') %}
+                  {% set lines.items = lines.items + ['├─ Причины: ' ~ a.get('health_reasons') | join(', ')] %}
+                {% endif %}
+                {% if a.get('stale') %}
+                  {% set lines.items = lines.items + ['├─ SMART: последние известные данные'] %}
+                {% endif %}
                 {% set facts = namespace(items=[]) %}
                 {% for key, title in [('wear_used_percent','Износ %'), ('power_on_hours','Часы'), ('media_errors','Media'), ('reallocated_sectors','Reallocated'), ('pending_sectors','Pending'), ('crc_errors','CRC'), ('unsafe_shutdowns','Unsafe shutdowns')] %}
                   {% if a.get(key) is number %}
@@ -315,7 +333,13 @@ sections:
             state_not: AVAILABLE
         card:
           type: markdown
-          content: "Данные SMART недоступны."
+          content: |-
+            {% set d = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
+            SMART: {{ states('sensor.dh_pbs_agent_disk_scan') }}
+            {% if d.reason %} · {{ d.reason }}{% endif %}
+            {% for row in d.smart_inventory or [] if row.status != 'ok' %}
+            - {{ row.entry | join(' ') }} · {{ row.status }}
+            {% endfor %}
       - type: heading
         heading: Резервные копии
         heading_style: subtitle

@@ -143,7 +143,8 @@ def disk_components(config: Config, sample: dict | None) -> dict:
                 "unique_id": f"{device_id}_{key}",
                 "default_entity_id": f"sensor.dh_pbs_agent_{ident}_{key}",
                 "state_topic": base + "/disks/state",
-                "value_template": "{{ " + arr + "." + field + " | default(none) }}",
+                "value_template": ("{{ " + arr + "." + field + " | default(none) if not " + arr + ".stale | default(false) else none }}"
+                                   if metric == "wear" else "{{ " + arr + "." + field + " | default(none) }}"),
                 "availability": [{"topic": base + "/availability", "payload_available": "online",
                                   "payload_not_available": "offline"}],
                 "entity_category": "diagnostic", "icon": icon,
@@ -184,7 +185,7 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
         }
         if attributes:
             item["json_attributes_topic"] = base + "/state"
-            item["json_attributes_template"] = "{{ {'summary': value_json.summary, 'datastores': value_json.datastores, 'backups': value_json.backups, 'sync_jobs': value_json.sync_jobs, 'verify_jobs': value_json.verify_jobs, 'prune_jobs': value_json.prune_jobs, 'gc': value_json.gc, 'maintenance_jobs': value_json.maintenance_jobs, 'task_history': value_json.task_history, 'task_history_status': value_json.task_history_status, 'backup_groups': value_json.backup_groups, 'backup_groups_status': value_json.backup_groups_status, 'view_limits': value_json.view_limits, 'zfs': value_json.zfs, 'errors': value_json.errors, 'observed_at': value_json.observed_at} | tojson }}"
+            item["json_attributes_template"] = "{{ {'summary': value_json.summary, 'datastores': value_json.datastores, 'backups': value_json.backups, 'sync_jobs': value_json.sync_jobs, 'verify_jobs': value_json.verify_jobs, 'prune_jobs': value_json.prune_jobs, 'gc': value_json.gc, 'maintenance_jobs': value_json.maintenance_jobs, 'task_history': value_json.task_history, 'task_history_status': value_json.task_history_status, 'backup_groups': value_json.backup_groups, 'backup_groups_status': value_json.backup_groups_status, 'view_limits': value_json.view_limits, 'zfs': value_json.zfs, 'errors': value_json.errors, 'problems': value_json.problems | default([]), 'observed_at': value_json.observed_at} | tojson }}"
         marker = {"pbs_product": PRODUCT_ID, "pbs_section": section,
                   "pbs_metric": metric or key, "pbs_display_name": display_name or name,
                   "pbs_instance": ident}
@@ -335,7 +336,7 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
     catalog = {
         "backup": ["backup_failed", "backup_overdue", "backup_recovered", "service_unavailable", "service_recovered"],
         "sync": ["sync_failed", "sync_overdue", "sync_recovered"],
-        "storage": ["disk_space_low", "disk_space_recovered", "zfs_pool_degraded", "zfs_pool_recovered"],
+        "storage": ["disk_space_low", "disk_space_recovered", "zfs_pool_degraded", "zfs_pool_recovered", "storage_diagnostic"],
         "maintenance": ["verify_failed"],
     }
     for cat, event_types in catalog.items():
