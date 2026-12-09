@@ -107,25 +107,37 @@ class LinuxSource:
         except OSError:
             return None
 
-    def nvme_controller(self, name):
-        if self.container or not re.fullmatch(r"nvme\d+n\d+", name):
+    def nvme_controller(self, name, report=None):
+        if self.container or not re.fullmatch(r"nvme\d+(?:n\d+)?", name):
             return None
         try:
-            real = (Path("/sys/class/block")/name).resolve(strict=True)
-            controller_name = next((x for x in real.parts if re.fullmatch(r"nvme\d+", x)), None)
-            if not controller_name:
-                return None
+            if re.fullmatch(r"nvme\d+", name):
+                controller_name = name
+                real = None
+            else:
+                real = (Path("/sys/class/block")/name).resolve(strict=True)
+                controller_name = next((x for x in real.parts if re.fullmatch(r"nvme\d+", x)), None)
+                if not controller_name:
+                    return None
             controller = (Path("/sys/class/nvme")/controller_name).resolve(strict=True)
-            if controller not in real.parents or read(controller/"transport") != "pcie":
+            if (real is not None and controller not in real.parents) or read(controller/"transport") != "pcie":
                 return None
             if (controller/"device"/"driver").resolve(strict=True).name != "nvme":
                 return None
+            if real is None:
+                info = (Path("/dev")/name).stat()
+                if not stat.S_ISCHR(info.st_mode) or read(controller/"dev") != f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
+                    return None
             serial, model = read(controller/"serial"), read(controller/"model")
             if not serial or not model:
                 return None
+            if report is not None and (str((report.get("device") or {}).get("protocol") or "").upper() != "NVME"
+                    or str(report.get("serial_number", "")).strip() != serial
+                    or str(report.get("model_name", "")).strip() != model):
+                return None
             key = hashlib.sha256(json.dumps([serial, model, str(controller.parent)]).encode()).hexdigest()[:32]
             return controller_name, "nvme-controller:"+key
-        except OSError:
+        except (OSError, AttributeError, TypeError):
             return None
 
     def scan_smart(self):
@@ -148,10 +160,13 @@ class LinuxSource:
     def observe_smart(self, entry):
         """One consumer scan entry, with event-time local ownership evidence."""
         name = Path(entry[0]).name
-        before = self.fingerprint(name) if self.owned_device(name) else None
+        is_controller = bool(re.fullmatch(r"nvme\d+", name))
+        before = self.nvme_controller(name) if is_controller else self.fingerprint(name) if self.owned_device(name) else None
         boot = read("/proc/sys/kernel/random/boot_id") if before else None
         raw = self.read_smart_report(entry)
-        generation = before if before and before == self.fingerprint(name) else None
+        after = (self.nvme_controller(name, raw) if is_controller and raw is not None
+                 else self.fingerprint(name) if before and not is_controller else None)
+        generation = before if before and before == after else None
         try:
             facts = parse_smart(raw, device_path=entry[0]) if raw is not None else None
         except (TypeError, AttributeError, ValueError, KeyError):
@@ -307,13 +322,8 @@ class LinuxSource:
         device_controllers = {}
         cap["smart"] = "not_applicable" if self.container else "unknown"
         smart_reasons = {}
-        excluded = getattr(self, "_excluded_devices", [])
-        if not self.container:
-            for name in excluded:
-                smart_reasons[name] = "unsupported_or_unverified_local_ownership"
-            if smart_reports is not None:
-                for name in smart_reports.keys() - {name for name, _ in devices}:
-                    smart_reasons[name] = "unsupported_or_unverified_local_ownership"
+        local_reports = {}
+        parsed = {}
         for name, ata in devices:
             fp = self.fingerprint(name)
             self._fingerprints[name] = fp
@@ -332,86 +342,97 @@ class LinuxSource:
             name = sorted(names)[0]
             self._device_map[locator] = name
             result["owned_locators"][locator] = obj
+        # SMART comes from the existing smartctl scan, not from namespace names.
+        # Topology below only determines whether kernel/membership attribution is possible.
+        if smart_reports is not None and not self.container:
+            seen_ids = set()
+            scope = ({name for name, _ in devices} | {locator for locator, _ in controllers}
+                     | self.owned_devices) if self.owned_devices is not None else None
+            for name, observation in smart_reports.items():
+                if scope is not None and name not in scope:
+                    continue
+                raw_report = observation.get("report")
+                if observation.get("source") != "local_smartctl":
+                    smart_reasons[name] = "unverified_source"
+                elif not isinstance(raw_report, dict) or (raw_report.get("smartctl", {}).get("exit_status") or 0) & 7:
+                    smart_reasons[name] = "missing_or_unusable_report"
+                else:
+                    local_reports[name] = raw_report
+                    facts = observation.get("facts")
+                    obj = facts.get("id") if facts else identity(raw_report)
+                    if obj and obj in seen_ids:
+                        continue
+                    if obj:
+                        seen_ids.add(obj)
+                    result["smart"].append(raw_report)
+                    if facts is not None:
+                        parsed[id(raw_report)] = facts
+        elif not self.container:
+            smart_reasons.update((name, "unsupported_or_unverified_local_ownership")
+                                 for name in getattr(self, "_excluded_devices", []))
         reports = {}
-        parsed = {}
-        smart_missing = False
         for name, ata in devices:
             fp = self._fingerprints[name]
             controller = device_controllers[name]
-            reason = "missing_or_unusable_report"
-            if controller in reports:
-                data = reports[controller]
+            data = None
+            if smart_reports is None:
+                data = reports[controller] if controller in reports else self.smart_read(name, ata)
             else:
-                if smart_reports is None:
-                    data = self.smart_read(name, ata)
-                else:
-                    observation = smart_reports.get(name)
-                    data = None
-                    if observation is None:
-                        reason = "no_fresh_observation"
-                    elif observation.get("source") != "local_smartctl":
-                        reason = "unverified_source"
-                    elif fp is None or observation.get("generation") != fp:
-                        reason = "generation_unverified_or_changed"
-                    elif not actual_boot or observation.get("boot") != actual_boot:
-                        reason = "boot_unverified_or_changed"
-                    else:
-                        data = observation.get("report")
-                        if data is not None and (not isinstance(data, dict) or not identity(data) or (data.get("smartctl", {}).get("exit_status") or 0) & 7):
-                            data = None
-                            reason = "invalid_report_or_identity"
-                        elif data is not None and observation.get("facts") is not None:
-                            parsed[id(data)] = observation["facts"]
+                # A native NVMe scan commonly supplies /dev/nvme0, not /dev/nvme0n1.
+                # Do not rename the report or infer membership from its basename alone.
+                key = name if name in local_reports else controller[0] if controller else name
+                observation = smart_reports.get(key) or {}
+                report = local_reports.get(key)
+                if (report is not None and actual_boot and observation.get("boot") == actual_boot
+                      and observation.get("generation") is not None
+                      and observation["generation"] == (fp if key == name else controller)):
+                    data = report
             if fp is None or fp != self.fingerprint(name) or (controller and controller != self.nvme_controller(name)):
-
-                smart_missing = True
-                smart_reasons[name] = "generation_unverified_or_changed"
-                # Unknown generation is not safe for event ownership.
                 result["owned_locators"].pop(name, None)
                 if controller:
                     result["owned_locators"].pop(controller[0], None)
+                if smart_reports is None:
+                    smart_reasons[name] = "generation_unverified_or_changed"
                 continue
-            if controller and controller not in reports and (data is not None or smart_reports is None):
+            if smart_reports is None and controller and controller not in reports:
                 reports[controller] = data
                 if data is not None:
                     result["smart"].append(data)
-            if data is None:
-                smart_missing = True
-                smart_reasons[name] = reason
-                # Same boot, port and disk generation can retain a known ID.
-                # No cached SMART report or counter evidence is carried forward.
-                if fp == previous_fingerprints.get(name) and name in previous_ids:
+            obj = identity(data) if data is not None else None
+            if not obj:
+                if smart_reports is None:
+                    smart_reasons[name] = "missing_or_unusable_report"
+                # Keep only a previously verified same-generation binding.
+                if (smart_reports is None or report is None) and fp == previous_fingerprints.get(name) and name in previous_ids:
                     if ata and self._device_map.get(ata) == previous_map.get(ata) == name and ata in previous_ids:
                         result["owned_locators"][ata] = previous_ids[ata]
                         result["owned_locators"][name] = previous_ids[name]
                     elif controller and previous_ids.get(controller[0]) == controller[1]:
                         result["owned_locators"][name] = previous_ids[name]
                 continue
-            obj = identity(data)
-            if not controller:
+            if smart_reports is None and not controller:
                 result["smart"].append(data)
             result["owned_locators"][name] = obj
             if ata and self._device_map.get(ata) == name:
                 result["owned_locators"][ata] = obj
         for (locator, obj), names in controllers.items():
             if locator not in result["owned_locators"]:
-                report = reports.get((locator, obj))
-                if report is not None:
-                    result["smart"] = [x for x in result["smart"] if x is not report]
+                if smart_reports is None:
+                    report = reports.get((locator, obj))
+                    if report is not None:
+                        result["smart"] = [x for x in result["smart"] if x is not report]
                 for name in names:
                     result["owned_locators"].pop(name, None)
-                    smart_reasons[name] = "controller_ownership_unverified"
-        # Keep missing reasons explicit; a retained ID is not fresh SMART.
-        if devices and not smart_missing and not smart_reasons and all(name in result["owned_locators"] for name, _ in devices):
+                    if smart_reports is None:
+                        smart_reasons[name] = "controller_ownership_unverified"
+        if result["smart"] and not smart_reasons:
             cap["smart"] = "ok"
         if self.container:
             details["smart"] = {"reason": "container"}
         elif smart_reasons:
             details["smart"] = {"reason": "incomplete_local_coverage", "devices": smart_reasons}
-        elif not devices:
-            details["smart"] = {"reason": "no_supported_local_devices"}
-        elif cap["smart"] != "ok":
-            details["smart"] = {"reason": "incomplete_local_coverage"}
+        elif not result["smart"]:
+            details["smart"] = {"reason": "no_fresh_observation" if smart_reports is not None else "no_supported_local_devices"}
         cap["zfs"] = cap["lvm"] = "not_applicable" if self.container else "unknown"
         if self.container or not logical:
             details["zfs"] = {"reason": "container" if self.container else "not_collected"}

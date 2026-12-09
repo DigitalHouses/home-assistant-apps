@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.7
+
+- Adopt exact DH Lib Storage 0.2.2: process existing local SMART reports by stable report identity, including NVMe controller scan entries such as /dev/nvme0, without requiring a namespace match for SMART itself.
+- Keep verified controller/namespace ownership for kernel and pool attribution. Preserve original SMART scan/read commands, device paths, MQTT identities, history and existing Storage Diagnostics UI. No new polling, workers or additional SMART reads.
+
 ## 0.7.6
 
 - Adopt exact DH Lib Storage 0.2.1: deduplicate ext4 counters per local block device, distinguish verified no-imported-ZFS-pools from failure, and include source-specific coverage reasons without new probes.
