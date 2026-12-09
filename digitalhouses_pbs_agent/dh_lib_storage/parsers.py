@@ -158,3 +158,18 @@ def mountinfo(text):
                     "mountpoint": unescape_mount(a[4]), "type": b[0],
                     "source": unescape_mount(b[1]), "read_only": "ro" in a[5].split(",") or "ro" in b[2].split(",")})
     return out
+
+
+def zfs_event_requires_refresh(message):
+    """Recognize native ZED syslog records, not arbitrary kernel text.
+
+    Caller selects the local zed journal source; mark ZFS due in its existing
+    loop. Never collect from the event-reader callback.
+    """
+    match = re.match(r"^eid=\d+ class=([\w.-]+)(?:\s|$)", str(message))
+    if not match:
+        return False
+    event = match.group(1)
+    return event in ("zpool", "statechange", "config_sync", "pool_import", "pool_export",
+                     "pool_destroy", "checksum", "io", "data", "deadman", "delay",
+                     "probe_failure") or event.startswith(("vdev_", "scrub_", "resilver_"))

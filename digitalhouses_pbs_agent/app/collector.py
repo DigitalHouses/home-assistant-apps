@@ -493,9 +493,7 @@ def _backup_inventory(config: Config, pbs: PBSClient, now: float) -> tuple[list[
                     "freshness_hours": limit, "freshness_source": source,
                 })
     groups.sort(key=lambda row: row["last_backup_at"] or "", reverse=True)
-    if len(groups) > 80:
-        errors.append("backup groups: table limited to 80 newest groups")
-    return groups[:80], "PARTIAL" if errors else "COMPLETE", errors
+    return groups, "PARTIAL" if errors else "COMPLETE", errors
 
 
 def collect(config: Config, pbs: PBSClient | None = None, now: float | None = None,
@@ -573,7 +571,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                 statuses.append("CRITICAL")
                 problems.append({
                     "key": f"backup:{rule.datastore}:{rule.namespace}:{rule.group}",
-                    "type": "backup_overdue", "category": "backup",
+                    "type": "backup_overdue", "category": "backup", "severity": "CRITICAL",
                     "facts": {"datastore": rule.datastore, "namespace": rule.namespace,
                               "backup_group": rule.group, "age_hours": age,
                               "threshold_hours": rule.max_age_hours,
@@ -614,7 +612,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                 if len(failed_tasks) <= 15:
                     problems.append({
                         "key": f"backup_failed:{upid}", "type": "backup_failed",
-                        "category": "backup",
+                        "category": "backup", "severity": "DEGRADED",
                         "facts": {"task_id": upid, "worker_type": worker_type, "result": "FAILED"},
                     })
         result["backup_sessions"] = {
@@ -660,7 +658,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                     if kind != "prune_jobs":
                         problems.append({
                             "key": f"{kind}:{record['id']}", "type": event_type,
-                            "category": category,
+                            "category": category, "severity": "DEGRADED",
                             "facts": {"job_id": record["id"], "task_id": run["upid"],
                                       "result": "FAILED"},
                         })
@@ -678,7 +676,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
             statuses.append("CRITICAL")
             problems.append({
                 "key": f"sync_overdue:{rule.job_id}", "type": "sync_overdue",
-                "category": "sync",
+                "category": "sync", "severity": "CRITICAL",
                 "facts": {
                     "job_id": rule.job_id, "age_hours": None,
                     "threshold_hours": rule.max_age_hours, "reason_code": "not_configured",
@@ -693,7 +691,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
             statuses.append("CRITICAL")
             problems.append({
                 "key": f"sync_overdue:{rule.job_id}",
-                "type": "sync_overdue", "category": "sync",
+                "type": "sync_overdue", "category": "sync", "severity": "CRITICAL",
                 "facts": {"job_id": rule.job_id, "age_hours": age,
                           "threshold_hours": rule.max_age_hours,
                           "reason_code": "never_succeeded" if age is None else "overdue"},
@@ -749,6 +747,8 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
     result["backup_groups"] = inventory
     result["backup_groups_status"] = coverage
     result["errors"].extend(inventory_errors)
+    if coverage != "COMPLETE":
+        statuses.append("UNKNOWN")
     monitored = {(r.datastore, r.namespace, r.group) for r in config.backup_rules}
     for group in inventory:
         if group["status"] != "OVERDUE":
@@ -759,7 +759,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         statuses.append("CRITICAL")
         problems.append({
             "key": f"backup:{group['datastore']}:{group['namespace']}:{group['group']}",
-            "type": "backup_overdue", "category": "backup",
+            "type": "backup_overdue", "category": "backup", "severity": "CRITICAL",
             "facts": {
                 "datastore": group["datastore"], "namespace": group["namespace"],
                 "backup_group": group["group"],
@@ -794,9 +794,9 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
 
     # No green status when mandatory evidence is incomplete.
     result["status"] = (
+        "CRITICAL" if "CRITICAL" in statuses else
         "UNAVAILABLE" if "UNAVAILABLE" in statuses else
         "UNKNOWN" if "UNKNOWN" in statuses else
-        "CRITICAL" if "CRITICAL" in statuses else
         "DEGRADED" if "DEGRADED" in statuses else
         "HEALTHY"
     )

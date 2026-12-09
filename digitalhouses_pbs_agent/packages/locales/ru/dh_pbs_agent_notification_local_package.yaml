@@ -94,6 +94,13 @@ dh_pbs_agent_notification_local_package:
         id: zfs_pool_recovered
       - trigger: event.received
         target:
+          entity_id: event.dh_pbs_agent_storage_event
+        options:
+          event_type:
+            - storage_diagnostic
+        id: storage_diagnostic
+      - trigger: event.received
+        target:
           entity_id: event.dh_pbs_agent_maintenance_event
         options:
           event_type:
@@ -101,6 +108,18 @@ dh_pbs_agent_notification_local_package:
         id: verify_failed
       actions:
         - choose:
+            - conditions:
+                - condition: trigger
+                  id: storage_diagnostic
+              sequence:
+                - action: persistent_notification.create
+                  data:
+                    title: >-
+                      {{ '✅' if trigger.to_state.attributes.lifecycle == 'recovered' else '🔴' if trigger.to_state.attributes.severity == 'critical' else '🟠' }} PBS: {{ trigger.to_state.attributes.code }}
+                    message: >-
+                      {{ trigger.to_state.attributes.object_id }} · {{ trigger.to_state.attributes.condition }}.
+                      {{ trigger.to_state.attributes.action }}.
+                      {{ trigger.to_state.attributes.facts }}
             - conditions:
                 - condition: trigger
                   id: backup_failed

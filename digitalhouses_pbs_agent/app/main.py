@@ -141,7 +141,8 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
         last_success_at = None
     # In-process only; repeated polls do not re-query immutable snapshot stats.
     upload_cache: dict = {}
-    storage = StoragePoll()
+    storage = StoragePoll(state_dir)
+    last_health = None
     native_sample = None
     stop = threading.Event()
 
@@ -191,58 +192,65 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 if native_due:
                     native_sample = collect(config, pbs=pbs, upload_cache=upload_cache, storage=storage)
                 storage_now = time.monotonic()
-                reports = storage.refresh_disks(storage_now, force=refresh)
-                capacity_due = storage.refresh_capacity(storage_now, config, pbs, reports, force=refresh)
-                if not native_due and not capacity_due:
-                    publisher.state(storage.disk_payload(), disks_only=True)
-                    continue
-                ip = host_ip(config.mqtt_host, config.mqtt_port)
+                capacity_due = storage.refresh(storage_now, config, pbs, force=refresh)
                 sample = storage.apply(native_sample, config)
-                if capacity_due and not native_due:
-                    sample["observed_at"] = datetime.now(timezone.utc).isoformat()
+                health = (sample["status"], sample["problems"])
+                if not native_due and not capacity_due and health == last_health:
+                    publisher.state(storage.disk_payload(), disks_only=True)
+                    storage.deliver(publisher)
+                    continue
+                last_health = health
+                ip = host_ip(config.mqtt_host, config.mqtt_port)
                 if native_due and sample["status"] in ("HEALTHY", "DEGRADED", "CRITICAL"):
                     last_success_at = sample["observed_at"]
                 state = display_state(sample, config, ip)
                 state["last_success_at"] = last_success_at
-                ev = transitions(sample, last_problem_state) if native_due or capacity_due else []
+                ev = transitions({**sample, "problems": [p for p in sample["problems"] if not p.get("library")]},
+                                 last_problem_state) if native_due or capacity_due else []
                 success = publisher.state(state)
                 if native_due:
                     controller.collection_at(last_success_at)
                 if refresh:
-                    good = sample["status"] in ("HEALTHY", "DEGRADED", "CRITICAL")
+                    good = (native_sample["status"] not in ("UNAVAILABLE", "UNKNOWN")
+                            and storage.snapshot.get("status") == "ok"
+                            and sample["disk_scan_status"] != "UNKNOWN"
+                            and sample["zfs"]["status"] != "UNKNOWN"
+                            and all(s["health"] != "UNAVAILABLE" for s in sample["datastores"]))
                     controller.finish(
                         "refresh",
                         None if good and success else
                         ("Нет подтверждения MQTT PUBACK" if not success
                          else "PBS не предоставил достоверный статус"),
                     )
-                # Events are not replayed after an MQTT disconnection.
+                # Native PBS events retain their existing policy. Storage
+                # events use the library's durable outbox across disconnects.
                 if success:
                     for item in ev:
                         publisher.event(item["category"], item["payload"])
-                if native_due or capacity_due:
-                    current_status.save({
-                        "pid": os.getpid(),
-                        "observed_at": sample["observed_at"],
-                        "last_success_at": last_success_at,
-                        "status": sample["status"], "mqtt": "CONNECTED" if publisher.connected else "DISCONNECTED",
-                        "mqtt_last_ack": publisher.last_ack_at,
-                        "mqtt_publish_state": success,
-                        "pbs_version": sample.get("pbs_version"),
-                        "datastores": [{
-                            "name": x.get("name"), "health": x.get("health"),
-                            "used_percent": x.get("used_percent"),
-                        } for x in sample.get("datastores", []) if isinstance(x, dict)],
-                        "summary": {
-                            "backup_groups": len(sample.get("backup_groups", [])),
-                            "maintenance_jobs": len(sample.get("maintenance_jobs", [])),
-                            "active_problems": sample.get("summary", {}).get("active_problems"),
-                            "sync_overall": sample.get("sync_overall"),
-                        },
-                        "error_count": len(sample["errors"]),
-                        "pbs_errors": sample["errors"][:8],
-                        "mqtt_connect_error": publisher.last_connect_error,
-                    })
+                storage.deliver(publisher)
+                current_status.save({
+                    "pid": os.getpid(),
+                    "observed_at": sample["observed_at"],
+                    "last_success_at": last_success_at,
+                    "status": sample["status"], "mqtt": "CONNECTED" if publisher.connected else "DISCONNECTED",
+                    "mqtt_last_ack": publisher.last_ack_at,
+                    "mqtt_publish_state": success,
+                    "pbs_version": sample.get("pbs_version"),
+                    "datastores": [{
+                        "name": x.get("name"), "health": x.get("health"),
+                        "used_percent": x.get("used_percent"),
+                    } for x in sample.get("datastores", []) if isinstance(x, dict)],
+                    "summary": {
+                        "backup_groups": len(sample.get("backup_groups", [])),
+                        "maintenance_jobs": len(sample.get("maintenance_jobs", [])),
+                        "active_problems": sample.get("summary", {}).get("active_problems"),
+                        "sync_overall": state.get("sync_overall"),
+                    },
+                    "problems": sample["problems"],
+                    "error_count": len(sample["errors"]),
+                    "pbs_errors": sample["errors"][:8],
+                    "mqtt_connect_error": publisher.last_connect_error,
+                })
             except Exception as exc:
                 LOG.exception("PBS collection failed")
                 native_sample = None
@@ -264,6 +272,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     "sync_overall": "UNKNOWN", "sync_last_success_at": None,
                 }
                 publisher.state(unavailable)
+                storage.deliver(publisher)
                 if refresh:
                     controller.finish("refresh", "Сбор данных PBS завершился ошибкой")
                 current_status.save({
@@ -272,7 +281,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     "status": "UNAVAILABLE",
                     "mqtt": "CONNECTED" if publisher.connected else "DISCONNECTED",
                     "mqtt_publish_state": False,
-                    "error": f"{type(exc).__name__}: {str(exc)[:160]}",
+                    "pbs_errors": [f"{type(exc).__name__}: {str(exc)[:160]}"],
                     "mqtt_connect_error": publisher.last_connect_error,
                 })
             # Keep operation state responsive independently of the PBS poll cadence.
