@@ -163,7 +163,6 @@ class ResilientProductionCollectors(ProductionCollectors):
         topology=None,
         fan_state_store=None,
         fan_max_rpm_registry: FanMaxRpmRegistry | None = None,
-        manual_refresh_active=lambda: False,
         **kwargs,
     ) -> None:
         super().__init__(
@@ -172,7 +171,6 @@ class ResilientProductionCollectors(ProductionCollectors):
             **kwargs,
         )
         self.topology = topology
-        self._manual_refresh_active = manual_refresh_active
         self._disk_temperature_reader = DiskTemperatureReader(sys_root=self.sys_root)
         self._storage_source = LinuxSource(expected_mounts={"/": {"writable": True}})
         self._storage_diagnostics = StorageDiagnostics(
@@ -757,7 +755,6 @@ class ResilientProductionCollectors(ProductionCollectors):
         })
         accepted = self._storage_diagnostics.collect(
             observations, persisted, pending_events,
-            force=not self._manual_refresh_active(),
             ambiguous_names=sorted(name for name, count in counts.items() if count > 1),
         )
         self.disk_state_store.save(persisted)

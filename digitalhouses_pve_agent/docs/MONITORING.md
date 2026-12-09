@@ -77,15 +77,16 @@ Collection cadence is App-owned and does not accelerate because a resource becom
 
 - `FAST` — 10 s: CPU, temperature/frequency, RAM, Swap, fans;
 - `UPS` — 10 s: NUT runtime data;
-- `SLOW` — 60 s: storage usage, disk temperature, GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
+- `SLOW` — 60 s: disk temperature, GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
+- `STORAGE_CAPACITY` — 900 s: existing Proxmox storage capacity data;
 - `GUESTS` — startup inventory, lifecycle journal events and a 5 s follow-up; 300 s reconciliation while the journal follower is healthy, 60 s fallback otherwise. This does not change the independent UPS shutdown-budget refresh cadence;
 - `HEALTH` — 1 h: full SMART/wear and genuinely heavy health diagnostics;
 - `BACKUP` — 60 s: local-node `vzdump` native task indexes and only newly discovered or active task logs, asynchronously (Cache First; explicit API fallback for unsupported sources);
-- `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh is the explicit full refresh path: it rebuilds topology, rescans QGA-backed passthrough storage, and sequentially refreshes every PVE collector, including guests, host, CPU, memory, storage, fans, SMART/health, disk temperature and GPU inventory/temperature. If UPS is configured, the same main Refresh request also refreshes UPS state; the dedicated UPS Refresh remains available for UPS-only refresh.
+- `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh also rebuilds topology and refreshes operational PVE data: guests, host, CPU, memory, storage capacity, fans, disk temperature and GPU. Full SMART and Storage diagnostics retain their latest observations until their scheduled collection; UPS uses its own schedule and dedicated Refresh.
 
 The legacy `[ups] poll_interval_seconds` configuration key is accepted only for upgrade compatibility and is ignored; UPS collection remains fixed at 10 seconds.
 
-Manual Refresh executes the requested recovery collection sequentially rather than creating a parallel burst. If the Agent started while a VM QEMU Guest Agent was unavailable, restore the guest first and press Refresh to rebuild passthrough disk inventory and SMART state without restarting the PVE Agent. Manual PVE Refresh, UPS Refresh and UPS Scan publish retained operation state (`idle`, `updating`, `error`) with start/finish timestamps, duration and error detail so Home Assistant can show real progress without timers. For the main Refresh button, `sensor.dh_pve_agent_refresh_state` remains `updating` across the complete PVE + configured-UPS flow; `sensor.dh_pve_agent_last_refresh` advances only after the complete flow succeeds.
+Manual Refresh collects the operational data sequentially. Topology and temperature collection can still use QGA when needed; full guest SMART inventory and health are refreshed by the hourly SMART cycle. Memory incident scans are independent of the main Refresh. Manual PVE Refresh, UPS Refresh and UPS Scan publish retained operation state (`idle`, `updating`, `error`) with start/finish timestamps, duration and error detail so Home Assistant can show real progress without timers. The main PVE Refresh state covers only its requested operational collectors and publication; `sensor.dh_pve_agent_last_refresh` advances after that operation succeeds.
 
 ## Recorder
 
@@ -121,7 +122,7 @@ daily history, MQTT IDs/topics and disks.json are preserved. Unsupported
 protocols keep compatible display/health handling; QGA is still product-owned,
 with pure shared SMART parsing but no local kernel attribution.
 
-The full SMART scan remains every 3600 seconds (plus startup/manual refresh),
+The full SMART scan remains every 3600 seconds (plus startup),
 temperature every 60 seconds (sysfs first, existing standby-aware fallback).
 One full read per original scan entry; ambiguous paths are excluded from
 library ownership, not from existing disk entities. Shared local diagnostic

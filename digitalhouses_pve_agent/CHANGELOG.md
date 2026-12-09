@@ -3,8 +3,7 @@
 ## 0.7.8
 
 - Read existing Proxmox storage capacity data every 15 minutes instead of every minute; startup and explicit manual refresh remain unchanged.
-- Reuse the Storage diagnostics cache on manual refresh; normal scheduled SMART/Storage collection still runs once per hour, independently of manual refresh timing. Preserve explicit SMART refresh and original collected_at.
-- Avoid reprojecting cached Storage diagnostics or republishing unchanged diagnostic payloads. Keep pending event handoff and forced reconnect publication.
+- Make the main PVE Refresh operational-only: refresh topology, guests, host, CPU, memory, storage capacity, fans, disk temperature and GPU; retain the last SMART/Storage diagnostics reports. Do not trigger full SMART, Storage diagnostics, UPS refresh or memory incident scans from this button. Keep their independent schedules, timestamps and dedicated UPS actions.
 - No new polls, workers, MQTT identities, history changes or library-local modifications.
 
 ## 0.7.7

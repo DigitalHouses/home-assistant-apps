@@ -174,7 +174,6 @@ def build_runtime(
         fan_max_rpm_registry=fan_max_rpm_registry,
         topology=topology,
         shutdown_history_tracker=tracker,
-        manual_refresh_active=bridge.refresh_in_progress.is_set,
     )
     collectors = production.mapping()
 
@@ -207,7 +206,6 @@ def build_runtime(
             "memory",
             "storage",
             "fans",
-            "smart",
             "disk_temperature",
             "gpu",
         ),
@@ -446,7 +444,6 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     memory_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dh-pve-memory")
     memory_pending = None
     memory_event_retry_at = 0.0
-    memory_force_due = False
     try:
         nfs_monitor = NfsFailureMonitor(
             StateStore(state_dir / "nfs_incidents.json"),
@@ -486,22 +483,6 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     ups_startup_attempted = False
     restart_requested = False
     debug_last_published: bool | None = None
-
-    def refresh_ups_after_pve() -> bool:
-        nonlocal ups_startup_attempted
-        if ups_runtime is None:
-            return True
-        bridge.ups_refresh_requested.clear()
-        if not ups_startup_attempted:
-            bridge.ups_reconnect_requested.clear()
-            bridge.clear_legacy_ups_discovery()
-            startup_ok = ups_runtime.startup()
-            ups_startup_attempted = True
-            if not startup_ok:
-                return False
-        return ups_runtime.manual_refresh()
-
-    runtime.set_manual_refresh_followup(refresh_ups_after_pve)
 
     def stop(signum: int, frame: object) -> None:
         log.info("Получен сигнал остановки %s", signum)
@@ -693,8 +674,6 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                 if card.state == "running" and card.operation in {"check", "install"}:
                     # Avoid starting an unrelated operation behind the active card.
                     bridge.refresh_requested.clear()
-                memory_manual_refresh = bridge.refresh_requested.is_set()
-                memory_force_due = memory_force_due or memory_manual_refresh
                 runtime.process_events()
                 # Cheap reconciliation when the journal stream is unavailable;
                 # sparse safety reconciliation when it is healthy.
@@ -750,12 +729,10 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                     memory_pending is None
                     and (
                         memory_last_check is None
-                        or memory_force_due
                         or memory_now - memory_last_check >= memory_interval
                     )
                 ):
                     memory_last_check = memory_now
-                    memory_force_due = False
                     memory_pending = memory_worker.submit(
                         memory_monitor.scan,
                         datetime.now(timezone.utc),
