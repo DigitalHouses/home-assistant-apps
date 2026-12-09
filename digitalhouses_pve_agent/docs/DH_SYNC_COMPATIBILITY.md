@@ -41,13 +41,12 @@ All paths below are relative to `digitalhouses_pve_agent/`:
 | Russian notifications | `packages/locales/ru/dh_pve_agent_notification_local_package.yaml` | — |
 
 The notifications package uses portable `persistent_notification.create`.
-Private `script.write2admins` delivery is an **opt-in example only**, under
-`examples/`; it is never distributed by DH Sync. Do not install both the
-canonical notification package and a local copy of the same automation.
+Site-specific delivery belongs in the site's configuration, not in the
+Agent's distributed Package. Do not install duplicate automations.
 
 Each canonical View is a self-contained Lovelace View with a stable `path`.
 View metadata comments are informational; GitHub commit history tracks changes.
-View/Package updates do not require a Linux Agent release. UPS View 1.0.2 uses the existing setup status and capability entities (backend since 0.5.103); unknown/unavailable setup status shows a diagnostic card without actions. Agent 0.6.3 additionally suppresses stale action permissions while executing and refreshing setup.
+View/Package updates do not require a Linux Agent release. UPS View 1.0.3 retains the existing guided setup; the NUT settings card appears only when the Agent publishes the settings-available entity. Unknown or unavailable setup data never authorizes an action. Older Agents remain compatible with the View.
 
 ## English dashboard alternatives
 
@@ -66,10 +65,3 @@ For panel registration, provide to DH Sync:
 
 No compatibility allowlist, online requirement, version matching, manual Apply
 approval, or legacy-YAML migration belongs in the PVE Agent.
-
-## Validation
-
-```bash
-PYTHONPATH=digitalhouses_pve_agent python -m pytest digitalhouses_pve_agent/tests -q
-python scripts/validate_repository.py
-```
