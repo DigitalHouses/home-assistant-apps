@@ -219,7 +219,7 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         except Exception:
             return False
 
-    def _publish_storage_diagnostics(self) -> bool:
+    def _publish_storage_diagnostics(self, *, force=False) -> bool:
         # Keep the large hourly report out of the fast-loop inventory and
         # reuse existing retained group/retry cache. Reconnect is cache-only.
         if not callable(self.storage_diagnostics_reader):
@@ -232,6 +232,8 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         payload = {"subsystems": {"storage_diagnostics": {
             "data": data, "available": data.get("status") != "UNKNOWN",
         }}}
+        if not force and group not in self._pending_groups and self._published_groups.get(group) == payload:
+            return True
         if self.bridge.publish_state_group(group, payload):
             self._published_groups[group] = payload
             self._pending_groups.pop(group, None)
@@ -244,7 +246,7 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         had_samples = bool(self._subsystems)
         ok = super().republish_after_reconnect()
         if had_samples:
-            return self._publish_storage_diagnostics() and ok
+            return self._publish_storage_diagnostics(force=True) and ok
         return ok
 
     def observe_agent_cpu(self, usage_percent: float, overloaded: bool, *, online: bool) -> None:

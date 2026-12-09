@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.8
+
+- Reuse the Storage diagnostics cache on manual refresh; normal scheduled SMART/Storage collection still runs once per hour, independently of manual refresh timing. Preserve explicit SMART refresh and original collected_at.
+- Avoid reprojecting cached Storage diagnostics or republishing unchanged diagnostic payloads. Keep pending event handoff and forced reconnect publication.
+- No new polls, workers, MQTT identities, history changes or library-local modifications.
+
 ## 0.7.7
 
 - Adopt exact DH Lib Storage 0.2.2: process existing local SMART reports by stable report identity, including NVMe controller scan entries such as /dev/nvme0, without requiring a namespace match for SMART itself.

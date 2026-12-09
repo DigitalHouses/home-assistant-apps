@@ -39,7 +39,7 @@ class StorageDiagnostics:
         # Keep last-known incident facts, explicitly not a fresh observation.
         self.payload = {**self.payload, "status": "UNKNOWN", "reason": reason}
 
-    def collect(self, observations, persisted, pending, *, ambiguous_names=()):
+    def collect(self, observations, persisted, pending, *, force=True, ambiguous_names=()):
         try:
             # Use the original PVE identity for display and keep the library's
             # controller identity distinct. Do not collapse namespace entities.
@@ -53,12 +53,17 @@ class StorageDiagnostics:
                                              path=p["device_path"], model=p.get("model"),
                                              size_bytes=p.get("capacity_bytes"))
                     by_id.setdefault(obj, set()).add(disk_id)
-            snap = self.monitor.tick(self.source, force=True,
+            # Normal PVE schedule remains authoritative. Manual refresh uses
+            # Storage's existing cache rather than repeating logical/journal I/O.
+            previous = self.monitor.cached
+            snap = self.monitor.tick(self.source, force=force,
                                      smart_reports=observations, capacity=False)
             self.monitor.drain_events()  # durable pending_events is authoritative
             if not snap or snap.get("status") != "ok":
                 self.unavailable((snap or {}).get("reason") or "Storage observation unavailable")
-            else:
+            elif snap is not previous:
+                # Never mix a cached report with fresh device identity or
+                # advertise cached evidence as a new collection.
                 disks = {}
                 for facts in snap.get("smart_facts", []):
                     for disk_id in sorted(by_id.get(facts.get("id"), ())):

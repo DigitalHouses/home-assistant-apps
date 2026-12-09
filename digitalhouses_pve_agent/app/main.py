@@ -173,6 +173,7 @@ def build_runtime(
         fan_max_rpm_registry=fan_max_rpm_registry,
         topology=topology,
         shutdown_history_tracker=tracker,
+        manual_refresh_active=bridge.refresh_in_progress.is_set,
     )
     collectors = production.mapping()
 
