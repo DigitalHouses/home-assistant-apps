@@ -1,5 +1,11 @@
 # DigitalHouses PBS Agent
 
+## 0.1.23
+
+- Integrate exact DH Lib Storage 0.3.0: library-owned physical inventory, Health, Delta, Reasons, durable event outbox and kernel fallback. Remove agent-owned SMART/temperature readers, identity and classification.
+- Existing single loop, 60/900/3600 s, manual refresh without an extra full SMART scan. Preserve PBS MQTT IDs and native datastore policies.
+- Expose active reasons in CLI and HA; correct CLI sync state, critical precedence and backup inventory truncation.
+
 ## 0.1.22
 
 - Bundle DH Lib Storage 0.2.2 verbatim. Collect physical disk SMART, temperature, health and wear via shared library.
