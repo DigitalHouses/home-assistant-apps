@@ -147,3 +147,15 @@ Owner acceptance: compare the existing Agent CPU graph and observed disk I/O
 against 0.7.4 over equivalent normal operation including a full hourly cycle.
 No CPU increase attributable to Storage is acceptable. Real physical device
 parity and resource non-regression are not established by source delivery.
+
+### Storage coverage (Agent 0.7.6)
+
+Storage 0.2.1 forwards source-specific capability_details on the existing
+Storage diagnostics entity. Verified no imported ZFS pools is N/A; an
+unverified command result remains unknown. ext4 counters are deduplicated
+per filesystem device, with per-mount read-only semantics preserved.
+Uniquely named existing SMART observations are forwarded even when their
+generation cannot be verified; the library rejects unverified ownership
+and explains why. Ambiguous scan basenames remain explicit product context.
+The RU/EN View shows these details, including unavailable/last-known
+observations, without new acquisition or publication schedules.

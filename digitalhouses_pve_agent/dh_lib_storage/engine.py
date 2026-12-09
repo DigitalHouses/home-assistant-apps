@@ -231,6 +231,13 @@ class StorageMonitor:
             obj = data.get("id")
             snapshot["smart_facts"].append(data)
             if not obj or data["status"] != "ok":
+                capabilities = snapshot.get("capabilities")
+                if capabilities is not None:
+                    capabilities["smart"] = "unknown"
+                    detail = snapshot.setdefault("capability_details", {}).setdefault("smart", {"reason": "incomplete_local_coverage"})
+                    device_info = raw.get("device") if isinstance(raw, dict) else None
+                    device = device_info.get("name") if isinstance(device_info, dict) else None
+                    detail.setdefault("devices", {})[device or obj or "unknown"] = data.get("reason", "insufficient_smart_evidence")
                 continue
             seen_before = self.state.data["baseline_seen"].get(obj)
             delta = self.state.delta(obj, data["counters"], data["counter_sources"], at=at)

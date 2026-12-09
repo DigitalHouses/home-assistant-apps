@@ -35,16 +35,19 @@ class LinuxSource:
         self._journal_ownership = {}
         self._journal_boot = None
     @staticmethod
-    def _run(argv, *, timeout=15):
+    def _run(argv, *, timeout=15, include_stderr=False):
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                               env={**os.environ, "LC_ALL": "C"}, check=False)
-        return proc.returncode, proc.stdout
-    def command(self, argv, *, timeout=15):
+        text = proc.stdout
+        if include_stderr and proc.stderr:
+            text += ("\n" if text else "") + proc.stderr
+        return proc.returncode, text
+    def command(self, argv, *, timeout=15, include_stderr=False):
         if not shutil.which(argv[0]) and self.runner == self._run:
             return None, ""
         self.commands += 1
         try:
-            return self._run(argv, timeout=timeout) if self.runner == self._run else self.runner(argv)
+            return self._run(argv, timeout=timeout, include_stderr=include_stderr) if self.runner == self._run else self.runner(argv)
         except (OSError, subprocess.SubprocessError):
             return None, ""
     def owned_device(self, name):
@@ -73,10 +76,18 @@ class LinuxSource:
 
     def devices(self):
         # /sys can expose the host inside LXC; a visible sysfs entry is not ownership.
+        self._excluded_devices = []
         if self.container:
             return []
-        return [item for p in Path("/sys/class/block").glob("*")
-                if (item := self.owned_device(p.name))]
+        devices = []
+        for p in Path("/sys/class/block").glob("*"):
+            item = self.owned_device(p.name)
+            if item:
+                devices.append(item)
+            elif re.fullmatch(r"sd[a-z]+|nvme\d+n\d+", p.name):
+                if self.owned_devices is None or p.name in self.owned_devices:
+                    self._excluded_devices.append(p.name)
+        return devices
 
     def fingerprint(self, name):
         # Disk sequence detects same-name replacement (even same serial/path).
@@ -229,6 +240,10 @@ class LinuxSource:
         result["journal_locators"] = verified
         if gap:
             result["capabilities"]["kernel"] = "ownership_gap"
+            detail = result.setdefault("capability_details", {}).setdefault("kernel", {})
+            if detail.get("reason") == "bounded_journal_batch_full":
+                detail["bounded_batch_full"] = True
+            detail.update(reason="ownership_gap", unattributed_count=gap)
             result["unattributed_kernel_count"] = gap
             result["unattributed_kernel_facts"] = unattributed
         return result
@@ -243,6 +258,9 @@ class LinuxSource:
         result = {"boot": actual_boot, "smart": [], "zfs": [], "lvm": [], "ext4": [], "mounts": [],
                   "kernel": [], "owned_locators": {}, "expected_mounts": self.expected, "capabilities": {}}
         cap = result["capabilities"]
+        details = result["capability_details"] = {}
+        ext4_devices = {}
+        ext4_seen = set()
         raw = read("/proc/self/mountinfo")
         result["mount_status"] = "ok" if raw is not None else "unknown"
         if raw is not None:
@@ -256,17 +274,22 @@ class LinuxSource:
                     m["capacity"] = capacity[m["mountpoint"]]
             elif capacity and (m["mountpoint"] in self.expected or m["mountpoint"] == "/"):
                 m["capacity"] = filesystem_capacity(m["mountpoint"])
-            if m["type"] == "ext4":
+            if m["type"] == "ext4" and m["major_minor"] not in ext4_seen:
+                ext4_seen.add(m["major_minor"])
                 try:
                     device = (Path("/sys/dev/block")/m["major_minor"]).resolve(strict=True).name
                 except OSError:
+                    continue
+                if device in ext4_devices:
                     continue
                 fs = Path("/sys/fs/ext4")/device
                 if not fs.is_dir():
                     continue
                 count = read(fs/"errors_count")
+                generation = self.fingerprint(device)
+                ext4_devices[device] = generation
                 result["ext4"].append({"device": device, "errors_count": int(count) if count and count.isdigit() else None,
-                                       "last_error": read(fs/"last_error_time"), "generation": self.fingerprint(device)})
+                                       "last_error": read(fs/"last_error_time"), "generation": generation})
                 result["owned_locators"][device] = "fs:"+device
         inventory_started = None
         if journal and not self.container and self.journal_fallback:
@@ -277,22 +300,26 @@ class LinuxSource:
         previous_ids = self._owned_ids if actual_boot and actual_boot == self._ownership_boot else {}
         self._device_map = {}
         self._fingerprints = {}
-        for m in result["mounts"]:
-            if m["type"] == "ext4":
-                try:
-                    name = (Path("/sys/dev/block")/m["major_minor"]).resolve(strict=True).name
-                except OSError:
-                    continue
-                if result["owned_locators"].get(name) == "fs:"+name:
-                    self._device_map[name] = name
-                    self._fingerprints[name] = self.fingerprint(name)
+        for name, generation in ext4_devices.items():
+            self._device_map[name] = name
+            self._fingerprints[name] = generation
         controllers = {}
+        device_controllers = {}
         cap["smart"] = "not_applicable" if self.container else "unknown"
+        smart_reasons = {}
+        excluded = getattr(self, "_excluded_devices", [])
+        if not self.container:
+            for name in excluded:
+                smart_reasons[name] = "unsupported_or_unverified_local_ownership"
+            if smart_reports is not None:
+                for name in smart_reports.keys() - {name for name, _ in devices}:
+                    smart_reasons[name] = "unsupported_or_unverified_local_ownership"
         for name, ata in devices:
             fp = self.fingerprint(name)
             self._fingerprints[name] = fp
             self._device_map[name] = name
             controller = self.nvme_controller(name)
+            device_controllers[name] = controller
             if controller and fp is not None:
                 controllers.setdefault(controller, []).append(name)
             if ata and sum(port == ata for _, port in devices) == 1:
@@ -310,23 +337,35 @@ class LinuxSource:
         smart_missing = False
         for name, ata in devices:
             fp = self._fingerprints[name]
-            controller = self.nvme_controller(name)
+            controller = device_controllers[name]
+            reason = "missing_or_unusable_report"
             if controller in reports:
                 data = reports[controller]
             else:
                 if smart_reports is None:
                     data = self.smart_read(name, ata)
                 else:
-                    observation = smart_reports.get(name) or {}
-                    data = observation.get("report") if (observation.get("source") == "local_smartctl"
-                        and fp is not None and observation.get("generation") == fp
-                        and actual_boot and observation.get("boot") == actual_boot) else None
-                    if data is not None and (not isinstance(data, dict) or not identity(data) or (data.get("smartctl", {}).get("exit_status") or 0) & 7):
-                        data = None
-                    elif data is not None and observation.get("facts") is not None:
-                        parsed[id(data)] = observation["facts"]
+                    observation = smart_reports.get(name)
+                    data = None
+                    if observation is None:
+                        reason = "no_fresh_observation"
+                    elif observation.get("source") != "local_smartctl":
+                        reason = "unverified_source"
+                    elif fp is None or observation.get("generation") != fp:
+                        reason = "generation_unverified_or_changed"
+                    elif not actual_boot or observation.get("boot") != actual_boot:
+                        reason = "boot_unverified_or_changed"
+                    else:
+                        data = observation.get("report")
+                        if data is not None and (not isinstance(data, dict) or not identity(data) or (data.get("smartctl", {}).get("exit_status") or 0) & 7):
+                            data = None
+                            reason = "invalid_report_or_identity"
+                        elif data is not None and observation.get("facts") is not None:
+                            parsed[id(data)] = observation["facts"]
             if fp is None or fp != self.fingerprint(name) or (controller and controller != self.nvme_controller(name)):
 
+                smart_missing = True
+                smart_reasons[name] = "generation_unverified_or_changed"
                 # Unknown generation is not safe for event ownership.
                 result["owned_locators"].pop(name, None)
                 if controller:
@@ -338,6 +377,7 @@ class LinuxSource:
                     result["smart"].append(data)
             if data is None:
                 smart_missing = True
+                smart_reasons[name] = reason
                 # Same boot, port and disk generation can retain a known ID.
                 # No cached SMART report or counter evidence is carried forward.
                 if fp == previous_fingerprints.get(name) and name in previous_ids:
@@ -360,21 +400,39 @@ class LinuxSource:
                     result["smart"] = [x for x in result["smart"] if x is not report]
                 for name in names:
                     result["owned_locators"].pop(name, None)
-        if devices and not smart_missing and all(name in result["owned_locators"] for name, _ in devices):
+                    smart_reasons[name] = "controller_ownership_unverified"
+        # Keep missing reasons explicit; a retained ID is not fresh SMART.
+        if devices and not smart_missing and not smart_reasons and all(name in result["owned_locators"] for name, _ in devices):
             cap["smart"] = "ok"
+        if self.container:
+            details["smart"] = {"reason": "container"}
+        elif smart_reasons:
+            details["smart"] = {"reason": "incomplete_local_coverage", "devices": smart_reasons}
+        elif not devices:
+            details["smart"] = {"reason": "no_supported_local_devices"}
+        elif cap["smart"] != "ok":
+            details["smart"] = {"reason": "incomplete_local_coverage"}
         cap["zfs"] = cap["lvm"] = "not_applicable" if self.container else "unknown"
+        if self.container or not logical:
+            details["zfs"] = {"reason": "container" if self.container else "not_collected"}
         if logical and not self.container:
             if Path("/sys/module/zfs").exists() or any(m["type"] == "zfs" for m in result["mounts"]):
                 args = ["zpool", "status", "-P", "-p"]
-                rc, text = self.command(args + (["-s"] if self._zfs_slow else []))
-                if rc not in (None, 0) and self._zfs_slow:
-                    rc, text = self.command(args)
+                rc, text = self.command(args + (["-s"] if self._zfs_slow else []), include_stderr=True)
+                no_pools = rc in (0, 1) and text.strip().lower() == "no pools available"
+                if rc not in (None, 0) and self._zfs_slow and not no_pools:
+                    rc, text = self.command(args, include_stderr=True)
+                    no_pools = rc in (0, 1) and text.strip().lower() == "no pools available"
                     if rc == 0:
                         self._zfs_slow = False
-                if rc == 0:
+                if no_pools:
+                    cap["zfs"] = "not_applicable"
+                    details["zfs"] = {"reason": "no_imported_pools", "exit_status": rc}
+                elif rc == 0:
                     result["zfs"] = zfs_status(text)
-                    cap["zfs"] = ("ok" if result["zfs"] and all(p["health"] for p in result["zfs"]) else
-                                  "not_applicable" if text.strip().lower() == "no pools available" else "unknown")
+                    cap["zfs"] = "ok" if result["zfs"] and all(p["health"] for p in result["zfs"]) else "unknown"
+                    if cap["zfs"] == "unknown":
+                        details["zfs"] = {"reason": "incomplete_pool_report", "exit_status": rc}
                     for pool in result["zfs"]:
                         ids = set()
                         for node in pool["vdevs"]:
@@ -391,8 +449,11 @@ class LinuxSource:
                             except OSError:
                                 pass
                         pool["member_ids"] = sorted(ids)
+                else:
+                    details["zfs"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
             else:
                 cap["zfs"] = "not_applicable"
+                details["zfs"] = {"reason": "zfs_not_active"}
             if any(Path("/sys/class/block").glob("dm-*")):
                 rc, text = self.command(["lvs", "--reportformat", "json",
                     "-o", "vg_name,lv_name,lv_uuid,segtype,data_percent,metadata_percent,lv_attr,lv_health_status,lv_kernel_major,lv_kernel_minor"])
@@ -417,6 +478,7 @@ class LinuxSource:
         # Bounded journal fallback. Consumer can instead feed its existing event stream.
         # A full page may indicate loss of coverage: report gap, do not infer recovery.
         cap["kernel"] = "unknown"
+        details["kernel"] = {"reason": "not_collected"}
         if journal and actual_boot and not self.container and self.journal_fallback:
             args = ["journalctl", "-k", "-b", "-o", "json", "--no-pager", "-n", "512"]
             if cursor and boot == actual_boot:
@@ -427,14 +489,22 @@ class LinuxSource:
                     records = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
                     result["kernel"] = records
                     cap["kernel"] = "gap_possible" if len(records) >= 512 else "ok"
+                    if len(records) >= 512:
+                        details["kernel"] = {"reason": "bounded_journal_batch_full", "records": len(records)}
+                    else:
+                        details.pop("kernel", None)
                 except ValueError:
-                    pass
+                    details["kernel"] = {"reason": "invalid_journal_report"}
+            else:
+                details["kernel"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
         result["technologies"] = sorted({m["type"] for m in result["mounts"] if m["type"] in
                                            ("ext4", "zfs", "xfs", "btrfs", "nfs", "nfs4", "cifs")} |
                                           ({"lvm-thin"} if result["lvm"] else set()) |
                                           ({"zfs"} if result["zfs"] else set()))
-        cap["ext4"] = ("ok" if result["ext4"] and all(x["errors_count"] is not None for x in result["ext4"])
-                       else "unknown" if any(m["type"] == "ext4" for m in result["mounts"]) else "not_applicable")
+        cap["ext4"] = ("ok" if result["ext4"] and len(ext4_seen) == len(ext4_devices) and all(x["errors_count"] is not None for x in result["ext4"])
+                       else "unknown" if ext4_seen or raw is None else "not_applicable")
+        if cap["ext4"] == "unknown":
+            details["ext4"] = {"reason": "mount_inventory_unavailable" if raw is None else "filesystem_counters_unavailable"}
         result["nvme_controllers"] = [{"locator":loc, "id":obj, "namespaces":sorted(names)}
                                       for (loc,obj), names in controllers.items()
                                       if result["owned_locators"].get(loc) == obj]

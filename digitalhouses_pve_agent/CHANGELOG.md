@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.6
+
+- Adopt exact DH Lib Storage 0.2.1: deduplicate ext4 counters per local block device, distinguish verified no-imported-ZFS-pools from failure, and include source-specific coverage reasons without new probes.
+- Forward capability_details and already acquired unique SMART observations (including unverified generation); keep ambiguous scan names explicit. Existing local ownership checks, disk identifiers, checkpoints and MQTT topics remain unchanged.
+- Show coverage status and reason per source, device-specific SMART reasons and journal gaps in the existing RU/EN Storage Diagnostics UI. Unknown is not a disk failure. No additional polling or worker.
+
 ## 0.7.5
 
 - Integrate immutable DH Lib Storage 0.2.0. Replace duplicate SMART projection, full local scan/read, temperature reader and supported-disk health classification with shared implementation.

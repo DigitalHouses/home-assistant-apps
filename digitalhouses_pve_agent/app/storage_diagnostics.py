@@ -39,7 +39,7 @@ class StorageDiagnostics:
         # Keep last-known incident facts, explicitly not a fresh observation.
         self.payload = {**self.payload, "status": "UNKNOWN", "reason": reason}
 
-    def collect(self, observations, persisted, pending):
+    def collect(self, observations, persisted, pending, *, ambiguous_names=()):
         try:
             # Use the original PVE identity for display and keep the library's
             # controller identity distinct. Do not collapse namespace entities.
@@ -68,12 +68,17 @@ class StorageDiagnostics:
                 active = [_event_summary(e) for e in self.monitor.active_events()
                           if e["code"] not in _LEGACY_CODES]
                 capabilities = snap.get("capabilities", {})
+                details = dict(snap.get("capability_details", {}))
+                if ambiguous_names:
+                    details["smart"] = {**details.get("smart", {}),
+                                        "ambiguous_scan_basenames": list(ambiguous_names)}
                 gaps = any(v not in ("ok", "not_applicable") for v in capabilities.values())
                 status = ("CRITICAL" if any(e["severity"] == "critical" for e in active)
                           else "WARNING" if active else "UNKNOWN" if gaps else "OK")
                 self.payload = {
                     "status": status, "collected_at": _iso(snap.get("collected_at")),
-                    "capabilities": capabilities, "technologies": snap.get("technologies", []),
+                    "capabilities": capabilities, "capability_details": details,
+                    "technologies": snap.get("technologies", []),
                     "unattributed_kernel_count": snap.get("unattributed_kernel_count", 0),
                     "active": active, "smart": disks,
                     "zfs": [{k: p.get(k) for k in ("name", "health", "redundancy",

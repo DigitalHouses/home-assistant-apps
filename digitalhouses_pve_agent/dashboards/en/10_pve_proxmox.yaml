@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.4
+# DH-View-Version: 1.0.5
 # DH-View-Date: 2026-12-09
 
 title: Proxmox
@@ -1310,11 +1310,77 @@ sections:
             entity: sensor.dh_pve_agent_storage_diagnostics
             state_not: unknown
         card:
-          type: entities
-          show_header_toggle: false
-          entities:
-            - entity: sensor.dh_pve_agent_storage_diagnostics
-              name: Storage diagnostics
+          type: vertical-stack
+          cards:
+            - type: entities
+              show_header_toggle: false
+              entities:
+                - entity: sensor.dh_pve_agent_storage_diagnostics
+                  name: Storage diagnostics
+            - type: markdown
+              entity_id: sensor.dh_pve_agent_storage_diagnostics
+              content: |-
+                {% set e = 'sensor.dh_pve_agent_storage_diagnostics' -%}
+                {% set caps = state_attr(e, 'capabilities') or {} -%}
+                {% set details = state_attr(e, 'capability_details') or {} -%}
+                {% set reason = state_attr(e, 'reason') -%}
+                {% set labels = {
+                  'ok': 'OK',
+                  'not_applicable': 'N/A',
+                  'unknown': 'No data',
+                  'gap_possible': 'Incomplete history',
+                  'ownership_gap': 'Unverified ownership',
+                  'container': 'Container: local diagnostics not applicable',
+                  'not_collected': 'Not collected',
+                  'no_imported_pools': 'No imported ZFS pools',
+                  'zfs_not_active': 'ZFS inactive',
+                  'incomplete_pool_report': 'Incomplete pool report',
+                  'command_unavailable_or_failed': 'Command unavailable or failed',
+                  'incomplete_local_coverage': 'Incomplete local disk coverage',
+                  'no_supported_local_devices': 'No supported local disks',
+                  'unsupported_or_unverified_local_ownership': 'Unsupported device or unverified local ownership',
+                  'no_fresh_observation': 'No fresh report',
+                  'unverified_source': 'Unverified source',
+                  'generation_unverified_or_changed': 'Device generation unverified or changed',
+                  'boot_unverified_or_changed': 'System boot unverified or changed',
+                  'invalid_report_or_identity': 'Invalid report or identity',
+                  'missing_or_unusable_report': 'Missing or unusable report',
+                  'controller_ownership_unverified': 'Controller ownership unverified',
+                  'insufficient_smart_evidence': 'Insufficient SMART evidence',
+                  'smart_read_incomplete': 'Incomplete SMART read',
+                  'unsupported_protocol': 'Unsupported protocol',
+                  'malformed_smart_report': 'Malformed SMART report',
+                  'bounded_journal_batch_full': 'Journal record limit reached',
+                  'invalid_journal_report': 'Invalid journal report',
+                  'mount_inventory_unavailable': 'Mount inventory unavailable',
+                  'filesystem_counters_unavailable': 'Filesystem counters unavailable',
+                } -%}
+                {% if reason -%}
+                **Collection unavailable:** {{ labels.get(reason, reason) }}
+                Last known data:
+                {% endif -%}
+                {% if caps is mapping and caps -%}
+                {% for key, label in [('ext4','ext4'), ('lvm','LVM-thin'), ('smart','SMART'), ('zfs','ZFS'), ('kernel','Kernel')] -%}
+                {% set status = caps.get(key, 'unknown') -%}
+                {% set d = details.get(key, {}) -%}
+                {% set r = d.get('reason') -%}
+                - {{ '🟢' if status == 'ok' else '⚪' if status == 'not_applicable' else '🟡' }} **{{ label }}:** {{ labels.get(status, status) }}{% if r %} — {{ labels.get(r, r) }}{% elif status not in ['ok','not_applicable'] %} — reason not supplied{% endif %}{% if d.get('exit_status') is not none %} (exit {{ d.get('exit_status') }}){% endif %}{% if d.get('records') is not none %} ({{ d.get('records') }} records){% endif %}{% if d.get('unattributed_count') is not none %} ({{ d.get('unattributed_count') }} unattributed){% endif %}{{ '  ' }}
+                {% for device, why in (d.get('devices') or {}).items() -%}
+                {{ '  - ' }}{{ device }}: {{ labels.get(why, why) }}{{ '  ' }}
+                {% endfor -%}
+                {% if d.get('ambiguous_scan_basenames') -%}
+                {{ '  - ' }}Ambiguous SMART basenames: {{ d.get('ambiguous_scan_basenames') | join(', ') }}{{ '  ' }}
+                {% endif -%}
+                {% if d.get('bounded_batch_full') and r != 'bounded_journal_batch_full' -%}
+                {{ '  - ' }}{{ labels.get('bounded_journal_batch_full') }}{{ '  ' }}
+                {% endif -%}
+                {% endfor -%}
+                {% else -%}
+                Coverage details not yet available.
+                {% endif -%}
+                {% if state_attr(e, 'active') is not none -%}
+                Active incidents: **{{ state_attr(e, 'active') | count }}**
+                {% endif -%}
         grid_options:
           columns: 12
       - type: custom:auto-entities

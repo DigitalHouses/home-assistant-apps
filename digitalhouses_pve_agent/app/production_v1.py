@@ -640,7 +640,7 @@ class ResilientProductionCollectors(ProductionCollectors):
                 observation = self._storage_source.observe_smart(entry)
                 facts = observation.get("facts") or {}
                 name = Path(device).name
-                if counts[name] == 1 and observation.get("generation") is not None:
+                if counts[name] == 1:
                     observations[name] = observation
                 projection = facts.get("projection")
                 if projection is None:
@@ -753,7 +753,10 @@ class ResilientProductionCollectors(ProductionCollectors):
             "missing_counts": missing_counts,
             PENDING_DISK_EVENTS_KEY: pending_events,
         })
-        accepted = self._storage_diagnostics.collect(observations, persisted, pending_events)
+        accepted = self._storage_diagnostics.collect(
+            observations, persisted, pending_events,
+            ambiguous_names=sorted(name for name, count in counts.items() if count > 1),
+        )
         self.disk_state_store.save(persisted)
         # Storage ACK follows the same durable product checkpoint/outbox save.
         self._storage_diagnostics.acknowledge(accepted)
