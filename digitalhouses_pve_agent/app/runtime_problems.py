@@ -37,9 +37,14 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             kwargs.pop("problem_event_debounce_seconds", 0.0)
         )
         disk_event_store = kwargs.pop("disk_event_store", None)
+        self.storage_diagnostics_reader = kwargs.pop("storage_diagnostics_reader", None)
         super().__init__(*args, **kwargs)
         self.disk_event_store = disk_event_store
         self._next_disk_event_retry = 0.0
+        # Only the serialized SMART collector produces these events.
+        # Read pending state once on startup, then only after collection or
+        # while delivery is incomplete; no 5-second JSON reads when empty.
+        self._disk_events_pending = True
         self.problem_engine = _RuntimeProblemEngine()
         self.problem_event_debouncer = PveProblemEventDebouncer(
             delay_seconds=problem_event_debounce_seconds
@@ -203,14 +208,44 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         its persistent event_id allows notification handlers to deduplicate.
         """
         store = self.disk_event_store
-        if store is None:
+        if store is None or not self._disk_events_pending:
             return True
         try:
-            return flush_checkpoint_events(
+            done = flush_checkpoint_events(
                 store, PENDING_DISK_EVENTS_KEY, self.bridge.publish_diagnostic_event
             )
+            self._disk_events_pending = not done
+            return done
         except Exception:
             return False
+
+    def _publish_storage_diagnostics(self) -> bool:
+        # Keep the large hourly report out of the fast-loop inventory and
+        # reuse existing retained group/retry cache. Reconnect is cache-only.
+        if not callable(self.storage_diagnostics_reader):
+            return True
+        data = self.storage_diagnostics_reader()
+        smart_state = self._subsystems.get("smart")
+        if smart_state is None or not smart_state.available:
+            data = {**data, "status": "UNKNOWN", "reason": "SMART collector unavailable"}
+        group = "subsystem/storage_diagnostics"
+        payload = {"subsystems": {"storage_diagnostics": {
+            "data": data, "available": data.get("status") != "UNKNOWN",
+        }}}
+        if self.bridge.publish_state_group(group, payload):
+            self._published_groups[group] = payload
+            self._pending_groups.pop(group, None)
+            return True
+        self._pending_groups[group] = payload
+        return False
+
+    def republish_after_reconnect(self) -> bool:
+        # DynamicDiscoveryRuntime republishes regular subsystems only.
+        had_samples = bool(self._subsystems)
+        ok = super().republish_after_reconnect()
+        if had_samples:
+            return self._publish_storage_diagnostics() and ok
+        return ok
 
     def observe_agent_cpu(self, usage_percent: float, overloaded: bool, *, online: bool) -> None:
         """Track agent overload even while MQTT is disconnected."""
@@ -247,6 +282,11 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             manual_refresh=manual_refresh,
         )
 
+        storage_ok = True
+        if "smart" in selected:
+            self._disk_events_pending = True
+            storage_ok = self._publish_storage_diagnostics()
+
         if not pending_ok:
             # Sampling is independent; defer semantic transitions until the
             # earlier event bundle is delivered, preserving its ordering.
@@ -268,7 +308,7 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             if "smart" in selected and state_ok and transitions_ok and snapshot_ok
             else True
         )
-        return state_ok and transitions_ok and events_ok and snapshot_ok and disk_events_ok
+        return state_ok and transitions_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok
 
 
     def tick(self, now_monotonic: float) -> bool:

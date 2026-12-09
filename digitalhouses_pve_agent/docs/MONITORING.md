@@ -112,3 +112,38 @@ The read-only observer watches enabled NFS storages and filtered journal entries
 - [GMKtec K15 and PVE 8/9 acceptance](GMKTEC_K15_PVE8_PVE9.md)
 - Standard Linux hwmon and passive IPMI fallback.
 
+
+## DH Lib Storage (Agent 0.7.5)
+
+The pinned library owns local SMART acquisition/projection, temperature reads
+and supported-device health classification. Existing PVE disk identities,
+daily history, MQTT IDs/topics and disks.json are preserved. Unsupported
+protocols keep compatible display/health handling; QGA is still product-owned,
+with pure shared SMART parsing but no local kernel attribution.
+
+The full SMART scan remains every 3600 seconds (plus startup/manual refresh),
+temperature every 60 seconds (sysfs first, existing standby-aware fallback).
+One full read per original scan entry; ambiguous paths are excluded from
+library ownership, not from existing disk entities. Shared local diagnostic
+collection reuses those observations, and performs applicable ZFS/LVM/kernel
+and filesystem reads on the same hourly cycle. No new thread, timer, fast-loop
+global scan, duplicate statvfs or replacement of PVE storage.cfg/.rrd.
+Hourly bounded journal coverage can be incomplete; ownership gaps and failed
+sources remain UNKNOWN. Standby/failure/unsupported results are not a fresh
+healthy result. The existing full SMART read retains its previous arguments.
+
+Storage state is separate (storage-diagnostics.json). The existing
+disks.json checkpoint/outbox and QoS1 delivery own MQTT events. Overlapping
+SMART/media/wear/NVMe/power and PVE capacity events retain their existing
+owners; new storage integrity/interface/filesystem/metadata events are
+published as storage_diagnostic on the existing Diagnostic topic. The
+sensor.dh_pve_agent_storage_diagnostics entity holds hourly diagnostic
+facts/active incidents; its status is not a replacement for individual
+disk health. An empty, acknowledged disk outbox is not reread every five
+seconds; startup, SMART collection and pending delivery retain the existing
+checkpoint semantics. Existing notification automations are not rewritten here.
+
+Owner acceptance: compare the existing Agent CPU graph and observed disk I/O
+against 0.7.4 over equivalent normal operation including a full hourly cycle.
+No CPU increase attributable to Storage is acceptable. Real physical device
+parity and resource non-regression are not established by source delivery.

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import shlex
+from collections import Counter
+from pathlib import Path
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Mapping
@@ -9,10 +11,12 @@ from uuid import uuid4
 
 from .app import CollectorSample
 from .collectors.disks import stable_disk_id
-from .collectors.smart import SmartSnapshot, parse_smart_json
+from dh_lib_storage.smart import SmartSnapshot
+from dh_lib_storage import LinuxSource, StorageMonitor, parse_smart
 from .daily_disk_stats import DailyDiskStats, update_daily_stats
 from .disk_health import evaluate_disk_health
-from .disk_temperature import DiskTemperatureReader, parse_smart_temperature
+from dh_lib_storage import DiskTemperatureReader, parse_smart_temperature
+from .storage_diagnostics import StorageDiagnostics
 from .fan_max_rpm import FanMaxRpmRegistry
 from .fan_presence import FanPresenceTracker
 from .production import ProductionCollectors, _checkpoint, _run
@@ -168,6 +172,10 @@ class ResilientProductionCollectors(ProductionCollectors):
         )
         self.topology = topology
         self._disk_temperature_reader = DiskTemperatureReader(sys_root=self.sys_root)
+        self._storage_source = LinuxSource(expected_mounts={"/": {"writable": True}})
+        self._storage_diagnostics = StorageDiagnostics(
+            StorageMonitor(disk_state_store.path.with_name("storage-diagnostics.json"),
+                           normal_interval=3600), self._storage_source)
         self._fan_presence = FanPresenceTracker(state_store=fan_state_store)
         self._fan_max_rpm_registry = fan_max_rpm_registry
 
@@ -234,13 +242,6 @@ class ResilientProductionCollectors(ProductionCollectors):
                     speed, "fan_percent"
                 )
         return CollectorSample(data=data, metrics=metrics)
-
-    def _smart_scan(self) -> tuple[tuple[str, ...], ...]:
-        text = _run(["smartctl", "--scan-open"], timeout=20)
-        return self._smart_scan_entries(text)
-
-    def _smart_read(self, entry: tuple[str, ...]) -> str:
-        return _run(["smartctl", "-a", "-j", *entry], timeout=25)
 
     def _guest_smart_read(self, source) -> str:
         command = f"smartctl -a -j {shlex.quote(source.device_path)}"
@@ -524,7 +525,13 @@ class ResilientProductionCollectors(ProductionCollectors):
         return CollectorSample(data=output, metrics=metrics)
 
     def smart(self) -> CollectorSample:
-        entries = self._smart_scan()
+        entries = self._storage_source.scan_smart()
+        scan_failed = entries is None
+        entries = entries or ()
+        # Only unambiguous local paths can be offered as library-owned
+        # observations; explicit scan entries still retain their old entities.
+        counts = Counter(Path(entry[0]).name for entry in entries)
+        observations = {}
         persisted = self.disk_state_store.load()
 
         checkpoints_raw = persisted.get("checkpoints", {})
@@ -553,6 +560,7 @@ class ResilientProductionCollectors(ProductionCollectors):
             snapshot: SmartSnapshot,
             source_key: str,
             source_attrs: Mapping[str, object] | None = None,
+            *, facts=None,
         ) -> str:
             disk_id = stable_disk_id(
                 wwn=snapshot.wwn,
@@ -563,7 +571,7 @@ class ResilientProductionCollectors(ProductionCollectors):
             )
             prior = checkpoints.get(disk_id)
             prior = dict(prior) if isinstance(prior, Mapping) else None
-            health = evaluate_disk_health(snapshot, prior)
+            health = evaluate_disk_health(snapshot, prior, facts=facts)
             current_daily = self._daily_from_mapping(daily.get(disk_id))
             daily_stats, _completed = update_daily_stats(
                 current_daily, snapshot, datetime.now().astimezone()
@@ -616,14 +624,29 @@ class ResilientProductionCollectors(ProductionCollectors):
                 missing_counts[disk_id] = 0
                 present_ids.add(disk_id)
 
+        if scan_failed:
+            # Preserve registered entities, history and missing counters on
+            # a failed scan, including the first scan after Agent restart.
+            for path in tuple(path_map):
+                if isinstance(path, str) and not path.startswith("guest:"):
+                    scan_paths.add(path)
+                    mark_unavailable(path, "SMART inventory unavailable")
+
         for entry in entries:
             device = entry[0]
             scan_paths.add(device)
             prior_id = path_map.get(device)
             try:
-                raw = self._smart_read(entry)
-                snapshot = parse_smart_json(json.loads(raw), device)
-                disk_id = record_snapshot(snapshot, device)
+                observation = self._storage_source.observe_smart(entry)
+                facts = observation.get("facts") or {}
+                name = Path(device).name
+                if counts[name] == 1 and observation.get("generation") is not None:
+                    observations[name] = observation
+                projection = facts.get("projection")
+                if projection is None:
+                    raise ValueError(facts.get("reason", "SMART projection unavailable"))
+                snapshot = SmartSnapshot(**projection)
+                disk_id = record_snapshot(snapshot, device, facts=facts)
                 if isinstance(prior_id, str) and prior_id != disk_id:
                     path_map = {
                         key: value for key, value in path_map.items()
@@ -656,7 +679,11 @@ class ResilientProductionCollectors(ProductionCollectors):
                     continue
                 try:
                     raw = self._guest_smart_read(source)
-                    snapshot = parse_smart_json(json.loads(raw), source.device_path)
+                    facts = parse_smart(json.loads(raw), device_path=source.device_path)
+                    projection = facts.get("projection")
+                    if projection is None:
+                        raise ValueError(facts.get("reason", "guest SMART projection unavailable"))
+                    snapshot = SmartSnapshot(**projection)
                     record_snapshot(
                         snapshot,
                         source_key,
@@ -667,6 +694,7 @@ class ResilientProductionCollectors(ProductionCollectors):
                             "source_device_path": source.device_path,
                             "passthrough_hostpci": source.passthrough_hostpci,
                         },
+                        facts=facts,
                     )
                 except Exception as exc:
                     mark_unavailable(source_key, f"{type(exc).__name__}: {exc}")
@@ -717,18 +745,22 @@ class ResilientProductionCollectors(ProductionCollectors):
                 key: value for key, value in path_map.items() if value != disk_id
             }
 
-        self.disk_state_store.save(
-            {
-                "checkpoints": checkpoints,
-                "daily": daily,
-                "path_map": path_map,
-                "inventory": inventory,
-                "last_data": last_data,
-                "missing_counts": missing_counts,
-                PENDING_DISK_EVENTS_KEY: pending_events,
-            }
-        )
+        # Preserve all previous product state keys. The library reads only the
+        # fresh local observations and never issues another full SMART command.
+        persisted.update({
+            "checkpoints": checkpoints, "daily": daily, "path_map": path_map,
+            "inventory": inventory, "last_data": last_data,
+            "missing_counts": missing_counts,
+            PENDING_DISK_EVENTS_KEY: pending_events,
+        })
+        accepted = self._storage_diagnostics.collect(observations, persisted, pending_events)
+        self.disk_state_store.save(persisted)
+        # Storage ACK follows the same durable product checkpoint/outbox save.
+        self._storage_diagnostics.acknowledge(accepted)
         return CollectorSample(data=output, metrics=metrics)
+
+    def storage_diagnostics(self):
+        return self._storage_diagnostics.payload
 
     def mapping(self):
         result = dict(super().mapping())

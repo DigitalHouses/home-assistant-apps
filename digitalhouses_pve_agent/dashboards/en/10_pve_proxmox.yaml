@@ -1,6 +1,6 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.3
-# DH-View-Date: 2026-12-08
+# DH-View-Version: 1.0.4
+# DH-View-Date: 2026-12-09
 
 title: Proxmox
 path: dh_pve_agent
@@ -1301,6 +1301,22 @@ sections:
         heading: Proxmox storage
         heading_style: subtitle
         icon: mdi:database
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: sensor.dh_pve_agent_storage_diagnostics
+            state_not: unavailable
+          - condition: state
+            entity: sensor.dh_pve_agent_storage_diagnostics
+            state_not: unknown
+        card:
+          type: entities
+          show_header_toggle: false
+          entities:
+            - entity: sensor.dh_pve_agent_storage_diagnostics
+              name: Storage diagnostics
+        grid_options:
+          columns: 12
       - type: custom:auto-entities
         show_empty: false
         unique: true

@@ -2,13 +2,11 @@ from __future__ import annotations
 
 from math import isfinite
 
-import json
 import platform
 import re
 import subprocess
 import time
 from dataclasses import asdict
-from datetime import datetime
 from pathlib import Path
 
 from .app import CollectorSample
@@ -25,13 +23,10 @@ from .collectors.cpu import (
     read_throttle_counters,
     thermal_throttling_active,
 )
-from .collectors.disks import stable_disk_id
 from .collectors.host import (build_hardware_identity, parse_pve_manager_version,
                               read_installed_pve_manager_version)
 from .collectors.memory import collect_memory, collect_memory_inventory
-from .collectors.smart import SmartSnapshot, parse_smart_json
-from .daily_disk_stats import DailyDiskStats, update_daily_stats
-from .disk_health import evaluate_disk_health
+from dh_lib_storage.smart import SmartSnapshot
 from .publish_policy import MetricValue
 from .pve_cache import read_pve_rrd, read_storage_config
 from .state_store import StateStore
@@ -265,76 +260,6 @@ class ProductionCollectors:
             data[storage_id] = item
             if usage is not None:
                 metrics[f"{storage_id}.usage_percent"] = _metric(round(usage, 2), "storage_percent")
-        return CollectorSample(data=data, metrics=metrics)
-
-    @staticmethod
-    def _smart_scan_entries(text: str) -> tuple[tuple[str, ...], ...]:
-        result = []
-        for raw in text.splitlines():
-            command = raw.split("#", 1)[0].strip()
-            if not command:
-                continue
-            parts = command.split()
-            if parts and parts[0].startswith("/dev/"):
-                result.append(tuple(parts))
-        return tuple(result)
-
-    def smart(self) -> CollectorSample:
-        scan = _run(["smartctl", "--scan-open"], timeout=20, check=False)
-        entries = self._smart_scan_entries(scan)
-        persisted = self.disk_state_store.load()
-        previous = persisted.get("checkpoints", {})
-        daily_raw = persisted.get("daily", {})
-        previous = previous if isinstance(previous, dict) else {}
-        daily_raw = daily_raw if isinstance(daily_raw, dict) else {}
-        data = {}
-        metrics = {}
-        checkpoints = {}
-        daily_next = {}
-        for entry in entries:
-            device = entry[0]
-            raw = _run(["smartctl", "-a", "-j", *entry], timeout=25)
-            snap = parse_smart_json(json.loads(raw), device)
-            disk_id = stable_disk_id(
-                wwn=snap.wwn, serial=snap.serial, path=device,
-                model=snap.model, size_bytes=snap.capacity_bytes,
-            )
-            prior = previous.get(disk_id)
-            prior = prior if isinstance(prior, dict) else None
-            health = evaluate_disk_health(snap, prior)
-            current_daily = None
-            item = daily_raw.get(disk_id)
-            if isinstance(item, dict):
-                try:
-                    current_daily = DailyDiskStats(**item)
-                except TypeError:
-                    current_daily = None
-            daily, _completed = update_daily_stats(current_daily, snap, datetime.now().astimezone())
-            data[disk_id] = {
-                **asdict(snap),
-                "disk_id": disk_id,
-                "health_state": health.state.value,
-                "health_reasons": list(health.reasons),
-                "recommendation": health.recommendation,
-                "daily": asdict(daily),
-            }
-            data[disk_id].pop("wear_event_source", None)
-            metrics[f"{disk_id}.health"] = _metric(health.state.value, "discrete")
-            for field in (
-                "media_errors", "reallocated_sectors", "pending_sectors",
-                "offline_uncorrectable", "uncorrectable_errors", "program_failures",
-                "erase_failures", "runtime_bad_blocks", "unsafe_shutdowns",
-            ):
-                value = getattr(snap, field)
-                if value is not None:
-                    metrics[f"{disk_id}.{field}"] = _metric(value, "counter")
-            if snap.temperature_c is not None:
-                metrics[f"{disk_id}.temperature_c"] = _metric(snap.temperature_c, "temperature_c")
-            if snap.wear_used_percent is not None:
-                metrics[f"{disk_id}.wear_used_percent"] = _metric(snap.wear_used_percent, "discrete")
-            checkpoints[disk_id] = _checkpoint(snap)
-            daily_next[disk_id] = asdict(daily)
-        self.disk_state_store.save({"checkpoints": checkpoints, "daily": daily_next})
         return CollectorSample(data=data, metrics=metrics)
 
     def gpu(self) -> CollectorSample:

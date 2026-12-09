@@ -1,7 +1,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
-from .collectors.smart import SmartSnapshot
+from dh_lib_storage.smart import SmartSnapshot
 
 
 @dataclass(frozen=True)

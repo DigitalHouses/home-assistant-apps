@@ -417,7 +417,7 @@ class PveProblemEngine:
         for disk_id, raw in sorted(smart.items(), key=lambda item: str(item[0])):
             item = _mapping(raw)
             passed = item.get("smart_passed")
-            if not isinstance(passed, bool):
+            if item.get("available") is False or not isinstance(passed, bool):
                 continue
             did = str(disk_id)
             name = str(item.get("model") or did)
