@@ -1,10 +1,12 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
-from .collectors.smart import SmartSnapshot
+from dh_lib_storage.smart import SmartSnapshot
+from dh_lib_storage import classify_disk_health
 
 
 class DiskHealthState(str, Enum):
+    UNKNOWN = "UNKNOWN"
     HEALTHY = "HEALTHY"
     WARNING = "WARNING"
     CRITICAL = "CRITICAL"
@@ -47,7 +49,28 @@ def _grew(current, previous: dict[str, int | float] | None, key: str) -> bool:
     return old is not None and value is not None and value > old
 
 
-def evaluate_disk_health(snapshot: SmartSnapshot, previous: dict[str, int | float] | None = None) -> DiskHealthResult:
+def evaluate_disk_health(snapshot: SmartSnapshot, previous: dict[str, int | float] | None = None,
+                         *, facts=None) -> DiskHealthResult:
+    if facts is not None and facts.get("reason") != "unsupported_protocol":
+        health = classify_disk_health(facts, previous,
+                                      temperature_limits=disk_temperature_limits(snapshot.disk_type))
+        state = DiskHealthState(health["state"])
+        reasons = tuple(health["reasons"])
+        recommendation = None
+        if state == DiskHealthState.CRITICAL:
+            recommendation = ("Подготовить замену диска" if reasons == ("wearout",)
+                              else "Срочно проверить резервную копию и подготовить замену диска")
+            if reasons == ("temperature",):
+                recommendation = "Проверить охлаждение диска"
+        elif state == DiskHealthState.WARNING:
+            recommendation = ("Запланировать замену диска" if "wearout" in reasons
+                              else "Проверить питание сервера и корректность выключения"
+                              if "unsafe_shutdown_growth" in reasons
+                              else "Проверить охлаждение диска" if reasons == ("temperature",)
+                              else "Проверить SMART и наблюдать динамику показателей")
+        return DiskHealthResult(state, reasons, recommendation)
+    # Only the existing unsupported-protocol display compatibility path.
+    # No parallel classifier runs on ATA/NVMe.
     critical: list[str] = []
     warning: list[str] = []
 
@@ -91,4 +114,4 @@ def evaluate_disk_health(snapshot: SmartSnapshot, previous: dict[str, int | floa
         else:
             recommendation = "Проверить SMART и наблюдать динамику показателей"
         return DiskHealthResult(DiskHealthState.WARNING, tuple(dict.fromkeys(warning)), recommendation)
-    return DiskHealthResult(DiskHealthState.HEALTHY, (), None)
+    return DiskHealthResult(DiskHealthState.HEALTHY if snapshot.smart_passed is True else DiskHealthState.UNKNOWN, (), None)

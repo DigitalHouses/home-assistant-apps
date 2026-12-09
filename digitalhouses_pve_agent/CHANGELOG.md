@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.5
+
+- Integrate immutable DH Lib Storage 0.2.0. Replace duplicate SMART projection, full local scan/read, temperature reader and supported-disk health classification with shared implementation.
+- Preserve existing local/guest disk IDs, MQTT entities/topics, daily statistics, checkpoints and persisted event outbox. Guest/QGA and unsupported device compatibility stay product-owned; missing observations do not imply recovery.
+- Reuse the original 3600-second full SMART and 60-second temperature schedules. New local ZFS/LVM/ext4/kernel diagnostics use the same hourly observations, without another SMART read, duplicate capacity polling, new worker or fast-loop serialization of expanded diagnostic reports.
+- Stop re-reading the disk checkpoint every five seconds after the durable event outbox is empty; collection and delivery retries remain unchanged.
+- Add Storage diagnostics in both Proxmox Views and a storage_diagnostic event on the existing Diagnostic topic; retain legacy SMART/wear/unsafe-shutdown event ownership.
+- CPU utilization must not increase relative to 0.7.4. Native build/delivery verification is separate from owner acceptance of CPU and physical device behavior after installation.
+
 ## 0.7.4
 
 - Complete explicit local USB NUT commissioning with verified USB identity, CyberPower HID 60/120-second delay defaults, and native POWERDOWNFLAG on final shutdown activation. Existing NUT configurations are not silently migrated on update.

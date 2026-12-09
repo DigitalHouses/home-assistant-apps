@@ -1,6 +1,112 @@
+"""Conservative SMART facts, not a disk replacement policy."""
 from __future__ import annotations
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Any
+
+def integer(value):
+    return value if type(value) is int and value >= 0 else None
+
+def identity(data):
+    # Path is never a persistent identity. Include model with serial; namespaces
+    # are intentionally aggregated at controller level for NVMe health logs.
+    protocol = str(data.get("device", {}).get("protocol", "")).upper()
+    serial = data.get("serial_number")
+    model = data.get("model_name")
+    wwn = data.get("wwn")
+    if protocol == "NVME" and serial and model:
+        key = [protocol, model, serial]
+    elif wwn:
+        key = [protocol, wwn]
+    elif serial and model:
+        key = [protocol, model, serial]
+    else:
+        return None
+    return "disk:" + hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:32]
+
+# Match known decoded attribute names; do not interpret arbitrary vendor IDs.
+ATA = {
+    "UDMA_CRC_Error_Count": ("interface", "crc_errors"),
+    "CRC_Error_Count": ("interface", "crc_errors"),
+    "Reallocated_Sector_Ct": ("media", "reallocated"),
+    "Current_Pending_Sector": ("media", "pending"),
+    "Offline_Uncorrectable": ("media", "offline_uncorrectable"),
+    "Reported_Uncorrect": ("media", "reported_uncorrectable"),
+    "Uncorrectable_Error_Cnt": ("media", "reported_uncorrectable"),
+    "Program_Fail_Cnt_Total": ("media", "program_failures"),
+    "Program_Fail_Count_Chip": ("media", "program_failures"),
+    "Erase_Fail_Count_Total": ("media", "erase_failures"),
+    "Erase_Fail_Count_Chip": ("media", "erase_failures"),
+    "Runtime_Bad_Block": ("media", "runtime_bad_blocks"),
+    "Power_Cycle_Count": ("power", "power_cycles"),
+    "Unexpected_Power_Loss_Ct": ("power", "unsafe_shutdowns"),
+}
+NVME = {
+    "media_errors": ("media", "media_errors"),
+    "unsafe_shutdowns": ("power", "unsafe_shutdowns"),
+    "power_cycles": ("power", "power_cycles"),
+    "num_err_log_entries": ("diagnostic", "error_log_entries"),
+}
+
+def parse_smart(data, *, device_path=None):
+    protocol = str(data.get("device", {}).get("protocol", "")).upper()
+    exit_status = integer(data.get("smartctl", {}).get("exit_status"))
+    if exit_status is not None and exit_status & 7:
+        return {"status": "unknown", "reason": "smart_read_incomplete", "exit_status": exit_status}
+    table = data.get("ata_smart_attributes", {}).get("table") or []
+    attrs = _ata_attributes(table)
+    try:
+        projection = _project_smart(data, device_path or data.get("device", {}).get("name") or "", attrs)
+    except (TypeError, AttributeError, ValueError, KeyError, OverflowError):
+        projection = None
+    display = vars(projection) if projection is not None else None
+    if protocol not in ("ATA", "NVME"):
+        return {"status": "unknown", "reason": "unsupported_protocol", "projection": display}
+    passed = data.get("smart_status", {}).get("passed")
+    passed = passed if type(passed) is bool else None
+    counters, sources = {}, {}
+    wear = None
+    wear_source = None
+    nvme = data.get("nvme_smart_health_information_log") or {}
+    def add(group, name, value, source):
+        value = integer(value)
+        if value is not None:
+            key = group + "." + name
+            # Ambiguous duplicate aliases cannot be treated as a reliable counter.
+            if key not in sources:
+                counters[key], sources[key] = value, source
+            elif counters.get(key) != value:
+                counters.pop(key, None)
+    if protocol == "NVME":
+        for source, (group, name) in NVME.items():
+            add(group, name, nvme.get(source), "nvme:" + source)
+        wear = integer(nvme.get("percentage_used"))
+        wear_source = "nvme:percentage_used" if wear is not None else None
+    else:
+        for attr in table:
+            name = attr.get("name")
+            raw = attr.get("raw", {}).get("value")
+            if name in ATA:
+                add(*ATA[name], raw, "ata:" + name + ":" + str(attr.get("id")))
+            if name in ("Percentage_Used", "Percent_Lifetime_Used") and integer(raw) is not None and raw <= 255:
+                wear, wear_source = raw, "ata:" + name + ":raw"
+            elif (name == "Wear_Leveling_Count" and attr.get("id") == 177
+                  and str(data.get("model_name", "")).casefold() == "samsung ssd 850 evo 1tb"
+                  and integer(attr.get("value")) is not None and attr["value"] <= 100):
+                wear, wear_source = 100 - attr["value"], "ata:samsung_850_evo_1tb:177:normalized"
+    # Display fields retain legacy semantics; only verified wear provenance is diagnostic.
+    if wear is None and projection is not None and projection.wear_event_source and projection.wear_event_source.startswith("ata_") and projection.wear_event_source not in ("ata_Percentage_Used", "ata_Percent_Lifetime_Used"):
+        if projection.wear_used_percent is not None and 0 <= projection.wear_used_percent <= 100:
+            wear, wear_source = projection.wear_used_percent, projection.wear_event_source
+    return {"projection": display, "status": "ok" if passed is not None or counters or wear is not None or integer(nvme.get("critical_warning")) is not None else "unknown",
+            "id": identity(data), "protocol": protocol, "passed": passed,
+            "kind": "nvme" if protocol == "NVME" else
+                    "hdd" if integer(data.get("rotation_rate")) and data["rotation_rate"] > 0 else
+                    "ssd" if data.get("rotation_rate") == 0 else "unknown",
+            "counters": counters, "counter_sources": sources, "wear_used_percent": wear,
+            "wear_source": wear_source, "critical_warning": integer(nvme.get("critical_warning")),
+            "exit_status": exit_status}
 
 
 @dataclass(frozen=True)
@@ -44,9 +150,9 @@ def _num(value: Any) -> int | float | None:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _ata_attributes(data: dict) -> dict[str, dict]:
+def _ata_attributes(table) -> dict[str, dict]:
     result: dict[str, dict] = {}
-    for item in data.get("ata_smart_attributes", {}).get("table", []) or []:
+    for item in table:
         name = item.get("name")
         if isinstance(name, str):
             result[name] = item
@@ -104,8 +210,7 @@ def _disk_type(data: dict) -> str:
     return "SSD"
 
 
-def parse_smart_json(data: dict, device_path: str) -> SmartSnapshot:
-    attrs = _ata_attributes(data)
+def _project_smart(data: dict, device_path: str, attrs: dict) -> SmartSnapshot:
     nvme = data.get("nvme_smart_health_information_log", {}) or {}
     protocol = data.get("device", {}).get("protocol")
     smart_available = bool(data.get("smart_support", {}).get("available", data.get("smart_status", {}).get("passed") is not None))
@@ -165,6 +270,9 @@ def parse_smart_json(data: dict, device_path: str) -> SmartSnapshot:
                     # endurance; its raw value is NOT the percentage.
                     wear_event_source = "ata_samsung_850_evo_1tb_177"
                 break
+
+    if wear_event_source is not None and (wear is None or not 0 <= wear <= (255 if wear_event_source in ("nvme_percentage_used", "ata_Percentage_Used", "ata_Percent_Lifetime_Used") else 100)):
+        wear_event_source = None
 
     nvme_units = _num(nvme.get("data_units_written"))
     ata_lbas = _raw(attrs, ("Total_LBAs_Written",))
@@ -228,3 +336,47 @@ def parse_smart_json(data: dict, device_path: str) -> SmartSnapshot:
         runtime_bad_blocks=raw_int(("Runtime_Bad_Block",)),
         crc_errors=raw_int(("CRC_Error_Count", "UDMA_CRC_Error_Count")),
     )
+
+def classify_disk_health(facts, previous=None, *, temperature_limits=None):
+    """Shared SMART classification; consumer owns thresholds, identity and text.
+    Previous is the same disk's legacy checkpoint, not a new persistent store.
+    Unsupported protocol / unavailable report must use the existing fallback.
+    """
+    if facts.get("status") != "ok":
+        return {"state": "UNKNOWN", "reasons": ()}
+    projection = facts.get("projection") or {}
+    counters = facts.get("counters") or {}
+    previous = previous or {}
+    critical, warning = [], []
+    if facts.get("passed") is False:
+        critical.append("smart_failed")
+    if facts.get("critical_warning"):
+        critical.append("nvme_critical_warning")
+    wear = facts.get("wear_used_percent")
+    if wear is not None and wear >= 70:
+        (critical if wear >= 90 else warning).append("wearout")
+    for code, field in (
+        ("media_errors", "media_errors"), ("reallocated", "reallocated_sectors"),
+        ("pending", "pending_sectors"), ("offline_uncorrectable", "offline_uncorrectable"),
+        ("reported_uncorrectable", "uncorrectable_errors"), ("program_failures", "program_failures"),
+        ("erase_failures", "erase_failures"), ("runtime_bad_blocks", "runtime_bad_blocks"),
+    ):
+        value = counters.get("media." + code)
+        if value is None or value <= 0:
+            continue
+        old = previous.get(field)
+        if old is not None and value > old:
+            critical.append(field + "_growth")
+        else:
+            warning.append(field)
+    unsafe = counters.get("power.unsafe_shutdowns")
+    old = previous.get("unsafe_shutdowns")
+    if unsafe is not None and old is not None and unsafe > old:
+        warning.append("unsafe_shutdown_growth")
+    temperature = projection.get("temperature_c")
+    if temperature_limits is not None and temperature is not None:
+        warn, crit = temperature_limits
+        if temperature >= warn:
+            (critical if temperature >= crit else warning).append("temperature")
+    return {"state": "CRITICAL" if critical else "WARNING" if warning else "HEALTHY" if facts.get("passed") is True else "UNKNOWN",
+            "reasons": tuple(critical or warning)}
