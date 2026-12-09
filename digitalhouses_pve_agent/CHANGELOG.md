@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4
+
+- Complete explicit local USB NUT commissioning with verified USB identity, CyberPower HID 60/120-second delay defaults, and native POWERDOWNFLAG on final shutdown activation. Existing NUT configurations are not silently migrated on update.
+- Add compact native Home Assistant NUT settings: configured Role, Mode, USB identifiers and Monitor target, editable Off/On Delay and Monitor timing draft, Apply/Discard and result readback. Use the native NUT Enumerator for explicit driver maintenance and existing guarded backup/rollback.
+- Correct missing SMART and optional fan telemetry presentation in both canonical Proxmox Views. Preserve existing MQTT identifiers and collector intervals.
+- Retire obsolete examples and test instructions. Keep the operational INI template under config/.
+
 ## 0.7.3
 
 - Retry invalid interactive installer fields and answers instead of aborting; handle malformed UTF-8 terminal input and preserve hidden password input.

@@ -95,7 +95,7 @@ class UpsSetupManager:
         requested: str | None = None
         updates = getattr(self.bridge, "ups_nut_setting_updates", None)
         edited = False
-        while updates is not None and not updates.empty():
+        while updates is not None and not updates.empty() and self.kind != "inspect":
             key, value = updates.get_nowait()
             if key == "discard":
                 if self.kind != "apply":

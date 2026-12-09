@@ -63,7 +63,7 @@ carries MONITOR credentials or arbitrary configuration text.
 
 The MQTT Number controls can tune offdelay/ondelay (USB HID only), HOSTSYNC,
 FINALDELAY, POLLFREQ, POLLFREQALERT, and DEADTIME. Driver selection is retained
-for commissioning; port, USB IDs/serial, MODE, MINSUPPLIES and POWERDOWNFLAG
+for commissioning; port, USB IDs/serial, MODE, Role, MONITOR target, MINSUPPLIES and POWERDOWNFLAG
 are read-only once configured. A single managed UPS requires MINSUPPLIES=1.
 Do not attempt to edit arbitrary drivers, monitor targets, paths or shell
 commands through MQTT.
@@ -72,9 +72,7 @@ Draft values remain in the running agent, never automatically written.
 Apply checks that the exact local configuration has not changed since it
 was read, revalidates all changed values and confirms safe line power.
 Monitor timing changes use the native NUT reload without restarting the
-monitor. NUT 2.8.1 usbhid-ups delay options are read at startup; use the
-separate explicitly confirmed Apply with driver restart during a maintenance
-window. The active emergency monitor is not stopped, but UPS communications
+monitor. NUT 2.8.1 usbhid-ups delay options are read at startup; Apply explicitly requests driver restart during a maintenance window when a delay changes. The active emergency monitor is not stopped, but UPS communications
 may briefly be unavailable. The native Debian NUT Enumerator owns driver
 and server reconfiguration; the Agent does not independently restart the
 driver. Before changing delays, verify the single configured UPS, its
@@ -95,7 +93,7 @@ configuration. If power or native service state prevents safe recovery,
 report an explicit manual-maintenance error; the watcher may remain stopped
 (not disabled) rather than trigger another uncontrolled reconfiguration.
 A watcher that fails to resume is itself a transaction failure. A previously
-unreconciled/custom NUT installation is not automatically repaired.
+unreconciled/custom NUT installation is not automatically repaired. Writes and rollback recheck power and the expected file immediately before replacement; a concurrent edit is not overwritten.
 
 CyberPower HID delay tuning is limited to whole minutes, with at least
 60 s off and 120 s on, and ondelay greater than offdelay. The monitor

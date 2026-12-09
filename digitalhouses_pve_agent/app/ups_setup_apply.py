@@ -255,8 +255,13 @@ def _activation_config(original: str) -> str:
     return updated
 
 
-def _backup_and_write(updates: dict[Path, str], *, state_dir: Path) -> dict[Path, tuple[bytes | None, int, int, int]]:
+def _backup_and_write(updates: dict[Path, str], *, state_dir: Path,
+                      guard: Callable | None = None,
+                      expected: dict[Path, bytes | None] | None = None) -> dict[Path, tuple[bytes | None, int, int, int]]:
     """Backup every target before the first write; restore all on write failure."""
+    if expected is not None:
+        for path in updates:
+            _check_file_bytes(path, expected[path])
     changed = {path: data for path, data in updates.items() if _read(path) != data}
     if not changed:
         return {}
@@ -273,25 +278,57 @@ def _backup_and_write(updates: dict[Path, str], *, state_dir: Path) -> dict[Path
             shutil.copy2(path, backup / (path.parent.name + "-" + path.name))
         else:
             restore[path] = (None, 0o640, os.getuid(), _nut_gid())
+    if expected is not None and any(restore[path][0] != expected.get(path) for path in changed):
+        raise UpsSetupError("Конфигурация изменилась до записи")
+    written = {}
     try:
         for path, new_data in changed.items():
             prev, mode, uid, gid = restore[path]
             if path.name in {"upsmon.conf", "upsd.users"}:
                 mode = 0o640
                 gid = _nut_gid()
-            _atomic_replace(path, new_data.encode("utf-8"), mode, uid, gid)
+            def before_replace():
+                if guard is not None:
+                    guard()
+                if expected is not None:
+                    _check_file_bytes(path, prev)
+            _atomic_replace(path, new_data.encode("utf-8"), mode, uid, gid,
+                            before_replace=before_replace if guard is not None or expected is not None else None)
+            written[path] = restore[path]
     except Exception:
-        _restore_changes(restore)
+        try:
+            _restore_changes(written, guard=guard,
+                             expected={path: changed[path].encode("utf-8") for path in written} if expected is not None else None)
+        except Exception as exc:
+            raise UpsSetupError("NUT: запись прервана, восстановление не подтверждено; сохранена резервная копия") from exc
         raise
     return restore
 
 
-def _restore_changes(restore: dict[Path, tuple[bytes | None, int, int, int]]) -> None:
+def _check_file_bytes(path: Path, expected: bytes | None) -> None:
+    if path.is_symlink() or (path.read_bytes() if path.exists() else None) != expected:
+        raise UpsSetupError(f"Конфигурация изменилась: {path.name}")
+
+
+def _restore_changes(restore: dict[Path, tuple[bytes | None, int, int, int]], *,
+                     guard: Callable | None = None,
+                     expected: dict[Path, bytes] | None = None) -> None:
+    # Do not overwrite a file subsequently changed by an administrator.
+    if expected is not None:
+        for path in restore:
+            _check_file_bytes(path, expected[path])
     for path, (previous, mode, uid, gid) in restore.items():
+        def before_replace():
+            if guard is not None:
+                guard()
+            if expected is not None:
+                _check_file_bytes(path, expected[path])
         if previous is None:
+            before_replace()
             path.unlink(missing_ok=True)
         else:
-            _atomic_replace(path, previous, mode, uid, gid)
+            _atomic_replace(path, previous, mode, uid, gid,
+                            before_replace=before_replace if guard is not None or expected is not None else None)
 
 
 def _nut_gid() -> int:
@@ -301,7 +338,8 @@ def _nut_gid() -> int:
         return 0
 
 
-def _atomic_replace(path: Path, content: bytes, mode: int, uid: int, gid: int) -> None:
+def _atomic_replace(path: Path, content: bytes, mode: int, uid: int, gid: int, *,
+                    before_replace: Callable | None = None) -> None:
     fd, temp_name = tempfile.mkstemp(prefix=".dh-ups-", dir=path.parent)
     tmp = Path(temp_name)
     try:
@@ -311,6 +349,8 @@ def _atomic_replace(path: Path, content: bytes, mode: int, uid: int, gid: int) -
             os.fsync(handle.fileno())
             os.fchmod(handle.fileno(), mode)
             os.fchown(handle.fileno(), uid, gid)
+        if before_replace is not None:
+            before_replace()
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -588,6 +628,11 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
         if read_files(nut_dir) != contents or _read(nut_dir / "upsd.conf") != server_conf:
             raise UpsSetupError("Конфигурация NUT не подтверждена после записи")
 
+    def guard_write(allow_nut_unavailable=False):
+        guard_restart(config, state_dir=state_dir, allow_nut_unavailable=allow_nut_unavailable)
+        if os.path.lexists(POWERDOWN_FLAG) or (not allow_nut_unavailable and not live_ol(name, runner=runner)):
+            raise UpsSetupError("UPS не подтвердил безопасное питание для записи")
+
     try:
         if driver_changed:
             pause_watcher()
@@ -599,7 +644,8 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
             raise UpsSetupError("Состояние NUT Monitor изменилось")
         guard_restart(config, state_dir=state_dir)
         restore = _backup_and_write({nut_dir / key: value for key, value in updated.items()},
-                                    state_dir=state_dir)
+                                    state_dir=state_dir, guard=guard_write,
+                                    expected={nut_dir / key: files[key].encode("utf-8") for key in updated})
         if driver_changed:
             guard_restart(config, state_dir=state_dir)
             if not live_ol(name, runner=runner):
@@ -607,8 +653,7 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
             _enum_reconcile(script, name, runner=runner)
             _verify_nut_services(name, monitor_state, runner=runner)
         if monitor_changed and monitor_state == "active":
-            if not live_ol(name, runner=runner):
-                raise UpsSetupError("UPS не подтвердил OL перед reload Monitor")
+            guard_write()
             monitor_attempted = True
             run_checked(["systemctl", "reload", "nut-monitor.service"], runner=runner)
         verify(merged, {**files, **updated})
@@ -633,7 +678,8 @@ def _configure_nut(name: str, device: dict[str, str], *, nut_dir: Path,
                 guard_restart(config, state_dir=state_dir, allow_nut_unavailable=missing_services)
                 if armed and not missing_services and not live_ol(name, runner=runner):
                     raise UpsSetupError("Питание не подтверждено; автоматический откат запрещён")
-                _restore_changes(restore)
+                _restore_changes(restore, guard=lambda: guard_write(allow_nut_unavailable=missing_services),
+                                 expected={nut_dir / key: value.encode("utf-8") for key, value in updated.items()})
                 old_expected = {**configured, **{key: int(value) for key, value in old_actual.items()}}
                 if driver_changed:
                     # Recover a stopped/failed service from the old file first.
@@ -957,20 +1003,30 @@ def execute(
         if off < 60 or on < 120:
             raise UpsSetupError("CyberPower: требуется offdelay >= 60, ondelay >= 120")
     updated = _activation_config(original)
-    if not live_ol(name, runner=runner):
-        raise UpsSetupError("UPS уже не в безопасном состоянии")
-    restore = _backup_and_write({nut_dir / "upsmon.conf": updated}, state_dir=state_dir)
+    def guard_activation():
+        guard_restart(config, state_dir=state_dir)
+        if os.path.lexists(POWERDOWN_FLAG) or not live_ol(name, runner=runner):
+            raise UpsSetupError("UPS уже не в безопасном состоянии")
+    guard_activation()
+    monitor_path = nut_dir / "upsmon.conf"
+    restore = _backup_and_write({monitor_path: updated}, state_dir=state_dir,
+                                guard=guard_activation, expected={monitor_path: original.encode("utf-8")})
     try:
         applied = _directive_map(_read(nut_dir / "upsmon.conf"))
         if (applied.get("POWERDOWNFLAG") != [[str(POWERDOWN_FLAG)]] or
                 applied.get("SHUTDOWNCMD") != [["/sbin/shutdown -h now"]]):
             raise UpsSetupError("POWERDOWNFLAG не подтверждён в upsmon.conf")
+        guard_activation()
         run_checked(["systemctl", "restart", "nut-monitor.service"], runner=runner)
         if service_status("nut-monitor.service", runner=runner) != "active":
             raise UpsSetupError("NUT Monitor не подтвердил активацию")
+        if _read(monitor_path) != updated:
+            raise UpsSetupError("Конфигурация Monitor изменилась после активации")
     except Exception:
-        _restore_changes(restore)
+        _restore_changes(restore, guard=guard_activation,
+                         expected={monitor_path: updated.encode("utf-8")})
         try:
+            guard_activation()
             run_checked(["systemctl", "restart", "nut-monitor.service"], runner=runner)
             if service_status("nut-monitor.service", runner=runner) != "active":
                 raise UpsSetupError("Monitor не подтверждён после восстановления")
