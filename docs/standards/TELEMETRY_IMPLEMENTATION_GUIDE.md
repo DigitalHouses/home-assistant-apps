@@ -56,7 +56,7 @@ Current server behavior:
 
 The production server allowlist is derived from the canonical product registry:
 
-`digitalhouses-stats/digitalhouses_stats/product_registry.json`
+`product_registry.json`
 
 All registry entries with `telemetry_allowed: true` are accepted before their clients necessarily start reporting. This intentionally lets development products exist in the Stats catalog with zero observed installations and prevents product/server rollout ordering from causing an avoidable `422 unsupported product`.
 

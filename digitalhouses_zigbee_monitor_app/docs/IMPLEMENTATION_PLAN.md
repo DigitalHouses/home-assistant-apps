@@ -17,7 +17,7 @@ Supervisor config, Discovery и релизные файлы будут в сле
 ## Этап 2 · Каркас HAOS App и репозиторный контракт
 
 - Продукт `digitalhouses_zigbee_monitor_app`, `type = haos_addon`.
-- Регистрация продукта в `digitalhouses-stats/digitalhouses_stats/product_registry.json`,
+- Регистрация продукта в `product_registry.json`,
   расширение валидаторов и выделенный CI job.
 - `config.yaml`, `Dockerfile`, `rootfs/run.sh`, `rootfs/app/`,
   `translations/ru.yaml`, `translations/en.yaml`, `icon.png`, `logo.png`,
