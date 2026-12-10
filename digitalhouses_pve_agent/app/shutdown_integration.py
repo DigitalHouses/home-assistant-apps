@@ -563,7 +563,6 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
             f"shutdown_committed:{observed_at}:{public_reason}",
             payload,
         )
-        self._flush_machine_event_outbox()
 
     def _evaluate_software_shutdown(self, *, force_budget_refresh: bool = False) -> None:
         controller = self.software_shutdown_controller
@@ -817,11 +816,14 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
             if transaction.get("phase") == "event_pending":
                 self._clear_policy_apply_transaction()
 
+    def _evaluate_local_sample(self, *, manual_refresh: bool = False) -> None:
+        self._evaluate_software_shutdown(force_budget_refresh=manual_refresh)
+
     def _collect(self, *, force: bool = False, manual_refresh: bool = False) -> bool:
         result = super()._collect(force=force, manual_refresh=manual_refresh)
-        if self.nut_available and self.last_snapshot is not None:
-            self._evaluate_software_shutdown(force_budget_refresh=manual_refresh)
         if result:
+            if not self._group_capable():
+                self._flush_machine_event_outbox()
             self._flush_pending_policy_config_event()
         return result
 

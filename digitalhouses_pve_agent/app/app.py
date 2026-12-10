@@ -368,6 +368,9 @@ class DhPveRuntime:
             self._persist_runtime_state()
         return True
 
+    def _observe_collected(self, selected: tuple[str, ...], collected_at: str) -> None:
+        """Handle local decisions before publication of collected data."""
+
     def run_collection(
         self,
         names: tuple[str, ...] | list[str] | None = None,
@@ -381,6 +384,8 @@ class DhPveRuntime:
             if name not in self.collectors:
                 continue
             self._collect_one(name, collected_at)
+
+        self._observe_collected(selected, collected_at)
 
         candidate_refresh = self.last_refresh
         if manual_refresh and all(

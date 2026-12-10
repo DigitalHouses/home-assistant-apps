@@ -599,6 +599,9 @@ class UpsRuntime:
         self._persist()
         return True
 
+    def _evaluate_local_sample(self, *, manual_refresh: bool = False) -> None:
+        """Run local decisions on the fresh NUT sample before publication."""
+
     def _collect(self, *, force: bool = False, manual_refresh: bool = False) -> bool:
         collected_at = self.now_iso()
         try:
@@ -620,6 +623,7 @@ class UpsRuntime:
         self.nut_available = True
         self.last_snapshot = snapshot
         self.last_sample_at = collected_at
+        self._evaluate_local_sample(manual_refresh=manual_refresh)
         self.local_problem_fields = self._problem_fields(snapshot, nut_available=True)
         history_changed = self._update_open_test_history(snapshot)
         if manual_refresh:
