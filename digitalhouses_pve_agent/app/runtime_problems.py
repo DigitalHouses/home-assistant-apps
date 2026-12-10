@@ -284,29 +284,17 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         manual_refresh: bool = False,
     ) -> bool:
         selected = tuple(self.collectors) if names is None else tuple(names)
-        storage_work = bool({"smart", "disk_temperature", "storage"}.intersection(selected))
-        diagnostics_changed = False
-        if storage_work and callable(self.storage_update):
-            smart = "smart" in selected
-            temperature = "disk_temperature" in selected
-            zfs = "storage" in selected
-            manual = self.bridge.refresh_in_progress.is_set()
-            if manual:
-                # The button requests only operational data. A coincident full
-                # SMART cycle is left to Scheduler so due sources coalesce.
-                due = set(self.scheduler.due(self.now_monotonic()))
-                temperature = temperature and "disk_temperature" in due and "smart" not in due
-                zfs = zfs and "storage" in due and "smart" not in due
-            changed, diagnostics_changed, queued = self.storage_update(
-                smart=smart, temperature=temperature, zfs=zfs)
+        diagnostics_changed = queued = False
+        if callable(self.storage_update):
+            # Existing collection loop drives the bound Storage producer.
+            # Only actual changed projections enter the existing MQTT routes.
+            smart_changed, temperature_changed, diagnostics_changed, queued = self.storage_update()
             if queued:
                 self._disk_events_pending = True
-            if changed and not smart:
-                selected = (*selected, "smart")  # cached projection only
-            if manual:
-                for name, done in (("disk_temperature", temperature), ("storage", zfs)):
-                    if done:
-                        self.scheduler.mark_run(name, now=self.now_monotonic())
+            if smart_changed and "smart" not in selected:
+                selected = (*selected, "smart")
+            if temperature_changed and "disk_temperature" not in selected:
+                selected = (*selected, "disk_temperature")
         state_ok = super().run_collection(
             selected,
             force=force,
@@ -314,12 +302,12 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         )
 
         storage_ok = True
-        if storage_work and (diagnostics_changed or "smart" in selected or "storage" in selected):
+        if diagnostics_changed or "smart" in selected:
             storage_ok = self._publish_storage_diagnostics()
         snapshot_ok = self._sync_current_problem_states()
         events_ok = snapshot_ok and self._flush_due_problem_events()
         disk_events_ok = True
-        if storage_work and state_ok and snapshot_ok:
+        if queued and state_ok and snapshot_ok:
             self._next_disk_event_retry = self.now_monotonic() + 5.0
             disk_events_ok = self._flush_disk_events()
         return state_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok

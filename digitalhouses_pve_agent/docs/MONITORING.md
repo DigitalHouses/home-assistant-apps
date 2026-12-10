@@ -75,16 +75,16 @@ The agent retains 30 days of events **and every PSI interval delta, including ze
 
 ## Fixed collection cadence
 
-Collection cadence is App-owned and does not accelerate because a resource becomes busy:
+Native PVE acquisition and publication cadence remain App-owned. Storage acquisition deadlines are library-owned:
 
 - `FAST` — 10 s: CPU, temperature/frequency, RAM, Swap, fans;
 - `UPS` — 10 s: NUT runtime data;
-- `SLOW` — 60 s: disk temperature, GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
-- `STORAGE_CAPACITY` — 900 s: existing Proxmox storage capacity data and independent Storage ZFS refresh;
+- `SLOW` — 60 s: GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
+- `STORAGE_CAPACITY` — 900 s: existing native Proxmox storage capacity data;
 - `GUESTS` — startup inventory, lifecycle journal events and a 5 s follow-up; 300 s reconciliation while the journal follower is healthy, 60 s fallback otherwise. This does not change the independent UPS shutdown-budget refresh cadence;
-- `HEALTH` — 1 h: full SMART/wear and genuinely heavy health diagnostics;
+- `STORAGE` — library-owned deadlines: SMART/topology/LVM/ext4 3600 s, temperature/kernel 60 s, ZFS 900 s; driven by the existing agent loop, no separate task;
 - `BACKUP` — 60 s: local-node `vzdump` native task indexes and only newly discovered or active task logs, asynchronously (Cache First; explicit API fallback for unsupported sources);
-- `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh also rebuilds topology and refreshes operational PVE data: guests, host, CPU, memory, storage capacity, fans, cached disk temperature and GPU. Only due temperature/ZFS work is acquired; a coincident hourly SMART cycle remains scheduled. Full SMART retains its latest observations until the scheduled collection; UPS uses its own schedule and dedicated Refresh.
+- `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh also rebuilds topology and refreshes operational PVE data: guests, host, CPU, memory, storage capacity, fans, cached disk temperature and GPU. Storage uses its ordinary update() and read-only Snapshot, never forced full SMART; UPS uses its own schedule and dedicated Refresh.
 
 The legacy `[ups] poll_interval_seconds` configuration key is accepted only for upgrade compatibility and is ignored; UPS collection remains fixed at 10 seconds.
 
@@ -116,23 +116,26 @@ The read-only observer checks local storage configuration every 15 seconds. When
 - Standard Linux hwmon and passive IPMI fallback.
 
 
-## DH Lib Storage 0.3.0 (Agent 0.7.8)
+## DH Lib Storage 0.5.0
 
-One local LinuxSource and StorageMonitor use the existing scheduler and single
-collection cycle. The immutable library owns eligible physical disk discovery,
+One bound local LinuxSource and StorageMonitor use the existing collection loop.
+Storage owns its acquisition deadlines; the PVE scheduler has no SMART or
+disk-temperature task. The agent calls update() and reads snapshot() by reference.
+The immutable library owns eligible physical disk discovery,
 SMART and temperature collection, legacy disk identity, Health, Reasons, Delta,
 ZFS/LVM/ext4/kernel diagnostics, persistent baselines and event generation.
 The agent projects library facts into existing local MQTT IDs, product daily
 statistics, retained groups and notification envelopes; it never runs a second
 SMART parser, collector or baseline calculation.
 
-Initial SMART and ZFS are coalesced. Temperature is due every 60 seconds,
-ZFS and native PVE RRD capacity every 900 seconds, full SMART and local
-integrity diagnostics every 3600 seconds. No extra worker, timer, service,
-remote statvfs or guest Storage commands. The library's bounded hourly kernel
-journal fallback remains enabled; the guest lifecycle journal is not a kernel
-reader. PVE retains configurable product temperature and logical capacity
-alerts, independent from common library diagnostic conditions.
+Initial SMART and ZFS are coalesced by Storage. Temperature and incremental
+Kernel Journal are due every 60 seconds, ZFS every 900 seconds, full SMART and
+local integrity diagnostics every 3600 seconds. Native PVE RRD capacity retains
+its independent 900-second schedule. No extra worker, timer, service, remote
+statvfs, journal follower or guest Storage commands. Storage owns cursor,
+generation/ownership checks and targeted refresh. Snapshot reads do not trigger
+collection or repeated publication. PVE retains configurable product temperature
+and logical capacity alerts, independent from common library diagnostic conditions.
 
 The existing storage-diagnostics.json is retained. Trusted local legacy
 checkpoints are supplied to the library on initial migration; guest baselines

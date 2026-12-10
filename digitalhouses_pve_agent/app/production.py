@@ -301,9 +301,8 @@ class ProductionCollectors:
         }
         return CollectorSample(data=data)
 
-    def update_storage(self, *, smart, temperature, zfs):
-        return self._storage_diagnostics.update(
-            smart=smart, temperature=temperature, zfs=zfs)
+    def update_storage(self):
+        return self._storage_diagnostics.update()
 
     def smart(self) -> CollectorSample:
         return self._storage_diagnostics.smart_sample()

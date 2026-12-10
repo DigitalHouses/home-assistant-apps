@@ -98,13 +98,13 @@ def _event_payload(event, disk_id, disk):
 class StorageDiagnostics:
     def __init__(self, store):
         self.store = store
-        self.source = LinuxSource(expected_mounts={"/": {"writable": True}})
-        self.monitor = StorageMonitor(store.path.with_name("storage-diagnostics.json"),
-                                      normal_interval=3600)
+        self.monitor = StorageMonitor(
+            store.path.with_name("storage-diagnostics.json"),
+            source=LinuxSource(expected_mounts={"/": {"writable": True}}),
+        )
         self.payload = {"status": "UNKNOWN", "active": [], "collected_at": None}
         self.disks = {}
-        self.facts = []
-        self.snapshot = None
+        self.snapshot = None  # reference to the last projected library snapshot
         self._migration_pending = True
 
     def _unavailable(self, reason):
@@ -113,7 +113,7 @@ class StorageDiagnostics:
                          "health_state": "UNKNOWN", "smart_problem": True if v.get("smart_problem") is True else None}
                       for k, v in self.disks.items()}
 
-    def _project_disks(self, snapshot, persisted, smart, active):
+    def _project_disks(self, snapshot, persisted, fresh_smart, active):
         previous = self.disks
         output = {}
         by_id = {e["object_id"] for e in active if e["code"] == "smart_failed"}
@@ -135,7 +135,7 @@ class StorageDiagnostics:
                     "smart_problem": True if fact.get("id") in by_id else
                     ("smart_failed" in fact.get("conditions", {}) if valid and isinstance(fact.get("passed"), bool) else None)}
             item.pop("wear_event_source", None)
-            if smart and valid:
+            if fresh_smart and valid and item["last_success_at"] != old.get("last_success_at"):
                 raw_daily = daily.get(disk_id)
                 try:
                     current = DailyDiskStats(**raw_daily) if isinstance(raw_daily, dict) else None
@@ -156,7 +156,7 @@ class StorageDiagnostics:
                 output[disk_id] = {**old, "available": False, "error": "SMART unavailable",
                                    "health_state": "UNKNOWN",
                                    "smart_problem": True if old.get("smart_problem") is True else None}
-        if persisted is not None and smart:
+        if persisted is not None and fresh_smart:
             persisted["daily"] = daily
             # Keep history and legacy migration evidence; no new counter baseline.
             persisted.setdefault("last_data", {}).update(output)
@@ -177,6 +177,7 @@ class StorageDiagnostics:
             "capabilities": capabilities, "capability_details": snap.get("capability_details", {}),
             "technologies": snap.get("technologies", []),
             "unattributed_kernel_count": snap.get("unattributed_kernel_count", 0),
+            "last_kernel_gap": snap.get("last_kernel_gap"),
             "active": [_event_summary(e) for e in active],
             "smart": {f["disk_id"]: {k: f[k] for k in ("status", "counters", "deltas",
                        "wear_used_percent", "wear_source", "health", "stale") if k in f}
@@ -200,7 +201,7 @@ class StorageDiagnostics:
         queued = {e.get("event_id") for e in pending if isinstance(e, dict)}
         history = _local_history(persisted)
         by_id = {v["storage_object_id"]: k for k, v in history.items() if v.get("storage_object_id")}
-        by_id.update({f["id"]: f["disk_id"] for f in self.facts if f.get("id") and f.get("disk_id")})
+        by_id.update({f["id"]: f["disk_id"] for f in self.monitor.snapshot().get("smart_facts", []) if f.get("id") and f.get("disk_id")})
         added = False
         for event in events:
             event_id = event["event_id"]
@@ -221,73 +222,92 @@ class StorageDiagnostics:
                             "reason": "Storage event checkpoint acknowledgement failed"}
         return bool(pending)
 
-    def update(self, *, smart, temperature, zfs):
-        """One call per existing due cycle. Returns projection/diagnostics/queue changes."""
+    def update(self):
+        """Use the library-owned cadence; project only actual new evidence."""
         before = self.disks
         previous_payload = self.payload
-        queued = False
+        previous = self.snapshot
+        queued = temperature_changed = False
         try:
-            persisted = self.store.load() if smart else None
+            persisted = None
             legacy = None
-            if smart and self._migration_pending:
+            if self._migration_pending:
+                persisted = self.store.load()
                 local = _local_history(persisted)
                 if not self.disks:
                     self.disks = local
+                    before = local
                 legacy = {k: v for k, v in persisted.get("checkpoints", {}).items() if k in local}
-            snap = self.monitor.update(self.source, smart=smart, temperature=temperature,
-                                       zfs=zfs, legacy_checkpoints=legacy)
+            self.monitor.update(legacy_checkpoints=legacy)
+            snap = self.monitor.snapshot()
             events = self.monitor.pending_events()
-            if snap and snap.get("status") == "ok":
-                new_facts = snap.get("smart_facts", [])
-                project = smart or new_facts is not self.facts or self.snapshot is None
-                diagnostics = smart or zfs or bool(events) or self.payload.get("status") == "UNKNOWN"
-                active = self.monitor.active_events() if project or diagnostics else []
+            # Normal no-work calls return the exact same published object.
+            if snap is previous and not events:
+                return False, False, False, False
+            fresh_smart = False
+            if snap.get("status") == "ok":
+                old_facts = (previous or {}).get("smart_facts", [])
+                facts = snap.get("smart_facts", [])
+                project = previous is None or previous.get("status") != "ok" or facts is not old_facts
+                fresh_smart = project and any(
+                    f.get("status") == "ok" and not f.get("stale")
+                    and f.get("id") and f.get("projection")
+                    and f.get("smart_collected_at") is not None
+                    and _iso(f["smart_collected_at"]) != self.disks.get(f.get("disk_id"), {}).get("last_success_at")
+                    for f in facts
+                )
+                if fresh_smart and persisted is None:
+                    persisted = self.store.load()
+                active = self.monitor.active_events()
                 if project:
-                    self._project_disks(snap, persisted, smart, active)
-                self.facts = new_facts
-                self.snapshot = snap
-                if smart and not snap.get("smart_scan_failed"):
-                    self._migration_pending = False
-                if diagnostics:
-                    self._project_diagnostics(snap, active)
+                    self._project_disks(snap, persisted, fresh_smart, active)
+                    temperature_changed = True
+                self._project_diagnostics(snap, active)
             else:
-                self._unavailable((snap or {}).get("reason") or "Storage observation unavailable")
-                self.snapshot = None
-            if events or smart:
+                self._unavailable(snap.get("reason") or "Storage observation unavailable")
+                temperature_changed = previous is None or previous.get("status") == "ok"
+            if events or fresh_smart:
                 if persisted is None:
                     persisted = self.store.load()
-                queued = self._handoff(events, persisted, smart)
+                queued = self._handoff(events, persisted, fresh_smart)
+            if snap.get("status") == "ok" and not snap.get("smart_scan_failed"):
+                self._migration_pending = False
+            self.snapshot = snap
         except Exception:
             _LOG.exception("Storage projection or durable handoff failed")
+            # Retry the same new evidence if its product checkpoint failed.
+            self.disks = before
             self._unavailable("Storage projection or durable handoff failed")
             self.snapshot = None
-        # A temperature-only change belongs to the existing telemetry route.
-        # Publish the cached SMART status only when health/availability changes
-        # or Storage reports a new full/targeted observation.
-        status_keys = ("health_state", "health_reasons", "available", "error",
-                       "last_success_at", "smart_problem")
-        changed = before.keys() != self.disks.keys() or any(
-            any(before[k].get(n) != v.get(n) for n in status_keys)
-            for k, v in self.disks.items() if k in before)
-        return changed, previous_payload != self.payload, queued
+            temperature_changed = True
+        # Preserve the established status/telemetry split. Temperature values
+        # alone belong to telemetry, not the retained SMART status group.
+        smart_changed = before.keys() != self.disks.keys() or any(
+            {k: v for k, v in before[did].items() if k != "temperature_c"}
+            != {k: v for k, v in disk.items() if k != "temperature_c"}
+            for did, disk in self.disks.items() if did in before
+        )
+        return smart_changed, temperature_changed, previous_payload != self.payload, queued
 
     def smart_sample(self):
-        if self.snapshot is None and not self.disks:
+        if (self.snapshot is None or self.snapshot.get("status") != "ok") and not self.disks:
             raise RuntimeError("Storage observation unavailable")
         return CollectorSample(data=self.disks)
 
     def temperature_sample(self):
-        if self.snapshot is None:
+        snap = self.monitor.snapshot()
+        if self.snapshot is None or snap.get("status") != "ok":
             raise RuntimeError("Storage observation unavailable")
         output = {}
-        for fact in self.facts:
+        for fact in snap.get("smart_facts", []):
             disk_id, projection = fact.get("disk_id"), fact.get("projection")
             if not disk_id or not projection:
                 continue
-            temperature = projection.get("temperature_c")
+            temperature = None if fact.get("stale") else projection.get("temperature_c")
             output[disk_id] = {**{k: projection.get(k) for k in
-                                 ("disk_type", "model", "serial", "device_path", "temperature_c")},
+                                 ("disk_type", "model", "serial", "device_path")},
                                "disk_id": disk_id, "source_type": "host",
+                               "temperature_c": temperature,
                                "source": fact.get("temperature_source"),
                                "temperature_collected_at": _iso(fact.get("temperature_collected_at")),
                                "available": temperature is not None,
