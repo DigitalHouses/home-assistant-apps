@@ -37,6 +37,8 @@ class Service:
         self.status_lock = threading.Lock()
         self.status_pending = deque()
         self.status_signature = None
+        self.notify_subscription_active = False
+        self.notify_subscription_gaps = 0
 
     def capture_ha_status(self, snapshot):
         signature = (snapshot.get("phase"),snapshot.get("connected"),snapshot.get("reason"),
@@ -58,6 +60,12 @@ class Service:
         if self.journal:
             for snapshot in items:
                 self.journal.ha_status(snapshot)
+                event=snapshot.get("events",{}).get("dh_notify",{})
+                active=event.get("state")=="active"
+                if self.notify_subscription_active and not active and not self.stopping and self.notifications.config["enabled"] and (not snapshot.get("connected") or event.get("state")=="error"):
+                    self.notify_subscription_gaps+=1
+                    self.notifications.report("notification_event_gap")
+                self.notify_subscription_active=active
 
     def update_ha_config(self, _status):
         try:
@@ -79,6 +87,7 @@ class Service:
             "ha_timezone": timezone_value(self.ha_timezone),
             "ha_ready": status.get("ha_ready") is True,
             "ha_status": status,
+            "notify_subscription_gaps": self.notify_subscription_gaps,
             "telemetry_status": self.telemetry.client.delivery_status if self.telemetry else "unknown",
             "notifications": self.notifications.view(),
         }

@@ -31,7 +31,8 @@ TOAST_LEVELS = {
     "notification_internet_restored":"success", "notification_internet_unknown":"warning",
     "notification_backlog_delivered":"success",
     "notification_storage_failure":"error", "notification_storage_restored":"success",
-    "notification_queue_full":"warning",
+    "notification_queue_full":"warning", "notification_event_loss":"warning",
+    "notification_event_gap":"warning",
 }
 RECOVERY_DELAY = 5
 CATALOG_PRESENTATION_TTL = 10
@@ -72,7 +73,7 @@ def validate(config):
         raise NotificationError("Invalid internet sensor")
     if not isinstance(config["recipients"], list):
         raise NotificationError("Invalid recipients")
-    keys, targets = set(), set()
+    keys = set()
     for item in config["recipients"]:
         if not isinstance(item, dict):
             raise NotificationError("Invalid recipient")
@@ -89,10 +90,9 @@ def validate(config):
             item["consolidate"] = False
         if r.target != PERSISTENT and not REGISTRY_ID.fullmatch(r.key):
             raise NotificationError("Invalid recipient registry ID")
-        if r.key in keys or r.target in targets or (r.key == PERSISTENT) != (r.target == PERSISTENT):
+        if r.key in keys or (r.key == PERSISTENT) != (r.target == PERSISTENT):
             raise NotificationError("Duplicate or invalid recipient identity")
         keys.add(r.key)
-        targets.add(r.target)
     return deepcopy(config)
 
 
@@ -167,6 +167,8 @@ class Runtime:
         self.unsub = []
         self.event_unsub = None
         self.subscription_failed = False
+        counters=ha.status().get("event_dispatch",{})
+        self.event_loss_seen = (counters.get("dropped",0),counters.get("callback_errors",0))
         self.worker = None
         self.last_test = None
         self.last_error = None
@@ -223,7 +225,7 @@ class Runtime:
                 if not self.internet_changes or self.internet_changes[-1][0] is not online:
                     self.internet_changes.append((online,time.time()))
                 self.wake.set()
-            elif any(r.target == entity for r in self.recipients):
+            elif entity.startswith("notify.") and (old or {}).get("state")!=(new or {}).get("state"):
                 self.wake.set()
 
     def reconfigure(self, config, persist):
@@ -304,7 +306,6 @@ class Runtime:
                     self.accepted += 1
                     self.capacity_warning=False
                     self.report("notification_accepted")
-                self.wake.set()
             except QueueCapacityError:
                 self.rejected += 1
                 self.capacity_rejected += 1
@@ -314,6 +315,8 @@ class Runtime:
             except (NotificationError, sqlite3.Error, OSError, TypeError, AttributeError, OverflowError):
                 self.rejected += 1
                 self.report("notification_rejected")
+            finally:
+                self.wake.set()
 
     def test(self, key=None):
         with self.lock:
@@ -342,12 +345,19 @@ class Runtime:
     def available(self, r, items):
         if r.target == PERSISTENT:
             return True
-        return any(x["key"] == r.key and x["entity_id"] == r.target
+        return any(x["key"] == r.key and x["entity_id"].startswith("notify.")
                    and x["state"] != "unavailable" for x in items)
 
     def check_subscription(self):
         """Observe library-owned subscription transitions; never re-register."""
-        state = self.ha.status().get("events", {}).get(EVENT, {}).get("state", "waiting")
+        status = self.ha.status()
+        counters=status.get("event_dispatch",{})
+        current=(counters.get("dropped",0),counters.get("callback_errors",0))
+        delta=tuple(max(0,a-b) for a,b in zip(current,self.event_loss_seen))
+        self.event_loss_seen=current
+        if any(delta):
+            self.report("notification_event_loss",dropped=delta[0],errors=delta[1])
+        state = status.get("events", {}).get(EVENT, {}).get("state", "waiting")
         if state == "error" and not self.subscription_failed:
             self.subscription_failed = True
             self.report("notification_subscription_failed")
@@ -661,11 +671,12 @@ class Notifications:
                         raise
                     self._needs_normalized_save=False
                 return
-            old = {(r["key"],r["target"]) for r in previous["recipients"]}
-            current = {(r["key"],r["target"]) for r in config["recipients"]}
+            old = {r["key"] for r in previous["recipients"]}
+            current = {r["key"] for r in config["recipients"]}
             added=current-old
             removed=old-current
-            new=added-{(PERSISTENT,PERSISTENT)}
+            new={(r["key"],r["target"]) for r in config["recipients"]
+                 if r["key"] in added and r["key"]!=PERSISTENT}
             if new:
                 try:
                     available = {(r["key"],r["entity_id"]) for r in catalog(self.ha)} if self.ha else set()

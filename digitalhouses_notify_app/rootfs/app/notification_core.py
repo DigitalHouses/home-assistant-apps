@@ -310,40 +310,43 @@ class NotificationQueue:
             [title, message, event_at, source, severity], ensure_ascii=False,
             separators=(",", ":")).encode("utf-8")).hexdigest()
         with self.lock:
+            old = self.db.execute("SELECT title,message,source,severity FROM messages WHERE id=?",
+                                  (message_id,)).fetchone()
+            if old:
+                # The HA event timestamp is transport metadata, not the
+                # semantic identity of a producer's explicitly retried ID.
+                if tuple(old) != (title,message,source,severity):
+                    raise NotificationError("Message ID conflict")
+                return False  # Identical retry: never fan out to new recipients.
+            selected = {}
+            for recipient in recipients:
+                if not isinstance(recipient, Recipient):
+                    raise NotificationError("Invalid recipient")
+                recipient.validate()
+                if not recipient.enabled:
+                    continue
+                if recipient.key in selected:
+                    raise NotificationError("Duplicate recipient")
+                selected[recipient.key] = recipient
+            if not selected:
+                raise NotificationError("No enabled recipients")
+            pending = self.db.execute(
+                "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
+            if pending + len(selected) > self.pending_limit:
+                raise QueueCapacityError("Pending queue capacity exceeded")
+            # Bound storage before inserting: conservative UTF-8 copies,
+            # page/row overhead and transaction headroom. Existing accepted
+            # deliveries remain eligible for retry/drain at all times.
+            incoming=(len(title.encode("utf-8"))+len(message.encode("utf-8"))+2*self.page_size)*(len(selected)+1)
+            if (incoming>self.storage_budget or
+                    shutil.disk_usage(self.path.parent).free<self.disk_reserve+2*incoming):
+                raise QueueCapacityError("Notification storage admission limit exceeded")
+            if self.live_bytes()+incoming>self.storage_budget:
+                self.prune_history(MAX_HISTORY_RECORDS,0,check_age=False,
+                                   live_limit=self.storage_budget-incoming)
+            if self.live_bytes()+incoming>self.storage_budget:
+                raise QueueCapacityError("Notification storage admission limit exceeded")
             with self.transaction():
-                old = self.db.execute("SELECT title,message,source,severity FROM messages WHERE id=?",
-                                      (message_id,)).fetchone()
-                if old:
-                    # The HA event timestamp is transport metadata, not the
-                    # semantic identity of a producer's explicitly retried ID.
-                    if tuple(old) != (title,message,source,severity):
-                        raise NotificationError("Message ID conflict")
-                    return False  # Identical retry: never fan out to new recipients.
-                selected = {}
-                targets = set()
-                for recipient in recipients:
-                    if not isinstance(recipient, Recipient):
-                        raise NotificationError("Invalid recipient")
-                    recipient.validate()
-                    if not recipient.enabled:
-                        continue
-                    if recipient.key in selected or recipient.target in targets:
-                        raise NotificationError("Duplicate recipient")
-                    selected[recipient.key] = recipient
-                    targets.add(recipient.target)
-                if not selected:
-                    raise NotificationError("No enabled recipients")
-                pending = self.db.execute(
-                    "SELECT count(*) FROM deliveries WHERE sent=0").fetchone()[0]
-                if pending + len(selected) > self.pending_limit:
-                    raise QueueCapacityError("Pending queue capacity exceeded")
-                # Bound storage before inserting: conservative UTF-8 copies,
-                # page/row overhead and transaction headroom. Existing accepted
-                # deliveries remain eligible for retry/drain at all times.
-                incoming=(len(title.encode("utf-8"))+len(message.encode("utf-8"))+2048)*(len(selected)+1)
-                if (self.live_bytes()+incoming>self.storage_budget or
-                        shutil.disk_usage(self.path.parent).free<self.disk_reserve+2*incoming):
-                    raise QueueCapacityError("Notification storage admission limit exceeded")
                 accepted = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
                 try:
                     zone = ZoneInfo(timezone_name) if timezone_name else timezone.utc
@@ -383,9 +386,9 @@ class NotificationQueue:
     def _note_offline(self, recipient):
         # One idempotent update; no rendered text or frozen payload changes.
         self.db.execute("""UPDATE deliveries SET offline_wait=1
-            WHERE recipient=? AND target=? AND sent=0 AND offline_wait=0
+            WHERE recipient=? AND sent=0 AND offline_wait=0
             AND (requires_internet=1 OR ?=1)""",
-            (recipient.key, recipient.target, int(recipient.requires_internet)))
+            (recipient.key, int(recipient.requires_internet)))
 
     def note_internet_offline(self, recipient):
         """Persist an observed OFF state for unfinished internet deliveries."""
@@ -520,7 +523,7 @@ class NotificationQueue:
             self.record_count+=inserted
             return count
 
-    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True, guard=None):
+    def prune_history(self, max_records=DEFAULT_HISTORY_RECORDS, retention_days=DEFAULT_HISTORY_DAYS, *, check_age=True, guard=None, live_limit=None):
         """Bound terminal history; pending, sending and uncertain deliveries survive."""
         if type(max_records) is not int or not 0<=max_records<=MAX_HISTORY_RECORDS:
             raise NotificationError("Invalid history record limit")
@@ -543,9 +546,10 @@ class NotificationQueue:
                 with guard() as current, self.lock:
                     if not current:return count
                     excess=max(0,self.record_count-max_records)
-                    if not age and not excess:
+                    byte_pressure=live_limit is not None and self.live_bytes()>live_limit
+                    if not age and not excess and not byte_pressure:
                         break
-                    limit=PRUNE_BATCH if age else min(excess,PRUNE_BATCH)
+                    limit=PRUNE_BATCH if age else min(max(excess,32 if byte_pressure else 0),PRUNE_BATCH)
                     condition=" AND (d.sent=0 OR d.sent_at IS NULL"+(" OR d.sent_at>?" if age else "")+")"
                     args=(cutoff,cutoff,limit) if age else (limit,)
                     with self.transaction():
@@ -607,8 +611,6 @@ class NotificationQueue:
                 return None
             if not recipient.enabled:
                 return "recipient_disabled"
-            if head["target"] != recipient.target:
-                return "recipient_changed"
             if ha_ready is not True:
                 return "ha_unavailable"
             if (head["requires_internet"] or recipient.requires_internet) and internet_online is not True:
@@ -666,7 +668,7 @@ class NotificationQueue:
         return title,marker+body
 
     def claim(self, recipient, *, ha_ready, internet_online, language="en"):
-        """Durably claim at most one batch. Current recipient must match snapshot.
+        """Durably claim at most one batch. The immutable recipient key is the identity.
 
         Unknown internet is fail-closed for internet-dependent channels only.
         A recipient cannot be re-targeted by changing its configuration.
@@ -678,7 +680,7 @@ class NotificationQueue:
         with self.transaction():
             head = self.db.execute("""SELECT * FROM deliveries WHERE recipient=?
                 AND sent=0 ORDER BY seq LIMIT 1""",(recipient.key,)).fetchone()
-            if not head or head["target"] != recipient.target:
+            if not head:
                 return None
             if (head["requires_internet"] or recipient.requires_internet) and internet_online is not True:
                 if internet_online is False:
@@ -691,8 +693,7 @@ class NotificationQueue:
             batch = self.db.execute("SELECT * FROM batches WHERE recipient=?",
                                     (recipient.key,)).fetchone()
             if batch:
-                if (batch["state"] in ("sending","blocked") or batch["next_at"] > now
-                        or batch["target"] != recipient.target):
+                if batch["state"] in ("sending","blocked") or batch["next_at"] > now:
                     return None
                 # A previously frozen payload must never bypass a lowered limit.
                 if units(batch["payload"]) > recipient.max_length:
@@ -747,9 +748,9 @@ class NotificationQueue:
             self.db.execute("""INSERT INTO batches
                 (id,recipient,target,payload,parts,state,attempts)
                 VALUES (?,?,?,?,?,'sending',1)""",
-                (ident,recipient.key,recipient.target,payload,json.dumps(parts)))
+                (ident,recipient.key,head["target"],payload,json.dumps(parts)))
             self._reserve_interval(recipient,now)
-            return Batch(ident,recipient.key,recipient.target,payload,1,False,
+            return Batch(ident,recipient.key,head["target"],payload,1,False,
                          bool(head["requires_internet"] or recipient.requires_internet),
                          *self._persistent_fields(head,parts,payload))
 
