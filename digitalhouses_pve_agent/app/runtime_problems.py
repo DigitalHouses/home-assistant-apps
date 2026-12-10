@@ -134,22 +134,6 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             self._pending_problem_transitions.append(transition)
             self.problem_event_debouncer.observe(transition, now=now)
 
-    def _flush_pending_transitions(self) -> bool:
-        if not self._pending_problem_transitions:
-            return True
-        # Publish all changed current states before the aggregate or Events.
-        for transition in self._pending_problem_transitions:
-            if not self._publish_problem_core(transition.current):
-                return False
-        if not self._publish_aggregate_bundle():
-            return False
-        self._published_problem_ids.update(
-            item.current.problem_id for item in self._pending_problem_transitions
-        )
-        self._pending_problem_transitions.clear()
-        self._problem_snapshot_dirty = False
-        return True
-
     def _current_problem_states(self) -> dict[str, ProblemState]:
         return {
             state.problem_id: state
@@ -193,26 +177,20 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             transition.current.problem_id
             for transition in self._pending_problem_transitions
         }
-        unpublished = [
-            state
-            for state in self.problem_engine.states()
-            if state.problem_id not in self._published_problem_ids
-            and state.problem_id not in pending_ids
-        ]
-
-        published_any = False
-        for state in unpublished:
+        # New and changed states share one retained bundle. Use current local
+        # values rather than replaying an obsolete transition snapshot.
+        for state in self.problem_engine.states():
+            if state.problem_id in self._published_problem_ids and state.problem_id not in pending_ids:
+                continue
+            self._problem_snapshot_dirty = True
             if not self._publish_problem_core(state):
                 return False
             self._published_problem_ids.add(state.problem_id)
-            published_any = True
 
-        if published_any:
-            self._problem_snapshot_dirty = True
-
-        if self._problem_snapshot_dirty:
+        if pending_ids or self._problem_snapshot_dirty:
             if not self._publish_aggregate_bundle():
                 return False
+            self._pending_problem_transitions.clear()
             self._problem_snapshot_dirty = False
         return True
 
@@ -338,26 +316,28 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         storage_ok = True
         if storage_work and (diagnostics_changed or "smart" in selected or "storage" in selected):
             storage_ok = self._publish_storage_diagnostics()
-        transitions_ok = self._flush_pending_transitions()
-        snapshot_ok = transitions_ok and self._sync_current_problem_states()
+        snapshot_ok = self._sync_current_problem_states()
         events_ok = snapshot_ok and self._flush_due_problem_events()
-        disk_events_ok = (
-            self._flush_disk_events()
-            if storage_work and state_ok and transitions_ok and snapshot_ok
-            else True
-        )
-        return state_ok and transitions_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok
+        disk_events_ok = True
+        if storage_work and state_ok and snapshot_ok:
+            self._next_disk_event_retry = self.now_monotonic() + 5.0
+            disk_events_ok = self._flush_disk_events()
+        return state_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok
 
 
     def tick(self, now_monotonic: float) -> bool:
+        collecting = bool(self.scheduler.due(now_monotonic))
         published = super().tick(now_monotonic)
-        if now_monotonic >= self._next_disk_event_retry:
-            self._next_disk_event_retry = now_monotonic + 5.0
+        now = self.now_monotonic()
+        if now >= self._next_disk_event_retry:
+            self._next_disk_event_retry = now + 5.0
             self._flush_disk_events()
-        if not self._flush_pending_transitions():
-            return False
-        if self._problem_snapshot_dirty and not self._sync_current_problem_states():
-            return False
+        # run_collection already handled problem publication in this tick.
+        if collecting:
+            return published
+        if self._pending_problem_transitions or self._problem_snapshot_dirty:
+            if not self._sync_current_problem_states():
+                return False
         if not self._flush_due_problem_events():
             return False
         return published
@@ -373,7 +353,6 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         if self.bridge.reconnect_requested.is_set():
             self.bridge.reconnect_requested.clear()
             self.republish_after_reconnect()
-            self._flush_pending_transitions()
             self._republish_problem_snapshot()
             handled = True
 
@@ -393,9 +372,8 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
                 update.value,
             )
             if transitions:
+                # The next tick publishes the pending snapshot and events.
                 self._queue_problem_transitions(transitions)
-                if self._flush_pending_transitions() and self._sync_current_problem_states():
-                    self._flush_due_problem_events()
             else:
                 self.bridge.publish_setting_value(update.key, update.value)
 

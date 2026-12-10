@@ -105,7 +105,7 @@ aggregates are not fabricated as individual incidents. Dashboard example:
 
 ## Passive NFS monitoring
 
-The read-only observer watches enabled NFS storages and filtered journal entries every 15 seconds. Two offline observations within 60 seconds or a matching kernel NFS timeout confirm an incident. Recovery requires fresh PVE RRD evidence; silence is not recovery. No mount access or automatic repair is performed. See [Events](EVENTS.md) for notification details.
+The read-only observer checks local storage configuration every 15 seconds. When no NFS storage is enabled on this node, journal and RRD reads are skipped, the inactive cursor is reset once, and history, incidents and pending delivery are preserved. Monitoring resumes automatically when NFS is enabled. With enabled NFS storage, filtered journal entries are read every 15 seconds. Two offline observations within 60 seconds or a matching kernel NFS timeout confirm an incident. Recovery requires fresh PVE RRD evidence; silence is not recovery. No mount access or automatic repair is performed. See [Events](EVENTS.md) for notification details.
 
 ## Hardware profiles
 
