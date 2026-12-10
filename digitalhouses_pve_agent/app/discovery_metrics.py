@@ -11,6 +11,19 @@ from .identity import HostIdentity
 from .topics import build_topics
 
 
+DISK_DISCOVERY_FIELDS = (
+    ("temperature_c", "temperature", "temperature", "°C", "temperature", "measurement"),
+    ("wear_used_percent", "wear", "wear", "%", None, "measurement"),
+    ("power_on_hours", "power_on_hours", "power_on_hours", "h", "duration", "total_increasing"),
+    ("media_errors", "media_errors", "media_errors", None, None, "total_increasing"),
+    ("reallocated_sectors", "reallocated", "reallocated_sectors", None, None, "total_increasing"),
+    ("pending_sectors", "pending", "pending_sectors", None, None, "measurement"),
+    ("offline_uncorrectable", "uncorrectable", "offline_uncorrectable", None, None, "total_increasing"),
+    ("unsafe_shutdowns", "unsafe_shutdowns", "unsafe_shutdowns", None, None, "total_increasing"),
+    ("data_written_tb", "data_written", "data_written", "TB", "data_size", "total_increasing"),
+)
+
+
 def _slug(value: str) -> str:
     value = re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
     return re.sub(r"_+", "_", value) or "unknown"
@@ -410,18 +423,7 @@ def build_full_discovery_payload(
             )
             components[key] = item
 
-            fields = (
-                ("temperature_c", "temperature", "temperature", "°C", "temperature", "measurement"),
-                ("wear_used_percent", "wear", "wear", "%", None, "measurement"),
-                ("power_on_hours", "power_on_hours", "power_on_hours", "h", "duration", "total_increasing"),
-                ("media_errors", "media_errors", "media_errors", None, None, "total_increasing"),
-                ("reallocated_sectors", "reallocated", "reallocated_sectors", None, None, "total_increasing"),
-                ("pending_sectors", "pending", "pending_sectors", None, None, "measurement"),
-                ("offline_uncorrectable", "uncorrectable", "offline_uncorrectable", None, None, "total_increasing"),
-                ("unsafe_shutdowns", "unsafe_shutdowns", "unsafe_shutdowns", None, None, "total_increasing"),
-                ("data_written_tb", "data_written", "data_written", "TB", "data_size", "total_increasing"),
-            )
-            for offset, (field, suffix, metric, unit, device_class, state_class) in enumerate(fields, start=2):
+            for offset, (field, suffix, metric, unit, device_class, state_class) in enumerate(DISK_DISCOVERY_FIELDS, start=2):
                 if raw.get(field) is None:
                     continue
                 key, item = _sensor(

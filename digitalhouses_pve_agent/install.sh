@@ -698,9 +698,6 @@ fi
 
 "${APP_DIR}/.venv/bin/python" -m pip install \
     --disable-pip-version-check \
-    --upgrade pip
-"${APP_DIR}/.venv/bin/python" -m pip install \
-    --disable-pip-version-check \
     -r "${APP_DIR}/requirements.txt"
 
 if [[ -n "${AUTO_UPDATE_CHOICE}" ]]; then

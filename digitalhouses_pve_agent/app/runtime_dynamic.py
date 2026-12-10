@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable, Mapping
 
 from .app import DhPveRuntime
+from .discovery_metrics import DISK_DISCOVERY_FIELDS
 from .operation_status import operation_payload
 
 
@@ -33,6 +34,7 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
         super().__init__(*args, **kwargs)
         self.discovery_builder = discovery_builder
         self._discovery_fingerprint: str | None = None
+        self._discovery_inputs: dict[str, object] | None = None
         self._last_discovery_ok = False
         self._legacy_discovery_cleanup_done = False
         self._component_tombstones_applied: set[str] = set()
@@ -88,6 +90,58 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
             for name, state in self._subsystems.items()
             if state.data is not None
         }
+
+    def _discovery_shape(self) -> dict[str, object]:
+        """Only inventory inputs that can change the PVE Discovery payload.
+
+        Metric values are read by HA templates, not embedded in Discovery.
+        Keep object identities, labels, optional-field presence and topology.
+        Do not use this reduced view for normal telemetry or diagnostics.
+        """
+        def mapping(value):
+            return value if isinstance(value, Mapping) else {}
+
+        def data(name):
+            state = self._subsystems.get(name)
+            return mapping(state.data) if state is not None else {}
+
+        def records(items, labels=(), presence=()):
+            return {
+                str(key): {
+                    **{field: raw.get(field) for field in labels},
+                    **{field: raw.get(field) is not None for field in presence},
+                } if isinstance(raw, Mapping) else None
+                for key, raw in items.items()
+            }
+
+        disks = data("smart")
+        disk_shape = records(disks, ("model", "disk_type"),
+                             tuple(field[0] for field in DISK_DISCOVERY_FIELDS))
+        for key, raw in disks.items():
+            if isinstance(raw, Mapping):
+                disk_shape[str(key)]["daily_max_temperature"] = (
+                    mapping(raw.get("daily")).get("max_temperature_c") is not None
+                )
+        guests = data("guests")
+        summary = mapping(guests.get("summary"))
+        topology = data("topology")
+        return self._jsonable({
+            "storage": records(data("storage")),
+            "smart": disk_shape,
+            "gpu": records(data("gpu"), ("display_name", "model"), ("temperature_c",)),
+            "fans": records(data("fans"), ("label",)),
+            "guests": {
+                "vms": records(mapping(guests.get("vms")), ("name",)),
+                "lxcs": records(mapping(guests.get("lxcs")), ("name",)),
+                "summary": {kind: bool(mapping(summary.get(kind))) for kind in ("vms", "lxcs")},
+            },
+            "topology": {
+                "assignments": mapping(topology.get("assignments")),
+                "host_usb": mapping(topology.get("host_usb")),
+            },
+            **{name: True for name, state in self._subsystems.items()
+               if name.startswith("setting_") and state.data is not None},
+        })
 
     @staticmethod
     def _split_component_tombstones(
@@ -236,6 +290,13 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
             self._pending_groups.pop(group, None)
 
     def sync_discovery(self, *, force: bool = False) -> bool:
+        shape = self._discovery_shape()
+        if not force and self._last_discovery_ok and shape == self._discovery_inputs:
+            return True
+        # Failed publication or cleanup must remain retryable even if the
+        # inventory returns to its previous shape.
+        previous_ok = self._last_discovery_ok
+        self._last_discovery_ok = False
         built_payload = self.discovery_builder(self._inventory())
         payload, tombstones = self._split_component_tombstones(built_payload)
         current_manifest = self._manifest_from_payload(payload)
@@ -265,10 +326,14 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
         manifest_changed = current_manifest != self._discovery_manifest
         if (
             not force
+            and previous_ok
             and fingerprint == self._discovery_fingerprint
             and not pending_tombstones
             and not manifest_changed
+            and self._discovery_inputs is not None
         ):
+            self._discovery_inputs = shape
+            self._last_discovery_ok = True
             return True
 
         setter = getattr(self.bridge, "set_discovery_payload", None)
@@ -315,6 +380,7 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
                     self._discovery_manifest = previous_manifest
                     self._last_discovery_ok = False
                     return False
+            self._discovery_inputs = shape
         return ok
 
     def _sync_discovery_before_state(self) -> bool:
