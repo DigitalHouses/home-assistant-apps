@@ -263,9 +263,59 @@ class LinuxSource:
         self._owned_ids.clear()
         self._journal_ownership.clear()
 
-    def journal_scope(self, result, boot, *, inventory_started=None, resuming=False):
-        # Polling journal fallback cannot retrospectively prove old ownership.
-        # Only attribute intervals bounded by two identical observations.
+    def read_kernel(self, *, cursor=None, boot=None, actual_boot=None):
+        """Bounded native cursor read; include the anchor to detect a lost position."""
+        result = {"boot": actual_boot, "kernel": [], "capabilities": {"kernel": "unknown"},
+                  "capability_details": {"kernel": {"reason": "not_collected"}}}
+        if not actual_boot or self.container or not self.journal_fallback:
+            return result
+        resume = bool(cursor and boot == actual_boot)
+        args = ["journalctl", "-k", "-b", "-o", "json", "--no-pager",
+                "--output-fields=MESSAGE,_TRANSPORT", "-n", "513" if resume else "512"]
+        if resume:
+            args += ["--cursor", cursor]
+        rc, text = self.command(args)
+        if rc != 0:
+            result["capability_details"]["kernel"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
+            return result
+        try:
+            records = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
+            if any(not row.get("__CURSOR") or row.get("_TRANSPORT") != "kernel"
+                   or row.get("_BOOT_ID", "").replace("-", "") != actual_boot.replace("-", "")
+                   or int(row["__MONOTONIC_TIMESTAMP"]) < 0 for row in records):
+                raise ValueError("invalid kernel metadata")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            result["capability_details"]["kernel"] = {"reason": "invalid_journal_report"}
+            return result
+        reason = None
+        if resume:
+            if records and records[0]["__CURSOR"] == cursor:
+                records = records[1:]
+            else:
+                reason = "journal_cursor_missing_or_batch_truncated"
+        elif boot and boot != actual_boot:
+            reason = "journal_boot_changed"
+        elif len(records) >= 512:
+            reason = "bounded_journal_batch_full"
+        if any(int(a["__MONOTONIC_TIMESTAMP"]) > int(b["__MONOTONIC_TIMESTAMP"])
+               for a, b in zip(records, records[1:])):
+            reason = reason or "journal_order_gap"
+        result["kernel"] = records
+        result["capabilities"]["kernel"] = "gap_possible" if reason else "ok"
+        result["capability_details"] = {"kernel": {"reason": reason, "records": len(records)}} if reason else {}
+        return result
+
+    def collect_kernel(self, *, cursor=None, boot=None):
+        """Read only the journal and verify relevant cached local generations."""
+        self.commands = 0
+        actual_boot = read("/proc/sys/kernel/random/boot_id")
+        result = self.read_kernel(cursor=cursor, boot=boot, actual_boot=actual_boot)
+        result["owned_locators"] = self._owned_ids if actual_boot == self._ownership_boot else {}
+        return self.journal_scope(result, actual_boot, resuming=bool(cursor and boot == actual_boot),
+                                  revalidate=True)
+
+    def journal_scope(self, result, boot, *, inventory_started=None, resuming=False, revalidate=False):
+        # Only attribute intervals bounded by identical generation observations.
         now = int(time.clock_gettime(time.CLOCK_MONOTONIC)*1_000_000)
         current = {}
         for locator, obj in result["owned_locators"].items():
@@ -278,36 +328,56 @@ class LinuxSource:
         records = []
         gap = 0
         unattributed = []
+        checked = {}
+        changed = False
         for row in result["kernel"]:
             try:
                 timestamp = int(row["__MONOTONIC_TIMESTAMP"])
             except (KeyError, TypeError, ValueError):
                 timestamp = -1
             fact = kernel_fact(str(row.get("MESSAGE", "")))
+            locator = fact["locator"] if fact else None
+            if revalidate and locator in current:
+                if locator not in checked:
+                    name = self._device_map[locator]
+                    obj, fp = current[locator]
+                    valid = self.fingerprint(name) == fp
+                    if valid and obj.startswith("nvme-controller:"):
+                        valid = self.nvme_controller(name) == (locator, obj)
+                    elif valid and locator.startswith("ata"):
+                        valid = self.owned_device(name) == (name, locator)
+                    checked[locator] = valid
+                if not checked[locator]:
+                    verified.pop(locator, None)
+                    current.pop(locator, None)
+                    changed = True
             if (fact and fact["code"] == "ata_link_down" and boot != self._journal_boot
-                    and not resuming and fact["locator"] not in self._device_map):
-                # Suppress unused ports in the initial boot replay only. An
-                # unverified link-down later may mark loss of an owned device.
+                    and not resuming and locator not in self._device_map):
+                # Suppress unused ports in the initial boot replay only.
                 row = {**row, "MESSAGE": ""}
-            elif fact and (fact["locator"] not in verified
-                           or timestamp < before[fact["locator"]][1]
+            elif fact and (locator not in verified
+                           or timestamp < before[locator][1] or timestamp > now
                            or (inventory_started is not None and timestamp > inventory_started
                                and fact["code"] in ("ata_link_down", "ata_link_up"))):
                 gap += 1
                 if len(unattributed) < 64:
                     unattributed.append({"code": fact["code"], "layer": fact["layer"], "timestamp": row.get("__REALTIME_TIMESTAMP")})
-                # Keep cursor progression, but do not attribute this evidence.
                 row = {**row, "MESSAGE": ""}
             records.append({**row, "_storage_fact": fact if row.get("MESSAGE") else None})
         self._journal_ownership = {k:(v, before[k][1] if k in verified else now) for k,v in current.items()}
         self._journal_boot = boot
         result["kernel"] = records
         result["journal_locators"] = verified
+        if changed:
+            result["topology_changed"] = True
         if gap:
+            prior_status = result["capabilities"]["kernel"]
             result["capabilities"]["kernel"] = "ownership_gap"
             detail = result.setdefault("capability_details", {}).setdefault("kernel", {})
-            if detail.get("reason") == "bounded_journal_batch_full":
-                detail["bounded_batch_full"] = True
+            if prior_status == "gap_possible":
+                detail["journal_gap_reason"] = detail.get("reason")
+                if detail.get("reason") == "bounded_journal_batch_full":
+                    detail["bounded_batch_full"] = True
             detail.update(reason="ownership_gap", unattributed_count=gap)
             result["unattributed_kernel_count"] = gap
             result["unattributed_kernel_facts"] = unattributed
@@ -573,28 +643,15 @@ class LinuxSource:
                                     pass
                     except (ValueError, KeyError, TypeError):
                         pass
-        # Bounded journal fallback. Consumer can instead feed its existing event stream.
-        # A full page may indicate loss of coverage: report gap, do not infer recovery.
-        cap["kernel"] = "unknown"
-        details["kernel"] = {"reason": "not_collected"}
-        if journal and actual_boot and not self.container and self.journal_fallback:
-            args = ["journalctl", "-k", "-b", "-o", "json", "--no-pager", "-n", "512"]
-            if cursor and boot == actual_boot:
-                args += ["--after-cursor", cursor]
-            rc, text = self.command(args)
-            if rc == 0:
-                try:
-                    records = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
-                    result["kernel"] = records
-                    cap["kernel"] = "gap_possible" if len(records) >= 512 else "ok"
-                    if len(records) >= 512:
-                        details["kernel"] = {"reason": "bounded_journal_batch_full", "records": len(records)}
-                    else:
-                        details.pop("kernel", None)
-                except ValueError:
-                    details["kernel"] = {"reason": "invalid_journal_report"}
-            else:
-                details["kernel"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
+        # Same native reader for compatibility and independent pull updates.
+        if journal:
+            journal_result = self.read_kernel(cursor=cursor, boot=boot, actual_boot=actual_boot)
+            result["kernel"] = journal_result["kernel"]
+            cap.update(journal_result["capabilities"])
+            details.update(journal_result["capability_details"])
+        else:
+            cap["kernel"] = "unknown"
+            details["kernel"] = {"reason": "not_collected"}
         result["technologies"] = sorted({m["type"] for m in result["mounts"] if m["type"] in
                                            ("ext4", "zfs", "xfs", "btrfs", "nfs", "nfs4", "cifs")} |
                                           ({"lvm-thin"} if result["lvm"] else set()) |
