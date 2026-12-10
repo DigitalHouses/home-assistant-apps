@@ -83,7 +83,10 @@ async function initialize() {
     syncMessages();
     const n=value.notifications,rt=n?.runtime;
     const failure=n?.error||rt?.error||(n?.config?.enabled&&(!rt?.worker_alive||rt?.subscription?.state!=="active")?"runtime_unavailable":null);
-    const health=$("manager-health");health.hidden=!failure;
+    const loss=rt?.event_dispatch;
+    const hasLoss=!!(loss?.dropped||loss?.callback_errors);
+    const gaps=value.notify_subscription_gaps||0;
+    const health=$("manager-health");health.hidden=!failure&&!hasLoss&&!gaps;
     const descriptions={
       invalid_settings:["Invalid settings file; restore a valid backup.","Повреждены настройки; восстановите исправную резервную копию."],
       settings_commit_uncertain:["Settings write uncertain; restart and verify configuration.","Сохранение настроек не подтверждено; перезапустите приложение и проверьте конфигурацию."],
@@ -92,7 +95,9 @@ async function initialize() {
       runtime_unavailable:["Dispatcher or event subscription unavailable.","Диспетчер или подписка на события недоступны."],
       ha_unavailable:["Home Assistant unavailable.","Home Assistant недоступен."]
     };
-    health.textContent=failure?(descriptions[failure]?.[locale.language==="ru"?1:0]||failure):"";
+    health.textContent=[failure?(descriptions[failure]?.[locale.language==="ru"?1:0]||failure):"",
+      hasLoss?(locale.language==="ru"?"Возможна потеря уведомлений до записи в очередь: ":"Possible notification loss before queue acceptance: ")+(loss.dropped||0)+" / "+(loss.callback_errors||0):"",
+      gaps?(locale.language==="ru"?"Разрывов подписки HA (события не воспроизводятся): ":"HA subscription gaps (events are not replayed): ")+gaps:""].filter(Boolean).join(" · ");
   }
 
   function setBusy(value) {
@@ -276,7 +281,7 @@ async function initialize() {
   }
   function newRecipient(key,target,requiresInternet,platform){return {key,target,requires_internet:requiresInternet,consolidate:requiresInternet,max_length:4000,messages_per_minute:rateRecommendation(target,platform)[0],enabled:true,layout:"multiline",include_time:true,home:"",note:""}}
   // Product-owned channel icons. TreeTable only renders the supplied DOM.
-  const recipientPlatform=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.integration;
+  const recipientPlatform=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id.startsWith("notify."))?.integration;
   const recipientIcons=Object.freeze({telegram_bot:"send",smtp:"mail",file:"fileText",mobile_app:"smartphone",mqtt:"network",rest:"globe"});
   const recipientIconPaths=Object.freeze({
     folder:"M3 7V5h7l2 3h9v12H3Z",
@@ -398,7 +403,7 @@ async function initialize() {
     recipientExplorer=DHLibUI.mountExplorer({target:recipientSplit.left});
     recipientEditor=DHLibUI.mountEditorArea({target:recipientSplit.right});
     const addNotify=()=>picker("notify",items=>{
-      const added=items.filter(item=>!notificationDraft.recipients.some(r=>r.key===item.key||r.target===item.entity_id));
+      const added=items.filter(item=>!notificationDraft.recipients.some(r=>r.key===item.key));
       addRecipients(added.map(item=>newRecipient(item.key,item.entity_id,item.integration==="telegram_bot",item.integration)));
     });
     const addPersistent=()=>addRecipients([newRecipient(np,np,false)]);
@@ -462,8 +467,9 @@ async function initialize() {
     notifyChange();
     if(wasEmpty||!rootExpanded||!groupExpanded)recipientTree.reveal(recipientId(selectedKey));
   }
+  const recipientTarget=(recipient,catalog)=>catalog?.find(x=>x.key===recipient.key&&x.entity_id.startsWith("notify."))?.entity_id||recipient.target;
   function recipientTitle(recipient,catalog){
-    return recipient.note?.trim()||catalog?.find(x=>x.key===recipient.key&&x.entity_id===recipient.target)?.name||recipient.target;
+    return recipient.note?.trim()||catalog?.find(x=>x.key===recipient.key&&x.entity_id.startsWith("notify."))?.name||recipientTarget(recipient,catalog);
   }
   function recipientNodes(value){
     const runtime=value?.runtime;
@@ -474,7 +480,7 @@ async function initialize() {
         const status=runtime?.statuses?.[r.key];
         const reason=!r.enabled?nt("disabledRecipient"):notifyReason(status?.reason);
         return {
-          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:r.target,icon:recipientIcon(r,runtime?.catalog_fresh?runtime.catalog:undefined),
+          id:recipientId(r.key),label:recipientTitle(r,runtime?.catalog),description:recipientTarget(r,runtime?.catalog),icon:recipientIcon(r,runtime?.catalog_fresh?runtime.catalog:undefined),
           cells:{enabled:nt(r.enabled?"enabled":"disabled"),pending:pendingCounts.get(r.key)??0},
           value:reason+(status?.batch?.duplicate_possible?" · ⚠":"")
         };
@@ -635,7 +641,7 @@ async function initialize() {
     const headingText=notifyNode("span");headingText.dataset.recipientTitle="";
     delete heading.dataset.recipientTitle;heading.append(headingText);
     const healthMessage=notifyNode("div");
-    info.append(heading,notifyNode("small",r.target,"notify-muted"),integration,healthMessage);
+    info.append(heading,notifyNode("small",recipientTarget(r,catalogState(latest?.notifications).catalog),"notify-muted"),integration,healthMessage);
     if(r.target!==np)mountFieldHealth(heading,healthMessage,true);
     title.append(info);
     const test=notifyButton(nt("test"),()=>notifyCommand("internal/notifications/test",{key:r.key}));

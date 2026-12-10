@@ -261,6 +261,9 @@ DH Notify is a stable application provided as is, not a guaranteed emergency not
 - Delivery requires a working HA Core and the dependencies of the chosen recipient. The app cannot independently send notifications through Telegram while HA Core is down.
 - A successful Home Assistant action confirms service execution, not receipt or reading by the end user. An ambiguous result or interruption can lead to a duplicate during retry.
 - Pending and uncertain deliveries are protected from normal history cleanup; permanent errors and resource limits may require operator intervention. Pending messages can be explicitly cancelled. New messages may be rejected when the queue/storage admission budget is reached; existing accepted deliveries are preserved.
+- At the live database byte limit, oldest terminal history is pruned as needed before admission; pending deliveries are never pruned. The free disk reserve still applies.
+- A renamed notify entity retains its queue by immutable registry ID; a replacement entity with a different ID cannot receive its messages. Historical target names remain unchanged.
+- Journal and the application status warn about observed HA subscription gaps and event dispatcher drops or callback errors. The counters are process-local and cannot count events missed while disconnected.
 - For ordinary delivery, MQTT, DH Sync and DH System Globals are not required.
 
 ## Privacy and telemetry
@@ -395,6 +398,8 @@ DH Notify ограничивает частоту попыток отдельн�
 ### Важно знать
 
 Приложение имеет статус Stable и предоставляется как есть. Оно не гарантирует доставку экстренных уведомлений. Для обычной доставки нужны HA Core и настроенные каналы; DH Sync, MQTT и System Globals не требуются. Устойчивость сообщения начинается только после записи в SQLite. Отключённое приложение или разрыв HA Event Bus могут привести к пропуску ещё не принятых событий. Успех HA action не означает прочтение сообщения; при неопределённом результате повтор может дать дубликат.
+
+При достижении лимита объёма SQLite удаляются старейшие завершённые записи; ожидающие доставки защищены. Переименование notify-сущности не меняет получателя: очередь привязана к постоянному Registry ID. Журнал и статус предупреждают о наблюдаемых разрывах подписки и пропусках диспетчера событий HA; точное число событий во время разрыва неизвестно.
 
 В истории также отображаются внутренние записи об отключении и восстановлении интернета, наблюдаемой длительности сбоя, накопленных сообщениях и ходе доставки. Эти диагностические записи не отправляются получателям.
 

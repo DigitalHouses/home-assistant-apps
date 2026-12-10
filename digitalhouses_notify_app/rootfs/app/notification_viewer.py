@@ -198,7 +198,7 @@ class NotificationViewer:
                  WHERE d.message_id IN ("""+marks+") ORDER BY d.message_id,d.seq LIMIT ?"
         result={r["seq"]:[] for r in rows};parts={}
         config=self.manager.config
-        enabled={(r["key"],r["target"]) for r in config["recipients"] if r["enabled"]} if config["enabled"] else set()
+        enabled={r["key"] for r in config["recipients"] if r["enabled"]} if config["enabled"] else set()
         now=self.clock()
         for n,d in enumerate(db.execute(sql,[*(r["seq"] for r in rows),MAX_DELIVERIES+1])):
             if n>=MAX_DELIVERIES:raise ViewerTooLarge()
@@ -211,7 +211,7 @@ class NotificationViewer:
                     state=d["state"]
                     duplicate=duplicate or bool(d["batch_duplicate"])
             # Display the observed cooldown, not a claim that other gates are ready.
-            if state=="pending" and d["cooldown"] is not None and d["cooldown"]>now and (d["recipient"],d["target"]) in enabled:
+            if state=="pending" and d["cooldown"] is not None and d["cooldown"]>now and d["recipient"] in enabled:
                 state="rate_limit"
             result[d["message_id"]].append((d["recipient"],d["target"],state,duplicate,d["sent_at"],d["offset"]))
         return result

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.19-dev.4 — P1 reliability audit (#935)
+
+- Reclaim terminal history under the existing live SQLite byte budget before new admission; preserve pending deliveries.
+- Resume delivery after HA entity renames using immutable registry identity; retain historical target labels.
+- Report observed HA event dispatcher loss and subscription gaps in Journal and application status.
+
 ## 0.1.19-dev.3 — HA recovery and compact Status (#946)
 
 - Adopt UI 0.11.1 for aligned HA diagnostic headings, compact spacing, cache timestamps and ordered subscription rows.
