@@ -1,5 +1,12 @@
 # DigitalHouses PBS Agent
 
+## 0.1.24
+
+- Compact Storage dashboard: dynamic physical disk Mushroom cards first, local datastore filesystem and ZFS status, then existing PBS datastore and backup graphs.
+- Recorder-style display limits at the top of column three; remove duplicate agent information from Diagnostics, retain auto-update and collection errors.
+- Publish service CPU (% of one core) and memory (MiB) from cgroup v2 in the existing minute loop, including child processes; add HA history. No additional worker or external command.
+- Display available capacity and repair active-problem template; preserve Storage 0.3.0 and existing entity IDs.
+
 ## 0.1.23
 
 - Integrate exact DH Lib Storage 0.3.0: library-owned physical inventory, Health, Delta, Reasons, durable event outbox and kernel fallback. Remove agent-owned SMART/temperature readers, identity and classification.

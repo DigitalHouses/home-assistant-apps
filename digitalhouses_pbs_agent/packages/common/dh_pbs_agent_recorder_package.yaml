@@ -12,6 +12,9 @@
 dh_pbs_agent_recorder_package:
   recorder:
     include:
+      entities:
+        - sensor.dh_pbs_agent_agent_cpu_percent
+        - sensor.dh_pbs_agent_agent_memory_mib
       entity_globs:
         - sensor.dh_pbs_agent_datastore_*_used_gib
         - sensor.dh_pbs_agent_datastore_*_used_percent

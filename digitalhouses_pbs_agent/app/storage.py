@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dh_lib_storage import LinuxSource, StorageMonitor, local_filesystems, zfs_health
+from dh_lib_storage import LinuxSource, StorageMonitor, local_filesystems, mountinfo, zfs_health
 
 TEMPERATURE_SECONDS = 60
 SMART_SECONDS = 3600
@@ -88,7 +88,17 @@ class StoragePoll:
             path = row.get("path")
             if _datastore_backend(row) == "LOCAL" and isinstance(path, str) and Path(path).is_absolute():
                 paths.append(path)
+        if mounts is None:
+            try:
+                mounts = mountinfo(Path("/proc/self/mountinfo").read_text())
+            except OSError:
+                mounts = []
         by_path = local_filesystems(paths, mounts=mounts) or {}
+        by_mount = {m["mountpoint"]: m for m in mounts}
+        for facts in by_path.values():
+            if facts:
+                m = by_mount.get(facts["mountpoint"], {})
+                facts.update(fstype=m.get("type"), source=m.get("source"), read_only=m.get("read_only"))
         self.root_fs = by_path.get("/") or {"mountpoint": "/", "status": "UNAVAILABLE"}
         self.filesystems = list({f["device"]: f for f in by_path.values() if f}.values())
         self.datastores = []

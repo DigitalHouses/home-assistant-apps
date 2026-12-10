@@ -185,7 +185,7 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
         }
         if attributes:
             item["json_attributes_topic"] = base + "/state"
-            item["json_attributes_template"] = "{{ {'summary': value_json.summary, 'datastores': value_json.datastores, 'backups': value_json.backups, 'sync_jobs': value_json.sync_jobs, 'verify_jobs': value_json.verify_jobs, 'prune_jobs': value_json.prune_jobs, 'gc': value_json.gc, 'maintenance_jobs': value_json.maintenance_jobs, 'task_history': value_json.task_history, 'task_history_status': value_json.task_history_status, 'backup_groups': value_json.backup_groups, 'backup_groups_status': value_json.backup_groups_status, 'view_limits': value_json.view_limits, 'zfs': value_json.zfs, 'errors': value_json.errors, 'problems': value_json.problems | default([]), 'observed_at': value_json.observed_at} | tojson }}"
+            item["json_attributes_template"] = "{{ {'summary': value_json.summary, 'datastores': value_json.datastores, 'backups': value_json.backups, 'sync_jobs': value_json.sync_jobs, 'verify_jobs': value_json.verify_jobs, 'prune_jobs': value_json.prune_jobs, 'gc': value_json.gc, 'maintenance_jobs': value_json.maintenance_jobs, 'task_history': value_json.task_history, 'task_history_status': value_json.task_history_status, 'backup_groups': value_json.backup_groups, 'backup_groups_status': value_json.backup_groups_status, 'view_limits': value_json.view_limits, 'zfs': value_json.zfs, 'filesystems': value_json.filesystems | default([]), 'errors': value_json.errors, 'problems': value_json.problems | default([]), 'observed_at': value_json.observed_at} | tojson }}"
         marker = {"pbs_product": PRODUCT_ID, "pbs_section": section,
                   "pbs_metric": metric or key, "pbs_display_name": display_name or name,
                   "pbs_instance": ident}
@@ -247,6 +247,16 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
            extra_attributes="'diagnostics': value_json.storage_diagnostics | default({})")
     components["disk_scan"].update(state_topic=base + "/disks/state",
                                    json_attributes_topic=base + "/disks/state")
+    for key, title, unit, icon in (
+        ("cpu_percent", "CPU агента", "%", "mdi:cpu-64-bit"),
+        ("memory_mib", "Память агента", "MiB", "mdi:memory"),
+    ):
+        sensor("agent_" + key, title, "(value_json.performance | default({}))." + key + " | default(none)",
+               icon=icon, section="performance")
+        components["agent_" + key].update(
+            state_topic=base + "/disks/state", json_attributes_topic=base + "/disks/state",
+            unit_of_measurement=unit, state_class="measurement",
+            suggested_display_precision=3 if key == "cpu_percent" else 1)
     # Native HA MQTT Number controls, in the same device as all PBS entities.
     for key, title in (("backup_groups", "Групп резервных копий"),
                        ("task_events", "Последних событий")):
@@ -646,12 +656,13 @@ class Publisher:
     def _disk_payload(payload: dict) -> dict:
         return {"disks": payload.get("disks", []),
                 "disk_scan_status": payload.get("disk_scan_status", "UNKNOWN"),
-                "storage_diagnostics": payload.get("storage_diagnostics", {})}
+                "storage_diagnostics": payload.get("storage_diagnostics", {}),
+                "performance": payload.get("performance", {})}
 
     @staticmethod
     def _native_payload(payload: dict) -> dict:
         return {key: value for key, value in payload.items()
-                if key not in ("disks", "disk_scan_status", "storage_diagnostics")}
+                if key not in ("disks", "disk_scan_status", "storage_diagnostics", "performance")}
 
     def state(self, payload: dict, *, disks_only: bool = False) -> bool:
         # One publisher. The minute temperature update sends only disk facts;
