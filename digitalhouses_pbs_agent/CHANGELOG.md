@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.25
+
+- Bundle exact DH Lib Storage 0.3.1 (library issue #35): normalize Samsung SMART 235 POR_Recovery_Count into unsafe_shutdowns, shown by existing PowerOff card. No added polling or agent logic changes.
+- Include latest canonical Storage view hotfixes without changing its layout.
+
 ## 0.1.24
 
 - Compact Storage dashboard: dynamic physical disk Mushroom cards first, local datastore filesystem and ZFS status, then existing PBS datastore and backup graphs.
