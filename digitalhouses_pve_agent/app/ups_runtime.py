@@ -10,9 +10,7 @@ from datetime import datetime
 from .config import MqttConfig, UpsConfig
 from .discovery_ups import beeper_switch_discoverable, build_ups_discovery_payload
 from .identity import HostIdentity
-from .publish_policy import MetricValue, PublishPolicy
 from .operation_status import operation_payload
-from .runtime_settings import RuntimeSettings
 from .scheduler import Scheduler
 from .state_store import StateStore
 from .ups_control import (
@@ -22,7 +20,7 @@ from .ups_control import (
     run_ups_beeper_command,
 )
 from .ups_health import summarize_ups_problems
-from .ups_nut import UpsSnapshot, read_ups, ups_metrics
+from .ups_nut import UpsSnapshot, read_ups
 from .ups_policy import (
     DEFAULT_RUNTIME_RESERVE_SECONDS,
     DEFAULT_SHUTDOWN_BATTERY_CHARGE_THRESHOLD_PERCENT,
@@ -126,7 +124,6 @@ class UpsRuntime:
         self.policy_facts_reader = policy_facts_reader
         self.policy_applier = policy_applier
         self.log = logging.getLogger(__name__)
-        self.policy = PublishPolicy(RuntimeSettings())
         self.scheduler = Scheduler()
         self.scheduler.add(
             "ups",
@@ -222,7 +219,6 @@ class UpsRuntime:
         self.shutdown_policy: UpsShutdownPolicy | None = None
         self.last_discovery_payload: dict[str, object] | None = None
         self._discovery_fingerprint: str | None = None
-        self._last_state_payload: dict[str, object] | None = None
 
     def _local_from_iso(self) -> datetime:
         parsed = datetime.fromisoformat(self.now_iso())
@@ -601,50 +597,6 @@ class UpsRuntime:
 
     def _evaluate_local_sample(self, *, manual_refresh: bool = False) -> None:
         """Run local decisions on the fresh NUT sample before publication."""
-
-    def _collect(self, *, force: bool = False, manual_refresh: bool = False) -> bool:
-        collected_at = self.now_iso()
-        try:
-            snapshot = self.reader(self.config)
-        except Exception as exc:
-            self.nut_available = False
-            error = f"{type(exc).__name__}: {exc}"
-            self.log.warning("Не удалось прочитать UPS через NUT: %s", exc)
-            metrics = {"available": MetricValue(False, "discrete")}
-            decision = self.policy.evaluate(metrics, force=force or manual_refresh)
-            payload = self._failure_payload(collected_at=collected_at, error=error)
-            if decision.publish:
-                if self.bridge.publish_ups_state(payload):
-                    self.policy.mark_published(metrics)
-                    self._last_state_payload = payload
-            self.sync_discovery(force=False)
-            return False
-
-        self.nut_available = True
-        self.last_snapshot = snapshot
-        self.last_sample_at = collected_at
-        self._evaluate_local_sample(manual_refresh=manual_refresh)
-        self.local_problem_fields = self._problem_fields(snapshot, nut_available=True)
-        history_changed = self._update_open_test_history(snapshot)
-        if manual_refresh:
-            self.last_refresh = collected_at
-
-        metrics = ups_metrics(snapshot)
-        decision = self.policy.evaluate(
-            metrics,
-            force=force or manual_refresh or history_changed,
-        )
-        payload = self._success_payload(snapshot, collected_at=collected_at)
-        discovery_ok = self.sync_discovery(force=force or manual_refresh)
-        state_ok = True
-        if decision.publish:
-            state_ok = self.bridge.publish_ups_state(payload)
-            if state_ok:
-                self.policy.mark_published(metrics)
-                self._last_state_payload = payload
-        if (manual_refresh or history_changed) and state_ok:
-            self._persist()
-        return bool(discovery_ok and state_ok)
 
     def startup(self) -> bool:
         self._refresh_auxiliary()
@@ -1045,17 +997,6 @@ class UpsRuntime:
             self._persist()
             self._collect(force=True)
         return changed
-
-    def republish_after_reconnect(self) -> bool:
-        availability_ok = self.bridge.publish_ups_availability(True)
-        if self.last_snapshot is None and self._last_state_payload is None:
-            self._refresh_auxiliary()
-            self._refresh_policy_validation()
-            return bool(availability_ok and self._collect(force=True))
-        discovery_ok = self.sync_discovery(force=True)
-        state = self._last_state_payload
-        state_ok = True if state is None else self.bridge.publish_ups_state(state)
-        return bool(availability_ok and discovery_ok and state_ok)
 
     def process_events(self) -> bool:
         handled = False

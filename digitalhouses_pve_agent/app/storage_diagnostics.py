@@ -7,7 +7,6 @@ from dh_lib_storage import LinuxSource, StorageMonitor
 from dh_lib_storage.smart import SmartSnapshot
 from .app import CollectorSample
 from .daily_disk_stats import DailyDiskStats, update_daily_stats
-from .publish_policy import MetricValue
 
 _LOG = logging.getLogger(__name__)
 PENDING_DISK_EVENTS_KEY = "pending_unsafe_shutdown_events"
@@ -275,23 +274,12 @@ class StorageDiagnostics:
     def smart_sample(self):
         if self.snapshot is None and not self.disks:
             raise RuntimeError("Storage observation unavailable")
-        metrics = {}
-        for disk_id, item in self.disks.items():
-            metrics[f"{disk_id}.available"] = MetricValue(bool(item.get("available")), "discrete")
-            if not item.get("available"):
-                continue
-            metrics[f"{disk_id}.health"] = MetricValue(item["health_state"], "discrete")
-            for key in ("media_errors", "reallocated_sectors", "pending_sectors",
-                        "offline_uncorrectable", "uncorrectable_errors", "program_failures",
-                        "erase_failures", "runtime_bad_blocks", "unsafe_shutdowns", "wear_used_percent"):
-                if item.get(key) is not None:
-                    metrics[f"{disk_id}.{key}"] = MetricValue(item[key], "discrete" if key == "wear_used_percent" else "counter")
-        return CollectorSample(data=self.disks, metrics=metrics)
+        return CollectorSample(data=self.disks)
 
     def temperature_sample(self):
         if self.snapshot is None:
             raise RuntimeError("Storage observation unavailable")
-        output, metrics = {}, {}
+        output = {}
         for fact in self.facts:
             disk_id, projection = fact.get("disk_id"), fact.get("projection")
             if not disk_id or not projection:
@@ -304,6 +292,4 @@ class StorageDiagnostics:
                                "temperature_collected_at": _iso(fact.get("temperature_collected_at")),
                                "available": temperature is not None,
                                "error": None if temperature is not None else "disk temperature unavailable"}
-            if temperature is not None:
-                metrics[f"{disk_id}.temperature_c"] = MetricValue(temperature, "temperature_c")
-        return CollectorSample(data=output, metrics=metrics)
+        return CollectorSample(data=output)

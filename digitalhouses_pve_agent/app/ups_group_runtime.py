@@ -19,10 +19,6 @@ from .ups_status_events import UpsStatusEventTracker, semantic_status_events
 class AdaptiveUpsRuntime(UpsRuntime):
     """UPS runtime that publishes independent retained presentation groups.
 
-    The legacy monolithic path remains available when a bridge does not expose
-    ``publish_ups_state_group`` so older unit fakes and compatibility callers
-    keep their existing contract. Production MqttBridge uses this group path.
-
     App-owned UPS problem state is layered on top of the grouped path. It never
     changes NUT collection cadence or shutdown policy semantics. Diagnostic
     events are emitted only after the complete retained problem bundle succeeds.
@@ -48,9 +44,6 @@ class AdaptiveUpsRuntime(UpsRuntime):
         self._published_problem_ids: set[str] = set()
         self._pending_problem_transitions: list[ProblemTransition] = []
         self._problem_snapshot_dirty = False
-
-    def _group_capable(self) -> bool:
-        return callable(getattr(self.bridge, "publish_ups_state_group", None))
 
     def _problem_capable(self) -> bool:
         return all(
@@ -364,9 +357,6 @@ class AdaptiveUpsRuntime(UpsRuntime):
         return True
 
     def _collect(self, *, force: bool = False, manual_refresh: bool = False) -> bool:
-        if not self._group_capable():
-            return super()._collect(force=force, manual_refresh=manual_refresh)
-
         collected_at = self.now_iso()
         now = self.now_monotonic()
         try:
@@ -425,7 +415,6 @@ class AdaptiveUpsRuntime(UpsRuntime):
         delivery_ok = problem_ok and semantic_ok and self._flush_machine_event_outbox()
 
         if state_ok:
-            self._last_state_payload = payload
             if manual_refresh or history_changed:
                 self._persist()
         elif manual_refresh:
@@ -434,19 +423,11 @@ class AdaptiveUpsRuntime(UpsRuntime):
         return bool(delivery_ok and discovery_ok and state_ok and problem_ok and semantic_ok)
 
     def startup(self) -> bool:
-        if not self._group_capable():
-            return super().startup()
-        cleanup_ok = True
-        cleaner = getattr(self.bridge, "clear_legacy_ups_state", None)
-        if callable(cleaner):
-            cleanup_ok = bool(cleaner())
+        cleanup_ok = self.bridge.clear_legacy_ups_state()
         startup_ok = super().startup()
         return bool(cleanup_ok and startup_ok)
 
     def republish_after_reconnect(self) -> bool:
-        if not self._group_capable():
-            return super().republish_after_reconnect()
-
         availability_ok = self.bridge.publish_ups_availability(True)
         discovery_ok = self.sync_discovery(force=True)
         # Refresh NUT first and force the current sample into all groups.

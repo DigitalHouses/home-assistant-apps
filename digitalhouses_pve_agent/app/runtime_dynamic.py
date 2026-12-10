@@ -392,17 +392,8 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
             return False
         return super()._run_group_publication(*args, **kwargs)
 
-    def _run_legacy_publication(self, *args, **kwargs) -> bool:
-        if not self._sync_discovery_before_state():
-            return False
-        return super()._run_legacy_publication(*args, **kwargs)
-
     def startup(self) -> bool:
-        cleanup_ok = True
-        if self._group_capable():
-            cleaner = getattr(self.bridge, "clear_legacy_state", None)
-            if callable(cleaner):
-                cleanup_ok = bool(cleaner())
+        cleanup_ok = self.bridge.clear_legacy_state()
         settings_ok = self.publish_settings()
         state_ok = self.run_collection(force=True)
         refresh_publisher = getattr(self.bridge, "publish_refresh_operation", None)
@@ -418,14 +409,9 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
         self._pending_groups.clear()
         if not self._subsystems:
             state_ok = self.run_collection(force=True)
-        elif self._group_capable():
+        else:
             state_ok = self._run_group_publication(
                 selected=tuple(self._subsystems), collected_at=self.now_iso(),
                 candidate_refresh=self.last_refresh, force=True, manual_refresh=False,
-            )
-        else:
-            state_ok = self._run_legacy_publication(
-                collected_at=self.now_iso(), candidate_refresh=self.last_refresh,
-                force=True, manual_refresh=False,
             )
         return discovery_ok and settings_ok and state_ok

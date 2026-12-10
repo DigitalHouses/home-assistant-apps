@@ -34,7 +34,6 @@ from .agent_card import AgentCard
 from .agent_process_cpu import AgentProcessCpu
 from .agent_cpu_presentation import AgentCpuPresentation
 from .production import _run
-from .publish_policy import PublishPolicy
 from .pve_cache import read_pve_version
 from .runtime_settings import RuntimeSettings
 from .runtime_status import HostIdentity, RuntimeStatus, STATUS_PATH, load_build_info
@@ -193,7 +192,6 @@ def build_runtime(
         collectors=collectors,
         bridge=bridge,
         settings=settings,
-        publish_policy=PublishPolicy(settings),
         state_store=runtime_store,
         scheduler=scheduler,
         now_iso=_now_iso,
