@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.24
+# DH-View-Version: 0.1.24.1
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -195,38 +195,63 @@ sections:
                       Сам сервер PBS и задания резервного копирования продолжат работу.
         grid_options:
           columns: 12
-      - type: entities
-        title: Состояние PBS
-        entities:
-          - entity: sensor.dh_pbs_agent_health
-            name: Состояние
-          - entity: binary_sensor.dh_pbs_agent_problem
-            name: Есть проблемы
-          - entity: sensor.dh_pbs_agent_last_collection
-            name: Последний сбор
-          - entity: sensor.dh_pbs_agent_zfs_pool_health
-            name: ZFS
       - type: markdown
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pbs_agent_problem
-            state: 'on'
+        title: Состояние PBS
         content: |-
-          {% set problems = state_attr('sensor.dh_pbs_agent_health', 'problems') or [] %}
+          {% set entity = 'sensor.dh_pbs_agent_health' %}
+          {% set raw = states(entity) %}
+          {% set all_problems = state_attr(entity, 'problems') or [] %}
+          {% set problems = all_problems | rejectattr('type', 'eq', 'backup_overdue') | list %}
+          {% set errors = state_attr(entity, 'errors') or [] %}
+          {% set ignored = all_problems | count != problems | count %}
+          {% set critical = problems | selectattr('severity', 'eq', 'CRITICAL') | list %}
+          {% set jobs = state_attr(entity, 'maintenance_jobs') or [] %}
+          {% set stores = state_attr(entity, 'datastores') or [] %}
+          {% set failed = jobs | selectattr('status', 'eq', 'FAILED') | list %}
+          {% set scan = states('sensor.dh_pbs_agent_disk_scan') %}
+          {% set zfs = state_attr(entity, 'zfs') or {} %}
+          {% set unknown = jobs | selectattr('status', 'in', ['UNKNOWN', 'NEVER_RUN', 'UNAVAILABLE']) | list %}
+          {% set coverage = state_attr(entity, 'backup_groups_status') %}
+          {% if raw in ['unknown', 'unavailable', 'UNKNOWN', 'UNAVAILABLE'] %}
+          ⚪ Состояние: {{ raw | upper }}
+          {% elif critical %}
+          🔴 Состояние: CRITICAL
+          {% elif errors %}
+          🟠 Состояние: Ошибки сбора
+          {% elif ignored and (unknown or scan in ['UNKNOWN', 'unknown', 'unavailable'] or zfs.get('status') == 'UNKNOWN' or coverage != 'COMPLETE') %}
+          ⚪ Состояние: UNKNOWN
+          {% elif problems or failed or zfs.get('status') == 'DEGRADED' or (stores | selectattr('health', 'eq', 'DEGRADED') | list) %}
+          🟠 Состояние: DEGRADED
+          {% elif ignored %}
+          Состояние: Нет других зарегистрированных проблем
+          {% elif raw == 'HEALTHY' %}
+          🟢 Состояние: HEALTHY
+          {% else %}
+          🟠 Состояние: {{ raw }}
+          {% endif %}
+
+          Последний сбор: {{ states('sensor.dh_pbs_agent_last_collection') }}
+
           {% if problems %}
           **Активные проблемы ({{ problems | count }})**
           {% for p in problems %}
           {% set f = p.get('facts') or {} %}
           - {{ '🔴' if p.get('severity') == 'CRITICAL' else '🟠' }} **{{ p.get('type', 'UNKNOWN') }}** · {{ f.get('object_id') or f.get('backup_group') or f.get('job_id') or f.get('datastore') or f.get('disk') or '' }}
-            {% if f.get('age_hours') is number %}Возраст {{ f.get('age_hours') | round(1) }} ч{% endif %}{% if f.get('threshold_hours') is number %} · предел {{ f.get('threshold_hours') }} ч{% endif %}
-            {% if f.get('reason_code') %} · {{ f.get('reason_code') }}{% endif %}{% if f.get('action') %} · {{ f.get('action') }}{% endif %}{% if f.get('reasons') %} · {{ f.get('reasons') | join(', ') }}{% endif %}
+            {% if f.get('reason_code') %}{{ f.get('reason_code') }}{% endif %}{% if f.get('action') %} · {{ f.get('action') }}{% endif %}{% if f.get('reasons') %} · {{ f.get('reasons') | join(', ') }}{% endif %}
           {% endfor %}
-          {% else %}
-          Подробности проблемы недоступны.
+          {% endif %}
+          {% if errors %}
+          **Ошибки сбора**
+          {% for error in errors %}
+          - {{ error }}
+          {% endfor %}
           {% endif %}
       - type: markdown
         content: |
-          <pre style="margin:0; padding:0; line-height:1.2; white-space:pre-wrap;">{{ state_attr('sensor.dh_pbs_agent_summary_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
+          {% set problems = state_attr('sensor.dh_pbs_agent_health', 'problems') or [] %}
+          {% set count = problems | rejectattr('type', 'eq', 'backup_overdue') | list | count %}
+          {% set tree = state_attr('sensor.dh_pbs_agent_summary_tree', 'text') or 'Ожидание данных PBS Agent…' %}
+          <pre style="margin:0; padding:0; line-height:1.2; white-space:pre-wrap;">{% for line in tree.splitlines() if not line.startswith('Свежесть:') %}{{ ('Активных проблем: ' ~ count if line.startswith('Активных проблем:') else line) | e }}{{ '\n' if not loop.last else '' }}{% endfor %}</pre>
   - type: grid
     cards:
       - type: heading
@@ -387,7 +412,7 @@ sections:
                   'type': 'custom:entity-progress-card-template',
                   'entity': entity,
                   'name': state_attr(entity, 'card_name') or storage.name,
-                  'secondary': state_attr(entity, 'card_secondary') or '',
+                  'secondary': (state_attr(entity, 'card_secondary') or '').split(' · Свободно')[0],
                   'percent': state_attr(entity, 'card_percent') or 0,
                   'icon': state_attr(entity, 'card_icon') or 'mdi:database',
                   'color': color,
@@ -400,15 +425,6 @@ sections:
             {{- ns.items -}}
         sort:
           method: entity_id
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: Резервные копии
-        heading_style: subtitle
-        icon: mdi:backup-restore
-      - type: markdown
-        content: |
-          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_backup_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
         grid_options:
           columns: 12
       - type: heading
@@ -458,9 +474,9 @@ sections:
   - type: grid
     cards:
       - type: heading
-        heading: Задания PBS
+        heading: Резервные копии и история
         heading_style: title
-        icon: mdi:calendar-check
+        icon: mdi:backup-restore
       - type: custom:mushroom-number-card
         entity: number.dh_pbs_agent_backup_groups_limit
         name: Групп резервных копий
@@ -469,6 +485,15 @@ sections:
         grid_options:
           columns: 12
           rows: 1
+      - type: heading
+        heading: Резервные копии
+        heading_style: subtitle
+        icon: mdi:backup-restore
+      - type: markdown
+        content: |
+          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{% set tree = state_attr('sensor.dh_pbs_agent_backup_tree', 'text') or 'Ожидание данных PBS Agent…' %}{% for line in tree.splitlines() if 'Свежесть:' not in line %}{{ line | replace('🟢 ', '') | replace('🔴 ', '') | replace('⚪ ', '') | e }}{{ '\n' if not loop.last else '' }}{% endfor %}</pre>
+        grid_options:
+          columns: 12
       - type: custom:mushroom-number-card
         entity: number.dh_pbs_agent_task_events_limit
         name: Последних событий
@@ -477,11 +502,6 @@ sections:
         grid_options:
           columns: 12
           rows: 1
-      - type: markdown
-        content: |
-          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_jobs_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
-        grid_options:
-          columns: 12
       - type: markdown
         content: |
           <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_history_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
@@ -493,22 +513,6 @@ sections:
         heading: Диагностика
         heading_style: title
         icon: mdi:information-outline
-      - type: markdown
-        content: |
-          {% set errors = state_attr('sensor.dh_pbs_agent_health', 'errors') or [] %}
-          **Ошибки сбора**
-          {% if errors %}
-          {% for error in errors %}
-          - {{ error }}
-          {% endfor %}
-          {% else %}
-          Ошибок сбора не зарегистрировано.
-          {% endif %}
-      - type: custom:mushroom-entity-card
-        entity: switch.dh_pbs_agent_auto_update
-        name: Автообновление
-        tap_action:
-          action: toggle
       - type: heading
         heading: Производительность агента
         heading_style: subtitle
@@ -530,3 +534,17 @@ sections:
         icon: mdi:memory
         tap_action:
           action: more-info
+      - type: custom:mushroom-entity-card
+        entity: switch.dh_pbs_agent_auto_update
+        name: Автообновление
+        tap_action:
+          action: toggle
+      - type: heading
+        heading: Задания PBS
+        heading_style: subtitle
+        icon: mdi:calendar-check
+      - type: markdown
+        content: |
+          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_jobs_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
+        grid_options:
+          columns: 12
