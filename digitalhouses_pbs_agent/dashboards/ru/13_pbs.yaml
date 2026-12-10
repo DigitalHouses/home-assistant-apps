@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.24.2
+# DH-View-Version: 0.1.24.3
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -332,9 +332,9 @@ sections:
           content: |-
             {% set d = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
             SMART: {{ states('sensor.dh_pbs_agent_disk_scan') }}
-            {% if d.reason %} · {{ d.reason }}{% endif %}
-            {% for row in d.smart_inventory or [] if row.status != 'ok' %}
-            - {{ row.entry | join(' ') }} · {{ row.status }}
+            {% if d.get('reason') %} · {{ d.get('reason') }}{% endif %}
+            {% for row in d.get('smart_inventory') or [] if row is mapping and row.get('status') != 'ok' %}
+            - {{ (row.get('entry') or []) | join(' ') }} · {{ row.get('status') or 'UNKNOWN' }}
             {% endfor %}
       - type: heading
         heading: Файловые системы
