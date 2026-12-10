@@ -39,7 +39,9 @@ DH Lib Storage monitors physical disks accessible to the local PVE OS. Disks beh
 
 Fan RPM acquisition reads Linux hwmon directly from `/sys/class/hwmon/hwmon*/fan*_input`, with read-only local OpenIPMI fallback when hwmon exposes no tachometers. No sensor-reading command writes fan-control settings.
 
-Every exported tachometer input starts as a candidate channel. A physical fan is confirmed after two consecutive valid `RPM > 0` FAST observations. Confirmed IDs are persisted separately so a real fan remains exposed after an App restart even when it is currently stopped at `0 RPM`. Unconfirmed zero-RPM channels remain internal candidates and do not create Home Assistant RPM entities.
+Normal hwmon readings remain on the 10-second FAST cycle. The local IPMI fallback uses a 60-second cache only while all positive fan channels are already confirmed; new candidates, failed reads and zero-only reports retain FAST retries. Manual Refresh and startup fan-control recovery use a fresh IPMI read. This reduces regular BMC subprocesses without changing fan control; a change in a confirmed IPMI reading can take up to 60 seconds to be observed.
+
+Every exported tachometer input starts as a candidate channel. A physical fan is confirmed after two consecutive valid `RPM > 0` hardware observations (not repeated copies of an IPMI cache entry). Confirmed IDs are persisted separately so a real fan remains exposed after an App restart even when it is currently stopped at `0 RPM`. Unconfirmed zero-RPM channels remain internal candidates and do not create Home Assistant RPM entities.
 
 Stable fan identity uses the hwmon chip, resolved underlying device and fan channel rather than the volatile `hwmonN` directory number. The diagnostic fan summary reports confirmed `count` plus `candidate_count`, `confirmed_count` and `unconfirmed_count`.
 

@@ -8,10 +8,11 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 from datetime import datetime, timezone
+from collections.abc import Callable
 from typing import Mapping
 
 from .app import CollectorSample
-from .collectors.cooling import collect_fans
+from .collectors.cooling import FanSnapshot, collect_fans, collect_ipmi_fans
 from .collectors.cpu_power import CpuPackagePower
 from .collectors.cpu import (
     CpuTimes,
@@ -108,6 +109,7 @@ class ProductionCollectors:
         topology=None,
         fan_state_store=None,
         fan_max_rpm_registry: FanMaxRpmRegistry | None = None,
+        fan_refresh_requested: Callable[[], bool] | None = None,
         sys_root: Path = Path("/sys"),
         proc_root: Path = Path("/proc"),
         pve_root: Path = Path("/etc/pve"),
@@ -118,6 +120,9 @@ class ProductionCollectors:
         self._storage_diagnostics = StorageDiagnostics(disk_state_store)
         self._fan_presence = FanPresenceTracker(state_store=fan_state_store)
         self._fan_max_rpm_registry = fan_max_rpm_registry
+        self._fan_refresh_requested = fan_refresh_requested
+        self._ipmi_fans: tuple[FanSnapshot, ...] = ()
+        self._ipmi_next_read = 0.0
         self.sys_root = sys_root
         self.proc_root = proc_root
         self.pve_root = pve_root
@@ -255,8 +260,24 @@ class ProductionCollectors:
             data[storage_id] = item
         return CollectorSample(data=data)
 
+    def _read_ipmi_fans(self) -> tuple[FanSnapshot, ...]:
+        now = time.monotonic()
+        manual = self._fan_refresh_requested is not None and self._fan_refresh_requested()
+        if not manual and now < self._ipmi_next_read:
+            return self._ipmi_fans
+        fans = collect_ipmi_fans()
+        self._ipmi_fans = fans
+        # Never confirm a new positive channel from two copies of one reading.
+        # On missing/failed/zero-only IPMI data, keep the existing FAST retry.
+        confirmed = self._fan_presence.confirmed_ids
+        stable = any((fan.rpm or 0) > 0 for fan in fans) and all(
+            fan.fan_id in confirmed or (fan.rpm or 0) <= 0 for fan in fans
+        )
+        self._ipmi_next_read = time.monotonic() + 60.0 if stable else 0.0
+        return fans
+
     def fans(self) -> CollectorSample:
-        raw = collect_fans(self.sys_root / "class" / "hwmon")
+        raw = collect_fans(self.sys_root / "class" / "hwmon", ipmi_reader=self._read_ipmi_fans)
         presence = self._fan_presence.observe(raw)
         fan_items: dict[str, dict[str, object]] = {}
         for fan in presence.confirmed_fans:

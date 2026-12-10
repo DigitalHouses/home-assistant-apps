@@ -171,6 +171,7 @@ def build_runtime(
         disk_state_store=disk_state_store,
         fan_state_store=fan_presence_store,
         fan_max_rpm_registry=fan_max_rpm_registry,
+        fan_refresh_requested=bridge.refresh_in_progress.is_set,
         topology=topology,
         shutdown_history_tracker=tracker,
     )

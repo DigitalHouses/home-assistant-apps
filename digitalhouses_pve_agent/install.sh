@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C.UTF-8
 
 PRODUCT_ID="digitalhouses_pve_agent"
 APP_NAME="${PRODUCT_ID}"
@@ -59,8 +60,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "${EUID}" -ne 0 ]]; then
-    echo "Установщик должен быть запущен от root."
-    echo "Run the installer as root to install the latest stable release."
+    echo "The installer must be run as root."
     exit 1
 fi
 
@@ -72,12 +72,12 @@ for stage in install driver server primary monitor activate; do
 done
 
 if ! command -v pveversion >/dev/null 2>&1 || [[ ! -d /etc/pve ]]; then
-    echo "Ошибка: этот установщик предназначен для Proxmox VE."
+    echo "ERROR: this installer is intended for Proxmox VE."
     exit 1
 fi
 
 if [[ ! -r /etc/machine-id ]]; then
-    echo "Ошибка: /etc/machine-id отсутствует или недоступен."
+    echo "ERROR: /etc/machine-id is missing or unreadable."
     exit 1
 fi
 
@@ -222,18 +222,18 @@ PYRELEASE
             exit $?
         fi
         if [[ ! "${SOURCE_REF}" =~ ^digitalhouses_pve_agent-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Ошибка: production source ref должен быть canonical release tag digitalhouses_pve_agent-v<version>."
+            echo "ERROR: production source ref must be a canonical release tag digitalhouses_pve_agent-v<version>."
             exit 2
         fi
         ;;
     development|recovery)
         if [[ -z "${SOURCE_REF}" ]]; then
-            echo "Ошибка: ${INSTALL_MODE} mode требует явный DIGITALHOUSES_SOURCE_REF."
+            echo "ERROR: ${INSTALL_MODE} mode requires an explicit DIGITALHOUSES_SOURCE_REF."
             exit 2
         fi
         ;;
     *)
-        echo "Ошибка: DIGITALHOUSES_INSTALL_MODE должен быть production, development или recovery."
+        echo "ERROR: DIGITALHOUSES_INSTALL_MODE must be production, development or recovery."
         exit 2
         ;;
 esac
@@ -370,7 +370,7 @@ if [[ "${ARCHIVE_REF}" =~ ^[0-9a-fA-F]{40}$ ]]; then
     archive="${tmp_dir}/source.tar.gz"
     install -d -m 0755 "${tmp_dir}/repo"
 
-    echo "Используется immutable codeload archive для exact SHA."
+    echo "Using immutable codeload archive for the exact commit SHA."
     curl -fsSL \
         --retry 3 \
         --retry-delay 2 \
@@ -395,20 +395,20 @@ fi
 SOURCE_APP="${tmp_dir}/repo/${SOURCE_PRODUCT_DIR}"
 
 if [[ ! -f "${SOURCE_APP}/VERSION" ]]; then
-    echo "Ошибка: ${SOURCE_PRODUCT_DIR} не найден в source ref ${SOURCE_REF}."
+    echo "ERROR: ${SOURCE_PRODUCT_DIR} not found in source ref ${SOURCE_REF}."
     exit 1
 fi
 
 SOURCE_VERSION="$(tr -d '[:space:]' <"${SOURCE_APP}/VERSION")"
 if [[ -z "${SOURCE_VERSION}" ]]; then
-    echo "Ошибка: VERSION пуст."
+    echo "ERROR: VERSION is empty."
     exit 1
 fi
 if [[ "${INSTALL_MODE}" == "production" ]]; then
     EXPECTED_SOURCE_REF="${PRODUCT_ID}-v${SOURCE_VERSION}"
     if [[ "${SOURCE_REF}" != "${EXPECTED_SOURCE_REF}" ]]; then
-        echo "Ошибка: release tag ${SOURCE_REF} не соответствует VERSION=${SOURCE_VERSION}."
-        echo "Ожидается: ${EXPECTED_SOURCE_REF}"
+        echo "ERROR: release tag ${SOURCE_REF} does not match VERSION=${SOURCE_VERSION}."
+        echo "Expected: ${EXPECTED_SOURCE_REF}"
         exit 1
     fi
 fi
@@ -611,20 +611,20 @@ if systemctl cat "${LEGACY_SERVICE_NAME}" >/dev/null 2>&1 \
     || [[ -d "${LEGACY_APP_DIR}" || -f "${LEGACY_CONFIG_FILE}" || -d "${LEGACY_STATE_DIR}" ]]; then
     legacy_runtime_detected=1
     if [[ ! -r "${LEGACY_CONFIG_FILE}" ]]; then
-        echo "Ошибка: legacy runtime обнаружен, но конфигурация недоступна: ${LEGACY_CONFIG_FILE}"
-        echo "MQTT namespace нельзя безопасно очистить без исходной конфигурации."
+        echo "ERROR: legacy runtime detected but configuration is unreadable: ${LEGACY_CONFIG_FILE}"
+        echo "Cannot safely clear the MQTT namespace without the original configuration."
         exit 1
     fi
     if [[ -d "${APP_DIR}" || -f "${CONFIG_FILE}" || -d "${STATE_DIR}" || -e "${UNIT_FILE}" ]]; then
-        echo "Ошибка: одновременно обнаружены legacy и canonical runtime."
+        echo "ERROR: both legacy and canonical runtimes were detected."
         echo "Legacy: ${LEGACY_APP_NAME}; canonical: ${PRODUCT_ID}."
-        echo "Автоматическая миграция остановлена, чтобы не смешивать state/config."
+        echo "Automatic migration stopped to avoid mixing state and configuration."
         exit 1
     fi
     systemctl is-active --quiet "${LEGACY_SERVICE_NAME}" && legacy_was_active=1 || true
     systemctl is-enabled --quiet "${LEGACY_SERVICE_NAME}" && legacy_was_enabled=1 || true
     if systemctl cat "${LEGACY_SERVICE_NAME}" >/dev/null 2>&1; then
-        echo "Остановка legacy runtime: ${LEGACY_SERVICE_NAME}"
+        echo "Stopping legacy runtime: ${LEGACY_SERVICE_NAME}"
         systemctl stop "${LEGACY_SERVICE_NAME}"
     fi
 fi
@@ -647,7 +647,7 @@ install -d -o root -g root -m 0750 "${STATE_DIR}"
 install -d -o root -g root -m 0700 "${TELEMETRY_STATE_DIR}"
 
 if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
-    echo "Миграция legacy runtime -> ${PRODUCT_ID}"
+    echo "Migrating legacy runtime -> ${PRODUCT_ID}"
 
     if [[ -f "${LEGACY_CONFIG_FILE}" ]]; then
         cp -a "${LEGACY_CONFIG_FILE}" "${CONFIG_FILE}"
@@ -687,12 +687,12 @@ chmod 0755 "${APP_DIR}/uninstall.sh"
 if [[ ! -x "${APP_DIR}/.venv/bin/python" ]]; then
     python3 -m venv "${APP_DIR}/.venv"
 elif ! "${APP_DIR}/.venv/bin/python" -m pip --version >/dev/null 2>&1; then
-    echo "Повреждённый venv без pip обнаружен; пересоздаём."
+    echo "Detected a broken virtual environment without pip; recreating it."
     python3 -m venv --clear "${APP_DIR}/.venv"
 fi
 
 if ! "${APP_DIR}/.venv/bin/python" -m pip --version >/dev/null 2>&1; then
-    echo "Ошибка: venv создан без pip."
+    echo "ERROR: virtual environment was created without pip."
     exit 1
 fi
 
@@ -717,7 +717,7 @@ if ! PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.main \
     --check-config; then
     echo
     echo "ERROR: installed DigitalHouses PVE Agent configuration check failed."
-    echo "Исправьте его командой:"
+    echo "Correct the configuration using:"
     echo "nano /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf"
     exit 1
 fi
@@ -733,13 +733,13 @@ VERSION="$(tr -d '[:space:]' <"${APP_DIR}/VERSION")"
 chmod 0644 "${APP_DIR}/BUILD_INFO"
 
 if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
-    echo "Очистка retained MQTT legacy namespace перед canonical startup."
+    echo "Clearing retained messages in the legacy MQTT namespace before canonical startup."
     if ! PYTHONPATH="${APP_DIR}" "${APP_DIR}/.venv/bin/python" -m app.main \
         --config "${LEGACY_CONFIG_FILE}" \
         --state-dir "${LEGACY_STATE_DIR}" \
         --migration-mqtt-cleanup; then
-        echo "Ошибка: retained MQTT legacy namespace не очищен."
-        echo "Canonical runtime не запускается; восстанавливаю legacy service."
+        echo "ERROR: legacy retained MQTT namespace cleanup failed."
+        echo "Not starting the canonical runtime; restoring the legacy service."
         rm -rf -- "${APP_DIR}" "${CONFIG_DIR}" "${STATE_DIR}"
         if [[ "${legacy_was_enabled}" -eq 1 ]]; then
             systemctl enable "${LEGACY_SERVICE_NAME}" >/dev/null 2>&1 || true
@@ -800,12 +800,12 @@ elif [[ "${DH_UPDATE_SHOULD_START:-0}" == 1 ]]; then
 fi
 
 if [[ -z "${DH_UPDATE_LOCK_FD:-}" || "${DH_UPDATE_SHOULD_START:-0}" == 1 ]] && ! systemctl is-active --quiet "${SERVICE_NAME}"; then
-    echo "DigitalHouses PVE Agent не запустился."
+    echo "ERROR: DigitalHouses PVE Agent failed to start."
     systemctl status "${SERVICE_NAME}" --no-pager || true
     journalctl -u "${SERVICE_NAME}" -n 80 --no-pager || true
 
     if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
-        echo "Canonical migration failed; восстанавливаю legacy runtime."
+        echo "Canonical migration failed; restoring the legacy runtime."
         systemctl stop "${SERVICE_NAME}" >/dev/null 2>&1 || true
         systemctl disable "${SERVICE_NAME}" >/dev/null 2>&1 || true
         rm -f -- "${UNIT_FILE}"
@@ -827,7 +827,7 @@ if [[ "${legacy_runtime_detected}" -eq 1 ]]; then
     rm -rf -- "${LEGACY_APP_DIR}" "${LEGACY_CONFIG_DIR}" "${LEGACY_STATE_DIR}"
     systemctl daemon-reload
     systemctl reset-failed "${LEGACY_SERVICE_NAME}" >/dev/null 2>&1 || true
-    echo "Legacy runtime удален после успешного запуска ${SERVICE_NAME}."
+    echo "Legacy runtime removed after successful startup of ${SERVICE_NAME}."
 fi
 
 # Render the verified installed build metadata and atomically publish the guide.
