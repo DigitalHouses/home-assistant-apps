@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.24.1
+# DH-View-Version: 0.1.24.2
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -485,10 +485,6 @@ sections:
         grid_options:
           columns: 12
           rows: 1
-      - type: heading
-        heading: Резервные копии
-        heading_style: subtitle
-        icon: mdi:backup-restore
       - type: markdown
         content: |
           <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{% set tree = state_attr('sensor.dh_pbs_agent_backup_tree', 'text') or 'Ожидание данных PBS Agent…' %}{% for line in tree.splitlines() if 'Свежесть:' not in line %}{{ line | replace('🟢 ', '') | replace('🔴 ', '') | replace('⚪ ', '') | e }}{{ '\n' if not loop.last else '' }}{% endfor %}</pre>
