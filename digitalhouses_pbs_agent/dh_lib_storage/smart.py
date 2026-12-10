@@ -98,10 +98,13 @@ def parse_smart(data, *, device_path=None):
         wear = integer(nvme.get("percentage_used"))
         wear_source = "nvme:percentage_used" if wear is not None else None
     elif protocol == "ATA":
+        samsung_ssd = str(data.get("model_name", "")).strip().casefold().startswith("samsung ssd ")
         for attr in table:
             name = attr.get("name")
             raw = attr.get("raw", {}).get("value")
-            if name in ATA:
+            if name == "POR_Recovery_Count" and attr.get("id") == 235 and samsung_ssd:
+                add("power", "unsafe_shutdowns", raw, "ata:POR_Recovery_Count:235")
+            elif name in ATA:
                 add(*ATA[name], raw, "ata:" + name + ":" + str(attr.get("id")))
             if name in ("Percentage_Used", "Percent_Lifetime_Used") and integer(raw) is not None and raw <= 255:
                 wear, wear_source = raw, "ata:" + name + ":raw"
@@ -109,6 +112,8 @@ def parse_smart(data, *, device_path=None):
                   and str(data.get("model_name", "")).casefold() == "samsung ssd 850 evo 1tb"
                   and integer(attr.get("value")) is not None and attr["value"] <= 100):
                 wear, wear_source = 100 - attr["value"], "ata:samsung_850_evo_1tb:177:normalized"
+    if display is not None:
+        display["unsafe_shutdowns"] = counters.get("power.unsafe_shutdowns")
     # Display fields retain legacy semantics; only verified wear provenance is diagnostic.
     if wear is None and projection is not None and projection.wear_event_source and projection.wear_event_source.startswith("ata_") and projection.wear_event_source not in ("ata_Percentage_Used", "ata_Percent_Lifetime_Used"):
         if projection.wear_used_percent is not None and 0 <= projection.wear_used_percent <= 100:
@@ -340,7 +345,7 @@ def _project_smart(data: dict, device_path: str, attrs: dict) -> SmartSnapshot:
         critical_warning=int(nvme["critical_warning"]) if _num(nvme.get("critical_warning")) is not None else None,
         media_errors=int(nvme["media_errors"]) if _num(nvme.get("media_errors")) is not None else None,
         error_log_entries=int(nvme["num_err_log_entries"]) if _num(nvme.get("num_err_log_entries")) is not None else int(ata_error_count) if _num(ata_error_count) is not None else None,
-        unsafe_shutdowns=int(nvme["unsafe_shutdowns"]) if _num(nvme.get("unsafe_shutdowns")) is not None else None,
+        unsafe_shutdowns=None,
         reallocated_sectors=raw_int(("Reallocated_Sector_Ct",)),
         pending_sectors=raw_int(("Current_Pending_Sector",)),
         offline_uncorrectable=raw_int(("Offline_Uncorrectable",)),

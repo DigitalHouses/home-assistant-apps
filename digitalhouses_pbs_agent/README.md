@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.24
+# DigitalHouses PBS Agent v0.1.25
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -29,7 +29,7 @@ numeric sensors. HA Recorder filter applies after the normal HA restart.
 
 ## Physical storage monitoring (0.1.23)
 
-DH Lib Storage 0.3.0 is bundled unchanged. One LinuxSource and StorageMonitor
+DH Lib Storage 0.3.1 is bundled unchanged. Samsung POR Recovery Count is exposed as PowerOff through the existing unsafe_shutdowns projection. One LinuxSource and StorageMonitor
 in the existing collection loop own physical disk inventory, identity, SMART,
 Delta, Health, Reasons and common diagnostic events. Temperature 60 s,
 ZFS/capacity 900 s, SMART/topology/LVM/ext4 and bounded kernel journal fallback
