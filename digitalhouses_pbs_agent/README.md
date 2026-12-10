@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.25
+# DigitalHouses PBS Agent v0.1.26
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -27,16 +27,23 @@ child processes. First CPU sample or unreadable cgroup is unavailable; no new
 worker, command or SMART poll. Existing MQTT minute publication carries both
 numeric sensors. HA Recorder filter applies after the normal HA restart.
 
-## Physical storage monitoring (0.1.23)
+## Physical storage monitoring (0.1.26)
 
-DH Lib Storage 0.3.1 is bundled unchanged. Samsung POR Recovery Count is exposed as PowerOff through the existing unsafe_shutdowns projection. One LinuxSource and StorageMonitor
-in the existing collection loop own physical disk inventory, identity, SMART,
-Delta, Health, Reasons and common diagnostic events. Temperature 60 s,
-ZFS/capacity 900 s, SMART/topology/LVM/ext4 and bounded kernel journal fallback
-3600 s. Refresh coalesces temperature, ZFS, capacity and native PBS collection;
-full SMART remains due-driven. No extra worker, remote probes, or virtual SMART.
-Native PBS datastore policy and backup/job APIs remain product-owned.
+[DH Lib Storage 0.5.0](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.5.0/dh_lib_storage/STANDARD.md)
+is bundled unchanged. The existing worker binds one LinuxSource to one
+StorageMonitor and calls update(), then reads snapshot() by reference.
+Storage alone schedules SMART/topology/LVM/ext4 (3600 s), temperature
+and Kernel Journal (60 s), ZFS (900 s) and targeted collection. No duplicate
+storage cache, source flags, parsers, remote probes, threads or services.
+Only native PBS capacity retains a product-owned 900 s interval; native
+PBS backup/job polling is unchanged. Manual refresh calls the same update()
+and refreshes native PBS data/capacity, not a forced SMART/ZFS acquisition.
+A cache-only result does not trigger publication. New resource measurements
+share the existing disk MQTT topic; native-only polls do not republish it.
+Storage coverage and last kernel gap are exposed separately from disk Health.
 Local filesystem capacity reuses fresh library mountinfo at coincident cycles.
+The existing storage-state.json, disk identities, MQTT topics and history
+remain unchanged. Samsung POR Recovery Count remains PowerOff.
 
 The persistent library outbox uses the existing PBS storage event topic.
 Acknowledge only after successful MQTT QoS1 PUBACK; this confirms broker

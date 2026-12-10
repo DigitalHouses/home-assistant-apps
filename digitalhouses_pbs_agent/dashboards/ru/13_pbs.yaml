@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.25
+# DH-View-Version: 0.1.26
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -231,6 +231,19 @@ sections:
           {% endif %}
 
           Последний сбор: {{ states('sensor.dh_pbs_agent_last_collection') }}
+          {% set diagnostics = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
+          {% set capabilities = diagnostics.get('capabilities') or {} %}
+          {% set gap = diagnostics.get('last_kernel_gap') or {} %}
+          {% set coverage = namespace(items=[]) %}
+          {% for source, status in capabilities.items() if status not in ['ok', 'not_applicable'] %}
+            {% set coverage.items = coverage.items + [(source | upper) ~ ': ' ~ status] %}
+          {% endfor %}
+          {% if coverage.items %}
+          Storage coverage: {{ coverage.items | join(' · ') }}
+          {% endif %}
+          {% if gap %}
+          Kernel gap: {{ gap.get('reason') or gap.get('status') or 'unknown' }}{% if gap.get('unattributed_count') is number %} · {{ gap.get('unattributed_count') }} unattributed{% endif %}
+          {% endif %}
 
           {% if problems %}
           **Активные проблемы ({{ problems | count }})**

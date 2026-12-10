@@ -45,10 +45,13 @@ def isolated(method):
     return run
 
 class StorageMonitor:
-    def __init__(self, state_file, *, normal_interval=300, clock=time.monotonic):
+    def __init__(self, state_file, *, source=None, normal_interval=None, clock=time.monotonic):
+        normal_interval = (3600 if source is not None else 300) if normal_interval is None else normal_interval
         if normal_interval <= 0:
             raise ValueError("normal_interval")
         self.state = State(state_file)
+        self.source = source
+        self._next_temperature = self._next_zfs = self._next_kernel = 0
         self.interval = normal_interval
         self.clock = clock
         self.cached = None
@@ -59,6 +62,13 @@ class StorageMonitor:
         self.collection_error = None
         self.occurrence_interval = 60
         self.temperature_reader = DiskTemperatureReader()
+        self._published_snapshot = self._unavailable_snapshot()
+        self._published_snapshot["reason"] = ("storage_state_unavailable" if self.state.load_status == "unknown"
+                                              else "not_collected")
+
+    def snapshot(self):
+        """Last published update result; read-only by contract, no collection or copying."""
+        return self._published_snapshot
 
     def _unavailable_snapshot(self):
         # Do not pass stale facts as a fresh observation.
@@ -131,10 +141,11 @@ class StorageMonitor:
         records = list(islice(records, 4097))
         if len(records) > 4096:
             raise StateLimitError("kernel batch limit; retry in ordered batches of at most 4096")
+        accepted = []
+        if not boot or (not records and boot == self.state.data["boot"]):
+            return accepted
         seen = self.state.data["seen"]
         seen_set = set(seen)
-        if not boot:
-            return
         if boot != self.state.data["boot"]:
             if self.state.data["boot"] is not None:
                 for row in self.state.data["active"].values():
@@ -223,12 +234,14 @@ class StorageMonitor:
                 gap = self.state.data.get("unattributed_kernel", {"count": 0})
                 self.state.data["unattributed_kernel"] = {"count": min(gap["count"]+1, 2**63-1),
                                                           "last_code": fact["code"], "last_seen": timestamp}
+            accepted.append(row)
             seen.append(cursor); seen_set.add(cursor)
             self.state.data["cursor"] = cursor
             if mono is not None:
                 self.state.data["journal_watermark"] = mono
             self.dirty = True
         self.state.data["seen"] = seen[-4096:]
+        return accepted
     def evaluate(self, snapshot, *, at=None, legacy_checkpoints=None):
         at = time.time() if at is None else at
         supplied = snapshot.pop("_parsed_smart", [])
@@ -448,11 +461,8 @@ class StorageMonitor:
         self.ingest_kernel(snapshot.get("kernel", []), owned_locators=snapshot.get("journal_locators", snapshot.get("owned_locators", {})),
                            boot=snapshot.get("boot") or "", at=at, scoped="journal_locators" in snapshot)
         self.evaluate(snapshot, at=at, legacy_checkpoints=legacy_checkpoints)
-        if snapshot.get("unattributed_kernel_count") or snapshot.get("capabilities", {}).get("kernel") == "gap_possible":
-            self.state.data["last_kernel_gap"] = {"timestamp": at,
-                "status": snapshot.get("capabilities", {}).get("kernel"),
-                "unattributed_count": snapshot.get("unattributed_kernel_count", 0)}
-            self.dirty = True
+        if collect_options.get("journal", True):
+            self._record_kernel_coverage(snapshot, at)
         if self.cached is not None:
             previous = {tuple(f.get("entry") or ()): f for f in self.cached.get("smart_facts", []) if f.get("entry")}
             failed = {tuple(row["entry"]): row for row in snapshot.get("smart_inventory", []) if row["status"] != "ok"}
@@ -485,12 +495,22 @@ class StorageMonitor:
             self.target_due.clear()
         self.next_due = now + self.interval
         return snapshot
-    def update(self, source, *, smart=False, temperature=False, zfs=False, legacy_checkpoints=None):
-        """Call once in the existing loop with the work that is due.
+    def update(self, source=None, *, smart=False, temperature=False, zfs=False, legacy_checkpoints=None):
+        """Publish due work; return the same result for existing consumers.
 
-        At start request smart=True, zfs=True. Full SMART also samples
-        temperature; simultaneous ZFS is collected only once.
+        Call snapshot() to read the published result without triggering work.
+        Bound-source scheduling and legacy explicit flags remain compatible.
         """
+        if source is None:
+            result = self._update_auto(legacy_checkpoints)
+        else:
+            result = self._update_explicit(source, smart=smart, temperature=temperature,
+                                           zfs=zfs, legacy_checkpoints=legacy_checkpoints)
+        if result is not None:
+            self._published_snapshot = result
+        return result
+
+    def _update_explicit(self, source, *, smart=False, temperature=False, zfs=False, legacy_checkpoints=None):
         if self.state.load_status == "unknown":
             return self._unavailable_snapshot()
         started = time.time()
@@ -508,6 +528,92 @@ class StorageMonitor:
             if temperature:
                 self.refresh_temperatures(source, fresh_since=started)
         return self._unavailable_snapshot() if self.collection_error else self.cached
+
+    def _update_auto(self, legacy_checkpoints):
+        if self.source is None:
+            raise ValueError("bind a LinuxSource at construction or pass source")
+        if self.state.load_status == "unknown":
+            return self._unavailable_snapshot()
+        now = self.clock()
+        smart = now >= self.next_due
+        temperature = smart or now >= self._next_temperature
+        zfs = now >= self._next_zfs
+        journal = self.source.journal_fallback and now >= self._next_kernel
+        if smart:
+            result = self._update_explicit(self.source, smart=True, temperature=temperature,
+                                 zfs=zfs, legacy_checkpoints=legacy_checkpoints)
+            if not result or result.get("status") != "ok":
+                return result
+            self._next_temperature = now + 60
+            if zfs:
+                self._next_zfs = now + 900
+            self._next_kernel = now + 60
+            return result
+        if journal:
+            self._next_kernel = now + 60
+            if self.refresh_kernel(self.source) is False:
+                if self.state.load_status == "unknown":
+                    return self._unavailable_snapshot()
+                cached = self.cached or {}
+                self.cached = {**cached, "capabilities": {**cached.get("capabilities", {}), "kernel": "unknown"},
+                               "capability_details": {**cached.get("capability_details", {}),
+                                                      "kernel": {"reason": self.last_error or "kernel_update_failed"}}}
+                return self.cached
+            if self.next_due == 0:
+                # Topology changed; rebuild on the next existing caller cycle,
+                # never sample temperatures against an invalidated mapping.
+                return self.cached
+        if not (temperature or zfs or any(now >= due for due, _ in self.target_due.values())):
+            return self._unavailable_snapshot() if self.collection_error else self.cached
+        result = self._update_explicit(self.source, temperature=temperature, zfs=zfs)
+        if result and result.get("status") == "ok":
+            if temperature:
+                self._next_temperature = now + 60
+            if zfs:
+                self._next_zfs = now + 900
+        return result
+
+    def _record_kernel_coverage(self, snapshot, at):
+        snapshot["kernel_collected_at"] = at
+        status = snapshot["capabilities"].get("kernel")
+        if status in ("gap_possible", "ownership_gap", "unknown"):
+            detail = snapshot.get("capability_details", {}).get("kernel", {})
+            gap = {"status": status, "reason": detail.get("reason"),
+                   "unattributed_count": snapshot.get("unattributed_kernel_count", 0)}
+            prior = self.state.data.get("last_kernel_gap", {})
+            if snapshot.get("kernel") or any(prior.get(k) != v for k, v in gap.items()):
+                self.state.data["last_kernel_gap"] = {**gap, "timestamp": at}
+                self.dirty = True
+        snapshot["last_kernel_gap"] = self.state.data.get("last_kernel_gap")
+
+    @isolated
+    def refresh_kernel(self, source):
+        """Independent cursor read; one state transaction, no regular SMART."""
+        snapshot = source.collect_kernel(cursor=self.state.data["cursor"], boot=self.state.data["boot"])
+        at = time.time()
+        accepted = self.ingest_kernel(snapshot["kernel"], owned_locators=snapshot["journal_locators"],
+                                      boot=snapshot.get("boot") or "", at=at, scoped=True)
+        self._queue_kernel_targets(accepted, snapshot["journal_locators"])
+        self._record_kernel_coverage(snapshot, at)
+        cached = self.cached or {}
+        updated = {**cached, "kernel": snapshot["kernel"],
+                   "capabilities": {**cached.get("capabilities", {}), **snapshot["capabilities"]},
+                   "capability_details": {k: v for k,v in cached.get("capability_details", {}).items() if k != "kernel"} | snapshot["capability_details"],
+                   "kernel_collected_at": at, "last_kernel_gap": snapshot["last_kernel_gap"],
+                   "unattributed_kernel_count": snapshot.get("unattributed_kernel_count", 0),
+                   "unattributed_kernel_facts": snapshot.get("unattributed_kernel_facts", [])}
+        self.checkpoint()
+        if snapshot.get("topology_changed"):
+            source.invalidate_topology()
+            self.target_due.clear()
+            self.next_due = 0
+            updated["owned_locators"] = {}
+            updated["smart_facts"] = [{**f, "stale": True,
+                                       "health": {"state": "UNKNOWN", "reasons": ["topology_changed"]}}
+                                      for f in cached.get("smart_facts", [])]
+        self.cached = updated
+        self.last_error = None
+        return True
 
     def refresh_temperatures(self, source, *, fresh_since=None):
         """Use the cached physical inventory; no scan, delta, or state write."""
@@ -561,13 +667,15 @@ class StorageMonitor:
         records = list(islice(records, 4097))
         if len(records) > 4096:
             raise StateLimitError("kernel batch limit; retry in ordered batches of at most 4096")
-        previous_seen = set(self.state.data["seen"])
         records = [{**row, "_storage_fact": kernel_fact(str(row.get("MESSAGE", "")))} for row in records]
-        self.ingest_kernel(records, owned_locators=owned_locators, boot=boot,
-                           at=time.time() if at is None else at, scoped=True)
+        accepted = self.ingest_kernel(records, owned_locators=owned_locators, boot=boot,
+                                      at=time.time() if at is None else at, scoped=True)
+        self._queue_kernel_targets(accepted, owned_locators)
+        self.checkpoint()
+        return True
+
+    def _queue_kernel_targets(self, records, owned_locators):
         for row in records:
-            if row.get("__CURSOR") in previous_seen or row.get("_BOOT_ID", "").replace("-", "") != boot.replace("-", ""):
-                continue
             fact = row["_storage_fact"]
             if fact and fact["layer"] in ("interface", "block", "controller") and fact["locator"] in owned_locators and (
                 fact["layer"] != "controller" or owned_locators[fact["locator"]].startswith("nvme-controller:")):
@@ -577,8 +685,6 @@ class StorageMonitor:
                 obj = owned_locators[fact["locator"]]
                 if current is None or current[1] != obj:
                     self.target_due[fact["locator"]] = (self.clock()+15, obj)
-        self.checkpoint()
-        return True
 
     def refresh_due(self, source):
         if not any(self.clock() >= due for due, _ in self.target_due.values()):
