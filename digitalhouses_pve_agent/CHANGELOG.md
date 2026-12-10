@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.9
+
+- Publish MQTT component removal and final Discovery before clearing obsolete retained state topics. Keep the previous manifest until cleanup succeeds so an interrupted cleanup remains retryable. Avoid delivering empty state payloads to still-discovered retired disk entities where possible; broker PUBACK is not HA processing acknowledgement.
+
 ## 0.7.8
 
 - Adopt exact DH Lib Storage 0.3.0. Use one scheduled update for local physical SMART, temperature, ZFS, Health, Delta, reasons and events; preserve local disk MQTT IDs and history. Remove QGA storage polling only after verified PBS handoff. Keep non-storage QGA and passthrough topology.

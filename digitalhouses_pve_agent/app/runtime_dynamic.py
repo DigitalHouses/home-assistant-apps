@@ -275,13 +275,6 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
         if not callable(setter):
             return False
 
-        if retained_topics:
-            cleaner = getattr(self.bridge, "clear_retained_topics", None)
-            if not callable(cleaner) or not cleaner(retained_topics):
-                self._last_discovery_ok = False
-                return False
-            self._drop_removed_group_cache(retained_topics)
-
         if not self._legacy_discovery_cleanup_done:
             cleanup = self._legacy_cleanup_payload(payload)
             if cleanup is not None:
@@ -303,6 +296,15 @@ class DynamicDiscoveryRuntime(DhPveRuntime):
         ok = self.bridge.publish_discovery()
         self._last_discovery_ok = ok
         if ok:
+            # Remove subscriptions through Discovery before deleting retained
+            # data. Empty MQTT payloads are not JSON and old HA entities may
+            # otherwise render them while still subscribed.
+            if retained_topics:
+                cleaner = getattr(self.bridge, "clear_retained_topics", None)
+                if not callable(cleaner) or not cleaner(retained_topics):
+                    self._last_discovery_ok = False
+                    return False
+                self._drop_removed_group_cache(retained_topics)
             self._discovery_fingerprint = fingerprint
             if manifest_changed:
                 previous_manifest = self._discovery_manifest
