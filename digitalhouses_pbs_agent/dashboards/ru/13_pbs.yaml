@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.23
+# DH-View-Version: 0.1.24
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -207,16 +207,22 @@ sections:
           - entity: sensor.dh_pbs_agent_zfs_pool_health
             name: ZFS
       - type: markdown
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pbs_agent_problem
+            state: 'on'
         content: |-
           {% set problems = state_attr('sensor.dh_pbs_agent_health', 'problems') or [] %}
           {% if problems %}
           **Активные проблемы ({{ problems | count }})**
           {% for p in problems %}
-          {% set f = p.facts or {} %}
-          - {{ '🔴' if p.severity == 'CRITICAL' else '🟠' }} **{{ p.type }}** · {{ f.object_id or f.backup_group or f.job_id or f.datastore or f.disk or '' }}
-            {% if f.age_hours is number %}Возраст {{ f.age_hours | round(1) }} ч{% endif %}{% if f.threshold_hours is number %} · предел {{ f.threshold_hours }} ч{% endif %}
-            {% if f.reason_code %} · {{ f.reason_code }}{% endif %}{% if f.action %} · {{ f.action }}{% endif %}{% if f.reasons %} · {{ f.reasons | join(', ') }}{% endif %}
+          {% set f = p.get('facts') or {} %}
+          - {{ '🔴' if p.get('severity') == 'CRITICAL' else '🟠' }} **{{ p.get('type', 'UNKNOWN') }}** · {{ f.get('object_id') or f.get('backup_group') or f.get('job_id') or f.get('datastore') or f.get('disk') or '' }}
+            {% if f.get('age_hours') is number %}Возраст {{ f.get('age_hours') | round(1) }} ч{% endif %}{% if f.get('threshold_hours') is number %} · предел {{ f.get('threshold_hours') }} ч{% endif %}
+            {% if f.get('reason_code') %} · {{ f.get('reason_code') }}{% endif %}{% if f.get('action') %} · {{ f.get('action') }}{% endif %}{% if f.get('reasons') %} · {{ f.get('reasons') | join(', ') }}{% endif %}
           {% endfor %}
+          {% else %}
+          Подробности проблемы недоступны.
           {% endif %}
       - type: markdown
         content: |
@@ -224,8 +230,141 @@ sections:
   - type: grid
     cards:
       - type: heading
-        heading: Хранилища PBS
+        heading: Storage
         heading_style: title
+        icon: mdi:harddisk
+      - type: heading
+        heading: Физические диски
+        heading_style: subtitle
+        icon: mdi:harddisk
+      - type: custom:auto-entities
+        show_empty: false
+        unique: true
+        card:
+          type: grid
+          columns: 1
+          square: false
+        card_param: cards
+        filter:
+          template: |-
+            {% set ns = namespace(items=[]) %}
+            {% for disk in states.sensor | sort(attribute='entity_id') %}
+              {% set entity = disk.entity_id %}
+              {% if state_attr(entity, 'pbs_product') == 'digitalhouses_pbs_agent'
+                    and state_attr(entity, 'pbs_section') == 'disk'
+                    and state_attr(entity, 'pbs_metric') == 'health' %}
+                {% set a = disk.attributes %}
+                {% set temp = entity | replace('_health', '_temperature') %}
+                {% set name = a.get('model') or a.get('device_path') or disk.name %}
+                {% set kind = a.get('disk_type') or 'Disk' %}
+                {% set cap = a.get('capacity_bytes') or 0 %}
+                {% set temp_value = a.get('temperature_c') %}
+                {% set lines = namespace(items=[
+                  (a.get('device_path') or '—') ~ ' · ' ~ kind
+                  ~ (' · %g GB' | format((cap / 1000000000) | round(1)) if cap else ''),
+                  (temp_value ~ ' °C' if temp_value is number else 'Температура —')
+                  ~ (' · Износ ' ~ a.get('wear_used_percent') ~ '%' if a.get('wear_used_percent') is number else '')
+                  ~ ' · SMART ' ~ ('OK' if a.get('smart_passed') is sameas true else 'ERROR' if a.get('smart_passed') is sameas false else '—')
+                  ~ ' · ' ~ disk.state
+                ]) %}
+                {% set facts = namespace(items=[]) %}
+                {% for key, title in [('media_errors','Media'), ('reallocated_sectors','Reallocated'), ('pending_sectors','Pending'), ('crc_errors','CRC'), ('unsafe_shutdowns','Unsafe shutdowns'), ('power_on_hours','Часы'), ('power_cycles','Cycles')] %}
+                  {% if a.get(key) is number %}
+                    {% set facts.items = facts.items + [title ~ ': ' ~ a.get(key)] %}
+                  {% endif %}
+                {% endfor %}
+                {% if facts.items %}
+                  {% set lines.items = lines.items + [facts.items | join(' · ')] %}
+                {% endif %}
+                {% if a.get('health_reasons') %}
+                  {% set lines.items = lines.items + ['Причины: ' ~ a.get('health_reasons') | join(', ')] %}
+                {% endif %}
+                {% if a.get('stale') %}
+                  {% set lines.items = lines.items + ['SMART: последние известные данные'] %}
+                {% endif %}
+                {% set ns.items = ns.items + [{
+                  'type': 'custom:mushroom-template-card',
+                  'entity': temp if states(temp) not in ['unknown', 'unavailable'] else entity,
+                  'primary': name,
+                  'secondary': lines.items | join('\n'),
+                  'icon': 'mdi:expansion-card' if kind | upper == 'NVME' else 'mdi:chip' if kind | upper == 'SSD' else 'mdi:harddisk',
+                  'icon_color': 'red' if disk.state == 'CRITICAL' else 'orange' if disk.state == 'WARNING' else 'green' if disk.state == 'HEALTHY' else 'grey',
+                  'multiline_secondary': true,
+                  'tap_action': {'action': 'more-info'}
+                }] %}
+              {% endif %}
+            {% endfor %}
+            {{- ns.items -}}
+        grid_options:
+          columns: 12
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: sensor.dh_pbs_agent_disk_scan
+            state_not: AVAILABLE
+        card:
+          type: markdown
+          content: |-
+            {% set d = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
+            SMART: {{ states('sensor.dh_pbs_agent_disk_scan') }}
+            {% if d.reason %} · {{ d.reason }}{% endif %}
+            {% for row in d.smart_inventory or [] if row.status != 'ok' %}
+            - {{ row.entry | join(' ') }} · {{ row.status }}
+            {% endfor %}
+      - type: heading
+        heading: Файловые системы
+        heading_style: subtitle
+        icon: mdi:folder-network
+      - type: custom:auto-entities
+        show_empty: false
+        card:
+          type: grid
+          columns: 1
+          square: false
+        card_param: cards
+        filter:
+          template: |-
+            {% set entity = 'sensor.dh_pbs_agent_health' %}
+            {% set zfs = state_attr(entity, 'zfs') or {} %}
+            {% set filesystems = state_attr(entity, 'filesystems') or [] %}
+            {% set ns = namespace(items=[]) %}
+            {% for pool in zfs.get('pools', []) %}
+              {% set ns.items = ns.items + [{
+                'type': 'custom:mushroom-template-card',
+                'entity': 'sensor.dh_pbs_agent_zfs_pool_health',
+                'primary': pool.get('pool'),
+                'secondary': 'ZFS · ' ~ (pool.get('health') or 'UNKNOWN'),
+                'icon': 'mdi:database',
+                'icon_color': 'grey' if zfs.get('status') == 'UNKNOWN' else 'green' if pool.get('health') == 'ONLINE' else 'orange',
+                'tap_action': {'action': 'more-info'}
+              }] %}
+            {% endfor %}
+            {% for fs in filesystems if fs.get('mountpoint') != '/' %}
+              {% set total = fs.get('total_bytes') %}
+              {% set used = fs.get('used_bytes') %}
+              {% set free = fs.get('available_bytes') %}
+              {% set lines = namespace(items=[(fs.get('fstype') or 'FS') ~ ' · ' ~ ('RO' if fs.get('read_only') is sameas true else 'RW' if fs.get('read_only') is sameas false else '—')]) %}
+              {% if total is number and used is number and free is number %}
+                {% set lines.items = lines.items + ['Всего %.2f · занято %.2f GiB' | format(total / 1073741824, used / 1073741824), 'Свободно %.2f GiB' | format(free / 1073741824)] %}
+              {% else %}
+                {% set lines.items = lines.items + ['Ёмкость недоступна'] %}
+              {% endif %}
+              {% set ns.items = ns.items + [{
+                'type': 'custom:mushroom-template-card',
+                'primary': fs.get('source') or fs.get('mountpoint'),
+                'secondary': lines.items | join('\n'),
+                'icon': 'mdi:folder',
+                'icon_color': 'red' if fs.get('read_only') is sameas true else 'grey' if fs.get('read_only') is not sameas false else 'green',
+                'multiline_secondary': true,
+                'tap_action': {'action': 'none'}
+              }] %}
+            {% endfor %}
+            {{- ns.items -}}
+        grid_options:
+          columns: 12
+      - type: heading
+        heading: Хранилища PBS
+        heading_style: subtitle
         icon: mdi:database
       - type: custom:auto-entities
         show_empty: false
@@ -263,83 +402,6 @@ sections:
           method: entity_id
         grid_options:
           columns: 12
-      - type: heading
-        heading: Физические диски
-        heading_style: subtitle
-        icon: mdi:harddisk
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set ns = namespace(items=[]) %}
-            {% for disk in states.sensor | sort(attribute='entity_id') %}
-              {% set entity = disk.entity_id %}
-              {% if state_attr(entity, 'pbs_product') == 'digitalhouses_pbs_agent'
-                    and state_attr(entity, 'pbs_section') == 'disk'
-                    and state_attr(entity, 'pbs_metric') == 'health' %}
-                {% set a = disk.attributes %}
-                {% set temp = entity | replace('_health', '_temperature') %}
-                {% set name = a.get('model') or a.get('device_path') or disk.name %}
-                {% set kind = a.get('disk_type') or 'Disk' %}
-                {% set cap = a.get('capacity_bytes') or 0 %}
-                {% set temp_value = a.get('temperature_c') %}
-                {% set lines = namespace(items=[
-                  '├─ ' ~ (a.get('device_path') or '—') ~ ' · ' ~ kind
-                  ~ (' · %g GB' | format((cap / 1000000000) | round(1)) if cap else '')
-                  ~ (' · ' ~ temp_value ~ ' °C' if temp_value is number else ' · Температура недоступна'),
-                  '├─ SMART: ' ~ ('OK' if a.get('smart_passed') is sameas true else 'ERROR' if a.get('smart_passed') is sameas false else '—')
-                  ~ ' · ' ~ disk.state
-                ]) %}
-                {% if a.get('health_reasons') %}
-                  {% set lines.items = lines.items + ['├─ Причины: ' ~ a.get('health_reasons') | join(', ')] %}
-                {% endif %}
-                {% if a.get('stale') %}
-                  {% set lines.items = lines.items + ['├─ SMART: последние известные данные'] %}
-                {% endif %}
-                {% set facts = namespace(items=[]) %}
-                {% for key, title in [('wear_used_percent','Износ %'), ('power_on_hours','Часы'), ('media_errors','Media'), ('reallocated_sectors','Reallocated'), ('pending_sectors','Pending'), ('crc_errors','CRC'), ('unsafe_shutdowns','Unsafe shutdowns')] %}
-                  {% if a.get(key) is number %}
-                    {% set facts.items = facts.items + [title ~ ': ' ~ a.get(key)] %}
-                  {% endif %}
-                {% endfor %}
-                {% if facts.items %}
-                  {% set lines.items = lines.items + ['└─ ' ~ facts.items | join(' · ')] %}
-                {% endif %}
-                {% set ns.items = ns.items + [{
-                  'type': 'custom:mushroom-template-card',
-                  'entity': temp if states(temp) not in ['unknown', 'unavailable'] else entity,
-                  'primary': name,
-                  'secondary': lines.items | join('\n'),
-                  'icon': 'mdi:expansion-card' if kind | upper == 'NVME' else 'mdi:chip' if kind | upper == 'SSD' else 'mdi:harddisk',
-                  'icon_color': 'red' if disk.state == 'CRITICAL' else 'orange' if disk.state == 'WARNING' else 'green' if disk.state == 'HEALTHY' else 'grey',
-                  'multiline_secondary': true,
-                  'tap_action': {'action': 'more-info'}
-                }] %}
-              {% endif %}
-            {% endfor %}
-            {{- ns.items -}}
-        grid_options:
-          columns: 12
-      - type: conditional
-        conditions:
-          - condition: state
-            entity: sensor.dh_pbs_agent_disk_scan
-            state_not: AVAILABLE
-        card:
-          type: markdown
-          content: |-
-            {% set d = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
-            SMART: {{ states('sensor.dh_pbs_agent_disk_scan') }}
-            {% if d.reason %} · {{ d.reason }}{% endif %}
-            {% for row in d.smart_inventory or [] if row.status != 'ok' %}
-            - {{ row.entry | join(' ') }} · {{ row.status }}
-            {% endfor %}
       - type: heading
         heading: Резервные копии
         heading_style: subtitle
@@ -399,6 +461,22 @@ sections:
         heading: Задания PBS
         heading_style: title
         icon: mdi:calendar-check
+      - type: custom:mushroom-number-card
+        entity: number.dh_pbs_agent_backup_groups_limit
+        name: Групп резервных копий
+        layout: horizontal
+        display_mode: buttons
+        grid_options:
+          columns: 12
+          rows: 1
+      - type: custom:mushroom-number-card
+        entity: number.dh_pbs_agent_task_events_limit
+        name: Последних событий
+        layout: horizontal
+        display_mode: buttons
+        grid_options:
+          columns: 12
+          rows: 1
       - type: markdown
         content: |
           <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_jobs_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
@@ -415,25 +493,6 @@ sections:
         heading: Диагностика
         heading_style: title
         icon: mdi:information-outline
-      - type: entities
-        title: PBS Agent
-        entities:
-          - entity: sensor.dh_pbs_agent_hostname
-          - entity: sensor.dh_pbs_agent_ip
-          - entity: sensor.dh_pbs_agent_version
-          - entity: sensor.dh_pbs_agent_ha_timezone
-            name: Часовой пояс Home Assistant
-          - entity: sensor.dh_pbs_agent_upload_stats
-            name: Передано за задания (доступна статистика)
-          - entity: switch.dh_pbs_agent_auto_update
-            name: Автообновление
-      - type: entities
-        title: Настройки отображения
-        entities:
-          - entity: number.dh_pbs_agent_backup_groups_limit
-            name: Групп резервных копий
-          - entity: number.dh_pbs_agent_task_events_limit
-            name: Последних событий
       - type: markdown
         content: |
           {% set errors = state_attr('sensor.dh_pbs_agent_health', 'errors') or [] %}
@@ -445,3 +504,29 @@ sections:
           {% else %}
           Ошибок сбора не зарегистрировано.
           {% endif %}
+      - type: custom:mushroom-entity-card
+        entity: switch.dh_pbs_agent_auto_update
+        name: Автообновление
+        tap_action:
+          action: toggle
+      - type: heading
+        heading: Производительность агента
+        heading_style: subtitle
+        icon: mdi:cpu-64-bit
+      - type: tile
+        entity: sensor.dh_pbs_agent_agent_cpu_percent
+        name: CPU агента · % одного ядра
+        icon: mdi:cpu-64-bit
+        features_position: bottom
+        features:
+          - type: trend-graph
+            hours_to_show: 1
+            detail: true
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-entity-card
+        entity: sensor.dh_pbs_agent_agent_memory_mib
+        name: RAM агента
+        icon: mdi:memory
+        tap_action:
+          action: more-info

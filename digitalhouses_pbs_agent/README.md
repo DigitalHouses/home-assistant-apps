@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.23
+# DigitalHouses PBS Agent v0.1.24
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -14,6 +14,18 @@ does not claim current CLI/HA implementations have full PVE parity.**
 Standalone **read-only** Linux/systemd monitoring agent for a local Proxmox Backup
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
+
+## Compact dashboard and agent resources (0.1.24)
+
+The canonical four-column view groups physical disks, local PBS storage
+filesystems and datastore usage. Filesystem capacity is the mounted filesystem
+capacity, not aggregate ZFS pool capacity. The root filesystem remains monitored
+but is not a standalone card. Recorder-style controls move to the third column.
+CPU is the interval delta of systemd cgroup v2 usage_usec, as percent of one
+logical CPU (can exceed 100%); RAM is cgroup memory.current in MiB. Both include
+child processes. First CPU sample or unreadable cgroup is unavailable; no new
+worker, command or SMART poll. Existing MQTT minute publication carries both
+numeric sensors. HA Recorder filter applies after the normal HA restart.
 
 ## Physical storage monitoring (0.1.23)
 

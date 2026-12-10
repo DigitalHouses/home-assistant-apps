@@ -19,6 +19,7 @@ from .events import transitions
 from .mqtt import Publisher, _read_version, host_ip
 from .state import StateStore, ViewLimits
 from .storage import StoragePoll
+from .performance import Performance
 from .telemetry import TelemetryClient, TelemetryRunner
 
 STATE_DIR = Path("/var/lib/digitalhouses_pbs_agent")
@@ -42,6 +43,8 @@ def display_state(sample: dict, config, ip: str | None) -> dict:
             used = store.get("used_bytes")
             store["card_secondary"] = (
                 f"Занято {used/1073741824:.2f} / {total/1073741824:.2f} GiB"
+                + (f" · Свободно {store['available_bytes']/1073741824:.2f} GiB"
+                   if type(store.get("available_bytes")) in (int, float) else "")
                 if type(total) in (int, float) and type(used) in (int, float)
                 else f"Занято {percent:.1f}%"
             )
@@ -142,6 +145,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
     # In-process only; repeated polls do not re-query immutable snapshot stats.
     upload_cache: dict = {}
     storage = StoragePoll(state_dir)
+    performance = Performance()
     last_health = None
     native_sample = None
     stop = threading.Event()
@@ -187,6 +191,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
             if native_due:
                 next_collection = started + config.poll_seconds
             ip = None
+            resources = performance.sample()
             try:
                 pbs = PBSClient(config)
                 if native_due:
@@ -196,7 +201,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 sample = storage.apply(native_sample, config)
                 health = (sample["status"], sample["problems"])
                 if not native_due and not capacity_due and health == last_health:
-                    publisher.state(storage.disk_payload(), disks_only=True)
+                    publisher.state({**storage.disk_payload(), "performance": resources}, disks_only=True)
                     storage.deliver(publisher)
                     continue
                 last_health = health
@@ -205,6 +210,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     last_success_at = sample["observed_at"]
                 state = display_state(sample, config, ip)
                 state["last_success_at"] = last_success_at
+                state["performance"] = resources
                 ev = transitions({**sample, "problems": [p for p in sample["problems"] if not p.get("library")]},
                                  last_problem_state) if native_due or capacity_due else []
                 success = publisher.state(state)
@@ -271,7 +277,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     "backup_last_success_at": None, "backup_age_hours": None,
                     "sync_overall": "UNKNOWN", "sync_last_success_at": None,
                 }
-                publisher.state(unavailable)
+                publisher.state({**unavailable, "performance": resources})
                 storage.deliver(publisher)
                 if refresh:
                     controller.finish("refresh", "Сбор данных PBS завершился ошибкой")
