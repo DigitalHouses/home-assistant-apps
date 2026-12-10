@@ -44,6 +44,8 @@ The audit retains direct QGA probes on actual guest/topology transitions, live S
 
 ## 0.6.6: passive UPS and guest temperature
 
+Historical implementation: guest SMART and temperature were superseded by local-only Storage 0.3.0 in Agent 0.7.8. Other QGA functions remain.
+
 The dashboard commissioning inspection uses the local inventory and RRD only if the node and every local guest record are at most 30 seconds old, have valid running/stopped state, and agree with the local config inventory. Missing, stale, future-dated, inconsistent or unsupported records fall back to the existing live qm/pct reader. The CLI policy preflight and independent root activation preflight keep the original live reader. NUT checks and shutdown authority are unchanged.
 
 Read-only live comparison of the candidate inventory reader: HOME PVE 8.4.21, 2 running VMs and 6 running CTs; GMKtec PVE 9.2.28, 1 running VM and no CTs. Exact running-ID parity with qm/pct on both hosts. This is not an actual UPS shutdown or activation test.

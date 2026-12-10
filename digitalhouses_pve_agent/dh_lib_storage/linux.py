@@ -9,6 +9,7 @@ import stat
 import time
 import hashlib
 import subprocess
+from collections import Counter
 from .parsers import mountinfo, lvm_thin, zfs_status, kernel_fact
 from .smart import identity, parse_smart
 
@@ -51,25 +52,11 @@ class LinuxSource:
         except (OSError, subprocess.SubprocessError):
             return None, ""
     def owned_device(self, name):
-        if self.container or not re.fullmatch(r"sd[a-z]+|nvme\d+n\d+", name):
-            return None
-        if self.owned_devices is not None and name not in self.owned_devices:
+        if not re.fullmatch(r"sd[a-z]+|nvme\d+n\d+", name) or not self.physical_entry(("/dev/"+name,)):
             return None
         try:
-            p = Path("/sys/class/block") / name
-            info = (Path("/dev") / name).stat()
-            real = p.resolve(strict=True)
-            if not stat.S_ISBLK(info.st_mode) or "virtual" in real.parts:
-                return None
-            if read(p/"dev") != f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
-                return None
+            real = (Path("/sys/class/block") / name).resolve(strict=True)
             ata = next((x for x in real.parts if re.fullmatch(r"ata\d+", x)), None)
-            if not ata and not name.startswith("nvme"):
-                return None
-            if name.startswith("nvme") and not self.nvme_controller(name):
-                return None
-            if any(read(x/"driver_override") == "vfio-pci" for x in [real, *real.parents]):
-                return None
             return name, ata
         except OSError:
             return None
@@ -129,7 +116,7 @@ class LinuxSource:
                 if not stat.S_ISCHR(info.st_mode) or read(controller/"dev") != f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
                     return None
             serial, model = read(controller/"serial"), read(controller/"model")
-            if not serial or not model:
+            if not serial or not model or any(x in model.upper() for x in ("QEMU", "VIRTUAL", "VMWARE", "VBOX")):
                 return None
             if report is not None and (str((report.get("device") or {}).get("protocol") or "").upper() != "NVME"
                     or str(report.get("serial_number", "")).strip() != serial
@@ -140,32 +127,92 @@ class LinuxSource:
         except (OSError, AttributeError, TypeError):
             return None
 
+    def physical_entry(self, entry):
+        """Check local hardware topology before issuing any SMART command."""
+        if self.container or not entry or not entry[0].startswith("/dev/"):
+            return False
+        name = Path(entry[0]).name
+        if re.fullmatch(r"nvme\d+(?:n\d+)?", name):
+            controller = self.nvme_controller(name)
+            if controller is None:
+                return False
+            return self.owned_devices is None or name in self.owned_devices or (
+                name == controller[0] and any(self.nvme_controller(n) == controller for n in self.owned_devices))
+        if not re.fullmatch(r"sd[a-z]+", name):
+            return False
+        if self.owned_devices is not None and name not in self.owned_devices:
+            return False
+        try:
+            block = Path("/sys/class/block") / name
+            real = block.resolve(strict=True)
+            node = Path(entry[0]).stat()
+            if not stat.S_ISBLK(node.st_mode) or read(block/"dev") != f"{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}":
+                return False
+            if any(part == "virtual" or part.startswith("virtio") for part in real.parts):
+                return False
+            vendor = (read(block/"device"/"vendor") or "").upper()
+            model = (read(block/"device"/"model") or "").upper()
+            if vendor in ("QEMU", "VMWARE", "VBOX", "XEN") or any(x in model for x in ("QEMU", "VIRTUAL DISK", "VBOX HARDDISK", "VMWARE", "LOGICAL VOLUME", "LOGICAL DRIVE", "RAID VOLUME")):
+                return False
+            # ATA, SAS and USB hardware can all appear as sdX.
+            return any(re.fullmatch(r"\d{4}:\d{2}:\d{2}\.\d", part) or part.startswith("usb") for part in real.parts)
+        except OSError:
+            return False
+
     def scan_smart(self):
-        """Existing consumer full-scan path; call only on its normal SMART schedule."""
+        """Discover supported physical entries without opening every virtual disk."""
         if self.container:
             return None
-        rc, text = self.command(["smartctl", "--scan-open"], timeout=20)
+        rc, text = self.command(["smartctl", "--scan"], timeout=20)
         if rc != 0:
             return None
-        entries = (line.split("#", 1)[0].split() for line in text.splitlines())
-        return tuple(tuple(parts) for parts in entries if parts and parts[0].startswith("/dev/"))
+        entries = (tuple(line.split("#", 1)[0].split()) for line in text.splitlines())
+        eligible = tuple(dict.fromkeys(entry for entry in entries if self.physical_entry(entry)))
+        # The same NVMe controller can expose more than one namespace. Prefer
+        # the original controller entry, preserve explicit device/type args.
+        controller_entries = {Path(e[0]).name for e in eligible if re.fullmatch(r"nvme\d+", Path(e[0]).name)}
+        selected = []
+        seen_controllers = set()
+        for entry in eligible:
+            name = Path(entry[0]).name
+            match = re.fullmatch(r"(nvme\d+)(?:n\d+)?", name)
+            if match:
+                controller = match.group(1)
+                if (controller in controller_entries and name != controller) or controller in seen_controllers:
+                    continue
+                seen_controllers.add(controller)
+            # The light scan reports libata as generic SCSI; the existing
+            # scan-open result on HOME/CORE identifies SAT. Use sysfs ancestry
+            # to retain that proven type without opening virtual disks.
+            if re.fullmatch(r"sd[a-z]+", name) and entry[1:] == ("-d", "scsi"):
+                real = (Path("/sys/class/block") / name).resolve()
+                if any(re.fullmatch(r"ata\d+", part) for part in real.parts):
+                    entry = (entry[0], "-d", "sat")
+                elif any(re.fullmatch(r"usb\d+", part) for part in real.parts):
+                    entry = (entry[0],)  # smartctl auto-detects the physical USB bridge
+            selected.append(entry)
+        return tuple(selected)
 
     def read_smart_report(self, entry):
         """One full read; return fresh JSON on health bits, not on read failure."""
-        if self.container:
+        if not self.physical_entry(entry):
             return None
+        return self._read_smart_report(entry)
+
+    def _read_smart_report(self, entry):
         rc, text = self.command(["smartctl", "-a", "-j", *entry], timeout=25)
         return decode_smart_report(rc, text)
 
     def observe_smart(self, entry):
-        """One consumer scan entry, with event-time local ownership evidence."""
+        """One eligible hardware read, with event-time local ownership evidence."""
         name = Path(entry[0]).name
         is_controller = bool(re.fullmatch(r"nvme\d+", name))
-        before = self.nvme_controller(name) if is_controller else self.fingerprint(name) if self.owned_device(name) else None
+        eligible = self.physical_entry(entry)
+        before = self.nvme_controller(name) if eligible and is_controller else self.fingerprint(name) if eligible else None
         boot = read("/proc/sys/kernel/random/boot_id") if before else None
-        raw = self.read_smart_report(entry)
-        after = (self.nvme_controller(name, raw) if is_controller and raw is not None
-                 else self.fingerprint(name) if before and not is_controller else None)
+        raw = self._read_smart_report(entry) if eligible else None
+        after = (self.nvme_controller(name, raw) if is_controller and before
+                 else self.fingerprint(name) if before else None)
         generation = before if before and before == after else None
         try:
             facts = parse_smart(raw, device_path=entry[0]) if raw is not None else None
@@ -173,16 +220,16 @@ class LinuxSource:
             facts = None
         return {"report": raw, "facts": facts, "generation": generation, "boot": boot, "source": "local_smartctl", "observed_at": time.time()}
 
-    def smart_read(self, name, ata):
-        args = ["smartctl", "-a", "-j"]
-        if ata:
-            args += ["-n", "standby,3"]
-        rc, text = self.command(args + ["/dev/"+name])
-        data = decode_smart_report(rc, text)
-        return data if data is not None and identity(data) else None
+    def refresh_key(self, locator):
+        """Coalesce ATA/block aliases and NVMe namespaces before a targeted read."""
+        name = self._device_map.get(locator)
+        if not name:
+            return None
+        match = re.fullmatch(r"(nvme\d+)n\d+", name)
+        return match.group(1) if match else name
 
-    def refresh_device(self, locator, expected_id=None):
-        # Use cached binding but verify same generation before and after reading.
+    def refresh_device(self, locator, expected_id=None, *, entry=None):
+        """Targeted read of a previously verified physical device."""
         name = self._device_map.get(locator)
         if name is None or (expected_id is not None and self._owned_ids.get(locator) != expected_id):
             return None
@@ -190,21 +237,24 @@ class LinuxSource:
         generation = self.fingerprint(name)
         if not actual or generation is None or generation != self._fingerprints.get(name):
             return None
-        if locator not in actual:
-            controller = self.nvme_controller(name)
-            if not controller or controller[0] != locator:
-                return None
-        raw = self.smart_read(*actual)
-        if self.fingerprint(name) != generation or raw is None:
+        controller = self.nvme_controller(name) if name.startswith("nvme") else None
+        if locator not in actual and (not controller or controller[0] != locator):
+            return None
+        if entry is None:
+            entry = ("/dev/"+controller[0], "-d", "nvme") if controller else ("/dev/"+name, "-d", "sat") if actual[1] else ("/dev/"+name,)
+        if Path(entry[0]).name not in (name, controller[0] if controller else name):
+            return None
+        observation = self.observe_smart(entry)
+        facts = observation.get("facts") or {}
+        if self.fingerprint(name) != generation or not facts.get("id"):
             return None
         if expected_id is not None:
             if expected_id.startswith("nvme-controller:"):
-                current = self.nvme_controller(name)
-                if not current or current != (locator, expected_id):
+                if self.nvme_controller(name) != (locator, expected_id):
                     return None
-            elif identity(raw) != expected_id:
+            elif facts["id"] != expected_id:
                 return None
-        return raw
+        return {**observation, "entry": entry}
 
     def invalidate_topology(self):
         """Consumer calls on local block add/remove/change; no full scan here."""
@@ -248,7 +298,7 @@ class LinuxSource:
                     unattributed.append({"code": fact["code"], "layer": fact["layer"], "timestamp": row.get("__REALTIME_TIMESTAMP")})
                 # Keep cursor progression, but do not attribute this evidence.
                 row = {**row, "MESSAGE": ""}
-            records.append(row)
+            records.append({**row, "_storage_fact": fact if row.get("MESSAGE") else None})
         self._journal_ownership = {k:(v, before[k][1] if k in verified else now) for k,v in current.items()}
         self._journal_boot = boot
         result["kernel"] = records
@@ -263,14 +313,75 @@ class LinuxSource:
             result["unattributed_kernel_facts"] = unattributed
         return result
 
-    def collect(self, *, cursor=None, boot=None, smart_reports=None, capacity=True, logical=True, journal=True):
+    def collect_zfs(self, *, owned_locators=None, mounts=()):
+        """Independent ZFS observation: no SMART, mount scan, LVM or journal."""
+        cached_topology = owned_locators is None
+        result = {"zfs": [], "owned_locators": self._owned_ids if cached_topology else owned_locators, "mounts": mounts}
+        cap = result["capabilities"] = {"zfs": "not_applicable" if self.container else "unknown"}
+        details = result["capability_details"] = {}
+        if self.container:
+            details["zfs"] = {"reason": "container"}
+            return result
+        if Path("/sys/module/zfs").exists() or any(m["type"] == "zfs" for m in result["mounts"]):
+            args = ["zpool", "status", "-P", "-p"]
+            rc, text = self.command(args + (["-s"] if self._zfs_slow else []), include_stderr=True)
+            no_pools = rc in (0, 1) and text.strip().lower() == "no pools available"
+            if rc not in (None, 0) and self._zfs_slow and not no_pools:
+                rc, text = self.command(args, include_stderr=True)
+                no_pools = rc in (0, 1) and text.strip().lower() == "no pools available"
+                if rc == 0:
+                    self._zfs_slow = False
+            if no_pools:
+                cap["zfs"] = "not_applicable"
+                details["zfs"] = {"reason": "no_imported_pools", "exit_status": rc}
+            elif rc == 0:
+                result["zfs"] = zfs_status(text)
+                cap["zfs"] = "ok" if result["zfs"] and all(p["health"] for p in result["zfs"]) else "unknown"
+                if cap["zfs"] == "unknown":
+                    details["zfs"] = {"reason": "incomplete_pool_report", "exit_status": rc}
+                for pool in result["zfs"]:
+                    ids = set()
+                    for node in pool["vdevs"]:
+                        if not node["name"].startswith("/dev/"):
+                            continue
+                        try:
+                            name = Path(node["name"]).resolve(strict=True).name
+                            block = Path("/sys/class/block")/name
+                            if (block/"partition").exists():
+                                name = block.resolve().parent.name
+                            obj = result["owned_locators"].get(name)
+                            if obj and obj.startswith("disk:"):
+                                if not cached_topology or (self._fingerprints.get(name) is not None and self.fingerprint(name) == self._fingerprints[name]):
+                                    ids.add(obj)
+                        except OSError:
+                            pass
+                    pool["member_ids"] = sorted(ids)
+            else:
+                details["zfs"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
+        else:
+            cap["zfs"] = "not_applicable"
+            details["zfs"] = {"reason": "zfs_not_active"}
+        return result
+
+    def collect(self, *, cursor=None, boot=None, smart_reports=None, capacity=True, logical=True, journal=True, zfs=True):
         """smart_reports: fresh observe_smart records keyed by block name; {} means no SMART reads.
         capacity=False leaves capacity to the caller; a mapping supplies mount facts.
         logical/journal=False omit those reads; omitted facts are not recoveries.
         """
         self.commands = 0
         actual_boot = read("/proc/sys/kernel/random/boot_id")
-        result = {"boot": actual_boot, "smart": [], "zfs": [], "lvm": [], "ext4": [], "mounts": [],
+        inventory_started = int(time.clock_gettime(time.CLOCK_MONOTONIC)*1_000_000) if journal and not self.container and self.journal_fallback else None
+        own_scan = smart_reports is None
+        scan_failed = False
+        if smart_reports is None and not self.container:
+            entries = self.scan_smart()
+            scan_failed = entries is None
+            smart_reports = {}
+            for entry in entries or ():
+                observation = self.observe_smart(entry)
+                observation["entry"] = entry
+                smart_reports[entry] = observation
+        result = {"boot": actual_boot, "smart": [], "smart_inventory": [], "smart_scan_failed": scan_failed, "zfs": [], "lvm": [], "ext4": [], "mounts": [],
                   "kernel": [], "owned_locators": {}, "expected_mounts": self.expected, "capabilities": {}}
         cap = result["capabilities"]
         details = result["capability_details"] = {}
@@ -280,6 +391,7 @@ class LinuxSource:
         result["mount_status"] = "ok" if raw is not None else "unknown"
         if raw is not None:
             result["mounts"] = mountinfo(raw)
+        capacities = {}
         for m in result["mounts"]:
             if m["type"] not in ("ext4", "xfs", "btrfs", "zfs", "vfat", "f2fs"):
                 # Avoid blocking on NFS/CIFS. Remote availability is a consumer check.
@@ -288,7 +400,9 @@ class LinuxSource:
                 if m["mountpoint"] in capacity:
                     m["capacity"] = capacity[m["mountpoint"]]
             elif capacity and (m["mountpoint"] in self.expected or m["mountpoint"] == "/"):
-                m["capacity"] = filesystem_capacity(m["mountpoint"])
+                if m["major_minor"] not in capacities:
+                    capacities[m["major_minor"]] = filesystem_capacity(m["mountpoint"])
+                m["capacity"] = capacities[m["major_minor"]]
             if m["type"] == "ext4" and m["major_minor"] not in ext4_seen:
                 ext4_seen.add(m["major_minor"])
                 try:
@@ -306,9 +420,6 @@ class LinuxSource:
                 result["ext4"].append({"device": device, "errors_count": int(count) if count and count.isdigit() else None,
                                        "last_error": read(fs/"last_error_time"), "generation": generation})
                 result["owned_locators"][device] = "fs:"+device
-        inventory_started = None
-        if journal and not self.container and self.journal_fallback:
-            inventory_started = int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1_000_000)
         devices = self.devices()
         previous_map = self._device_map
         previous_fingerprints = self._fingerprints
@@ -324,6 +435,7 @@ class LinuxSource:
         smart_reasons = {}
         local_reports = {}
         parsed = {}
+        ports = Counter(ata for _, ata in devices if ata)
         for name, ata in devices:
             fp = self.fingerprint(name)
             self._fingerprints[name] = fp
@@ -332,12 +444,13 @@ class LinuxSource:
             device_controllers[name] = controller
             if controller and fp is not None:
                 controllers.setdefault(controller, []).append(name)
-            if ata and sum(port == ata for _, port in devices) == 1:
+            if ata and ports[ata] == 1:
                 self._device_map[ata] = name
         # Controller ownership does not depend on SMART being readable.
         # Ambiguous aliases fail closed; never map nvme0 to nvme0n1's disk ID.
+        controller_counts = Counter(locator for locator, _ in controllers)
         for (locator, obj), names in controllers.items():
-            if sum(key[0] == locator for key in controllers) != 1:
+            if controller_counts[locator] != 1:
                 continue
             name = sorted(names)[0]
             self._device_map[locator] = name
@@ -348,17 +461,27 @@ class LinuxSource:
             seen_ids = set()
             scope = ({name for name, _ in devices} | {locator for locator, _ in controllers}
                      | self.owned_devices) if self.owned_devices is not None else None
-            for name, observation in smart_reports.items():
+            names = Counter(Path(key[0]).name if isinstance(key, tuple) else key for key in smart_reports)
+            for key, observation in smart_reports.items():
+                name = Path(key[0]).name if isinstance(key, tuple) else key
                 if scope is not None and name not in scope:
                     continue
+                if not own_scan and not self.physical_entry(key if isinstance(key, tuple) else ("/dev/"+name,)):
+                    continue
                 raw_report = observation.get("report")
+                if isinstance(key, tuple):
+                    result["smart_inventory"].append({"entry": key, "generation": observation.get("generation"),
+                                                       "status": "ok" if observation.get("facts") and observation["facts"].get("status") == "ok" and observation["facts"].get("id") else "unknown"})
                 if observation.get("source") != "local_smartctl":
                     smart_reasons[name] = "unverified_source"
                 elif not isinstance(raw_report, dict) or (raw_report.get("smartctl", {}).get("exit_status") or 0) & 7:
                     smart_reasons[name] = "missing_or_unusable_report"
                 else:
-                    local_reports[name] = raw_report
+                    if names[name] == 1:
+                        local_reports[name] = raw_report
                     facts = observation.get("facts")
+                    if facts is not None and observation.get("entry"):
+                        facts = {**facts, "entry": observation["entry"], "generation": observation.get("generation")}
                     obj = facts.get("id") if facts else identity(raw_report)
                     if obj and obj in seen_ids:
                         continue
@@ -367,114 +490,68 @@ class LinuxSource:
                     result["smart"].append(raw_report)
                     if facts is not None:
                         parsed[id(raw_report)] = facts
-        elif not self.container:
-            smart_reasons.update((name, "unsupported_or_unverified_local_ownership")
-                                 for name in getattr(self, "_excluded_devices", []))
-        reports = {}
+        by_name = {Path(k[0]).name if isinstance(k, tuple) else k: v for k, v in (smart_reports or {}).items()}
         for name, ata in devices:
             fp = self._fingerprints[name]
             controller = device_controllers[name]
-            data = None
-            if smart_reports is None:
-                data = reports[controller] if controller in reports else self.smart_read(name, ata)
-            else:
-                # A native NVMe scan commonly supplies /dev/nvme0, not /dev/nvme0n1.
-                # Do not rename the report or infer membership from its basename alone.
-                key = name if name in local_reports else controller[0] if controller else name
-                observation = smart_reports.get(key) or {}
-                report = local_reports.get(key)
-                if (report is not None and actual_boot and observation.get("boot") == actual_boot
-                      and observation.get("generation") is not None
-                      and observation["generation"] == (fp if key == name else controller)):
-                    data = report
+            key = name if name in local_reports else controller[0] if controller else name
+            observation = by_name.get(key) or {}
+            report = local_reports.get(key)
             if fp is None or fp != self.fingerprint(name) or (controller and controller != self.nvme_controller(name)):
                 result["owned_locators"].pop(name, None)
                 if controller:
                     result["owned_locators"].pop(controller[0], None)
-                if smart_reports is None:
-                    smart_reasons[name] = "generation_unverified_or_changed"
                 continue
-            if smart_reports is None and controller and controller not in reports:
-                reports[controller] = data
-                if data is not None:
-                    result["smart"].append(data)
-            obj = identity(data) if data is not None else None
-            if not obj:
-                if smart_reports is None:
-                    smart_reasons[name] = "missing_or_unusable_report"
-                # Keep only a previously verified same-generation binding.
-                if (smart_reports is None or report is None) and fp == previous_fingerprints.get(name) and name in previous_ids:
-                    if ata and self._device_map.get(ata) == previous_map.get(ata) == name and ata in previous_ids:
-                        result["owned_locators"][ata] = previous_ids[ata]
-                        result["owned_locators"][name] = previous_ids[name]
-                    elif controller and previous_ids.get(controller[0]) == controller[1]:
-                        result["owned_locators"][name] = previous_ids[name]
-                continue
-            if smart_reports is None and not controller:
-                result["smart"].append(data)
-            result["owned_locators"][name] = obj
-            if ata and self._device_map.get(ata) == name:
-                result["owned_locators"][ata] = obj
+            if report is not None and actual_boot and observation.get("boot") == actual_boot and observation.get("generation") == (fp if key == name else controller):
+                facts = parsed.get(id(report))
+                obj = facts.get("id") if facts is not None else identity(report)
+                if obj:
+                    result["owned_locators"][name] = obj
+                    if ata and self._device_map.get(ata) == name:
+                        result["owned_locators"][ata] = obj
+                    continue
+            # Preserve only verified same-generation topology if the report is missing.
+            if report is None and fp == previous_fingerprints.get(name) and name in previous_ids:
+                if ata and self._device_map.get(ata) == previous_map.get(ata) == name and ata in previous_ids:
+                    result["owned_locators"][ata] = previous_ids[ata]
+                    result["owned_locators"][name] = previous_ids[name]
+                elif controller and previous_ids.get(controller[0]) == controller[1]:
+                    result["owned_locators"][name] = previous_ids[name]
         for (locator, obj), names in controllers.items():
             if locator not in result["owned_locators"]:
-                if smart_reports is None:
-                    report = reports.get((locator, obj))
-                    if report is not None:
-                        result["smart"] = [x for x in result["smart"] if x is not report]
                 for name in names:
                     result["owned_locators"].pop(name, None)
-                    if smart_reports is None:
-                        smart_reasons[name] = "controller_ownership_unverified"
+        if own_scan and not scan_failed:
+            for name, _ in devices:
+                controller = device_controllers[name]
+                if name not in by_name and (not controller or controller[0] not in by_name):
+                    smart_reasons[name] = "missing_scan_entry"
         if result["smart"] and not smart_reasons:
             cap["smart"] = "ok"
-        if self.container:
+        if scan_failed:
+            cap["smart"] = "unknown"
+            details["smart"] = {"reason": "scan_failed"}
+        elif self.container:
             details["smart"] = {"reason": "container"}
         elif smart_reasons:
             details["smart"] = {"reason": "incomplete_local_coverage", "devices": smart_reasons}
         elif not result["smart"]:
-            details["smart"] = {"reason": "no_fresh_observation" if smart_reports is not None else "no_supported_local_devices"}
+            if own_scan and not smart_reports and not scan_failed:
+                cap["smart"] = "not_applicable"
+                details["smart"] = {"reason": "no_supported_local_devices"}
+            else:
+                details["smart"] = {"reason": "no_fresh_observation"}
         cap["zfs"] = cap["lvm"] = "not_applicable" if self.container else "unknown"
         if self.container or not logical:
             details["zfs"] = {"reason": "container" if self.container else "not_collected"}
         if logical and not self.container:
-            if Path("/sys/module/zfs").exists() or any(m["type"] == "zfs" for m in result["mounts"]):
-                args = ["zpool", "status", "-P", "-p"]
-                rc, text = self.command(args + (["-s"] if self._zfs_slow else []), include_stderr=True)
-                no_pools = rc in (0, 1) and text.strip().lower() == "no pools available"
-                if rc not in (None, 0) and self._zfs_slow and not no_pools:
-                    rc, text = self.command(args, include_stderr=True)
-                    no_pools = rc in (0, 1) and text.strip().lower() == "no pools available"
-                    if rc == 0:
-                        self._zfs_slow = False
-                if no_pools:
-                    cap["zfs"] = "not_applicable"
-                    details["zfs"] = {"reason": "no_imported_pools", "exit_status": rc}
-                elif rc == 0:
-                    result["zfs"] = zfs_status(text)
-                    cap["zfs"] = "ok" if result["zfs"] and all(p["health"] for p in result["zfs"]) else "unknown"
-                    if cap["zfs"] == "unknown":
-                        details["zfs"] = {"reason": "incomplete_pool_report", "exit_status": rc}
-                    for pool in result["zfs"]:
-                        ids = set()
-                        for node in pool["vdevs"]:
-                            if not node["name"].startswith("/dev/"):
-                                continue
-                            try:
-                                name = Path(node["name"]).resolve(strict=True).name
-                                block = Path("/sys/class/block")/name
-                                if (block/"partition").exists():
-                                    name = block.resolve().parent.name
-                                obj = result["owned_locators"].get(name)
-                                if obj and obj.startswith("disk:"):
-                                    ids.add(obj)
-                            except OSError:
-                                pass
-                        pool["member_ids"] = sorted(ids)
-                else:
-                    details["zfs"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
+            if zfs:
+                zfs_sample = self.collect_zfs(owned_locators=result["owned_locators"], mounts=result["mounts"])
+                result["zfs"] = zfs_sample["zfs"]
+                cap.update(zfs_sample["capabilities"])
+                details.update(zfs_sample["capability_details"])
             else:
-                cap["zfs"] = "not_applicable"
-                details["zfs"] = {"reason": "zfs_not_active"}
+                details["zfs"] = {"reason": "not_collected"}
             if any(Path("/sys/class/block").glob("dm-*")):
                 rc, text = self.command(["lvs", "--reportformat", "json",
                     "-o", "vg_name,lv_name,lv_uuid,segtype,data_percent,metadata_percent,lv_attr,lv_health_status,lv_kernel_major,lv_kernel_minor"])
@@ -563,15 +640,17 @@ def decode_smart_report(rc, text):
     return None
 
 
-def local_filesystems(paths):
+def local_filesystems(paths, *, mounts=None):
     """Resolve configured, caller-verified local directories to mount facts.
     One statvfs per st_dev. Caller must exclude paths traversing remote symlinks.
     Unsupported mount types are unknown; consumer retains remote handling.
     """
-    raw = read("/proc/self/mountinfo")
-    if raw is None:
-        return None
-    mounts = sorted(mountinfo(raw), key=lambda m: len(m["mountpoint"]), reverse=True)
+    if mounts is None:
+        raw = read("/proc/self/mountinfo")
+        if raw is None:
+            return None
+        mounts = mountinfo(raw)
+    mounts = sorted(mounts, key=lambda m: len(m["mountpoint"]), reverse=True)
     result, by_device = {}, {}
     for path in paths:
         path = str(path)

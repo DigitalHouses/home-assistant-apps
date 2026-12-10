@@ -57,19 +57,6 @@ class UsbPassthroughConfig:
     physical_port: str | None
 
 
-@dataclass(frozen=True)
-class GuestBlockDevice:
-    name: str
-    path: str
-    device_type: str
-    size_bytes: int | None
-    model: str | None
-    serial: str | None
-    wwn: str | None
-    transport: str | None
-    rotational: bool | None
-
-
 def normalize_pci(value: str) -> str:
     value = value.strip().lower()
     # Proxmox hostpci accepts a whole slot without a function suffix.
@@ -228,66 +215,3 @@ def usb_display_name(
     if vendor:
         return vendor
     return usb_id
-
-
-def _unwrap_qga_json(text: str) -> object:
-    outer = json.loads(text)
-    if isinstance(outer, dict) and "out-data" in outer:
-        exitcode = outer.get("exitcode")
-        if exitcode not in (None, 0):
-            raise ValueError(f"QEMU guest exec failed: exitcode={exitcode!r}")
-        inner = outer.get("out-data")
-        if not isinstance(inner, str) or not inner.strip():
-            raise ValueError("QEMU guest exec returned no output")
-        return json.loads(inner)
-    return outer
-
-
-def parse_qga_lsblk(text: str) -> tuple[GuestBlockDevice, ...]:
-    payload = _unwrap_qga_json(text)
-    if not isinstance(payload, dict):
-        raise ValueError("lsblk JSON must be an object")
-    raw_items = payload.get("blockdevices")
-    if not isinstance(raw_items, list):
-        raise ValueError("lsblk JSON has no blockdevices array")
-
-    result: list[GuestBlockDevice] = []
-    for raw in raw_items:
-        if not isinstance(raw, Mapping):
-            continue
-        name = raw.get("name")
-        path = raw.get("path")
-        device_type = raw.get("type")
-        if not isinstance(name, str) or not isinstance(path, str) or not isinstance(device_type, str):
-            continue
-        size = raw.get("size")
-        size_bytes = int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) else None
-        rotational = raw.get("rota") if isinstance(raw.get("rota"), bool) else None
-        result.append(
-            GuestBlockDevice(
-                name=name,
-                path=path,
-                device_type=device_type,
-                size_bytes=size_bytes,
-                model=str(raw["model"]).strip() if raw.get("model") else None,
-                serial=str(raw["serial"]).strip() if raw.get("serial") else None,
-                wwn=str(raw["wwn"]).strip() if raw.get("wwn") else None,
-                transport=str(raw["tran"]).strip() if raw.get("tran") else None,
-                rotational=rotational,
-            )
-        )
-    return tuple(result)
-
-
-def is_physical_guest_disk(device: GuestBlockDevice) -> bool:
-    if device.device_type != "disk":
-        return False
-    model = (device.model or "").strip().upper()
-    serial = (device.serial or "").strip().lower()
-    if model.startswith("QEMU HARDDISK") or model.startswith("VIRTUAL DISK"):
-        return False
-    if serial.startswith("drive-"):
-        return False
-    # Do not require WWN/transport: some real disks do not expose them through
-    # every guest kernel/driver combination.
-    return bool(device.path.startswith("/dev/"))

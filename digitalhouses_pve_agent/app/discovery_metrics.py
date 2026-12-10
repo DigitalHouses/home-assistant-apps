@@ -374,7 +374,7 @@ def build_full_discovery_payload(
                 subsystem="smart", section="disk", subject="disk", metric="health",
                 object_id=disk_id, display_name=display, sort_key=f"400_{index:03d}_00",
                 # The inventory/identity sensor must remain online during a
-                # temporary QGA or SMART failure. Other measurements retain
+                # temporary local SMART failure. Other measurements retain
                 # their per-disk availability gates so stale values never
                 # masquerade as current telemetry.
                 icon="mdi:harddisk",
@@ -385,7 +385,7 @@ def build_full_discovery_payload(
                     "last_success_at": obj + ".last_success_at | default(none)",
                     "source_type": obj + ".source_type | default(none)",
                     "source_guest_id": obj + ".source_guest_id | default(none)",
-                    "last_known_health": obj + ".health_state | default('UNKNOWN')",
+                    "last_known_health": obj + ".last_known_health | default('UNKNOWN')",
                     "recommendation": (
                         "none if " + obj + ".available | default(false) == false else "
                         + obj + ".recommendation | default(none)"
@@ -401,12 +401,12 @@ def build_full_discovery_payload(
                 uid=uid, state_topic=topics.state, app_topic=topics.availability,
                 key=f"disk_{slug}_smart_problem", name=f"SMART problem - {display}",
                 entity_id=f"binary_sensor.dh_pve_agent_disk_{slug}_smart_problem",
-                expression="'ON' if " + obj + ".smart_passed is sameas false else 'OFF'",
+                expression="'ON' if " + obj + ".smart_problem is sameas true else 'OFF'",
                 subsystem="smart", section="disk", subject="disk", metric="smart_problem",
                 object_id=disk_id, display_name=display, sort_key=f"400_{index:03d}_01",
                 device_class="problem", entity_category="diagnostic",
                 icon="mdi:harddisk-alert", extra_attrs=ident,
-                object_availability=object_online,
+                object_availability="(" + obj + ".smart_problem is boolean)",
             )
             components[key] = item
 

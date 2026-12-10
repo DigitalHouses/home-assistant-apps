@@ -92,7 +92,6 @@ class DhPveRuntime:
         self.ups_configured = bool(ups_configured)
         self.collection_observer = None
         self.card_operation_observer = None
-        self.manual_refresh_followup: Callable[[], bool] | None = None
         self._pve_version_fingerprint: str | None = None
         self._subsystems: dict[str, SubsystemState] = {}
         self._published_groups: dict[str, dict[str, object]] = {}
@@ -448,12 +447,6 @@ class DhPveRuntime:
             if name in self.collectors
         )
 
-    def set_manual_refresh_followup(
-        self,
-        callback: Callable[[], bool] | None,
-    ) -> None:
-        self.manual_refresh_followup = callback
-
     def _commit_manual_refresh(self, completed_at: str) -> bool:
         if self._group_capable():
             profile = str(
@@ -519,15 +512,11 @@ class DhPveRuntime:
                     or not self._subsystems[name].available
                 )
             ]
-            followup_ok = True
-            if callable(self.manual_refresh_followup):
-                followup_ok = bool(self.manual_refresh_followup())
-
             finished_at = self.now_iso()
             commit_ok = False
-            if published and not failed and followup_ok:
+            if published and not failed:
                 commit_ok = self._commit_manual_refresh(finished_at)
-            success = published and not failed and followup_ok and commit_ok
+            success = published and not failed and commit_ok
 
             duration = self.now_monotonic() - started_monotonic
             if callable(publisher):
@@ -543,11 +532,7 @@ class DhPveRuntime:
                             else (
                                 "collector failure: " + ", ".join(failed)
                                 if failed
-                                else (
-                                    "publication failed"
-                                    if not published or not commit_ok and followup_ok
-                                    else "follow-up refresh failed"
-                                )
+                                else "publication failed"
                             )
                         ),
                     )
@@ -555,7 +540,7 @@ class DhPveRuntime:
             if callable(observer):
                 observer("refresh", "end", None if success else (
                     "collector failure: " + ", ".join(failed) if failed
-                    else "publication/follow-up refresh failed"
+                    else "publication failed"
                 ))
             if self._static_collectors_available():
                 self._prime_version_fingerprint()

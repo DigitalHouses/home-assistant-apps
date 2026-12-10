@@ -31,9 +31,9 @@ The public CPU temperature entity is always `sensor.dh_pve_agent_cpu_temperature
 
 Only physical, user-relevant PCI GPUs appear in the GPU inventory. BMC service VGA (ASPEED) and common emulated VGA devices are omitted; a real passed-through GPU remains visible with its VM owner. GPU temperature is reported only when available to the Proxmox host, never estimated across PCI passthrough.
 
-## SMART disk visibility across temporary QEMU Guest Agent errors
+## Local physical disk ownership
 
-A physical SATA/HDD disk assigned to a VM using PCI passthrough is monitored by running `smartctl` inside the guest via QEMU Guest Agent. A transient QGA timeout does **not** mean that the disk or ZFS pool disappeared. The existing `sensor.dh_pve_agent_disk_*_health` remains discoverable with state `TELEMETRY_UNAVAILABLE` and attributes `telemetry_available=false`, `telemetry_error`, `last_success_at`, and `last_known_health`. Other SMART measurement entities remain unavailable until fresh measurements resume; old values are not reported as current. Stable disk identity and history are retained. Authoritative permanent inventory removal is still handled independently.
+DH Lib Storage monitors physical disks accessible to the local PVE OS. Disks behind a passed-through controller are monitored by the local PBS Agent in the receiving VM. Verify PBS coverage before retiring guest monitoring; no QGA SMART or temperature fallback. Local MQTT IDs and history are preserved. Missing/stale evidence is unavailable, not healthy. The existing health sensor retains telemetry availability, error, last-success time and last-known health.
 
 ## Fan monitoring and manual RPM reference
 
@@ -77,15 +77,16 @@ Collection cadence is App-owned and does not accelerate because a resource becom
 
 - `FAST` — 10 s: CPU, temperature/frequency, RAM, Swap, fans;
 - `UPS` — 10 s: NUT runtime data;
-- `SLOW` — 60 s: storage usage, disk temperature, GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
+- `SLOW` — 60 s: disk temperature, GPU inventory/temperature, host runtime diagnostics and `/etc/pve/.version` check;
+- `STORAGE_CAPACITY` — 900 s: existing Proxmox storage capacity data and independent Storage ZFS refresh;
 - `GUESTS` — startup inventory, lifecycle journal events and a 5 s follow-up; 300 s reconciliation while the journal follower is healthy, 60 s fallback otherwise. This does not change the independent UPS shutdown-budget refresh cadence;
 - `HEALTH` — 1 h: full SMART/wear and genuinely heavy health diagnostics;
 - `BACKUP` — 60 s: local-node `vzdump` native task indexes and only newly discovered or active task logs, asynchronously (Cache First; explicit API fallback for unsupported sources);
-- `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh is the explicit full refresh path: it rebuilds topology, rescans QGA-backed passthrough storage, and sequentially refreshes every PVE collector, including guests, host, CPU, memory, storage, fans, SMART/health, disk temperature and GPU inventory/temperature. If UPS is configured, the same main Refresh request also refreshes UPS state; the dedicated UPS Refresh remains available for UPS-only refresh.
+- `STATIC` — startup and detected PVE configuration-version changes. Manual Refresh also rebuilds topology and refreshes operational PVE data: guests, host, CPU, memory, storage capacity, fans, cached disk temperature and GPU. Only due temperature/ZFS work is acquired; a coincident hourly SMART cycle remains scheduled. Full SMART retains its latest observations until the scheduled collection; UPS uses its own schedule and dedicated Refresh.
 
 The legacy `[ups] poll_interval_seconds` configuration key is accepted only for upgrade compatibility and is ignored; UPS collection remains fixed at 10 seconds.
 
-Manual Refresh executes the requested recovery collection sequentially rather than creating a parallel burst. If the Agent started while a VM QEMU Guest Agent was unavailable, restore the guest first and press Refresh to rebuild passthrough disk inventory and SMART state without restarting the PVE Agent. Manual PVE Refresh, UPS Refresh and UPS Scan publish retained operation state (`idle`, `updating`, `error`) with start/finish timestamps, duration and error detail so Home Assistant can show real progress without timers. For the main Refresh button, `sensor.dh_pve_agent_refresh_state` remains `updating` across the complete PVE + configured-UPS flow; `sensor.dh_pve_agent_last_refresh` advances only after the complete flow succeeds.
+Manual Refresh collects the operational data sequentially. Topology retains unrelated QGA ping/status; Storage never executes a guest command. Manual Refresh does not force an early full SMART cycle. Memory incident scans are independent of the main Refresh. Manual PVE Refresh, UPS Refresh and UPS Scan publish retained operation state (`idle`, `updating`, `error`) with start/finish timestamps, duration and error detail so Home Assistant can show real progress without timers. The main PVE Refresh state covers only its requested operational collectors and publication; `sensor.dh_pve_agent_last_refresh` advances after that operation succeeds.
 
 ## Recorder
 
@@ -113,57 +114,37 @@ The read-only observer watches enabled NFS storages and filtered journal entries
 - Standard Linux hwmon and passive IPMI fallback.
 
 
-## DH Lib Storage (Agent 0.7.5)
+## DH Lib Storage 0.3.0 (Agent 0.7.8)
 
-The pinned library owns local SMART acquisition/projection, temperature reads
-and supported-device health classification. Existing PVE disk identities,
-daily history, MQTT IDs/topics and disks.json are preserved. Unsupported
-protocols keep compatible display/health handling; QGA is still product-owned,
-with pure shared SMART parsing but no local kernel attribution.
+One local LinuxSource and StorageMonitor use the existing scheduler and single
+collection cycle. The immutable library owns eligible physical disk discovery,
+SMART and temperature collection, legacy disk identity, Health, Reasons, Delta,
+ZFS/LVM/ext4/kernel diagnostics, persistent baselines and event generation.
+The agent projects library facts into existing local MQTT IDs, product daily
+statistics, retained groups and notification envelopes; it never runs a second
+SMART parser, collector or baseline calculation.
 
-The full SMART scan remains every 3600 seconds (plus startup/manual refresh),
-temperature every 60 seconds (sysfs first, existing standby-aware fallback).
-One full read per original scan entry; ambiguous paths are excluded from
-library ownership, not from existing disk entities. Shared local diagnostic
-collection reuses those observations, and performs applicable ZFS/LVM/kernel
-and filesystem reads on the same hourly cycle. No new thread, timer, fast-loop
-global scan, duplicate statvfs or replacement of PVE storage.cfg/.rrd.
-Hourly bounded journal coverage can be incomplete; ownership gaps and failed
-sources remain UNKNOWN. Standby/failure/unsupported results are not a fresh
-healthy result. The existing full SMART read retains its previous arguments.
+Initial SMART and ZFS are coalesced. Temperature is due every 60 seconds,
+ZFS and native PVE RRD capacity every 900 seconds, full SMART and local
+integrity diagnostics every 3600 seconds. No extra worker, timer, service,
+remote statvfs or guest Storage commands. The library's bounded hourly kernel
+journal fallback remains enabled; the guest lifecycle journal is not a kernel
+reader. PVE retains configurable product temperature and logical capacity
+alerts, independent from common library diagnostic conditions.
 
-Storage state is separate (storage-diagnostics.json). The existing
-disks.json checkpoint/outbox and QoS1 delivery own MQTT events. Overlapping
-SMART/media/wear/NVMe/power and PVE capacity events retain their existing
-owners; new storage integrity/interface/filesystem/metadata events are
-published as storage_diagnostic on the existing Diagnostic topic. The
-sensor.dh_pve_agent_storage_diagnostics entity holds hourly diagnostic
-facts/active incidents; its status is not a replacement for individual
-disk health. An empty, acknowledged disk outbox is not reread every five
-seconds; startup, SMART collection and pending delivery retain the existing
-checkpoint semantics. Existing notification automations are not rewritten here.
+The existing storage-diagnostics.json is retained. Trusted local legacy
+checkpoints are supplied to the library on initial migration; guest baselines
+are excluded. Existing daily data, last-known display evidence, pending product
+events and local MQTT history remain intact. The library pending_events()
+outbox is authoritative: the existing durable product queue accepts its events
+before acknowledge(); previous queued events survive. Legacy SMART/power/wear
+notification event types are projections of the library events, not a second
+classifier. Threshold wear facts and other diagnostic events use the existing
+storage_diagnostic envelope. The Storage diagnostics entity exposes independent
+ZFS freshness and the latest common facts/active incidents.
 
-Owner acceptance: compare the existing Agent CPU graph and observed disk I/O
-against 0.7.4 over equivalent normal operation including a full hourly cycle.
-No CPU increase attributable to Storage is acceptable. Real physical device
-parity and resource non-regression are not established by source delivery.
-
-### Storage coverage (Agent 0.7.6)
-
-Storage 0.2.1 forwards source-specific capability_details on the existing
-Storage diagnostics entity. Verified no imported ZFS pools is N/A; an
-unverified command result remains unknown. ext4 counters are deduplicated
-per filesystem device, with per-mount read-only semantics preserved.
-Uniquely named existing SMART observations are forwarded even when their
-generation cannot be verified; the library rejects unverified ownership
-and explains why. Ambiguous scan basenames remain explicit product context.
-The RU/EN View shows these details, including unavailable/last-known
-observations, without new acquisition or publication schedules.
-
-### NVMe SMART coverage (Agent 0.7.7)
-
-Storage 0.2.2 evaluates the already acquired local SMART report independently
-of namespace topology. Existing controller paths such as /dev/nvme0 remain
-unchanged. Stable report identity deduplicates shared diagnostics; verified
-controller/namespace association is only required for local kernel and pool
-attribution. Guest reports remain product-owned. No additional scan or read.
+Install and verify local PBS Agent coverage on receiving VMs before upgrading.
+The PVE guest disk entities retire after this handoff; their history is not
+automatically moved between agent namespaces. CPU and I/O acceptance must be
+measured on the actual agents against comparable operation on 0.7.4, including
+a full hourly cycle. Standalone library measurements are not agent acceptance.

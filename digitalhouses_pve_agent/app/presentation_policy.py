@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from .disk_health import disk_temperature_limits
+from dh_lib_storage.smart import TEMPERATURE_LIMITS
 from .presentation import PublicationProfile
 from .runtime_windows import RollingAverage
 
@@ -148,9 +148,9 @@ def memory_profile_selector() -> ResourceProfileSelector:
 
 
 def disk_profile_selector(disk_type: str | None) -> ResourceProfileSelector:
-    warning, _critical = disk_temperature_limits(disk_type)
+    limits = TEMPERATURE_LIMITS.get(str(disk_type).lower())
     return ResourceProfileSelector(
-        (ThresholdRule("temperature", 300.0, warning),)
+        (ThresholdRule("temperature", 300.0, limits[0]),) if limits else ()
     )
 
 

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from math import isfinite
-
 import platform
 import re
 import subprocess
@@ -26,7 +24,6 @@ from .collectors.cpu import (
 from .collectors.host import (build_hardware_identity, parse_pve_manager_version,
                               read_installed_pve_manager_version)
 from .collectors.memory import collect_memory, collect_memory_inventory
-from dh_lib_storage.smart import SmartSnapshot
 from .publish_policy import MetricValue
 from .pve_cache import read_pve_rrd, read_storage_config
 from .state_store import StateStore
@@ -69,36 +66,6 @@ def _kib_from_bytes(value: float | None) -> int | None:
 
 def _metric(value: object, policy: str) -> MetricValue:
     return MetricValue(value=value, policy=policy)
-
-
-def _checkpoint(snapshot: SmartSnapshot) -> dict[str, int | float | str]:
-    names = (
-        "media_errors",
-        "reallocated_sectors",
-        "pending_sectors",
-        "offline_uncorrectable",
-        "uncorrectable_errors",
-        "program_failures",
-        "erase_failures",
-        "runtime_bad_blocks",
-        "unsafe_shutdowns",
-    )
-    result: dict[str, int | float | str] = {}
-    for name in names:
-        value = getattr(snapshot, name)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            result[name] = value
-    wear = snapshot.wear_used_percent
-    if (
-        snapshot.wear_event_source and snapshot.smart_available
-        and snapshot.disk_type in ("SSD", "NVMe")
-        and isinstance(wear, (int, float)) and not isinstance(wear, bool)
-        and isfinite(wear) and wear >= 0
-        and (snapshot.wear_event_source == "nvme_percentage_used" or wear <= 100)
-    ):
-        result["wear_used_percent"] = wear
-        result["wear_event_source"] = snapshot.wear_event_source
-    return result
 
 
 class ProductionCollectors:

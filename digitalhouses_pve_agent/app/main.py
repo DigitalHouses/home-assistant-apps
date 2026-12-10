@@ -79,6 +79,7 @@ DEFAULT_STATE_DIR = Path("/var/lib/digitalhouses_pve_agent")
 
 FAST_SECONDS = 10.0
 SLOW_SECONDS = 60.0
+STORAGE_CAPACITY_SECONDS = 900.0
 HEALTH_SECONDS = 3600.0
 # Passive event stream handles normal transitions; occasionally reconcile missed events.
 EVENT_RECONCILE_SECONDS = 300.0
@@ -180,8 +181,9 @@ def build_runtime(
     now = time.monotonic()
     for name in ("cpu", "memory", "fans"):
         scheduler.add(name, interval_seconds=FAST_SECONDS, now=now)
-    for name in ("guests", "storage", "gpu", "disk_temperature"):
+    for name in ("guests", "gpu", "disk_temperature"):
         scheduler.add(name, interval_seconds=SLOW_SECONDS, now=now)
+    scheduler.add("storage", interval_seconds=STORAGE_CAPACITY_SECONDS, now=now)
     scheduler.add("smart", interval_seconds=HEALTH_SECONDS, now=now)
 
     def pve_version_fingerprint() -> str:
@@ -204,7 +206,6 @@ def build_runtime(
             "memory",
             "storage",
             "fans",
-            "smart",
             "disk_temperature",
             "gpu",
         ),
@@ -217,6 +218,7 @@ def build_runtime(
         problem_event_debounce_seconds=config.events.pve_problem_debounce_seconds,
         disk_event_store=disk_state_store,
         storage_diagnostics_reader=production.storage_diagnostics,
+        storage_update=production.update_storage,
         fan_max_rpm_registry=fan_max_rpm_registry,
         fan_source=lambda: collect_fans(production.sys_root / "class" / "hwmon"),
         fan_presence_state_store=fan_presence_store,
@@ -443,7 +445,6 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     memory_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dh-pve-memory")
     memory_pending = None
     memory_event_retry_at = 0.0
-    memory_force_due = False
     try:
         nfs_monitor = NfsFailureMonitor(
             StateStore(state_dir / "nfs_incidents.json"),
@@ -483,22 +484,6 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     ups_startup_attempted = False
     restart_requested = False
     debug_last_published: bool | None = None
-
-    def refresh_ups_after_pve() -> bool:
-        nonlocal ups_startup_attempted
-        if ups_runtime is None:
-            return True
-        bridge.ups_refresh_requested.clear()
-        if not ups_startup_attempted:
-            bridge.ups_reconnect_requested.clear()
-            bridge.clear_legacy_ups_discovery()
-            startup_ok = ups_runtime.startup()
-            ups_startup_attempted = True
-            if not startup_ok:
-                return False
-        return ups_runtime.manual_refresh()
-
-    runtime.set_manual_refresh_followup(refresh_ups_after_pve)
 
     def stop(signum: int, frame: object) -> None:
         log.info("Получен сигнал остановки %s", signum)
@@ -690,8 +675,6 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                 if card.state == "running" and card.operation in {"check", "install"}:
                     # Avoid starting an unrelated operation behind the active card.
                     bridge.refresh_requested.clear()
-                memory_manual_refresh = bridge.refresh_requested.is_set()
-                memory_force_due = memory_force_due or memory_manual_refresh
                 runtime.process_events()
                 # Cheap reconciliation when the journal stream is unavailable;
                 # sparse safety reconciliation when it is healthy.
@@ -747,12 +730,10 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                     memory_pending is None
                     and (
                         memory_last_check is None
-                        or memory_force_due
                         or memory_now - memory_last_check >= memory_interval
                     )
                 ):
                     memory_last_check = memory_now
-                    memory_force_due = False
                     memory_pending = memory_worker.submit(
                         memory_monitor.scan,
                         datetime.now(timezone.utc),
