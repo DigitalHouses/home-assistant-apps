@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.10-dev.1
+
+- Adopt the exact DH Lib Storage 0.6.0 release and expose its verified local topology through the existing Storage Diagnostics entity.
+- Map native PVE directory, LVM/LVM-thin and ZFS storage configuration to verified topology nodes; keep remote storage separate and unresolved relationships explicit.
+- Reuse the existing 15-minute PVE storage configuration sample and Storage-owned topology cadence. No new collectors, polling, workers, MQTT topics or entities.
+- Preserve disk diagnostic IDs and event ownership; expose stable diagnostic object IDs for the dashboard to join SMART health with topology nodes.
+- Keep stable auto-update safe for DEV SemVer prereleases: older stable releases do not downgrade a newer DEV build, and a matching stable release supersedes its prerelease.
+
 ## 0.7.9
 
 - Publish MQTT component removal and final Discovery before clearing obsolete retained state topics. Keep the previous manifest until cleanup succeeds so an interrupted cleanup remains retryable. Avoid delivering empty state payloads to still-discovered retired disk entities where possible; broker PUBACK is not HA processing acknowledgement.

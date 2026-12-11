@@ -244,9 +244,15 @@ class ProductionCollectors:
             used = live.used if live is not None else None
             available = live.free if live is not None else None
             usage = live.usage_percent if live is not None else None
+            backing = {
+                key: config.options[key]
+                for key in ("path", "vgname", "thinpool", "pool")
+                if config.options.get(key)
+            }
             item = {
                 "name": storage_id,
                 "storage_type": config.storage_type,
+                "backing": backing,
                 "status": "active" if live is not None else "inactive",
                 "active": live is not None,
                 "total_kib": _kib_from_bytes(total),

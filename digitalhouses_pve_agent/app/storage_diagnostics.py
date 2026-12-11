@@ -1,7 +1,9 @@
 """PVE projection and durable MQTT handoff; acquisition and diagnosis belong to Storage."""
+from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import datetime, timezone
 import logging
+import posixpath
 
 from dh_lib_storage import LinuxSource, StorageMonitor
 from dh_lib_storage.smart import SmartSnapshot
@@ -15,6 +17,145 @@ _ACCEPTED_KEY = "storage_accepted_event_ids"
 
 def _iso(stamp):
     return datetime.fromtimestamp(stamp, timezone.utc).isoformat() if stamp is not None else None
+
+
+def _as_mapping(value):
+    return value if isinstance(value, Mapping) else {}
+
+
+def project_pve_storage_topology(topology, storages):
+    """Map existing PVE storage configuration onto verified local topology nodes.
+
+    This is a pure projection over the cached PVE storage collector and the
+    Storage snapshot. It performs no filesystem reads or extra collection.
+    """
+    topology_available = isinstance(topology, Mapping)
+    topology = _as_mapping(topology)
+    nodes = _as_mapping(topology.get("nodes"))
+    graph_status = str(topology.get("status") or "unknown")
+    stale = (not topology_available) or bool(topology.get("stale")) or graph_status in {"unknown", "stale"}
+    inventory_available = isinstance(storages, Mapping)
+    storage_data = _as_mapping(storages)
+
+    vgs_by_name = {}
+    for node_id, node in nodes.items():
+        if isinstance(node, Mapping) and node.get("kind") == "lvm_vg" and node.get("name"):
+            vgs_by_name.setdefault(str(node["name"]), []).append(str(node_id))
+
+    def mount_for_path(path):
+        if not isinstance(path, str) or not path.startswith("/"):
+            return None, "storage_path_unavailable"
+        target = posixpath.normpath(path)
+        candidates = []
+        for node_id, node in nodes.items():
+            if not isinstance(node, Mapping) or node.get("kind") not in {"mount", "remote_mount"}:
+                continue
+            mountpoint = node.get("name")
+            if not isinstance(mountpoint, str) or not mountpoint.startswith("/"):
+                continue
+            mountpoint = posixpath.normpath(mountpoint)
+            if target == mountpoint or mountpoint == "/" or target.startswith(mountpoint.rstrip("/") + "/"):
+                candidates.append((len(mountpoint), str(node_id), node))
+        if not candidates:
+            return None, "mount_not_observed"
+        longest = max(item[0] for item in candidates)
+        best = [item for item in candidates if item[0] == longest]
+        if len(best) != 1:
+            return None, "mount_mapping_ambiguous"
+        node_id, node = best[0][1], best[0][2]
+        if node.get("status") == "unknown":
+            return None, "mount_backing_ambiguous"
+        return node_id, None
+
+    items = {}
+    remote_types = {"nfs", "cifs", "smb3", "pbs", "cephfs", "rbd", "iscsi",
+                    "iscsidirect", "glusterfs", "esxi"}
+    for storage_id, raw in storage_data.items():
+        if not isinstance(raw, Mapping):
+            continue
+        storage_type = str(raw.get("storage_type") or "unknown")
+        backing = _as_mapping(raw.get("backing"))
+        item = {
+            "storage_id": str(storage_id),
+            "storage_type": storage_type,
+            "active": raw.get("active"),
+            "status": "unmapped",
+            "target_id": None,
+        }
+        for key in ("path", "vgname", "thinpool", "pool"):
+            value = backing.get(key)
+            if isinstance(value, str) and value:
+                item[key] = value
+
+        if stale:
+            item["status"] = "stale"
+            item["reason"] = "topology_stale_or_unavailable"
+        elif storage_type in remote_types:
+            item["status"] = "remote"
+            item["reason"] = "remote_storage_no_local_physical_owner"
+        elif storage_type == "lvmthin":
+            vgname, thinpool = backing.get("vgname"), backing.get("thinpool")
+            vg_ids = vgs_by_name.get(str(vgname), []) if vgname else []
+            if len(vg_ids) != 1:
+                item["status"] = "ambiguous" if len(vg_ids) > 1 else "unmapped"
+                item["reason"] = "lvm_volume_group_ambiguous" if len(vg_ids) > 1 else "lvm_volume_group_not_observed"
+            elif not isinstance(thinpool, str) or not thinpool:
+                item["reason"] = "lvm_thinpool_not_configured"
+            else:
+                vg_id = vg_ids[0]
+                matches = [str(node_id) for node_id, node in nodes.items()
+                           if isinstance(node, Mapping)
+                           and _as_mapping(node.get("lvm")).get("vg_id") == vg_id
+                           and _as_mapping(node.get("lvm")).get("name") == thinpool]
+                if len(matches) == 1:
+                    item.update(status="mapped", target_id=matches[0], vg_id=vg_id)
+                else:
+                    item["status"] = "ambiguous" if len(matches) > 1 else "unmapped"
+                    item["reason"] = "lvm_thinpool_mapping_ambiguous" if len(matches) > 1 else "lvm_thinpool_not_observed"
+        elif storage_type == "lvm":
+            vgname = backing.get("vgname")
+            vg_ids = vgs_by_name.get(str(vgname), []) if vgname else []
+            if len(vg_ids) == 1:
+                item.update(status="mapped", target_id=vg_ids[0])
+            else:
+                item["status"] = "ambiguous" if len(vg_ids) > 1 else "unmapped"
+                item["reason"] = "lvm_volume_group_ambiguous" if len(vg_ids) > 1 else "lvm_volume_group_not_observed"
+        elif storage_type == "zfspool":
+            pool = backing.get("pool")
+            matches = [str(node_id) for node_id, node in nodes.items()
+                       if isinstance(node, Mapping) and node.get("kind") == "zfs_pool"
+                       and node.get("name") == pool] if pool else []
+            if len(matches) == 1:
+                item.update(status="mapped", target_id=matches[0])
+            else:
+                item["status"] = "ambiguous" if len(matches) > 1 else "unmapped"
+                item["reason"] = "zfs_pool_mapping_ambiguous" if len(matches) > 1 else "zfs_pool_not_observed"
+        elif backing.get("path"):
+            target_id, error = mount_for_path(backing.get("path"))
+            if error:
+                item["status"], item["reason"] = (
+                    ("ambiguous", error) if "ambiguous" in error else ("unmapped", error)
+                )
+            else:
+                target = nodes[target_id]
+                item.update(
+                    status="remote" if target.get("kind") == "remote_mount" else "mapped",
+                    target_id=target_id, mountpoint=target.get("name"),
+                )
+        else:
+            item["reason"] = "storage_type_or_backing_not_supported"
+
+        items[str(storage_id)] = item
+
+    return {
+        "status": graph_status,
+        "stale": stale,
+        "collected_at": topology.get("collected_at"),
+        "zfs_collected_at": topology.get("zfs_collected_at"),
+        "inventory_available": inventory_available,
+        "gaps": topology.get("gaps", []),
+        "items": items,
+    }
 
 
 def _event_summary(event):
@@ -162,10 +303,46 @@ class StorageDiagnostics:
             persisted.setdefault("last_data", {}).update(output)
         self.disks = output
 
+    @staticmethod
+    def _smart_summary(fact):
+        result = {k: fact[k] for k in (
+            "status", "counters", "deltas", "wear_used_percent", "wear_source",
+            "health", "stale",
+        ) if k in fact}
+        if fact.get("id") is not None:
+            result["storage_object_id"] = fact["id"]
+        health = fact.get("health")
+        if isinstance(health, Mapping):
+            result["health_state"] = health.get("state")
+        projection = fact.get("projection")
+        if isinstance(projection, Mapping):
+            for key in ("model", "device_path", "temperature_c"):
+                if projection.get(key) is not None:
+                    result[key] = projection[key]
+        return result
+
     def _project_diagnostics(self, snap, active):
         if not snap or snap.get("status") != "ok":
-            self.payload = {**self.payload, "status": "UNKNOWN",
-                            "reason": (snap or {}).get("reason") or "Storage observation unavailable"}
+            # Retain last-known values for inspection, but never present them
+            # as current topology, health or active incidents after a failed read.
+            topology = self.payload.get("topology")
+            if isinstance(topology, Mapping):
+                topology = {**topology, "status": "unknown", "stale": True}
+            smart = self.payload.get("smart")
+            if isinstance(smart, Mapping):
+                smart = {
+                    disk_id: {
+                        **fact, "stale": True, "health_state": "UNKNOWN",
+                        "health": {"state": "UNKNOWN", "reasons": ["storage_observation_unavailable"]},
+                    }
+                    for disk_id, fact in smart.items() if isinstance(fact, Mapping)
+                }
+            self.payload = {
+                **self.payload, "status": "UNKNOWN", "topology": topology,
+                "smart": smart if isinstance(smart, Mapping) else {},
+                "active_stale": True,
+                "reason": (snap or {}).get("reason") or "Storage observation unavailable",
+            }
             return
         capabilities = snap.get("capabilities", {})
         gaps = any(v not in ("ok", "not_applicable") for v in capabilities.values())
@@ -179,8 +356,9 @@ class StorageDiagnostics:
             "unattributed_kernel_count": snap.get("unattributed_kernel_count", 0),
             "last_kernel_gap": snap.get("last_kernel_gap"),
             "active": [_event_summary(e) for e in active],
-            "smart": {f["disk_id"]: {k: f[k] for k in ("status", "counters", "deltas",
-                       "wear_used_percent", "wear_source", "health", "stale") if k in f}
+            "active_stale": False,
+            "topology": snap.get("topology"),
+            "smart": {f["disk_id"]: self._smart_summary(f)
                       for f in snap.get("smart_facts", []) if f.get("disk_id")},
             "zfs": [{k: p.get(k) for k in ("name", "health", "redundancy", "data_error_state",
                      "data_error_count", "scrub_clean", "vdevs")} for p in snap.get("zfs", [])],
