@@ -16,7 +16,7 @@ Local Home Assistant OS app for managing user-facing Device and Entity names thr
 
 DH Customize does not rename Entity IDs, Unique IDs, MQTT topics or Zigbee2MQTT names, and does not edit Home Assistant `.storage` files.
 
-See [Product Specification](DOCS.md) and the [DH Customize Issues](https://github.com/DigitalHouses/home-assistant-apps/issues?q=is%3Aissue+is%3Aopen+label%3Aproduct%3Acustomize).
+See [Product Specification](DOCS.md) and the [DH Customize Issues](https://github.com/DigitalHouses/home-assistant-apps/issues?q=is%3Aissue+is%3Aopen+Customize).
 
 ## Product identity
 
