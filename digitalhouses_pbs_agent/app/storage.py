@@ -1,4 +1,4 @@
-"""PBS scheduling, native capacity and projection of library-owned diagnostics."""
+"""Native PBS capacity and MQTT projection of read-only Storage snapshots."""
 from __future__ import annotations
 
 import time
@@ -7,8 +7,6 @@ from pathlib import Path
 
 from dh_lib_storage import LinuxSource, StorageMonitor, local_filesystems, mountinfo, zfs_health
 
-TEMPERATURE_SECONDS = 60
-SMART_SECONDS = 3600
 CAPACITY_SECONDS = 900
 
 
@@ -18,67 +16,25 @@ def overall(statuses):
 
 class StoragePoll:
     def __init__(self, state_dir):
-        self.source = LinuxSource(expected_mounts={"/": {"writable": True}})
-        self.monitor = StorageMonitor(state_dir / "storage-state.json", normal_interval=SMART_SECONDS)
-        self.next_smart = self.next_temperature = self.next_capacity = 0.0
-        self.snapshot = {}
-        self.disks = []
-        self.active = []
+        self.monitor = StorageMonitor(
+            state_dir / "storage-state.json",
+            source=LinuxSource(expected_mounts={"/": {"writable": True}}),
+        )
+        # Native PBS capacity is product-owned. No SMART, temperature,
+        # ZFS, journal or topology schedule/cache exists in the agent.
+        self.next_capacity = 0.0
         self.datastore_config = {}
         self.datastores = []
         self.root_fs = {}
         self.filesystems = []
 
-    def due(self, now):
-        return min(self.next_smart, self.next_temperature, self.next_capacity) <= now
-
-    def refresh(self, now, config, pbs, force=False):
-        smart = now >= self.next_smart
-        temperature = force or smart or now >= self.next_temperature
-        capacity = force or now >= self.next_capacity
-        if smart:
-            self.next_smart = now + SMART_SECONDS
-        if temperature:
-            self.next_temperature = now + TEMPERATURE_SECONDS
-        if capacity:
-            self.next_capacity = now + CAPACITY_SECONDS
-        # No blind full SMART on manual refresh. One library call; its cache
-        # serves coincident acquisitions and already-due targeted work.
-        self.snapshot = self.monitor.update(self.source, smart=smart, temperature=temperature,
-                                            zfs=capacity) or {}
-        if smart and self.snapshot.get("status") != "ok":
-            self.next_smart = max(time.monotonic() + 30, self.monitor.next_due)
-        self.active = self.monitor.active_events()
-        if capacity:
-            self._capacity(config, pbs, self.snapshot.get("mounts") if smart
-                           and self.snapshot.get("status") == "ok"
-                           and self.snapshot.get("mount_status") == "ok" else None)
-        # Only the library-provided legacy disk ID is used for MQTT.
-        rows = []
-        for fact in self.snapshot.get("smart_facts", []):
-            if not fact.get("disk_id"):
-                continue
-            projection = dict(fact.get("projection") or {})
-            projection.pop("serial", None)
-            projection.pop("wwn", None)
-            health = fact.get("health") or {}
-            stale = bool(fact.get("stale"))
-            rows.append({**projection, "id": fact["disk_id"], "diagnostic_id": fact.get("id"),
-                         "health": health.get("state", "UNKNOWN"),
-                         "health_reasons": health.get("reasons") or ([fact["reason"]] if fact.get("reason") else []),
-                         "stale": stale, "deltas": fact.get("deltas", {}),
-                         "conditions": fact.get("conditions", {}),
-                         "smart_collected_at": fact.get("smart_collected_at"),
-                         "temperature_collected_at": fact.get("temperature_collected_at"),
-                         "temperature_source": fact.get("temperature_source", "unavailable")})
-        # An unavailable snapshot does not retire existing entities.
-        if self.snapshot.get("status") == "ok":
-            self.disks = rows
-        else:
-            self.disks = [{**r, "health": "UNKNOWN", "stale": True, "temperature_c": None,
-                           "wear_used_percent": None, "health_reasons": [self.snapshot.get("reason") or "storage_unavailable"]}
-                          for r in self.disks]
-        return capacity
+    def refresh_capacity(self, now, config, pbs, snapshot, *, fresh_mounts=False, force=False):
+        if not force and now < self.next_capacity:
+            return False
+        self.next_capacity = now + CAPACITY_SECONDS
+        mounts = snapshot.get("mounts") if fresh_mounts and snapshot.get("mount_status") == "ok" else None
+        self._capacity(config, pbs, mounts)
+        return True
 
     def _capacity(self, config, pbs, mounts):
         from .collector import SourceError, _datastore_backend, _store_status
@@ -114,16 +70,34 @@ class StoragePoll:
                         "backend": backend, "error": str(exc)}
             self.datastores.append(info)
 
-    def disk_payload(self):
-        capabilities = self.snapshot.get("capabilities", {})
+    @staticmethod
+    def disk_payload(snapshot):
+        # Product serialization only: never mutate the library-owned facts.
+        rows = []
+        for fact in snapshot.get("smart_facts", []):
+            if not fact.get("disk_id"):
+                continue
+            projection = {k: v for k, v in (fact.get("projection") or {}).items()
+                          if k not in ("serial", "wwn")}
+            health = fact.get("health") or {}
+            rows.append({**projection, "id": fact["disk_id"], "diagnostic_id": fact.get("id"),
+                         "health": health.get("state", "UNKNOWN"),
+                         "health_reasons": health.get("reasons") or ([fact["reason"]] if fact.get("reason") else []),
+                         "stale": bool(fact.get("stale")), "deltas": fact.get("deltas", {}),
+                         "conditions": fact.get("conditions", {}),
+                         "smart_collected_at": fact.get("smart_collected_at"),
+                         "temperature_collected_at": fact.get("temperature_collected_at"),
+                         "temperature_source": fact.get("temperature_source", "unavailable")})
+        capabilities = snapshot.get("capabilities", {})
         smart = capabilities.get("smart")
         scan = {"ok": "AVAILABLE", "not_applicable": "NOT_APPLICABLE"}.get(smart, "UNKNOWN")
-        return {"disks": self.disks, "disk_scan_status": scan,
-                "storage_diagnostics": {k: self.snapshot.get(k) for k in
+        return {"disks": rows, "disk_scan_status": scan,
+                "storage_diagnostics": {k: snapshot.get(k) for k in
                  ("status", "reason", "capabilities", "capability_details", "smart_inventory",
-                  "zfs_collected_at", "collected_at", "lvm", "ext4")}}
+                  "zfs_collected_at", "collected_at", "lvm", "ext4",
+                  "kernel_collected_at", "last_kernel_gap", "unattributed_kernel_count")}}
 
-    def apply(self, native, config):
+    def apply(self, native, config, snapshot, disk_payload):
         problems = list(native["problems"])
         errors = list(native["errors"])
         statuses = [native["status"]]
@@ -138,32 +112,36 @@ class StoragePoll:
                                      "datastore": store["name"], "used_percent": store["used_percent"],
                                      "available_bytes": store["available_bytes"],
                                      "threshold_percent": config.critical_percent if severity == "CRITICAL" else config.warning_percent}})
-        zfs = zfs_health(self.snapshot)
-        if zfs["status"] == "UNKNOWN" or self.snapshot.get("status") != "ok":
+        zfs = zfs_health(snapshot)
+        if zfs["status"] in ("UNKNOWN", "DEGRADED"):
+            statuses.append(zfs["status"])
+        if snapshot.get("status") != "ok":
             statuses.append("UNKNOWN")
+            errors.append("Storage: " + str(snapshot.get("reason") or "unavailable"))
         # Aggregate product status only; never recalculate library Health or
         # generate common diagnostic incidents here.
-        for event in self.active:
+        active = self.monitor.active_events()
+        for event in active:
             severity = {"critical": "CRITICAL", "warning": "DEGRADED"}.get(event["severity"])
             if severity:
                 statuses.append(severity)
                 problems.append({"key": event["object_id"] + "|" + event["code"],
                                  "type": event["code"], "category": "storage",
                                  "severity": severity, "library": True, "facts": event})
-        for disk in self.disks:
+        for disk in disk_payload["disks"]:
             severity = {"CRITICAL": "CRITICAL", "WARNING": "DEGRADED", "UNKNOWN": "UNKNOWN"}.get(disk["health"])
             if severity:
                 statuses.append(severity)
-                if severity != "UNKNOWN" and ("temperature" in disk["health_reasons"] or not any(e["object_id"] == disk.get("diagnostic_id") for e in self.active)):
+                if severity != "UNKNOWN" and ("temperature" in disk["health_reasons"] or not any(e["object_id"] == disk.get("diagnostic_id") for e in active)):
                     problems.append({"key": disk["id"], "type": "disk_health", "category": "storage",
                                      "severity": severity, "library": True,
                                      "facts": {"disk": disk.get("device_path"), "model": disk.get("model"),
                                                "reasons": disk["health_reasons"]}})
-        if self.disk_payload()["disk_scan_status"] == "UNKNOWN":
+        if disk_payload["disk_scan_status"] == "UNKNOWN":
             statuses.append("UNKNOWN")
         return {**native, "datastores": [dict(s) for s in self.datastores],
                 "root_fs": self.root_fs, "filesystems": self.filesystems, "zfs": zfs,
-                **self.disk_payload(), "errors": errors, "problems": problems, "status": overall(statuses),
+                **disk_payload, "errors": errors, "problems": problems, "status": overall(statuses),
                 "summary": {**native["summary"], "datastore_count": len(self.datastores),
                             "active_problems": len(problems)}}
 

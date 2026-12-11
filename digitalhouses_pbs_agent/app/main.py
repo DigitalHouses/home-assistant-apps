@@ -147,6 +147,9 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
     storage = StoragePoll(state_dir)
     performance = Performance()
     last_health = None
+    # Identity of the last processed published snapshot, not a second storage cache.
+    last_snapshot = None
+    last_resources = None
     native_sample = None
     stop = threading.Event()
 
@@ -183,26 +186,46 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     controller.start_check(manual=True)
                 elif command in {"install", "restart"}:
                     controller.queue_worker(command)
-            if not refresh and now < next_collection and not storage.due(now):
-                stop.wait(min(1, max(0.05, min(next_collection, storage.next_smart, storage.next_temperature, storage.next_capacity) - now)))
-                continue
             started = time.monotonic()
-            native_due = refresh or native_sample is None or started >= next_collection
+            native_due = refresh or started >= next_collection
+            capacity_due = refresh or started >= storage.next_capacity
             if native_due:
                 next_collection = started + config.poll_seconds
             ip = None
             resources = performance.sample()
+            resources_due = resources is not last_resources
+            snapshot = None
             try:
-                pbs = PBSClient(config)
+                # One producer call on the existing worker. The bound library
+                # alone decides which local sources are due. No force flags.
+                storage.monitor.update()
+                snapshot = storage.monitor.snapshot()
+                changed = snapshot is not last_snapshot
+                if changed and last_snapshot is not None and snapshot.get("status") != "ok":
+                    changed = snapshot != last_snapshot
+                if not (native_due or capacity_due or changed or resources_due):
+                    stop.wait(1)
+                    continue
+                fresh_mounts = (snapshot.get("status") == "ok" and
+                                (last_snapshot is None or
+                                 snapshot.get("collected_at") != last_snapshot.get("collected_at")))
+                last_snapshot = snapshot
+                last_resources = resources
+                pbs = PBSClient(config) if native_due or capacity_due else None
                 if native_due:
                     native_sample = collect(config, pbs=pbs, upload_cache=upload_cache, storage=storage)
-                storage_now = time.monotonic()
-                capacity_due = storage.refresh(storage_now, config, pbs, force=refresh)
-                sample = storage.apply(native_sample, config)
-                health = (sample["status"], sample["problems"])
+                if capacity_due:
+                    storage.refresh_capacity(started, config, pbs, snapshot,
+                                             fresh_mounts=fresh_mounts, force=refresh)
+                disk_payload = storage.disk_payload(snapshot)
+                sample = storage.apply(native_sample, config, snapshot, disk_payload)
+                health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"])
+                publish_disks = changed or resources_due
                 if not native_due and not capacity_due and health == last_health:
-                    publisher.state({**storage.disk_payload(), "performance": resources}, disks_only=True)
+                    if publish_disks:
+                        publisher.state({**disk_payload, "performance": resources}, disks_only=True)
                     storage.deliver(publisher)
+                    stop.wait(1)
                     continue
                 last_health = health
                 ip = host_ip(config.mqtt_host, config.mqtt_port)
@@ -213,12 +236,12 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 state["performance"] = resources
                 ev = transitions({**sample, "problems": [p for p in sample["problems"] if not p.get("library")]},
                                  last_problem_state) if native_due or capacity_due else []
-                success = publisher.state(state)
+                success = publisher.state(state, publish_disks=publish_disks)
                 if native_due:
                     controller.collection_at(last_success_at)
                 if refresh:
                     good = (native_sample["status"] not in ("UNAVAILABLE", "UNKNOWN")
-                            and storage.snapshot.get("status") == "ok"
+                            and snapshot.get("status") == "ok"
                             and sample["disk_scan_status"] != "UNKNOWN"
                             and sample["zfs"]["status"] != "UNKNOWN"
                             and all(s["health"] != "UNAVAILABLE" for s in sample["datastores"]))
@@ -259,7 +282,6 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 })
             except Exception as exc:
                 LOG.exception("PBS collection failed")
-                native_sample = None
                 observed = datetime.now(timezone.utc).isoformat()
                 # Never leave an old retained green state after a collector
                 # crash: publish explicit unavailability instead.
@@ -277,7 +299,12 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     "backup_last_success_at": None, "backup_age_hours": None,
                     "sync_overall": "UNKNOWN", "sync_last_success_at": None,
                 }
-                publisher.state({**unavailable, "performance": resources})
+                unavailable["problems"] = []
+                native_sample = unavailable
+                disk_payload = storage.disk_payload(snapshot) if snapshot is not None else {}
+                publisher.state({**unavailable, **disk_payload, "performance": resources})
+                last_snapshot = snapshot
+                last_health = None
                 storage.deliver(publisher)
                 if refresh:
                     controller.finish("refresh", "Сбор данных PBS завершился ошибкой")
@@ -292,7 +319,7 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 })
             # Keep operation state responsive independently of the PBS poll cadence.
             controller.tick()
-            stop.wait(0.1)
+            stop.wait(1)
     finally:
         publisher.stop()
         telemetry_runner.stop()

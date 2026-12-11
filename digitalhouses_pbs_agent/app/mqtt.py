@@ -664,7 +664,7 @@ class Publisher:
         return {key: value for key, value in payload.items()
                 if key not in ("disks", "disk_scan_status", "storage_diagnostics", "performance")}
 
-    def state(self, payload: dict, *, disks_only: bool = False) -> bool:
+    def state(self, payload: dict, *, disks_only: bool = False, publish_disks: bool = True) -> bool:
         # One publisher. The minute temperature update sends only disk facts;
         # it must not serialize and republish all PBS job trees.
         with self._state_lock:
@@ -681,8 +681,10 @@ class Publisher:
             current_jobs = set(job_identity(sample)) | {("disk", disk) for disk in disk_identity(sample)}
             if not self._discovery_primed or current_jobs != self._known_jobs:
                 self._announce_jobs(self.client, updated)
-            data = json.dumps(self._disk_payload(updated), ensure_ascii=False, separators=(",", ":"))
-            messages = [self.client.publish(self.base + "/disks/state", data, qos=1, retain=True)]
+            messages = []
+            if publish_disks:
+                data = json.dumps(self._disk_payload(updated), ensure_ascii=False, separators=(",", ":"))
+                messages.append(self.client.publish(self.base + "/disks/state", data, qos=1, retain=True))
             if not disks_only:
                 data = json.dumps(self._native_payload(updated), ensure_ascii=False, separators=(",", ":"))
                 messages.append(self.client.publish(self.base + "/state", data, qos=1, retain=True))

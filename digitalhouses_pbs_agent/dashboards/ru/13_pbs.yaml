@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.24.3
+# DH-View-Version: 0.1.26
 # DH-View-Date: 2026-12-10
 title: PBS
 path: dh_pbs_agent
@@ -231,6 +231,19 @@ sections:
           {% endif %}
 
           Последний сбор: {{ states('sensor.dh_pbs_agent_last_collection') }}
+          {% set diagnostics = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
+          {% set capabilities = diagnostics.get('capabilities') or {} %}
+          {% set gap = diagnostics.get('last_kernel_gap') or {} %}
+          {% set coverage = namespace(items=[]) %}
+          {% for source, status in capabilities.items() if status not in ['ok', 'not_applicable'] %}
+            {% set coverage.items = coverage.items + [(source | upper) ~ ': ' ~ status] %}
+          {% endfor %}
+          {% if coverage.items %}
+          Storage coverage: {{ coverage.items | join(' · ') }}
+          {% endif %}
+          {% if gap %}
+          Kernel gap: {{ gap.get('reason') or gap.get('status') or 'unknown' }}{% if gap.get('unattributed_count') is number %} · {{ gap.get('unattributed_count') }} unattributed{% endif %}
+          {% endif %}
 
           {% if problems %}
           **Активные проблемы ({{ problems | count }})**
@@ -259,7 +272,7 @@ sections:
         heading_style: title
         icon: mdi:harddisk
       - type: heading
-        heading: Физические диски
+        heading: Physical disks
         heading_style: subtitle
         icon: mdi:harddisk
       - type: custom:auto-entities
@@ -287,25 +300,42 @@ sections:
                 {% set lines = namespace(items=[
                   (a.get('device_path') or '—') ~ ' · ' ~ kind
                   ~ (' · %g GB' | format((cap / 1000000000) | round(1)) if cap else ''),
-                  (temp_value ~ ' °C' if temp_value is number else 'Температура —')
-                  ~ (' · Износ ' ~ a.get('wear_used_percent') ~ '%' if a.get('wear_used_percent') is number else '')
+                  (temp_value ~ ' °C' if temp_value is number else 'Temperature —')
+                  ~ (' · Wear ' ~ ('%.0f' | format(a.get('wear_used_percent'))) ~ '%' if a.get('wear_used_percent') is number else '')
                   ~ ' · SMART ' ~ ('OK' if a.get('smart_passed') is sameas true else 'ERROR' if a.get('smart_passed') is sameas false else '—')
                   ~ ' · ' ~ disk.state
                 ]) %}
                 {% set facts = namespace(items=[]) %}
-                {% for key, title in [('media_errors','Media'), ('reallocated_sectors','Reallocated'), ('pending_sectors','Pending'), ('crc_errors','CRC'), ('unsafe_shutdowns','Unsafe shutdowns'), ('power_on_hours','Часы'), ('power_cycles','Cycles')] %}
+                {% for key, title in [('reallocated_sectors','Realloc'), ('crc_errors','CRC'), ('media_errors','Media'), ('pending_sectors','Pending'), ('offline_uncorrectable','Uncorrectable'), ('uncorrectable_errors','Errors')] %}
                   {% if a.get(key) is number %}
-                    {% set facts.items = facts.items + [title ~ ': ' ~ a.get(key)] %}
+                    {% set facts.items = facts.items + [title ~ ': ' ~ ('%.0f' | format(a.get(key)))] %}
                   {% endif %}
                 {% endfor %}
                 {% if facts.items %}
                   {% set lines.items = lines.items + [facts.items | join(' · ')] %}
                 {% endif %}
+                {% set power = namespace(items=[]) %}
+                {% if a.get('power_on_hours') is number %}
+                  {% set power.items = power.items + [('%.0f hr' | format(a.get('power_on_hours')))] %}
+                {% endif %}
+                {% if a.get('power_cycles') is number %}
+                  {% set power.items = power.items + ['Cycles: ' ~ ('%.0f' | format(a.get('power_cycles')))] %}
+                {% endif %}
+                {% set poweroff = a.get('unsafe_shutdowns') %}
+                {% if poweroff is not number %}
+                  {% set poweroff = ((a.get('deltas') or {}).get('power.unsafe_shutdowns') or {}).get('current') %}
+                {% endif %}
+                {% if poweroff is number %}
+                  {% set power.items = power.items + ['PowerOff: ' ~ ('%.0f' | format(poweroff))] %}
+                {% endif %}
+                {% if power.items %}
+                  {% set lines.items = lines.items + [power.items | join(' · ')] %}
+                {% endif %}
                 {% if a.get('health_reasons') %}
-                  {% set lines.items = lines.items + ['Причины: ' ~ a.get('health_reasons') | join(', ')] %}
+                  {% set lines.items = lines.items + ['Reasons: ' ~ (a.get('health_reasons') | join(', '))] %}
                 {% endif %}
                 {% if a.get('stale') %}
-                  {% set lines.items = lines.items + ['SMART: последние известные данные'] %}
+                  {% set lines.items = lines.items + ['SMART: last known data'] %}
                 {% endif %}
                 {% set ns.items = ns.items + [{
                   'type': 'custom:mushroom-template-card',
@@ -337,7 +367,7 @@ sections:
             - {{ (row.get('entry') or []) | join(' ') }} · {{ row.get('status') or 'UNKNOWN' }}
             {% endfor %}
       - type: heading
-        heading: Файловые системы
+        heading: Filesystems
         heading_style: subtitle
         icon: mdi:folder-network
       - type: custom:auto-entities
@@ -367,12 +397,11 @@ sections:
             {% for fs in filesystems if fs.get('mountpoint') != '/' %}
               {% set total = fs.get('total_bytes') %}
               {% set used = fs.get('used_bytes') %}
-              {% set free = fs.get('available_bytes') %}
-              {% set lines = namespace(items=[(fs.get('fstype') or 'FS') ~ ' · ' ~ ('RO' if fs.get('read_only') is sameas true else 'RW' if fs.get('read_only') is sameas false else '—')]) %}
-              {% if total is number and used is number and free is number %}
-                {% set lines.items = lines.items + ['Всего %.2f · занято %.2f GiB' | format(total / 1073741824, used / 1073741824), 'Свободно %.2f GiB' | format(free / 1073741824)] %}
+              {% set lines = namespace(items=[((fs.get('fstype') or 'FS') | upper) ~ ' · ' ~ ('RO' if fs.get('read_only') is sameas true else 'RW' if fs.get('read_only') is sameas false else '—')]) %}
+              {% if total is number and used is number %}
+                {% set lines.items = lines.items + ['%.2f / %.2f GB' | format(used / 1000000000, total / 1000000000)] %}
               {% else %}
-                {% set lines.items = lines.items + ['Ёмкость недоступна'] %}
+                {% set lines.items = lines.items + ['Capacity unavailable'] %}
               {% endif %}
               {% set ns.items = ns.items + [{
                 'type': 'custom:mushroom-template-card',
@@ -388,7 +417,7 @@ sections:
         grid_options:
           columns: 12
       - type: heading
-        heading: Хранилища PBS
+        heading: PBS Datastores
         heading_style: subtitle
         icon: mdi:database
       - type: custom:auto-entities
@@ -408,11 +437,17 @@ sections:
                   and state_attr(storage.entity_id, 'pbs_metric') == 'used_percent' %}
                 {% set entity = storage.entity_id %}
                 {% set color = state_attr(entity, 'card_color') or 'grey' %}
+                {% set name = state_attr(entity, 'pbs_display_name') or storage.name %}
+                {% set percent = state_attr(entity, 'card_percent') %}
+                {% set total = state_attr(entity, 'total_gib') %}
+                {% set used = state_attr(entity, 'used_gib') %}
+                {% set backend = state_attr(entity, 'pbs_backend') %}
+                {% set available = storage.state not in ['unknown', 'unavailable', 'none', ''] and backend != 'S3' %}
                 {% set ns.items = ns.items + [{
                   'type': 'custom:entity-progress-card-template',
                   'entity': entity,
-                  'name': state_attr(entity, 'card_name') or storage.name,
-                  'secondary': (state_attr(entity, 'card_secondary') or '').split(' · Свободно')[0],
+                  'name': name ~ (' · ' ~ ('%.1f%%' | format(percent)) if available and percent is number else ''),
+                  'secondary': ('%.2f / %.2f GB' | format(used * 1.073741824, total * 1.073741824)) if available and total is number and used is number else 'S3 · Capacity unavailable' if backend == 'S3' else 'Capacity unavailable',
                   'percent': state_attr(entity, 'card_percent') or 0,
                   'icon': state_attr(entity, 'card_icon') or 'mdi:database',
                   'color': color,
@@ -428,7 +463,7 @@ sections:
         grid_options:
           columns: 12
       - type: heading
-        heading: Занято на диске PBS · 30 дней
+        heading: PBS disk usage · 30 days
         heading_style: title
         icon: mdi:chart-bar
       # Portable across PBS hosts, renamed entities and datastore names.
@@ -438,7 +473,7 @@ sections:
         show_empty: false
         else:
           type: markdown
-          content: Ожидание данных графика PBS…
+          content: Waiting for PBS chart data…
         card:
           type: grid
           columns: 1
@@ -453,7 +488,7 @@ sections:
                 pbs_metric: used_gib
               options:
                 type: statistics-graph
-                title: Занято за день (максимум)
+                title: Daily maximum (GiB)
                 entities:
                   - this.entity_id
                 chart_type: bar

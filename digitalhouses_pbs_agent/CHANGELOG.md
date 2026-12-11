@@ -1,5 +1,17 @@
 # DigitalHouses PBS Agent
 
+## 0.1.26
+
+- Adopt exact DH Lib Storage 0.5.0: one bound source and monitor, update() in the existing worker, read-only snapshot(), durable pending_events()/acknowledge().
+- Remove consumer SMART, temperature, ZFS and journal scheduling and duplicate diagnostic caches. Native PBS API/job and 900 s capacity policy remain.
+- Skip disk MQTT publication for cache-only and native-only cycles; preserve existing entities, history, event envelopes and CPU/RAM measurements.
+- Report library coverage and last kernel gap without inventing disk health or changing library code.
+
+## 0.1.25
+
+- Bundle exact DH Lib Storage 0.3.1 (library issue #35): normalize Samsung SMART 235 POR_Recovery_Count into unsafe_shutdowns, shown by existing PowerOff card. No added polling or agent logic changes.
+- Include latest canonical Storage view hotfixes without changing its layout.
+
 ## 0.1.24
 
 - Compact Storage dashboard: dynamic physical disk Mushroom cards first, local datastore filesystem and ZFS status, then existing PBS datastore and backup graphs.
