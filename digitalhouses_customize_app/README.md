@@ -17,7 +17,7 @@ It stores desired names in a portable JSON configuration and applies them throug
 
 ## Compatibility boundaries
 
-DH Customize does not rename \`entity_id\`, \`unique_id\`, MQTT topics or Zigbee2MQTT names. It does not edit Home Assistant \`.storage\` files, rewrite automations, or create virtual entities.
+DH Customize does not rename `entity_id`, `unique_id`, MQTT topics or Zigbee2MQTT names. It does not edit Home Assistant `.storage` files, rewrite automations, or create virtual entities.
 
 Apple Home names remain external/manual unless a supported method can rename an already-paired accessory without reset or re-pairing. No reset or re-pairing is performed by this app.
 
@@ -25,10 +25,10 @@ See the [Product Specification](DOCS.md) for the functional model, UI, JSON beha
 
 ## Product identity
 
-- Product ID: \`digitalhouses_customize_app\`
-- HA entity prefix: \`dh_customize_app\`
-- App slug: \`digitalhouses_customize_app\`
-- Application type: \`haos_addon\`
+- Product ID: `digitalhouses_customize_app`
+- HA entity prefix: `dh_customize_app`
+- App slug: `digitalhouses_customize_app`
+- Application type: `haos_addon`
 
 ## Development
 
