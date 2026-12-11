@@ -1,113 +1,451 @@
-# DH Customize App — Product Specification
+# DH Customize — описание приложения и функциональная спецификация
 
-**Product ID:** `digitalhouses_customize_app`  
-**Entity prefix:** `dh_customize_app`  
-**Application type:** `haos_addon`  
-**Status:** Initial design baseline, 2026-12-11. Not yet implemented or released.  
-**Development Standard:** Unified Development Standard v2.2, 2026-12-09.
+**Product ID:** \`digitalhouses_customize_app\`  
+**Entity prefix:** \`dh_customize_app\`  
+**Application type:** \`haos_addon\`  
+**App slug:** \`digitalhouses_customize_app\`  
+**Статус:** проектирование; приложение ещё не реализовано и не выпущено.  
+**Основа:** исходная концепция \`DH_Customize.txt\` v0.1 от 11.12.2026 и последующие решения, зафиксированные в Issues #985–#990.
 
-## 1. Purpose
+## 1. Назначение
 
-DH Customize is a local Home Assistant OS app for managing user-facing names of existing devices and entities. It provides a Room-first editor, applies names through supported Home Assistant APIs, and stores a portable JSON configuration that can be exported, imported and transferred to another installation.
+DH Customize — локальное приложение Home Assistant для управления отображаемыми именами устройств и сущностей.
 
-The product manages presentation names. It does not rename technical identities or rewrite automations and historical data.
+Приложение позволяет один раз задать понятные человеку имена, сохранить их в переносимой конфигурации и применять через штатные интерфейсы Home Assistant. Технические идентификаторы при этом остаются неизменными.
 
-## 2. Functional scope
+Задача возникла из-за изменения механизма отображения имён в Home Assistant: YAML Customize с \`friendly_name\` больше не покрывает все автоматически формируемые представления. Пользовательские имена устройств и сущностей находятся в реестрах Home Assistant и привязаны к записям этих реестров. При замене физического устройства такая привязка может потеряться.
 
-- Browse the existing Home Assistant device and entity structure, grouped by Area.
-- Display Parent / Child device hierarchy where Home Assistant exposes it.
-- Expand devices to view their entities, and include entities without an associated Device ID.
-- Edit Device and Entity display names independently.
-- Apply changed names through the supported Home Assistant API.
-- Capture existing user-defined names into a draft.
-- Export the complete configuration as versioned JSON.
-- Import JSON with validation, preview and Merge behavior.
-- Provide bulk editing with multi-select, table editing, Find & Replace, naming templates and preview.
-- Keep voice-assistant/platform aliases separate from Home Assistant display names; support only documented writable mechanisms.
-- Provide a clear state for each record: unmanaged, pending, in sync, Missing, Conflict, Offline or Error.
-- Responsive desktop/mobile UI and RU/EN localization.
+DH Customize хранит желаемые имена отдельно от текущих внутренних идентификаторов реестров и восстанавливает их, когда логический объект снова доступен по прежнему Entity ID.
 
-## 3. Naming model
+**Основной принцип:** минимальная локальная надстройка над Home Assistant, которая управляет только именами и не вмешивается в остальную систему.
 
-The app manages the user-facing fields exposed by Home Assistant registries:
+Приложение:
+- не заменяет Home Assistant, MQTT или Zigbee2MQTT;
+- не создаёт виртуальные сущности;
+- не меняет технические идентификаторы;
+- не переписывает автоматизации, скрипты, историю или дашборды;
+- не требует облака и отдельной базы данных.
 
-- Device display name: `name_by_user`.
-- Entity display name: `name`.
-- Entity and Area aliases where supported by the installed Home Assistant API.
+## 2. Что именно переименовывается
 
-Device and Entity names are independent. Do not copy the complete Device name into every Entity name; Home Assistant composes contextual display names.
+В Home Assistant это два независимых имени:
 
-Preserve the distinct states for an Entity name: unmanaged, inherited/default, and explicitly empty. The exact portable JSON representation must be finalized against the supported Home Assistant API before implementation.
+| Объект | Поле реестра | Назначение |
+|---|---|---|
+| Устройство | Device Registry: \`name_by_user\` | Пользовательское имя устройства |
+| Сущность | Entity Registry: \`name\` | Пользовательское имя конкретной сущности |
 
-## 4. Identity and registry mapping
+Имя устройства и имена его сущностей редактируются независимо.
 
-- A configured Device name is anchored by a stable Entity ID. At runtime, resolve that Entity ID through the current Entity Registry to the current Device ID.
-- Standalone entities are configured by Entity ID.
-- Area names/aliases use the supported stable Area identity.
-- Do not export internal Home Assistant registry UUIDs as portable identity.
-- A Device with no suitable Entity anchor is visible but is not automatically manageable until a reliable identity rule is agreed.
-- If an anchor is missing, retain the configuration and show Missing.
-- If an anchor resolves ambiguously, or multiple anchors resolve to one Device, show Conflict and do not write.
-- If a registry record is deleted and recreated while the logical Entity ID is preserved, the app may resolve the new Device ID and restore the saved name. Do not infer replacement from model, MAC address, manufacturer or proximity.
-- Ordinary Zigbee disconnection, power loss or reconnection does not normally delete registry records and must not be treated as a replacement event.
+Например, у устройства «Датчик окна кабинета» могут быть сущности температуры, влажности, заряда батареи и напряжения. Устройство получает одно общее имя, а отдельные сущности — собственные имена только там, где это действительно нужно.
 
-## 5. Portable JSON configuration
+Не следует копировать полное имя устройства во все его сущности: Home Assistant может составлять отображаемое имя из имени устройства и имени сущности, что приведёт к дублированию.
 
-Use one versioned UTF-8 JSON document stored in the app's `/data`. No separate SQL database.
+### Технические идентификаторы не меняются
 
-The logical document contains Device, Entity, Area and platform/voice naming records. It stores stable logical identifiers, not Home Assistant's internal registry UUIDs. Exact schema and null/empty/unmanaged semantics are finalized in the API-contract Issue before implementation.
+DH Customize не изменяет:
+- \`entity_id\`;
+- \`unique_id\`;
+- MQTT topics;
+- имена устройств и сущностей в Zigbee2MQTT;
+- идентификаторы интеграций;
+- привязки и настройки автоматизаций.
 
-Import behavior:
+Если Entity ID был сформирован на основе имени устройства в Zigbee2MQTT, DH Customize не переименовывает его и не пытается синхронизировать обратно с Zigbee2MQTT.
 
-- Validate the complete document before changing saved configuration.
-- Preview new, changed, unchanged, Missing and conflicting records.
-- Merge by stable logical key; retain unrelated saved records.
-- Import changes the editor draft only. Home Assistant is changed only by explicit Apply.
-- Invalid JSON or unsupported schema versions make no changes.
+Поэтому переименование отображаемого имени не должно ломать автоматизации, которые используют прежние Entity ID. Home Assistant продолжает обращаться к той же сущности; меняется только её пользовательское представление.
 
-Export includes every saved record, including records currently Missing in Home Assistant. Internal registry UUIDs and credentials are never exported.
+## 3. Основные пользовательские сценарии
 
-## 6. Apply and synchronization
+### 3.1. Первое открытие и просмотр объектов
 
-- Apply is the only action that writes naming changes to Home Assistant.
-- Apply only actual differences. Repeated Apply with no differences must not issue unnecessary writes.
-- Persist valid desired configuration independently of Home Assistant availability.
-- Reconcile at startup and on relevant registry changes using DH Lib HA's existing cache/events.
-- Do not introduce periodic polling, a second HA WebSocket client, a separate reconnect loop or a second registry cache.
-- Report per-record errors accurately. A failed record must not produce a false overall success.
-- Draft edits, Capture and Import never write to Home Assistant automatically.
+После открытия приложения пользователь сразу видит существующую структуру Home Assistant. Добавлять устройства вручную в DH Customize не требуется.
 
-## 7. Voice and platform names
+Основной способ навигации — помещения (Area):
+1. устройства сгруппированы по Area;
+2. если Home Assistant предоставляет иерархию Parent / Child, она отображается;
+3. устройство можно раскрыть и увидеть его сущности;
+4. сущности без Device ID также доступны в общем списке.
 
-Voice naming is represented separately from the Home Assistant display name.
+Пользователь видит техническое имя/идентификатор как справочную информацию и редактирует отдельное поле отображаемого имени.
 
-- **Home Assistant Assist:** support Entity and Area aliases through the supported HA API.
-- **Yandex Alice:** support a separate Alice-facing name/alias only through the documented API or configuration mechanism of the installed Yandex Smart Home integration. Validate how changes affect already-exposed devices.
-- **Apple Home / Siri:** do not claim automatic synchronization unless a supported interface can rename an already-paired accessory without reset or re-pairing. Never reset or re-pair HomeKit accessories to apply a name.
-- If a platform name cannot be changed through a supported interface, show it as external/manual or unsupported. It must not cause the Home Assistant Apply operation to fail.
+Area используется для навигации и фильтрации. Переименование Area, Floor, Labels и других организационных объектов не является частью базового сценария приложения. Поддержка Area aliases для Assist рассматривается отдельно в разделе 8.
 
-Platform-specific names and aliases must not silently alter Entity IDs or Home Assistant display names.
+### 3.2. Первичное именование
 
-## 8. Architecture and reuse
+1. Найти устройство через поиск или дерево помещений.
+2. При необходимости раскрыть его сущности.
+3. Изменить имя устройства и/или отдельных сущностей.
+4. Нажать Apply.
+5. Приложение сохраняет желаемое состояние в JSON и применяет отличия через штатный API Home Assistant.
 
-- Home Assistant OS app with local Ingress.
-- DH Lib HA owns the existing HA connection, registry access and native event subscriptions.
-- DH Lib UI supplies existing shell, tree/table components and pickers where applicable.
-- Product-specific naming rules, JSON schema, draft handling and Apply behavior belong to this product.
-- If a required HA registry or alias operation is missing from the released DH library API, create an Issue in `DigitalHouses/dh-app-libraries` for the owning library profile. Do not patch or duplicate shared library code here.
-- Use the established HAOS app packaging and release mechanisms in this repository.
-- No direct `.storage` access, HA database edits, independent HA client, polling loop, separate SQL database, cloud dependency or embedded AI service.
+### 3.3. Переименование существующего объекта
 
-## 9. Explicitly out of scope
+Пользователь меняет отображаемое имя в строке устройства или сущности и нажимает Apply.
 
-- Renaming `entity_id`, `unique_id`, MQTT topics, Zigbee2MQTT device names or integration identifiers.
-- Creating virtual entities or changing device integrations.
-- Rewriting automations, scripts, dashboards, Recorder history or other references.
-- Guessing physical-device identity when the logical Entity ID changes.
-- Editing Home Assistant internal files or databases.
-- Resetting or re-pairing Apple Home / HomeKit accessories to change names.
-- An embedded AI naming service.
+Приложение не создаёт новую сущность и не меняет Entity ID. Существующие автоматизации и ссылки продолжают использовать прежние технические идентификаторы.
 
-## 10. Open technical decisions
+### 3.4. Capture — сохранить существующие имена
 
-The exact Home Assistant registry API behavior, three-state Entity name semantics, Device anchor rules, registry events and voice-platform write mechanisms must be verified before implementation. Track these in the product Issues. Do not implement unsupported or guessed behavior.
+Capture считывает текущие пользовательские имена из Device Registry и Entity Registry и помещает их в черновик конфигурации.
+
+Capture:
+- не применяет изменения в Home Assistant;
+- не перезаписывает сохранённый JSON без подтверждения;
+- позволяет начать работу с уже настроенными именами, а не вводить их заново.
+
+### 3.5. Замена физического устройства
+
+Логическая привязка устройства строится не на внутреннем Device ID, а на Entity ID, выбранном как якорь.
+
+При применении или восстановлении приложение:
+1. находит якорный Entity ID в текущем Entity Registry;
+2. получает актуальный Device ID этой сущности;
+3. сравнивает сохранённое имя с текущим \`name_by_user\`;
+4. применяет имя к найденному устройству, если значения отличаются.
+
+При замене оборудования внутренний Device ID может измениться. Если прежний логический Entity ID восстановлен для новой записи, приложение может разрешить его в новый Device ID и вернуть сохранённое имя.
+
+Важно:
+- обычное отключение Zigbee-устройства, потеря питания и повторное подключение сами по себе не означают замену и обычно не удаляют запись реестра;
+- если новый объект получил другой Entity ID, старая запись конфигурации останется Missing;
+- если прежний Entity ID не восстановлен, приложение не угадывает, какое новое устройство является заменой;
+- сопоставление по модели, MAC, производителю, похожему имени или другим косвенным признакам не выполняется.
+
+DH Customize сохраняет логическое имя, но не определяет физическую идентичность оборудования.
+
+### 3.6. Перенос старого Customize YAML
+
+Старые YAML Customize с \`friendly_name\` можно преобразовать в JSON DH Customize и импортировать в приложение.
+
+Собственный YAML-парсер/конвертер в базовую версию не входит. Конвертация выполняется вручную или внешним инструментом, в том числе с помощью AI; результат проверяется в окне предварительного просмотра.
+
+При конвертации:
+- \`friendly_name\` обычно относится к конкретной сущности;
+- для устройства с одной основной сущностью имя может быть перенесено на устройство, если связь однозначна;
+- для многоканального устройства имена каналов должны оставаться именами отдельных сущностей;
+- если назначение имени неоднозначно, его нельзя автоматически переносить на устройство — пользователь должен проверить результат.
+
+### 3.7. Резервное копирование и перенос
+
+Export выгружает полную сохранённую конфигурацию JSON, в том числе записи объектов, которые сейчас отсутствуют в Home Assistant.
+
+Import позволяет перенести эту конфигурацию на тот же или другой Home Assistant. Имена применяются к объектам, если логические идентификаторы совпадают.
+
+Импорт не переносит сами устройства, их Area, историю Recorder, интеграции или настройки оборудования.
+
+## 4. Массовое переименование
+
+Массовое переименование — отдельная функциональная возможность приложения. Оно нужно, чтобы первоначальное именование большого количества устройств и сущностей не превращалось в ручную работу по одной строке.
+
+### 4.1. Выбор объектов
+
+Пользователь может выбрать несколько устройств и/или сущностей из основного дерева.
+
+Для отбора используются доступные метаданные:
+- Area;
+- интеграция;
+- производитель;
+- модель;
+- домен;
+- device_class;
+- translation_key.
+
+Фильтры показывают только реально доступные значения. Приложение не должно придумывать отсутствующие метаданные.
+
+### 4.2. Операции
+
+Для выбранных строк предусмотрены:
+- массовое редактирование в таблице;
+- Find & Replace для имён;
+- простые шаблоны на основе Area, имени устройства, производителя/модели, типа сущности и явно заданного индекса.
+
+Шаблоны предназначены для разовой генерации имён. Постоянный rule engine, который будет автоматически переименовывать новые устройства в будущем, не нужен.
+
+### 4.3. Предварительный просмотр
+
+Перед сохранением операции пользователь видит итоговое имя каждой выбранной строки.
+
+Предварительный просмотр показывает:
+- старое и новое имя;
+- какие строки изменятся;
+- какие останутся без изменений;
+- дубли и потенциальные конфликты;
+- неоднозначные имена для голосовых платформ.
+
+Массовая операция меняет только черновик. После проверки пользователь применяет общий Apply. Никакая массовая операция не пишет в Home Assistant напрямую в обход обычного механизма Apply.
+
+## 5. Переносимая конфигурация JSON
+
+Единственный постоянный источник желаемых настроек приложения — один версионированный UTF-8 JSON-файл в \`/data\`.
+
+Отдельная SQL/SQLite база для конфигурации не нужна.
+
+### 5.1. Логическая модель
+
+Конфигурация содержит независимые записи:
+- **Devices** — желаемое имя устройства и Entity ID, используемый как якорь;
+- **Entities** — желаемое имя конкретной сущности, ключом является её Entity ID;
+- **Voice / Platform names** — отдельные имена и aliases для голосовых платформ, если для платформы подтверждён поддерживаемый механизм записи.
+
+Одна и та же сущность может быть якорем устройства и одновременно иметь собственное имя в массиве Entities.
+
+Внутренние UUID Device Registry и Entity Registry не являются переносимыми ключами и не экспортируются. Текущие Device ID, фактические имена, Area, модель, интеграция и статусы могут храниться в оперативном кеше, но не являются обязательной частью переносимой конфигурации.
+
+Точная структура JSON и семантика полей фиксируются после проверки API в Issue #985 и реализации контракта в Issue #986. Не следует считать пример из исходной концепции окончательной схемой.
+
+### 5.2. Import
+
+Импорт по умолчанию работает в режиме Merge:
+- новые записи добавляются;
+- совпадающие по логическому ключу записи обновляются;
+- остальные сохранённые записи остаются без изменений;
+- записи Missing сохраняются;
+- существующая конфигурация не очищается автоматически.
+
+До импорта пользователь видит предварительный просмотр New / Changed / Unchanged / Missing / Conflict.
+
+Import изменяет черновик редактора, но не Home Assistant. Запись в реестры выполняется только после Apply.
+
+Некорректный JSON или неподдерживаемая версия формата отклоняются целиком. Нельзя частично сохранять повреждённый документ.
+
+### 5.3. Export
+
+Export выгружает сохранённую конфигурацию целиком, включая Missing. Несохранённые изменения черновика не должны незаметно попадать в экспорт.
+
+В JSON не включаются:
+- внутренние UUID реестров Home Assistant;
+- токены и credentials;
+- временные статусы и runtime-кеш;
+- сведения, которые не нужны для восстановления желаемых имён.
+
+## 6. Apply и восстановление состояния
+
+Apply — единственное пользовательское действие, которое записывает изменения имён в Home Assistant.
+
+Общий порядок:
+1. проверить целостность и семантику черновика;
+2. сохранить корректную желаемую конфигурацию в \`/data\`;
+3. разрешить логические идентификаторы в актуальные записи реестров;
+4. сравнить желаемые и фактические поля;
+5. записать только отличающиеся значения;
+6. показать итог по каждой записи.
+
+Если Home Assistant недоступен, корректная конфигурация всё равно сохраняется, но применение обозначается как Offline/Pending. Нельзя сообщать об успешном применении, если API-запись не состоялась.
+
+Повторный Apply без изменений не должен выполнять лишние операции записи.
+
+### 6.1. Автоматическое восстановление сохранённых имён
+
+Сохранённые имена повторно сверяются:
+- при запуске приложения;
+- после восстановления соединения с Home Assistant;
+- при релевантных событиях изменения реестров, если такие события доступны через используемую DH Lib HA.
+
+Периодический polling не используется. Второй WebSocket-клиент и собственный цикл reconnect не создаются.
+
+Если пользователь вручную изменил имя в Home Assistant для объекта, которым управляет DH Customize, сохранённая конфигурация остаётся источником желаемого имени. При следующей сверке приложение вернёт сохранённое значение. Это поведение должно быть понятно из интерфейса.
+
+Черновые изменения никогда не применяются автоматически. Capture и Import также не записывают изменения в Home Assistant.
+
+### 6.2. Stop managing
+
+Stop managing удаляет управление соответствующим именем из конфигурации DH Customize. Текущее имя в Home Assistant при этом не сбрасывается и не заменяется автоматически.
+
+Сброс имени к системному значению Home Assistant — отдельная операция и не должен происходить как побочный эффект Stop managing.
+
+## 7. Интерфейс
+
+Основной интерфейс — одна рабочая страница. Не нужны отдельные вкладки Devices, Entities, Settings, Dashboard или Statistics.
+
+### 7.1. Основной экран
+
+Верхняя панель:
+- Capture;
+- Import JSON;
+- Export JSON;
+- Apply.
+
+Далее:
+- поиск по имени, Entity ID и другим видимым данным;
+- фильтры по Area и доступным метаданным;
+- счётчики настроенных записей и их состояний;
+- дерево устройств и сущностей.
+
+В строке устройства:
+- техническое имя/идентификатор для узнаваемости;
+- Area и интеграция;
+- редактируемое пользовательское имя;
+- состояние синхронизации;
+- раскрытие дочерних сущностей.
+
+В раскрытом устройстве:
+- список сущностей;
+- отдельное поле имени для каждой сущности;
+- понятное обозначение системного имени/значения по умолчанию, если приложение не управляет этим полем.
+
+Сущности без Device ID отображаются отдельными строками того же общего списка.
+
+### 7.2. Мобильный интерфейс
+
+На мобильном экране:
+- поиск и основные действия находятся сверху;
+- объекты отображаются карточками;
+- имя редактируется непосредственно под техническим идентификатором;
+- сущности раскрываются внутри карточки;
+- горизонтальная прокрутка широкой таблицы не требуется.
+
+### 7.3. Массовое редактирование
+
+Для выбранных строк открывается таблица массового редактирования с операциями из раздела 4. Результат всегда предварительно просматривается до принятия изменений в черновик.
+
+### 7.4. Состояния
+
+| Состояние | Значение |
+|---|---|
+| In sync | Сохранённое имя совпадает с соответствующим полем реестра |
+| Pending | Есть несохранённый черновик или сохранённое имя отличается от фактического |
+| Missing | Логический Entity ID не найден; запись остаётся в JSON |
+| Conflict | Якорь неоднозначен или несколько якорей разрешаются в одно устройство |
+| Error | Операция API завершилась ошибкой; причина показывается пользователю |
+| Offline | Соединение с HA отсутствует, фактическое состояние не проверено |
+
+Для имени сущности отдельно различаются режимы управления: приложение не управляет полем, используется значение по умолчанию/наследование, задано явное пользовательское значение. Точное представление этих состояний в JSON требует завершения API-контракта.
+
+## 8. Голосовые ассистенты и платформенные имена
+
+Голосовое именование — часть общей модели имён, но оно не должно смешиваться с именем устройства или сущности в Home Assistant.
+
+Для одного объекта могут существовать разные представления:
+- имя в интерфейсе Home Assistant;
+- alias для Home Assistant Assist;
+- имя, которое видит Яндекс Умный дом / Алиса;
+- имя аксессуара в Apple Home, используемое Siri.
+
+Приложение управляет именно именами и aliases, а не создаёт новые голосовые команды, сценарии, автоматизации, сцены или навыки ассистентов.
+
+### 8.1. Home Assistant Assist
+
+Планируется поддержка aliases сущностей и Area, если установленная версия Home Assistant предоставляет документированный и поддерживаемый механизм чтения/изменения этих данных.
+
+Если у сущности несколько aliases, приложение должно сохранять их как отдельные значения и учитывать порядок там, где он имеет значение.
+
+### 8.2. Яндекс Алиса
+
+Для Алисы предусматривается отдельное имя/alias, отличное от имени Home Assistant.
+
+Запись выполняется только через документированный механизм установленной интеграции Yandex Smart Home. До проверки нельзя предполагать, что специальный alias доступен для записи через общий API Home Assistant.
+
+Отдельно проверяется, обновляется ли имя уже опубликованного устройства без удаления и повторного добавления его в Яндекс Умный дом.
+
+### 8.3. Apple Home / Siri
+
+Имя аксессуара в Apple Home хранится отдельно от имени в Home Assistant.
+
+Автоматическая синхронизация допускается только при наличии поддерживаемого интерфейса, который позволяет изменить имя уже сопряжённого аксессуара без сброса или повторного сопряжения.
+
+Если такого механизма нет:
+- Apple Home показывается как внешняя/ручная настройка;
+- это имя не включается в транзакцию Apply Home Assistant;
+- приложение не обещает синхронизацию, которую не может выполнить.
+
+Сброс, удаление и повторное сопряжение HomeKit-аксессуаров ради переименования запрещены.
+
+### 8.4. Общие правила голосовых имён
+
+- Платформенные имена хранятся отдельно и связаны с логической сущностью или Area, а не с изменяемой строкой отображаемого имени.
+- Перед массовым применением показываются дубли и неоднозначные имена в пределах одной платформы.
+- Ошибка внешней платформы не отменяет успешное переименование в Home Assistant.
+- Для каждой платформы явно показывается фактическое состояние: применено, внешняя ручная настройка или не поддерживается.
+
+Точные API и ограничения платформ фиксируются в Issue #985; реализация — в Issue #989.
+
+## 9. Архитектура и повторное использование
+
+DH Customize — Home Assistant OS App с локальным Ingress.
+
+Используются существующие компоненты DigitalHouses:
+- **DH Lib HA** — существующее подключение к Home Assistant, доступ к реестрам, кеш и события;
+- **DH Lib UI** — существующие Tree / TreeTable / Table, диалоги, pickers и общие UI-компоненты;
+- **DH Journal** — журналирование в соответствии с действующим стандартом, если оно требуется приложению.
+
+Продукт владеет своей JSON-схемой, правилами именования, черновиком, импортом/экспортом, массовыми операциями и применением.
+
+Если нужной операции нет в опубликованном API общей библиотеки, создаётся Issue в DH Libraries для соответствующего владельца. Нельзя копировать или исправлять библиотечный код в продукте и нельзя создавать второй HA-клиент ради обхода ограничения.
+
+Архитектурные ограничения:
+- один постоянный JSON-файл в \`/data\`;
+- штатные аутентифицированные API Home Assistant через существующий контракт библиотеки;
+- без прямого доступа к \`.storage\`;
+- без редактирования базы Home Assistant;
+- без отдельной SQL/SQLite базы;
+- без собственного UI framework;
+- без второго WebSocket-клиента и периодического polling;
+- без облачных сервисов и внешних runtime-зависимостей.
+
+## 10. Что не входит в базовый продукт
+
+- Переименование Entity ID, Unique ID, MQTT topics и имён в Zigbee2MQTT.
+- Изменение интеграций и конфигурации оборудования.
+- Управление Area, Floor, Labels, device_class и иконками как самостоятельными объектами.
+- Изменение автоматизаций, скриптов, дашбордов, Recorder history или ссылок на сущности.
+- Автоматическое определение физической замены по MAC, модели, производителю или другим косвенным признакам.
+- Встроенный YAML Customize parser/converter.
+- Постоянный rule engine для автоматического именования всех будущих устройств.
+- Встроенный AI-сервис.
+- Сброс или повторное сопряжение устройств Apple Home.
+- Отдельная БД, облачная платформа или мультиобъектная центральная система.
+
+## 11. Критерии приёмки
+
+Приложение считается функционально принятым владельцем после установки и использования в реальной HAOS-системе. Сборка и доставка образа сами по себе не подтверждают работу приложения.
+
+Основные сценарии:
+- [ ] Существующая структура HA отображается сразу, группировка по Area работает.
+- [ ] Устройство и его сущности имеют независимые редактируемые имена.
+- [ ] Сущности без Device ID доступны для отдельного именования.
+- [ ] Русские и другие Unicode-имена корректно сохраняются и отображаются.
+- [ ] Entity ID, unique_id, MQTT topics и Zigbee2MQTT names не меняются.
+- [ ] Автоматизации, использующие прежние Entity ID, продолжают работать.
+- [ ] Capture считывает существующие имена в черновик без записи в HA.
+- [ ] Apply записывает только реальные отличия; повторный Apply без изменений не создаёт лишних записей.
+- [ ] Сохранённое имя восстанавливается после перезапуска приложения.
+- [ ] При замене оборудования и восстановлении прежнего Entity ID имя применяется к текущему Device ID.
+- [ ] При отсутствии прежнего Entity ID запись остаётся Missing; постороннее устройство не переименовывается.
+- [ ] Конфликт якорей обнаруживается до записи.
+- [ ] Import Merge не удаляет несвязанные и Missing-записи.
+- [ ] Import → Apply → Export сохраняет логическую конфигурацию.
+- [ ] Некорректный JSON не меняет сохранённую конфигурацию или HA.
+- [ ] Offline и частичные ошибки API не показываются как успешное применение.
+- [ ] Массовое переименование позволяет выбрать набор объектов, заменить/сгенерировать имена и проверить весь результат до Apply.
+- [ ] Голосовые имена для каждой платформы имеют отдельный статус; неподдерживаемые операции не имитируются.
+- [ ] Stop managing прекращает управление именем, не сбрасывая текущее имя HA.
+- [ ] При остановленном DH Customize Home Assistant продолжает нормально работать.
+
+Исходная идея предусматривала пилот на Kraft Office с уже настроенными именами устройств Aqara T1. Это позволяет начать с Capture, проверки текущих имён и UI, не меняя сразу все имена на продуктивной системе. Сценарий физической замены проверяется отдельно и контролируемо.
+
+## 12. Технические решения, которые необходимо подтвердить
+
+Эти вопросы не следует решать предположениями:
+1. Точный набор поддерживаемых API Home Assistant для Device Registry, Entity Registry и Area Registry.
+2. Семантика \`name_by_user\`, \`name\`, наследуемого значения и явного пустого значения.
+3. Правила выбора Entity ID-якоря для устройств с несколькими сущностями, Parent / Child и устройств без подходящего якоря.
+4. Доступные события реестров и их интерфейс в опубликованной DH Lib HA.
+5. Механизм чтения/записи Assist aliases и Area aliases.
+6. Механизм Alice-facing name в используемой версии Yandex Smart Home и обновление уже опубликованных устройств.
+7. Наличие поддерживаемого способа переименовать уже сопряжённый аксессуар Apple Home без повторного сопряжения.
+
+**Отдельное расхождение исходной концепции и текущего Issue:** в исходном документе v0.1 пустые имена запрещены, а Issue #986 требует различать unmanaged, inherited/default и explicitly empty. Окончательное правило должно быть зафиксировано после проверки API в Issue #985, до фиксации JSON schema.
+
+## 13. План разработки
+
+| Issue | Результат |
+|---|---|
+| [#985](https://github.com/DigitalHouses/home-assistant-apps/issues/985) | Проверка API Home Assistant, registry mapping и голосовых платформ |
+| [#986](https://github.com/DigitalHouses/home-assistant-apps/issues/986) | Переносимая JSON-конфигурация и идемпотентный Apply |
+| [#987](https://github.com/DigitalHouses/home-assistant-apps/issues/987) | Основной Room-first интерфейс, Capture, Import и Export |
+| [#988](https://github.com/DigitalHouses/home-assistant-apps/issues/988) | Массовое переименование |
+| [#989](https://github.com/DigitalHouses/home-assistant-apps/issues/989) | Assist, Alice и Apple Home / Siri |
+| [#990](https://github.com/DigitalHouses/home-assistant-apps/issues/990) | Упаковка и выпуск HAOS App |
+
+Главный критерий продукта: пользователь выбирает существующее устройство, задаёт понятное имя и применяет его; технические идентификаторы и автоматизации остаются нетронутыми, а сохранённое имя можно восстановить при замене оборудования, если сохранён логический Entity ID.
