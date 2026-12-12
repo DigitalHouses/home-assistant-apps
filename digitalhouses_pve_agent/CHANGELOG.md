@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.10-dev.3
+
+- Render physical disks and verified logical PVE storage as a two-level collapsible tree, reusing the VM/LXC card interaction: physical disk with SMART summary → compact logical storage rows.
+- Show the actual filesystem type for directory-backed storage from the existing mount inventory; label LVM-thin as a pool type rather than a filesystem. Omit system partitions and low-level Linux device-mapper details.
+- Expose the already-collected PVE `available_gib` value on existing storage usage entities; display available / total capacity without adding collectors, polls, workers or MQTT entities. Retain a used/total fallback for older discovery payloads.
+- Keep remote PBS/NFS/CIFS storage separate and fail closed when physical backing is not verified.
+- Use neutral grey for stopped VM/LXC status in RU/EN dashboards.
+
 ## 0.7.10-dev.2
 
 - Vendor DH Lib Storage 0.7.0 byte-for-byte from the exact PR #39 commit; the upstream release tag is still pending.
