@@ -636,192 +636,148 @@ sections:
     grid_options:
       columns: full
       rows: auto
-  - type: custom:auto-entities
-    show_empty: false
-    card:
-      type: grid
-      columns: 1
-      square: false
-    card_param: cards
-    filter:
-      include:
-      - entity_id: sensor.dh_pve_agent_disk_*_health
-        device: DH PVE
-        attributes:
-          proxmox_integration: digitalhouses_pve_agent
-          proxmox_section: disk
-          proxmox_subject: disk
-          proxmox_metric: health
-        options:
-          type: custom:button-card
-          show_icon: false
-          show_name: false
-          show_state: false
-          tap_action:
-            action: more-info
-            entity: "[[[ const id = entity.entity_id.replace('_health', '_temperature'); return states[id] ? id : entity.entity_id; ]]]"
-          hold_action:
-            action: more-info
-            entity: "[[[ return entity.entity_id; ]]]"
-          styles:
-            card:
-            - padding: 12px
-            grid:
-            - grid-template-areas: '"tree"'
-            - grid-template-columns: 1fr
-            custom_fields:
-              tree:
-              - text-align: left
-              - white-space: normal
-              - overflow: visible
-              - font-size: 13px
-          custom_fields:
-            tree: |
-              [[[
-              const a = entity?.attributes || {};
-              const valid = s => !!s && !["unknown", "unavailable", "none", ""].includes(s.state);
-              const fmt = (value, digits=1) => {
-                const number = Number(value);
-                return Number.isFinite(number) ? number.toLocaleString("en-US", {maximumFractionDigits: digits}) : "—";
-              };
-              const diag = states["sensor.dh_pve_agent_storage_diagnostics"];
-              const diagnostics = diag?.attributes || {};
-              const smart = diagnostics.smart || {};
-              const projection = diagnostics.pve_storages || {};
-              const storageItems = projection.items || {};
-              const topology = diagnostics.topology || {};
-              const nodes = topology.nodes || {};
-              const links = Array.isArray(topology.links) ? topology.links : [];
-              const diskId = a.proxmox_object_id;
-              const diagnosticId = smart[diskId]?.storage_object_id;
-              const physicalIds = Object.entries(nodes)
-                .filter(([id, node]) => node?.kind === "physical" && diagnosticId && (node.diagnostic_ids || []).includes(diagnosticId))
-                .map(([id]) => id);
-              const targetIds = [...new Set(links
-                .filter(link => link?.relation === "backs" && physicalIds.includes(link.from))
-                .map(link => link.to))];
-              const logicalNames = {
-                filesystem: "Filesystem",
-                lvm_thin_pool: "LVM-thin pool",
-                zfs_pool: "ZFS pool"
-              };
-              const logicalIcons = {
-                filesystem: "mdi:folder-network",
-                lvm_thin_pool: "mdi:layers-triple",
-                zfs_pool: "mdi:database"
-              };
-              const findUsage = storageId => {
-                const candidates = Object.entries(states).filter(([id, state]) => {
-                  const x = state?.attributes || {};
-                  return x.proxmox_integration === "digitalhouses_pve_agent"
-                    && x.proxmox_section === "storage"
-                    && x.proxmox_subject === "storage"
-                    && x.proxmox_object_id === storageId;
-                });
-                return candidates.find(([id, state]) => state?.attributes?.proxmox_metric === "usage")
-                  || candidates.find(([id, state]) => state?.attributes?.proxmox_metric === "percent_used" || id.endsWith("_percent_used"));
-              };
-              const storageLeaf = (entry, index, total) => {
-                const [storageId, item] = entry;
-                const storageType = item.storage_type || "storage";
-                const usageEntry = findUsage(storageId);
-                const usageId = usageEntry?.[0];
-                const usage = usageEntry?.[1];
-                if (!usage || !Number.isFinite(Number(usage.state))) {
-                  return html`<div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:7px;align-items:center;margin:4px 0 4px 10px;padding:7px 9px;border-left:2px solid var(--divider-color);color:var(--secondary-text-color)" @click=${e => {e.stopPropagation(); e.currentTarget.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:"sensor.dh_pve_agent_storage_diagnostics"},bubbles:true,composed:true}));}}>
-                    <span>${index === total - 1 ? "└─" : "├─"}</span>
-                    <div><b>${storageId} · ${storageType}</b><div style="font-size:11px">Usage data unavailable</div></div>
-                  </div>`;
-                }
-                const percent = Number(usage.state);
-                const attrs = usage.attributes || {};
-                const totalValue = Number(attrs.total_gib);
-                const hasTotal = attrs.total_gib !== undefined && attrs.total_gib !== null && Number.isFinite(totalValue) && totalValue > 0;
-                const usedValue = Number(attrs.used_gib);
-                const hasUsed = attrs.used_gib !== undefined && attrs.used_gib !== null && Number.isFinite(usedValue);
-                const used = hasUsed ? usedValue : hasTotal ? totalValue * percent / 100 : null;
-                const capacity = hasTotal && used !== null
-                  ? `Used ${used.toFixed(2)} / ${totalValue.toFixed(2)} GiB`
-                  : `Used ${fmt(percent, 1)}%`;
-                const problemId = usageId.replace("sensor.", "binary_sensor.")
-                  .replace("_percent_used", "_percent_used_problem")
-                  .replace("_usage", "_usage_problem");
-                const thresholdValue = Number(states["number.dh_pve_agent_storage_percent_used_threshold"]?.state);
-                const threshold = Number.isFinite(thresholdValue) ? thresholdValue : 80;
-                const problem = states[problemId]?.state === "on";
-                const color = problem || percent >= threshold ? "var(--error-color)" : "var(--success-color)";
-                const barWidth = Math.max(0, Math.min(100, percent));
-                return html`<div style="margin:4px 0 4px 10px;padding:7px 9px 7px 10px;border-left:2px solid var(--divider-color);border-bottom:1px solid var(--divider-color);cursor:pointer" @click=${e => {e.stopPropagation(); e.currentTarget.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:usageId},bubbles:true,composed:true}));}}>
-                  <div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:7px;align-items:center">
-                    <span style="color:var(--secondary-text-color)">${index === total - 1 ? "└─" : "├─"}</span>
-                    <div><b>${storageId} · ${storageType}</b><div style="font-size:11px;color:var(--secondary-text-color)">${capacity}</div></div>
-                  </div>
-                  <div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 0 27px"><div style="height:100%;width:${barWidth}%;background:${color};border-radius:4px"></div></div>
-                </div>`;
-              };
-              const branches = [];
-              const topologyReady = projection.status === "ok" && topology.status === "ok" && diagnosticId;
-              if (topologyReady) {
-                for (const targetId of targetIds) {
-                  const node = nodes[targetId] || {};
-                  const label = logicalNames[node.kind];
-                  if (!label) continue;
-                  const storages = Object.entries(storageItems)
-                    .filter(([id, item]) => item?.status === "mapped" && item?.target_id === targetId)
-                    .sort(([left], [right]) => left.localeCompare(right));
-                  if (storages.length) branches.push({label, icon: logicalIcons[node.kind], storages});
-                }
-              }
-              const branch = (entry, index, total) => html`<details ?open=${true} style="border-left:2px solid var(--divider-color);margin:5px 0 5px 8px;padding:4px 0 4px 10px">
-                <summary @click=${e => e.stopPropagation()} @touchstart=${e => e.stopPropagation()} @touchend=${e => e.stopPropagation()} @touchcancel=${e => e.stopPropagation()} @mousedown=${e => e.stopPropagation()} @keydown=${e => e.stopPropagation()} style="display:flex;align-items:center;gap:7px;cursor:pointer;line-height:1.4;list-style-position:outside">
-                  <span style="color:var(--secondary-text-color)">${index === total - 1 ? "└─" : "├─"}</span>
-                  <ha-icon icon=${entry.icon} style="color:var(--secondary-text-color);width:18px;height:18px;--mdc-icon-size:18px"></ha-icon>
-                  <b>${entry.label}</b>
-                </summary>
-                <div style="padding:5px 0 2px 8px">${entry.storages.map((item, i) => storageLeaf(item, i, entry.storages.length))}</div>
-              </details>`;
-              const type = String(a.disk_type || "Disk").toUpperCase();
-              const tempId = entity.entity_id.replace("_health", "_temperature");
-              const wearId = entity.entity_id.replace("_health", "_wear");
-              const smartProblemId = entity.entity_id.replace("sensor.", "binary_sensor.").replace("_health", "_smart_problem");
-              const tempProblemId = entity.entity_id.replace("sensor.", "binary_sensor.").replace("_health", "_temperature_problem");
-              const temp = states[tempId];
-              const wear = states[wearId];
-              const smartProblem = states[smartProblemId]?.state;
-              const tempProblem = states[tempProblemId]?.state;
-              const healthState = entity.state;
-              const healthAvailable = ["HEALTHY", "WARNING", "CRITICAL"].includes(healthState) && a.telemetry_available !== false;
-              const diskColor = smartProblem === "on" || tempProblem === "on" || (healthAvailable && healthState === "CRITICAL")
-                ? "var(--error-color)"
-                : healthAvailable && healthState === "WARNING" ? "var(--warning-color)"
-                : !healthAvailable || smartProblem !== "off" ? "var(--secondary-text-color)"
-                : valid(temp) ? "var(--primary-color)" : "var(--success-color)";
-              const icon = type === "NVME" ? "mdi:expansion-card" : type === "SSD" ? "mdi:chip" : "mdi:harddisk";
-              const capacityBytes = Number(a.capacity_bytes);
-              const capacity = capacityBytes >= 1e12 ? `${fmt(capacityBytes / 1e12, 2)} TB`
-                : capacityBytes > 0 ? `${fmt(capacityBytes / 1e9, 1)} GB` : "";
-              const name = a.proxmox_display_name || a.model || a.friendly_name || entity.entity_id;
-              const parts = [type, capacity];
-              parts.push(valid(temp) ? `${temp.state} ${temp.attributes?.unit_of_measurement || "°C"}` : "Temperature unavailable");
-              if (valid(wear)) parts.push(`wear ${wear.state}%`);
-              if (smartProblem === "on") parts.push("SMART: ERROR");
-              if (!healthAvailable) parts.push("SMART: telemetry unavailable");
-              else if (smartProblem === "off") parts.push("SMART: no active fault");
-              else if (smartProblem !== "on") parts.push("SMART: no data");
-              if (healthAvailable && ["WARNING", "CRITICAL"].includes(healthState)) parts.push(`Disk health: ${healthState}`);
-              if (tempProblem === "on") parts.push("OVERHEATING");
-              const header = html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:7px">
-                <ha-icon icon=${icon} style="color:${diskColor};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon>
-                <div><b>${name}</b><div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${parts.filter(Boolean).join(" · ")}</div></div>
-              </div>`;
-              const tree = branches.length
-                ? branches.map((entry, index) => branch(entry, index, branches.length))
-                : html`<div style="margin:7px 0 0 8px;padding:7px 10px;border-left:2px solid var(--divider-color);font-size:11px;color:var(--secondary-text-color)">${topologyReady ? "No verified local storage" : "Physical backing links are not verified"}</div>`;
-              return html`${header}<div style="border-top:1px solid var(--divider-color);padding-top:4px">${tree}</div>`;
-              ]]]
-    sort:
-      method: attribute
-      attribute: proxmox_sort_key
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_storage_diagnostics
+    triggers_update:
+      - sensor.dh_pve_agent_storage_diagnostics
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      tree: |
+        [[[
+        const registry = hass.entities || {};
+        const device = registry['sensor.dh_pve_agent_version']?.device_id;
+        if (!device) return 'DH PVE: устройство не найдено';
+        
+        const diagnostics = states['sensor.dh_pve_agent_storage_diagnostics']?.attributes || {};
+        const projection = diagnostics.pve_storages || {};
+        const storageItems = projection.items || {};
+        const topology = diagnostics.topology || {};
+        const nodes = topology.nodes || {};
+        const links = Array.isArray(topology.links) ? topology.links : [];
+        const smart = diagnostics.smart || {};
+        const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+        const fmt = (v,d=1) => Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US',{maximumFractionDigits:d}) : '—';
+        const muted = v => html§BT§<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">§{v}</div>§BT§;
+        const dot = color => html§BT§<span style="color:§{color}">●</span>§BT§;
+        const branch = (label,body,open=false) => html§BT§<details ?open=§{open} style="border-bottom:1px solid var(--divider-color);padding:7px 0">
+          <summary @click=§{e=>e.stopPropagation()} @touchstart=§{e=>e.stopPropagation()} @touchend=§{e=>e.stopPropagation()} @touchcancel=§{e=>e.stopPropagation()} @mousedown=§{e=>e.stopPropagation()} @keydown=§{e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">§{label}</summary>
+          <div style="padding:5px 0 1px 7px;min-width:0">§{body}</div>
+        </details>§BT§;
+        const bar = (v,color) => html§BT§<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 18px"><div style="height:100%;width:§{Math.max(0,Math.min(100,v))}%;background:§{color};border-radius:4px"></div></div>§BT§;
+        
+        const logicalNames = {filesystem:'Filesystem',lvm_thin_pool:'LVM-thin pool',zfs_pool:'ZFS pool'};
+        const logicalIcons = {filesystem:'mdi:folder-network',lvm_thin_pool:'mdi:layers-triple',zfs_pool:'mdi:database'};
+        const findUsage = storageId => {
+          const candidates = Object.entries(states).filter(([id,s]) => {
+            const x=s?.attributes||{};
+            return x.proxmox_integration==='digitalhouses_pve_agent' && x.proxmox_section==='storage'
+              && x.proxmox_subject==='storage' && x.proxmox_object_id===storageId;
+          });
+          return candidates.find(([id,s])=>s?.attributes?.proxmox_metric==='usage')
+            || candidates.find(([id,s])=>s?.attributes?.proxmox_metric==='percent_used'||id.endsWith('_percent_used'));
+        };
+        const storageRow = (storageId,item) => {
+          const type=item.storage_type||'storage';
+          const found=findUsage(storageId), usageId=found?.[0], usage=found?.[1];
+          if(!numeric(usage)) return html§BT§<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
+            §{dot('#888888')} <b>§{storageId} · §{type}</b>§{muted('Usage data unavailable')}
+          </div>§BT§;
+          const percent=Number(usage.state), a=usage.attributes||{};
+          const total=Number(a.total_gib), usedValue=Number(a.used_gib);
+          const hasTotal=a.total_gib!==undefined&&a.total_gib!==null&&Number.isFinite(total)&&total>0;
+          const hasUsed=a.used_gib!==undefined&&a.used_gib!==null&&Number.isFinite(usedValue);
+          const used=hasUsed?usedValue:hasTotal?total*percent/100:null;
+          const capacity=hasTotal&&used!==null?'Used '+used.toFixed(2)+' / '+total.toFixed(2)+' GiB':'Used '+fmt(percent,1)+'%';
+          const problemId=usageId.replace('sensor.','binary_sensor.').replace('_percent_used','_percent_used_problem').replace('_usage','_usage_problem');
+          const thresholdValue=Number(states['number.dh_pve_agent_storage_percent_used_threshold']?.state);
+          const threshold=Number.isFinite(thresholdValue)?thresholdValue:80;
+          const color=states[problemId]?.state==='on'||percent>=threshold?'var(--error-color)':'var(--success-color)';
+          return html§BT§<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
+            §{dot(color)} <b>§{storageId} · §{type}</b>§{muted(capacity+' · '+fmt(percent,1)+'%')}§{bar(percent,color)}
+          </div>§BT§;
+        };
+        
+        const disks=[];
+        for(const entry of Object.values(registry)){
+          if(entry.device_id!==device) continue;
+          const id=entry.entity_id;
+          if(!id||!id.startsWith('sensor.dh_pve_agent_disk_')) continue;
+          const sensor=states[id];
+          if(!sensor) continue;
+          const a=sensor.attributes||{};
+          if(a.proxmox_integration!=='digitalhouses_pve_agent'||a.proxmox_section!=='disk'
+              ||a.proxmox_subject!=='disk'||a.proxmox_metric!=='health'||!id.endsWith('_health')) continue;
+        
+          const diskId=a.proxmox_object_id, diagnosticId=smart[diskId]?.storage_object_id;
+          const physicalIds=Object.entries(nodes).filter(([nodeId,node])=>node?.kind==='physical'
+            &&diagnosticId&&(node.diagnostic_ids||[]).includes(diagnosticId)).map(([nodeId])=>nodeId);
+          const targetIds=[...new Set(links.filter(link=>link?.relation==='backs'&&physicalIds.includes(link.from)).map(link=>link.to))];
+          const logicalBranches=[];
+          if(projection.status==='ok'&&topology.status==='ok'&&diagnosticId){
+            for(const targetId of targetIds){
+              const node=nodes[targetId]||{}, label=logicalNames[node.kind];
+              if(!label) continue;
+              const storages=Object.entries(storageItems).filter(([sid,item])=>item?.status==='mapped'&&item?.target_id===targetId)
+                .sort(([left],[right])=>left.localeCompare(right));
+              if(!storages.length) continue;
+              const children=storages.map(([sid,item])=>storageRow(sid,item));
+              const logicalLabel=html§BT§§{dot('#5799db')} <ha-icon icon=§{logicalIcons[node.kind]} style="width:18px;height:18px;--mdc-icon-size:18px;vertical-align:middle"></ha-icon> <b>§{label}</b>§BT§;
+              logicalBranches.push(branch(logicalLabel,children,false));
+            }
+          }
+        
+          const temp=states[id.replace('_health','_temperature')], wear=states[id.replace('_health','_wear')];
+          const smartProblem=states[id.replace('sensor.','binary_sensor.').replace('_health','_smart_problem')]?.state;
+          const tempProblem=states[id.replace('sensor.','binary_sensor.').replace('_health','_temperature_problem')]?.state;
+          const healthState=sensor.state;
+          const healthAvailable=['HEALTHY','WARNING','CRITICAL'].includes(healthState)&&a.telemetry_available!==false;
+          let diskColor='#888888';
+          if(smartProblem==='on'||tempProblem==='on'||(healthAvailable&&healthState==='CRITICAL')) diskColor='#ef4444';
+          else if(healthAvailable&&healthState==='WARNING') diskColor='#f59e0b';
+          else if(healthAvailable&&smartProblem==='off') diskColor='#22c55e';
+        
+          const type=String(a.disk_type||'Disk').toUpperCase();
+          const icon=type==='NVME'?'mdi:expansion-card':type==='SSD'?'mdi:chip':'mdi:harddisk';
+          const bytes=Number(a.capacity_bytes);
+          const capacity=bytes>=1e12?fmt(bytes/1e12,2)+' TB':bytes>0?fmt(bytes/1e9,1)+' GB':'';
+          const name=a.proxmox_display_name||a.model||a.friendly_name||id;
+          const parts=[type,capacity];
+          parts.push(numeric(temp)?temp.state+' '+(temp.attributes?.unit_of_measurement||'°C'):'Temperature unavailable');
+          if(ok(wear)) parts.push('wear '+wear.state+'%');
+          if(smartProblem==='on') parts.push('SMART: ERROR');
+          if(!healthAvailable) parts.push('SMART: telemetry unavailable');
+          else if(smartProblem==='off') parts.push('SMART: no active fault');
+          else if(smartProblem!=='on') parts.push('SMART: no data');
+          if(healthAvailable&&['WARNING','CRITICAL'].includes(healthState)) parts.push('Disk health: '+healthState);
+          if(tempProblem==='on') parts.push('OVERHEATING');
+        
+          const diskLabel=html§BT§<ha-icon icon=§{icon} style="color:§{diskColor};width:20px;height:20px;--mdc-icon-size:20px;vertical-align:middle"></ha-icon> <b>§{name}</b>§{muted(parts.filter(Boolean).join(' · '))}§BT§;
+          const children=logicalBranches.length?logicalBranches:muted(projection.status==='ok'&&topology.status==='ok'
+            ?'No verified local storage':'Physical backing links are not verified');
+          disks.push({sort:a.proxmox_sort_key||String(diskId||name),card:branch(diskLabel,children,true)});
+        }
+        disks.sort((a,b)=>String(a.sort).localeCompare(String(b.sort)));
+        return disks.length?disks.map(item=>item.card):muted('No physical disks detected');
+        ]]]
     grid_options:
       columns: full
       rows: auto
