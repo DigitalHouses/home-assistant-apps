@@ -1383,81 +1383,113 @@ sections:
                 {% endif -%}
         grid_options:
           columns: 12
-      - type: markdown
-        title: Physical disks → PVE storage
-        entity_id: sensor.dh_pve_agent_storage_diagnostics
-        content: |-
-          {% set e = 'sensor.dh_pve_agent_storage_diagnostics' -%}
-          {% set projection = state_attr(e, 'pve_storages') or {} -%}
-          {% set topology = state_attr(e, 'topology') or {} -%}
-          {% set nodes = topology.get('nodes') or {} -%}
-          {% set smart = state_attr(e, 'smart') or {} -%}
-          {% set items = projection.get('items') or {} -%}
-          {% set ns = namespace(lines=[]) -%}
-          {% if projection.get('status') == 'ok' -%}
-          {% for node_id, node in nodes.items() | sort -%}
-          {% if node.get('kind') == 'physical' -%}
-          {% for diagnostic_id in node.get('diagnostic_ids') or [] -%}
-          {% set disk = namespace(value={}) -%}
-          {% for key, value in smart.items() -%}
-          {% if value.get('storage_object_id') == diagnostic_id -%}
-          {% set disk.value = value -%}
-          {% endif -%}
-          {% endfor -%}
-          {% set label = disk.value.get('model') or disk.value.get('device_path') or 'Physical disk · SMART unavailable' -%}
-          {% set ns.lines = ns.lines + ['**' ~ label ~ '**'] -%}
-          {% set mapped = namespace(values=[]) -%}
-          {% for storage_id, item in items | dictsort -%}
-          {% if item.get('status') == 'mapped' and diagnostic_id in (item.get('disk_diagnostic_ids') or []) -%}
-          {% set mapped.values = mapped.values + [storage_id] -%}
-          {% endif -%}
-          {% endfor -%}
-          {% if mapped.values -%}
-          {% for storage_id in mapped.values -%}
-          {% set ns.lines = ns.lines + ['  - ' ~ storage_id] -%}
-          {% endfor -%}
-          {% else -%}
-          {% set ns.lines = ns.lines + ['  - No verified PVE storage'] -%}
-          {% endif -%}
-          {% endfor -%}
-          {% endif -%}
-          {% endfor -%}
-          {% if not ns.lines -%}
-          {% set ns.lines = ns.lines + ['No physical disks with verified SMART identity were found.'] -%}
-          {% endif -%}
-          {% else -%}
-          {% set ns.lines = ns.lines + ['⚠️ Backing links are not verified: ' ~ (projection.get('status') or 'unknown')] -%}
-          {% endif -%}
-          {% set remote = namespace(values=[]) -%}
-          {% for storage_id, item in items | dictsort -%}
-          {% if item.get('status') == 'remote' -%}
-          {% set remote.values = remote.values + [storage_id] -%}
-          {% endif -%}
-          {% endfor -%}
-          {% if remote.values -%}
-          {% set ns.lines = ns.lines + ['**Remote storage**'] -%}
-          {% for storage_id in remote.values -%}
-          {% set ns.lines = ns.lines + ['  - ' ~ storage_id] -%}
-          {% endfor -%}
-          {% endif -%}
-          {% set unresolved = namespace(values=[]) -%}
-          {% for storage_id, item in items | dictsort -%}
-          {% if item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] -%}
-          {% set unresolved.values = unresolved.values + [storage_id] -%}
-          {% endif -%}
-          {% endfor -%}
-          {% if unresolved.values -%}
-          {% set ns.lines = ns.lines + ['**Backing not verified**'] -%}
-          {% for storage_id in unresolved.values -%}
-          {% set ns.lines = ns.lines + ['  - ' ~ storage_id] -%}
-          {% endfor -%}
-          {% endif -%}
-          {% if not projection.get('inventory_available') -%}
-          {% set ns.lines = ns.lines + ['PVE storage inventory is not available yet.'] -%}
-          {% elif not items -%}
-          {% set ns.lines = ns.lines + ['No PVE storage is configured.'] -%}
-          {% endif -%}
-          {{ ns.lines | join('\n') }}
+      - type: custom:button-card
+        entity: sensor.dh_pve_agent_storage_diagnostics
+        triggers_update:
+          - sensor.dh_pve_agent_storage_diagnostics
+        show_icon: false
+        show_name: true
+        name: "Physical disks → PVE storage"
+        show_state: false
+        tap_action:
+          action: none
+        styles:
+          card:
+            - padding: 12px
+            - text-align: left
+          name:
+            - justify-self: start
+            - font-weight: 600
+          grid:
+            - grid-template-areas: '"n" "storage_tree"'
+            - grid-template-columns: 1fr
+          custom_fields:
+            storage_tree:
+              - display: block
+              - overflow: visible
+              - white-space: normal
+              - text-align: left
+              - width: 100%
+              - line-height: 1.5
+        custom_fields:
+          storage_tree: |
+            [[[
+              const a = states['sensor.dh_pve_agent_storage_diagnostics']?.attributes || {};
+              const projection = a.pve_storages || {};
+              const topology = a.topology || {};
+              const nodes = topology.nodes || {};
+              const smart = a.smart || {};
+              const items = projection.items || {};
+              const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;',
+                '"': '&quot;', "'": '&#39;'
+              }[ch]));
+              const lines = [];
+
+              if (projection.status === 'ok') {
+                const physical = Object.entries(nodes)
+                  .filter(([, node]) => node?.kind === 'physical')
+                  .sort(([a], [b]) => a.localeCompare(b));
+                let diskCount = 0;
+                for (const [, node] of physical) {
+                  const diagnosticIds = Array.isArray(node?.diagnostic_ids)
+                    ? node.diagnostic_ids : [];
+                  for (const diagnosticId of diagnosticIds) {
+                    diskCount += 1;
+                    const disk = Object.values(smart).find(
+                      value => value?.storage_object_id === diagnosticId
+                    ) || {};
+                    const label = disk.model || 'Physical disk · SMART unavailable';
+                    lines.push('<div><strong>' + esc(label) + '</strong></div>');
+
+                    const mapped = Object.entries(items)
+                      .filter(([, item]) => item?.status === 'mapped'
+                        && Array.isArray(item.disk_diagnostic_ids)
+                        && item.disk_diagnostic_ids.includes(diagnosticId))
+                      .map(([storageId]) => storageId)
+                      .sort();
+                    if (mapped.length) {
+                      for (const storageId of mapped) {
+                        lines.push('<div style="padding-left:16px">↳ ' + esc(storageId) + '</div>');
+                      }
+                    } else {
+                      lines.push('<div style="padding-left:16px">↳ No verified PVE storage</div>');
+                    }
+                  }
+                }
+                if (!diskCount) lines.push('<div>No physical disks with verified SMART identity were found.</div>');
+              } else {
+                lines.push('<div>⚠️ Backing links are not verified: '
+                  + esc(projection.status || 'unknown') + '</div>');
+              }
+
+              const remote = Object.entries(items)
+                .filter(([, item]) => item?.status === 'remote')
+                .map(([storageId]) => storageId).sort();
+              if (remote.length) {
+                lines.push('<div><strong>Remote storage</strong></div>');
+                for (const storageId of remote) {
+                  lines.push('<div style="padding-left:16px">↳ ' + esc(storageId) + '</div>');
+                }
+              }
+
+              const unresolved = Object.entries(items)
+                .filter(([, item]) => ['unmapped', 'ambiguous', 'partial', 'stale'].includes(item?.status))
+                .map(([storageId]) => storageId).sort();
+              if (unresolved.length) {
+                lines.push('<div><strong>Backing not verified</strong></div>');
+                for (const storageId of unresolved) {
+                  lines.push('<div style="padding-left:16px">↳ ' + esc(storageId) + '</div>');
+                }
+              }
+
+              if (!projection.inventory_available) {
+                lines.push('<div>PVE storage inventory is not available yet.</div>');
+              } else if (!Object.keys(items).length) {
+                lines.push('<div>No PVE storage is configured.</div>');
+              }
+              return '<div>' + lines.join('') + '</div>';
+            ]]]
         grid_options:
           columns: 12
       - type: custom:auto-entities
