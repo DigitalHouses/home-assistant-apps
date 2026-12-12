@@ -816,10 +816,10 @@ sections:
               const parts = [type, capacity];
               parts.push(valid(temp) ? `${temp.state} ${temp.attributes?.unit_of_measurement || "°C"}` : "Температура недоступна");
               if (valid(wear)) parts.push(`wear ${wear.state}%`);
+              if (smartProblem === "on") parts.push("SMART: ОШИБКА");
               if (!healthAvailable) parts.push("SMART: телеметрия недоступна");
-              else if (smartProblem === "on") parts.push("SMART: ОШИБКА");
               else if (smartProblem === "off") parts.push("SMART: нет активной ошибки");
-              else parts.push("SMART: нет данных");
+              else if (smartProblem !== "on") parts.push("SMART: нет данных");
               if (healthAvailable && ["WARNING", "CRITICAL"].includes(healthState)) parts.push(`Состояние диска: ${healthState}`);
               if (tempProblem === "on") parts.push("ПЕРЕГРЕВ");
               const header = html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:7px">
