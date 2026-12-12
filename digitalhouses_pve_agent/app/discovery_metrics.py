@@ -353,6 +353,7 @@ def build_full_discovery_payload(
                     "storage_type": obj + ".storage_type | default(none)",
                     "status": obj + ".status | default(none)",
                     "used_gib": obj + ".used_gib | default(none)",
+                    "available_gib": obj + ".available_gib | default(none)",
                     "total_gib": obj + ".total_gib | default(none)",
                 },
             )
