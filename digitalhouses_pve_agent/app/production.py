@@ -316,5 +316,5 @@ class ProductionCollectors:
     def disk_temperature(self) -> CollectorSample:
         return self._storage_diagnostics.temperature_sample()
 
-    def storage_diagnostics(self):
-        return self._storage_diagnostics.payload
+    def storage_diagnostics(self, storages=None):
+        return self._storage_diagnostics.diagnostics_payload(storages)

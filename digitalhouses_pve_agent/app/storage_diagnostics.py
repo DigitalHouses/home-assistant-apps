@@ -23,57 +23,166 @@ def _as_mapping(value):
     return value if isinstance(value, Mapping) else {}
 
 
-def project_pve_storage_topology(topology, storages):
-    """Map existing PVE storage configuration onto verified local topology nodes.
+def project_pve_storage_topology(snapshot, storages):
+    """Join PVE storage IDs to verified Storage 0.7.0 logical objects.
 
-    This is a pure projection over the cached PVE storage collector and the
-    Storage snapshot. It performs no filesystem reads or extra collection.
+    The full library snapshot is supplied by the existing Storage owner.
+    This is a pure projection: no filesystem reads, commands or collection.
     """
-    topology_available = isinstance(topology, Mapping)
-    topology = _as_mapping(topology)
+    snapshot_available = isinstance(snapshot, Mapping)
+    snapshot = _as_mapping(snapshot)
+    topology = _as_mapping(snapshot.get("topology"))
     nodes = _as_mapping(topology.get("nodes"))
+    raw_links = topology.get("links")
+    links = raw_links if isinstance(raw_links, list) else []
     graph_status = str(topology.get("status") or "unknown")
-    stale = (not topology_available) or bool(topology.get("stale")) or graph_status in {"unknown", "stale"}
+    observation_status = str(snapshot.get("status") or "unknown")
+    stale = (
+        not snapshot_available
+        or observation_status != "ok"
+        or bool(topology.get("stale"))
+        or graph_status in {"unknown", "stale"}
+    )
+    partial = not stale and graph_status != "ok"
+    if graph_status == "unknown":
+        projection_status = "unknown"
+    elif stale:
+        projection_status = "stale"
+    elif partial:
+        projection_status = "partial"
+    else:
+        projection_status = "ok"
+
     inventory_available = isinstance(storages, Mapping)
     storage_data = _as_mapping(storages)
+    raw_mounts = snapshot.get("mounts")
+    mounts = raw_mounts if isinstance(raw_mounts, list) else []
+    raw_lvm = snapshot.get("lvm")
+    lvm_facts = raw_lvm if isinstance(raw_lvm, list) else []
 
-    vgs_by_name = {}
+    diagnostic_nodes = {}
+    filesystems_by_mm = {}
     for node_id, node in nodes.items():
-        if isinstance(node, Mapping) and node.get("kind") == "lvm_vg" and node.get("name"):
-            vgs_by_name.setdefault(str(node["name"]), []).append(str(node_id))
+        if not isinstance(node, Mapping):
+            continue
+        diagnostic_ids = node.get("diagnostic_ids")
+        if isinstance(diagnostic_ids, (list, tuple, set)):
+            for diagnostic_id in diagnostic_ids:
+                if isinstance(diagnostic_id, str) and diagnostic_id:
+                    diagnostic_nodes.setdefault(diagnostic_id, []).append((str(node_id), node))
+        if node.get("kind") == "filesystem":
+            major_minor = node.get("major_minor")
+            if isinstance(major_minor, str) and major_minor:
+                filesystems_by_mm.setdefault(major_minor, []).append(str(node_id))
 
-    def mount_for_path(path):
+    def diagnostic_target(diagnostic_id, kind):
+        matches = [
+            node_id for node_id, node in diagnostic_nodes.get(diagnostic_id, [])
+            if node.get("kind") == kind
+        ]
+        if len(matches) == 1:
+            return matches[0], None
+        if len(matches) > 1:
+            return None, "ambiguous"
+        return None, "not_observed"
+
+    def disk_ids_for_target(target_id):
+        result = set()
+        for link in links:
+            if not isinstance(link, Mapping):
+                continue
+            if link.get("relation") != "backs" or link.get("to") != target_id:
+                continue
+            physical = nodes.get(link.get("from"))
+            if not isinstance(physical, Mapping) or physical.get("kind") != "physical":
+                continue
+            diagnostic_ids = physical.get("diagnostic_ids")
+            if isinstance(diagnostic_ids, (list, tuple, set)):
+                result.update(
+                    value for value in diagnostic_ids
+                    if isinstance(value, str) and value.startswith("disk:")
+                )
+        return sorted(result)
+
+    def mount_target(path):
         if not isinstance(path, str) or not path.startswith("/"):
-            return None, "storage_path_unavailable"
+            return None, "unmapped", "storage_path_unavailable"
         target = posixpath.normpath(path)
         candidates = []
-        for node_id, node in nodes.items():
-            if not isinstance(node, Mapping) or node.get("kind") not in {"mount", "remote_mount"}:
+        for mount in mounts:
+            if not isinstance(mount, Mapping):
                 continue
-            mountpoint = node.get("name")
+            mountpoint = mount.get("mountpoint")
             if not isinstance(mountpoint, str) or not mountpoint.startswith("/"):
                 continue
             mountpoint = posixpath.normpath(mountpoint)
-            if target == mountpoint or mountpoint == "/" or target.startswith(mountpoint.rstrip("/") + "/"):
-                candidates.append((len(mountpoint), str(node_id), node))
+            if (
+                target == mountpoint
+                or mountpoint == "/"
+                or target.startswith(mountpoint.rstrip("/") + "/")
+            ):
+                candidates.append((len(mountpoint), mount))
         if not candidates:
-            return None, "mount_not_observed"
-        longest = max(item[0] for item in candidates)
-        best = [item for item in candidates if item[0] == longest]
+            return None, "unmapped", "mount_not_observed"
+        longest = max(length for length, _ in candidates)
+        best = [mount for length, mount in candidates if length == longest]
         if len(best) != 1:
-            return None, "mount_mapping_ambiguous"
-        node_id, node = best[0][1], best[0][2]
-        if node.get("status") == "unknown":
-            return None, "mount_backing_ambiguous"
-        return node_id, None
+            return None, "ambiguous", "mount_mapping_ambiguous"
+
+        mount = best[0]
+        fs_type = str(mount.get("type") or "").lower()
+        remote_mount_types = {
+            "nfs", "nfs4", "cifs", "smb3", "fuse.sshfs",
+            "fuse.glusterfs", "ceph", "cephfs", "glusterfs",
+        }
+        if fs_type in remote_mount_types:
+            return None, "remote", "remote_mount_no_local_physical_owner"
+
+        if fs_type == "zfs":
+            source = mount.get("source")
+            pool = str(source).split("/", 1)[0] if source else ""
+            if not pool:
+                return None, "unmapped", "zfs_pool_identity_unavailable"
+            target_id, error = diagnostic_target("zpool:" + pool, "zfs_pool")
+            if error == "ambiguous":
+                return None, "ambiguous", "zfs_pool_mapping_ambiguous"
+            if error:
+                return None, "unmapped", "zfs_pool_not_observed"
+            return target_id, "mapped", None
+
+        if fs_type in {"ext4", "xfs", "btrfs", "f2fs"}:
+            major_minor = mount.get("major_minor")
+            if not isinstance(major_minor, str) or not major_minor:
+                return None, "unmapped", "filesystem_device_identity_unavailable"
+            matches = filesystems_by_mm.get(major_minor, [])
+            if len(matches) == 1:
+                return matches[0], "mapped", None
+            if len(matches) > 1:
+                return None, "ambiguous", "filesystem_mapping_ambiguous"
+            return None, "unmapped", "filesystem_not_backed_by_verified_physical_disk"
+
+        return None, "unmapped", "filesystem_type_not_in_compact_topology"
+
+    def attach_target(item, target_id):
+        disk_ids = disk_ids_for_target(target_id)
+        if not disk_ids:
+            item["reason"] = "physical_backing_not_verified"
+            return
+        item.update(
+            status="mapped",
+            target_id=target_id,
+            disk_diagnostic_ids=disk_ids,
+        )
 
     items = {}
-    remote_types = {"nfs", "cifs", "smb3", "pbs", "cephfs", "rbd", "iscsi",
-                    "iscsidirect", "glusterfs", "esxi"}
+    remote_storage_types = {
+        "nfs", "nfs4", "cifs", "smb3", "pbs", "cephfs", "rbd",
+        "iscsi", "iscsidirect", "glusterfs", "esxi",
+    }
     for storage_id, raw in storage_data.items():
         if not isinstance(raw, Mapping):
             continue
-        storage_type = str(raw.get("storage_type") or "unknown")
+        storage_type = str(raw.get("storage_type") or "unknown").lower()
         backing = _as_mapping(raw.get("backing"))
         item = {
             "storage_id": str(storage_id),
@@ -82,73 +191,75 @@ def project_pve_storage_topology(topology, storages):
             "status": "unmapped",
             "target_id": None,
         }
-        for key in ("path", "vgname", "thinpool", "pool"):
-            value = backing.get(key)
-            if isinstance(value, str) and value:
-                item[key] = value
 
-        if stale:
-            item["status"] = "stale"
-            item["reason"] = "topology_stale_or_unavailable"
-        elif storage_type in remote_types:
-            item["status"] = "remote"
-            item["reason"] = "remote_storage_no_local_physical_owner"
-        elif storage_type == "lvmthin":
-            vgname, thinpool = backing.get("vgname"), backing.get("thinpool")
-            vg_ids = vgs_by_name.get(str(vgname), []) if vgname else []
-            if len(vg_ids) != 1:
-                item["status"] = "ambiguous" if len(vg_ids) > 1 else "unmapped"
-                item["reason"] = "lvm_volume_group_ambiguous" if len(vg_ids) > 1 else "lvm_volume_group_not_observed"
-            elif not isinstance(thinpool, str) or not thinpool:
-                item["reason"] = "lvm_thinpool_not_configured"
+        if storage_type in remote_storage_types:
+            item.update(
+                status="remote",
+                reason="remote_storage_no_local_physical_owner",
+            )
+        elif stale:
+            item.update(status="stale", reason="topology_stale_or_unavailable")
+        elif partial:
+            item.update(status="partial", reason="topology_partial")
+        elif storage_type == "dir":
+            if snapshot.get("mount_status") != "ok":
+                item["reason"] = "mount_inventory_unavailable"
             else:
-                vg_id = vg_ids[0]
-                matches = [str(node_id) for node_id, node in nodes.items()
-                           if isinstance(node, Mapping)
-                           and _as_mapping(node.get("lvm")).get("vg_id") == vg_id
-                           and _as_mapping(node.get("lvm")).get("name") == thinpool]
-                if len(matches) == 1:
-                    item.update(status="mapped", target_id=matches[0], vg_id=vg_id)
+                target_id, mapping_status, reason = mount_target(backing.get("path"))
+                if mapping_status == "remote":
+                    item.update(status="remote", reason=reason)
+                elif mapping_status != "mapped":
+                    item.update(status=mapping_status, reason=reason)
                 else:
-                    item["status"] = "ambiguous" if len(matches) > 1 else "unmapped"
-                    item["reason"] = "lvm_thinpool_mapping_ambiguous" if len(matches) > 1 else "lvm_thinpool_not_observed"
-        elif storage_type == "lvm":
+                    attach_target(item, target_id)
+        elif storage_type == "lvmthin":
             vgname = backing.get("vgname")
-            vg_ids = vgs_by_name.get(str(vgname), []) if vgname else []
-            if len(vg_ids) == 1:
-                item.update(status="mapped", target_id=vg_ids[0])
+            thinpool = backing.get("thinpool")
+            if not isinstance(vgname, str) or not isinstance(thinpool, str):
+                item["reason"] = "lvm_thinpool_config_incomplete"
             else:
-                item["status"] = "ambiguous" if len(vg_ids) > 1 else "unmapped"
-                item["reason"] = "lvm_volume_group_ambiguous" if len(vg_ids) > 1 else "lvm_volume_group_not_observed"
+                matches = [
+                    row for row in lvm_facts
+                    if isinstance(row, Mapping)
+                    and row.get("vg") == vgname
+                    and row.get("name") == thinpool
+                    and isinstance(row.get("id"), str)
+                    and row.get("id")
+                ]
+                if len(matches) > 1:
+                    item.update(status="ambiguous", reason="lvm_thinpool_mapping_ambiguous")
+                elif not matches:
+                    item["reason"] = "lvm_thinpool_not_observed"
+                else:
+                    target_id, error = diagnostic_target("lv:" + matches[0]["id"], "lvm_thin_pool")
+                    if error == "ambiguous":
+                        item.update(status="ambiguous", reason="lvm_thinpool_mapping_ambiguous")
+                    elif error:
+                        item["reason"] = "lvm_thinpool_not_in_compact_topology"
+                    else:
+                        attach_target(item, target_id)
         elif storage_type == "zfspool":
             pool = backing.get("pool")
-            matches = [str(node_id) for node_id, node in nodes.items()
-                       if isinstance(node, Mapping) and node.get("kind") == "zfs_pool"
-                       and node.get("name") == pool] if pool else []
-            if len(matches) == 1:
-                item.update(status="mapped", target_id=matches[0])
+            pool_name = str(pool).split("/", 1)[0] if pool else ""
+            if not pool_name:
+                item["reason"] = "zfs_pool_config_incomplete"
             else:
-                item["status"] = "ambiguous" if len(matches) > 1 else "unmapped"
-                item["reason"] = "zfs_pool_mapping_ambiguous" if len(matches) > 1 else "zfs_pool_not_observed"
-        elif backing.get("path"):
-            target_id, error = mount_for_path(backing.get("path"))
-            if error:
-                item["status"], item["reason"] = (
-                    ("ambiguous", error) if "ambiguous" in error else ("unmapped", error)
-                )
-            else:
-                target = nodes[target_id]
-                item.update(
-                    status="remote" if target.get("kind") == "remote_mount" else "mapped",
-                    target_id=target_id, mountpoint=target.get("name"),
-                )
+                target_id, error = diagnostic_target("zpool:" + pool_name, "zfs_pool")
+                if error == "ambiguous":
+                    item.update(status="ambiguous", reason="zfs_pool_mapping_ambiguous")
+                elif error:
+                    item["reason"] = "zfs_pool_not_observed"
+                else:
+                    attach_target(item, target_id)
+        elif storage_type == "lvm":
+            item["reason"] = "lvm_volume_group_not_exposed_in_compact_topology"
         else:
             item["reason"] = "storage_type_or_backing_not_supported"
 
         items[str(storage_id)] = item
 
     return {
-        "status": graph_status,
+        "status": projection_status,
         "stale": stale,
         "collected_at": topology.get("collected_at"),
         "zfs_collected_at": topology.get("zfs_collected_at"),
@@ -156,7 +267,6 @@ def project_pve_storage_topology(topology, storages):
         "gaps": topology.get("gaps", []),
         "items": items,
     }
-
 
 def _event_summary(event):
     return {k: event[k] for k in (
@@ -466,6 +576,12 @@ class StorageDiagnostics:
             for did, disk in self.disks.items() if did in before
         )
         return smart_changed, temperature_changed, previous_payload != self.payload, queued
+
+    def diagnostics_payload(self, storages=None):
+        """Return the Storage report with a pure PVE product-name projection."""
+        data = dict(self.payload)
+        data["pve_storages"] = project_pve_storage_topology(self.snapshot, storages)
+        return data
 
     def smart_sample(self):
         if (self.snapshot is None or self.snapshot.get("status") != "ok") and not self.disks:

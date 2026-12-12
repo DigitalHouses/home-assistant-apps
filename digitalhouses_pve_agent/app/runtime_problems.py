@@ -4,7 +4,7 @@ import queue
 from collections.abc import Mapping
 
 from .problems import PveProblemEngine, ProblemState, ProblemTransition
-from .storage_diagnostics import PENDING_DISK_EVENTS_KEY, project_pve_storage_topology
+from .storage_diagnostics import PENDING_DISK_EVENTS_KEY
 from .machine_event_outbox import flush_checkpoint_events
 from .pve_problem_events import (
     PveProblemEventDebouncer,
@@ -227,16 +227,13 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         # reuse existing retained group/retry cache. Reconnect is cache-only.
         if not callable(self.storage_diagnostics_reader):
             return True
-        data = dict(self.storage_diagnostics_reader() or {})
         storage_state = self._subsystems.get("storage")
         storage_data = (
             storage_state.data
             if storage_state is not None and storage_state.available
             else None
         )
-        data["pve_storages"] = project_pve_storage_topology(
-            data.get("topology"), storage_data
-        )
+        data = dict(self.storage_diagnostics_reader(storage_data) or {})
         group = "subsystem/storage_diagnostics"
         payload = {"subsystems": {"storage_diagnostics": {
             "data": data, "available": data.get("status") != "UNKNOWN",

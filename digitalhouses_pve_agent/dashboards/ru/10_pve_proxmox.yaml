@@ -1383,6 +1383,83 @@ sections:
                 {% endif -%}
         grid_options:
           columns: 12
+      - type: markdown
+        title: Физические диски → PVE-хранилища
+        entity_id: sensor.dh_pve_agent_storage_diagnostics
+        content: |-
+          {% set e = 'sensor.dh_pve_agent_storage_diagnostics' -%}
+          {% set projection = state_attr(e, 'pve_storages') or {} -%}
+          {% set topology = state_attr(e, 'topology') or {} -%}
+          {% set nodes = topology.get('nodes') or {} -%}
+          {% set smart = state_attr(e, 'smart') or {} -%}
+          {% set items = projection.get('items') or {} -%}
+          {% set ns = namespace(lines=[]) -%}
+          {% if projection.get('status') == 'ok' -%}
+          {% for node_id, node in nodes.items() | sort -%}
+          {% if node.get('kind') == 'physical' -%}
+          {% for diagnostic_id in node.get('diagnostic_ids') or [] -%}
+          {% set disk = namespace(value={}) -%}
+          {% for key, value in smart.items() -%}
+          {% if value.get('storage_object_id') == diagnostic_id -%}
+          {% set disk.value = value -%}
+          {% endif -%}
+          {% endfor -%}
+          {% set label = disk.value.get('model') or disk.value.get('device_path') or 'Физический диск · SMART недоступен' -%}
+          {% set ns.lines = ns.lines + ['**' ~ label ~ '**'] -%}
+          {% set mapped = namespace(values=[]) -%}
+          {% for storage_id, item in items | dictsort -%}
+          {% if item.get('status') == 'mapped' and diagnostic_id in (item.get('disk_diagnostic_ids') or []) -%}
+          {% set mapped.values = mapped.values + [storage_id] -%}
+          {% endif -%}
+          {% endfor -%}
+          {% if mapped.values -%}
+          {% for storage_id in mapped.values -%}
+          {% set ns.lines = ns.lines + ['  - ' ~ storage_id] -%}
+          {% endfor -%}
+          {% else -%}
+          {% set ns.lines = ns.lines + ['  - Нет подтверждённого PVE-хранилища'] -%}
+          {% endif -%}
+          {% endfor -%}
+          {% endif -%}
+          {% endfor -%}
+          {% if not ns.lines -%}
+          {% set ns.lines = ns.lines + ['Физические диски с подтверждённой SMART-идентичностью не обнаружены.'] -%}
+          {% endif -%}
+          {% else -%}
+          {% set ns.lines = ns.lines + ['⚠️ Связи не подтверждены: ' ~ (projection.get('status') or 'unknown')] -%}
+          {% endif -%}
+          {% set remote = namespace(values=[]) -%}
+          {% for storage_id, item in items | dictsort -%}
+          {% if item.get('status') == 'remote' -%}
+          {% set remote.values = remote.values + [storage_id] -%}
+          {% endif -%}
+          {% endfor -%}
+          {% if remote.values -%}
+          {% set ns.lines = ns.lines + ['**Удалённые хранилища**'] -%}
+          {% for storage_id in remote.values -%}
+          {% set ns.lines = ns.lines + ['  - ' ~ storage_id] -%}
+          {% endfor -%}
+          {% endif -%}
+          {% set unresolved = namespace(values=[]) -%}
+          {% for storage_id, item in items | dictsort -%}
+          {% if item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] -%}
+          {% set unresolved.values = unresolved.values + [storage_id] -%}
+          {% endif -%}
+          {% endfor -%}
+          {% if unresolved.values -%}
+          {% set ns.lines = ns.lines + ['**Связь не подтверждена**'] -%}
+          {% for storage_id in unresolved.values -%}
+          {% set ns.lines = ns.lines + ['  - ' ~ storage_id] -%}
+          {% endfor -%}
+          {% endif -%}
+          {% if not projection.get('inventory_available') -%}
+          {% set ns.lines = ns.lines + ['Инвентарь PVE-хранилищ пока недоступен.'] -%}
+          {% elif not items -%}
+          {% set ns.lines = ns.lines + ['Нет настроенных PVE-хранилищ.'] -%}
+          {% endif -%}
+          {{ ns.lines | join('\n') }}
+        grid_options:
+          columns: 12
       - type: custom:auto-entities
         show_empty: false
         unique: true

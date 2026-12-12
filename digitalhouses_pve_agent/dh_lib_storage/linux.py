@@ -433,6 +433,7 @@ class LinuxSource:
                             if obj and obj.startswith("disk:"):
                                 if not cached_topology or (self._fingerprints.get(name) is not None and self.fingerprint(name) == self._fingerprints[name]):
                                     ids.add(obj)
+                                    node["disk_id"] = obj
                         except OSError:
                             pass
                     pool["member_ids"] = sorted(ids)
@@ -703,189 +704,255 @@ class LinuxSource:
         return result
 
     def collect_topology(self, snapshot, entries, inventory_ok, lvm_rows, devices):
-        """One local block graph at reconciliation; no commands or product IDs."""
+        """Publish only verified physical-disk -> logical-storage relationships.
+
+        Intermediate partitions, device-mapper layers, VGs, controllers and
+        mountpoints are traversed locally but never exposed in the snapshot.
+        """
         at = time.time()
-        nodes, links, by_name, by_mm = {}, [], {}, {}
-        gaps = []
+        nodes, links, gaps = {}, [], []
         boot = snapshot.get("boot")
         owned = snapshot["owned_locators"]
         physical = {name for name, _ in devices}
-        ext4 = {row["device"]: row for row in snapshot["ext4"]}
-        mounted_mm = {m["major_minor"] for m in snapshot["mounts"]}
-        backing = {}
-        def link(left, right, relation, **facts):
-            if left in nodes and right in nodes:
-                links.append({"from": left, "to": right, "relation": relation, **facts})
+        entries_by_name = {entry.name: entry for entry in entries}
+        disk_nodes = {}
         if not inventory_ok or not boot:
             gaps.append("block_inventory_unavailable")
-        for entry in entries if boot else ():
-            name = entry.name
-            mm = read(entry/"dev")
-            # Ignore unrelated loop/optical/RAM devices; include mounted ones.
-            if name.startswith(("loop", "ram", "zram", "sr")) and mm not in mounted_mm:
-                continue
-            generation = self.fingerprint(name)
+
+        def block_id(name):
+            entry = entries_by_name.get(name)
+            generation = self._fingerprints.get(name)
+            mm = read(entry/"dev") if entry is not None else None
             if not mm or generation is None:
-                gaps.append("block_identity_unavailable:"+name)
+                return None
+            return "block:" + hashlib.sha256(
+                json.dumps([boot, generation, mm]).encode()
+            ).hexdigest()[:32]
+
+        # The disk node points at the existing SMART fact. No SMART value,
+        # counter, health field or event is copied into the topology.
+        for name in sorted(physical):
+            obj = block_id(name)
+            if obj is None:
+                gaps.append("physical_block_identity_unavailable:"+name)
                 continue
-            obj = "block:" + hashlib.sha256(json.dumps([boot, generation, mm]).encode()).hexdigest()[:32]
-            by_name[name], by_mm[mm] = obj, obj
-            partition = (entry/"partition").exists()
-            dm_uuid = read(entry/"dm"/"uuid") if name.startswith("dm-") else None
-            dm_name = read(entry/"dm"/"name") if name.startswith("dm-") else None
-            node = nodes[obj] = {"kind": "partition" if partition else "device_mapper" if name.startswith("dm-") else
-                                  "physical" if name in physical else "block", "name": name,
-                                  "major_minor": mm, "generation": generation, "diagnostic_ids": []}
-            if not partition and name not in physical and not dm_uuid:
-                model = read(entry/"device"/"model") or ""
-                if any(x in model.upper() for x in ("QEMU", "VIRTUAL", "VMWARE", "VBOX")):
-                    node["kind"] = "virtual"
-                    node["label"] = model
-            if dm_name:
-                node["label"] = dm_name
-            if dm_uuid:
-                node["dm_uuid"] = dm_uuid
-            # Only previously verified physical bindings, never a virtual disk SMART alias.
-            disk = owned.get(name)
-            if name in physical and disk and disk.startswith("disk:") and generation == self._fingerprints.get(name):
-                node["diagnostic_ids"].append(disk)
-            if name in physical and not node["diagnostic_ids"]:
+            disk_id = owned.get(name)
+            refs = [disk_id] if disk_id and disk_id.startswith("disk:") else []
+            nodes[obj] = {"kind": "physical", "diagnostic_ids": refs}
+            disk_nodes[name] = obj
+            if not refs:
                 gaps.append("physical_diagnostic_binding_unavailable:"+name)
-            try:
-                parents = ([entry.resolve(strict=True).parent.name] if partition
-                           else [p.name for p in (entry/"slaves").iterdir()])
-                backing[obj] = parents
-            except OSError:
-                gaps.append("block_dependencies_unavailable:"+name)
-        for obj, names in backing.items():
-            for name in names:
-                if name in by_name:
-                    link(by_name[name], obj, "backs")
-                else:
-                    gaps.append("backing_device_unavailable:"+name)
-        for controller in snapshot["nvme_controllers"]:
-            cid = controller["id"]
-            nodes[cid] = {"kind": "controller", "name": controller["locator"], "diagnostic_ids": [cid]}
-            for name in controller["namespaces"]:
-                block_id = by_name.get(name)
-                if block_id and nodes[block_id]["generation"] == self._fingerprints.get(name):
-                    link(cid, block_id, "controls")
-                else:
-                    gaps.append("controller_namespace_unavailable:"+name)
-        for row in lvm_rows:
-            vg, lv = row.get("vg_uuid"), row.get("lv_uuid")
-            mm = str(row.get("lv_kernel_major", ""))+":"+str(row.get("lv_kernel_minor", ""))
-            if not vg or not lv or mm.startswith("-"):
-                continue
-            obj = by_mm.get(mm)
-            prefix = "LVM-"+vg.replace("-", "")+lv.replace("-", "")
-            if not obj or not (nodes[obj].get("dm_uuid") == prefix or
-                               nodes[obj].get("dm_uuid", "").startswith(prefix+"-")):
-                gaps.append("lvm_block_binding_unavailable:"+str(row.get("lv_name")))
-                continue
-            vid, lid = "vg:"+vg, "lv:"+lv
-            nodes.setdefault(vid, {"kind": "lvm_vg", "name": row.get("vg_name")})
-            nodes[obj]["lvm"] = {"id": lid, "vg_id": vid, "name": row.get("lv_name"),
-                                 "segtype": row.get("segtype"), "pool": row.get("pool_lv") or None}
-            nodes[obj]["diagnostic_ids"].append(lid)
-            link(vid, obj, "contains")
-            # Native lvs exposes PV paths for some segments. Not a complete PV inventory.
-            for path in str(row.get("devices") or "").split(","):
-                path = re.sub(r"\(\d+\)$", "", path.strip())
-                if not path.startswith("/dev/"):
+
+        def physical_ancestors(start_name):
+            """Walk only the backing path needed for one logical endpoint."""
+            found, unresolved, seen = set(), [], set()
+            pending = [start_name]
+            while pending:
+                name = pending.pop()
+                if name in seen:
+                    continue
+                seen.add(name)
+                if name in physical:
+                    obj = disk_nodes.get(name)
+                    disk_id = owned.get(name)
+                    expected = self._fingerprints.get(name)
+                    if (obj and disk_id and disk_id.startswith("disk:")
+                            and expected is not None and self.fingerprint(name) == expected):
+                        found.add(obj)
+                    else:
+                        unresolved.append("physical_binding_unavailable:"+name)
+                    continue
+                entry = entries_by_name.get(name)
+                if entry is None:
+                    unresolved.append("backing_device_unavailable:"+name)
                     continue
                 try:
-                    info = Path(path).stat()
-                    pv = by_mm.get(f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}") if stat.S_ISBLK(info.st_mode) else None
-                    if pv and not any(x["from"] == pv and x["to"] == vid and x["relation"] == "pv_member" for x in links):
-                        link(pv, vid, "pv_member")
+                    if (entry/"partition").exists():
+                        parent = entry.resolve(strict=True).parent.name
+                        if parent == name:
+                            unresolved.append("partition_parent_unavailable:"+name)
+                        else:
+                            pending.append(parent)
+                        continue
+                    slaves = sorted(item.name for item in (entry/"slaves").iterdir())
+                    if slaves:
+                        pending.extend(slaves)
+                        continue
+                    model = (read(entry/"device"/"model") or "").upper()
+                    if any(token in model for token in ("QEMU", "VIRTUAL", "VMWARE", "VBOX")):
+                        # A guest/virtual backing is deliberately not attributed
+                        # to a host physical disk or SMART identity.
+                        continue
+                    unresolved.append("physical_backing_not_exposed:"+name)
                 except OSError:
-                    gaps.append("lvm_pv_binding_unavailable:"+path)
-        for name, row in ext4.items():
-            obj = by_name.get(name)
-            if obj and row.get("generation") == nodes[obj]["generation"]:
-                fid = "fs:"+name
-                nodes[fid] = {"kind": "filesystem", "name": name, "type": "ext4",
-                              "generation": row["generation"], "diagnostic_ids": [fid]}
-                link(obj, fid, "backs")
-            else:
-                gaps.append("ext4_block_binding_unavailable:"+name)
-        mount_counts = Counter(m["mountpoint"] for m in snapshot["mounts"])
-        for mount in snapshot["mounts"]:
-            kind = mount["type"]
-            if kind not in ("ext4", "xfs", "btrfs", "zfs", "vfat", "f2fs", "nfs", "nfs4", "cifs", "smb3", "fuse.sshfs"):
-                continue
-            mid = "mount:"+mount["mountpoint"]
-            remote = kind in ("nfs", "nfs4", "cifs", "smb3", "fuse.sshfs")
-            nodes[mid] = {"kind": "remote_mount" if remote else "mount", "name": mount["mountpoint"],
-                          "type": kind, "source": mount["source"], "major_minor": mount["major_minor"],
-                          "diagnostic_ids": [mid]}
-            if mount_counts[mount["mountpoint"]] > 1:
-                nodes[mid]["status"] = "unknown"
-                gaps.append("mount_backing_ambiguous:"+mount["mountpoint"])
-                continue
-            if remote or kind == "zfs":
-                continue
-            obj = by_mm.get(mount["major_minor"])
-            if obj:
-                fid = "fs:"+nodes[obj]["name"]
-                link(fid if kind == "ext4" and fid in nodes else obj, mid, "mounted_at")
-            else:
-                gaps.append("mount_backing_unavailable:"+mount["mountpoint"])
+                    unresolved.append("block_dependencies_unavailable:"+name)
+            return found, unresolved
+
+        def add_storage(storage_id, kind, major_minor, start_name, diagnostic_ids=()):
+            found, unresolved = physical_ancestors(start_name)
+            if not found:
+                # Virtual-only filesystems and logical volumes are outside the
+                # physical-disk tree. They remain available in their native
+                # snapshot facts for product-specific display.
+                if unresolved:
+                    gaps.extend(unresolved)
+                return
+            refs = list(dict.fromkeys(x for x in diagnostic_ids if x))
+            nodes[storage_id] = {
+                "kind": kind,
+                "major_minor": major_minor,
+                "diagnostic_ids": refs,
+            }
+            for disk_node in sorted(found):
+                links.append({"from": disk_node, "to": storage_id, "relation": "backs"})
+            gaps.extend(unresolved)
+
+        if boot and inventory_ok:
+            # One node per mounted local filesystem device. Bind mounts share
+            # major:minor and therefore do not duplicate storage nodes.
+            supported_fs = {"ext4", "xfs", "btrfs", "f2fs"}
+            ext4_by_device = {row["device"]: row for row in snapshot["ext4"]}
+            for mount in snapshot["mounts"]:
+                if mount.get("type") not in supported_fs:
+                    continue
+                mm = mount.get("major_minor")
+                if not mm:
+                    gaps.append("filesystem_device_identity_unavailable")
+                    continue
+                try:
+                    name = (Path("/sys/dev/block")/mm).resolve(strict=True).name
+                except OSError:
+                    gaps.append("filesystem_block_unavailable:"+mm)
+                    continue
+                if mount["type"] == "ext4" and name in ext4_by_device:
+                    row = ext4_by_device[name]
+                    expected = row.get("generation")
+                    current = self.fingerprint(name)
+                    if expected is None or current != expected:
+                        gaps.append("filesystem_generation_unverified:"+name)
+                        continue
+                    storage_id = "fs:"+name
+                    diagnostic_ids = [storage_id]
+                else:
+                    storage_id = "filesystem:"+mm
+                    diagnostic_ids = []
+                add_storage(storage_id, "filesystem", mm, name, diagnostic_ids)
+
+            # Only the public LVM thin-pool object is retained. Its internal
+            # tdata/tmeta/device-mapper stack is traversed, not published.
+            if snapshot["capabilities"].get("lvm") == "unknown":
+                gaps.append("lvm_inventory_unavailable")
+            for row in lvm_rows:
+                if str(row.get("segtype", "")).strip() != "thin-pool":
+                    continue
+                vg, lv = row.get("vg_uuid"), row.get("lv_uuid")
+                major = str(row.get("lv_kernel_major", "")).strip()
+                minor = str(row.get("lv_kernel_minor", "")).strip()
+                if not vg or not lv or not major.isdigit() or not minor.isdigit():
+                    gaps.append("lvm_thin_pool_identity_unavailable:"+str(row.get("lv_name")))
+                    continue
+                mm = major+":"+minor
+                try:
+                    name = (Path("/sys/dev/block")/mm).resolve(strict=True).name
+                except OSError:
+                    gaps.append("lvm_thin_pool_block_unavailable:"+str(row.get("lv_name")))
+                    continue
+                entry = entries_by_name.get(name)
+                dm_uuid = read(entry/"dm"/"uuid") if entry is not None else None
+                prefix = "LVM-"+vg.replace("-", "")+lv.replace("-", "")
+                if not dm_uuid or not (dm_uuid == prefix or dm_uuid.startswith(prefix+"-")):
+                    gaps.append("lvm_thin_pool_binding_unverified:"+str(row.get("lv_name")))
+                    continue
+                add_storage("lv:"+lv, "lvm_thin_pool", mm, name, ["lv:"+lv])
+
         if snapshot.get("mount_status") != "ok":
             gaps.append("mount_inventory_unavailable")
-        if snapshot["capabilities"].get("lvm") == "unknown":
-            gaps.append("lvm_inventory_unavailable")
-        for path in snapshot["expected_mounts"]:
-            mid = "mount:"+path
-            if mid not in nodes:
-                nodes[mid] = {"kind": "mount", "name": path, "diagnostic_ids": [mid],
-                              "status": "missing" if snapshot.get("mount_status") == "ok" else "unknown"}
-        return {"collected_at": at, "boot": boot, "status": "partial" if gaps else "ok",
-                "gaps": sorted(set(gaps)), "nodes": nodes, "links": links}
+
+        # Deduplicate direct edges; many disks may back one pool and one disk
+        # may back several logical storages.
+        unique_links = {
+            (item["from"], item["to"], item["relation"]): item
+            for item in links
+        }
+        return {
+            "collected_at": at,
+            "boot": boot,
+            "status": "partial" if gaps else "ok",
+            "gaps": sorted(set(gaps)),
+            "nodes": nodes,
+            "links": list(unique_links.values()),
+        }
 
 
 def with_zfs_topology(topology, pools, capability, collected_at):
-    """Project only pool/member edges using already observed block generations."""
+    """Refresh compact physical-disk -> ZFS-pool edges from verified vdev ownership."""
     if not topology or topology.get("stale"):
         return topology
-    nodes = {k:v for k,v in topology["nodes"].items() if v["kind"] != "zfs_pool"}
-    links = [x for x in topology["links"] if x["relation"] not in ("zfs_member", "zfs_dataset")]
-    block_names = {v["name"]:k for k,v in nodes.items() if "major_minor" in v and v["kind"] not in ("mount","remote_mount")}
+    nodes = {key: value for key, value in topology["nodes"].items()
+             if value.get("kind") != "zfs_pool"}
+    links = [item for item in topology["links"]
+             if item.get("to") not in topology["nodes"]
+             or topology["nodes"][item["to"]].get("kind") != "zfs_pool"]
+    disk_by_diagnostic = {
+        diagnostic_id: node_id
+        for node_id, node in nodes.items()
+        if node.get("kind") == "physical"
+        for diagnostic_id in node.get("diagnostic_ids", [])
+    }
     gaps = []
-    for pool in pools if capability == "ok" else ():
-        pid = "zpool:"+pool["name"]
-        nodes[pid] = {"kind": "zfs_pool", "name": pool["name"], "diagnostic_ids": [pid],
-                      "collected_at": collected_at}
-        members = 0
-        for index, vdev in enumerate(pool["vdevs"]):
-            # Only resolved native block members. Retain all original vdev facts in zfs.
-            if not vdev["name"].startswith("/dev/"):
-                if vdev["name"].startswith("/") or (not any(n["depth"] > vdev["depth"] for n in pool["vdevs"][index+1:index+2])
-                    and index > 0):
-                    gaps.append("zfs_member_unresolved:"+pool["name"]+":"+vdev["name"])
-                continue
-            obj = block_names.get(vdev.get("block_name"))
-            if obj and nodes[obj].get("generation") == vdev.get("block_generation") and nodes[obj].get("major_minor") == vdev.get("block_major_minor"):
-                links.append({"from": obj, "to": pid, "relation": "zfs_member", "vdev_index": index})
-                members += 1
-            else:
-                gaps.append("zfs_member_unresolved:"+pool["name"]+":"+vdev["name"])
-        if not members:
-            gaps.append("zfs_members_unavailable:"+pool["name"])
-    for mid, node in nodes.items():
-        if node["kind"] == "mount" and node.get("type") == "zfs" and node.get("status") != "unknown":
-            pid = "zpool:"+node["source"].split("/",1)[0]
-            if pid in nodes:
-                links.append({"from": pid, "to": mid, "relation": "zfs_dataset"})
-            else:
-                gaps.append("zfs_mount_pool_unavailable:"+node["name"])
-    if capability == "unknown":
+    if capability == "ok":
+        for pool in pools:
+            pool_id = "zpool:"+pool["name"]
+            nodes[pool_id] = {
+                "kind": "zfs_pool",
+                "diagnostic_ids": [pool_id],
+                "collected_at": collected_at,
+            }
+            vdevs = pool.get("vdevs", [])
+            member_ids = set(pool.get("member_ids", []))
+            observed_ids = set()
+            for index, vdev in enumerate(vdevs):
+                has_child = index+1 < len(vdevs) and vdevs[index+1].get("depth", 0) > vdev.get("depth", 0)
+                if has_child:
+                    continue
+                name = vdev.get("name", "")
+                # Skip the pool root and group/container rows; leaves are the
+                # actual vdevs whose identity must resolve to a local disk.
+                if index == 0 and name == pool["name"]:
+                    continue
+                if re.match(r"^(mirror|raidz[123]?|draid[123]?|spare|logs|cache|special|dedup)([-:]|$)", name):
+                    continue
+                if not name.startswith("/dev/"):
+                    if name:
+                        gaps.append("zfs_member_unresolved:"+pool["name"]+":"+name)
+                    continue
+                disk_id = vdev.get("disk_id")
+                node_id = disk_by_diagnostic.get(disk_id)
+                if not disk_id or not node_id:
+                    gaps.append("zfs_member_unresolved:"+pool["name"]+":"+name)
+                    continue
+                observed_ids.add(disk_id)
+                links.append({"from": node_id, "to": pool_id, "relation": "backs"})
+            if member_ids - observed_ids:
+                gaps.append("zfs_member_binding_incomplete:"+pool["name"])
+            if not observed_ids:
+                gaps.append("zfs_members_unavailable:"+pool["name"])
+    elif capability == "unknown":
         gaps.append("zfs_inventory_unavailable")
-    base_gaps = [g for g in topology["gaps"] if not g.startswith("zfs_")]
+    base_gaps = [gap for gap in topology.get("gaps", []) if not gap.startswith("zfs_")]
     all_gaps = sorted(set(base_gaps+gaps))
-    return {**topology, "nodes": nodes, "links": links, "gaps": all_gaps,
-            "status": "partial" if all_gaps else "ok", "zfs_collected_at": collected_at}
+    unique_links = {
+        (item["from"], item["to"], item["relation"]): item
+        for item in links
+    }
+    return {
+        **topology,
+        "nodes": nodes,
+        "links": list(unique_links.values()),
+        "gaps": all_gaps,
+        "status": "partial" if all_gaps else "ok",
+        "zfs_collected_at": collected_at,
+    }
 
 
 def filesystem_capacity(path):

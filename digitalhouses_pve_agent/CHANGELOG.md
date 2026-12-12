@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.10-dev.2
+
+- Vendor DH Lib Storage 0.7.0 byte-for-byte from the exact PR #39 commit; the upstream release tag is still pending.
+- Rebuild PVE storage projection for the compact physical-disk → filesystem / LVM-thin / ZFS topology. Match directory storage through the existing mount inventory, LVM-thin through existing LVM facts, and ZFS through existing pool diagnostic IDs. Keep PBS/NFS/CIFS and other remote storage separate; never infer a physical owner.
+- Render the physical-disk → PVE storage tree in the RU/EN dashboards using the existing Storage Diagnostics entity. No new MQTT identities, collectors, polling, workers or commands.
+- Preserve SMART identity, health, temperature, counters, power-cycle and unsafe-shutdown diagnostics unchanged.
+
 ## 0.7.10-dev.1
 
 - Adopt the exact DH Lib Storage 0.6.0 release and expose its verified local topology through the existing Storage Diagnostics entity.
