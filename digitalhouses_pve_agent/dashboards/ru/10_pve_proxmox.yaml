@@ -1154,7 +1154,7 @@ sections:
         grid_options:
           columns: 12
       - type: heading
-        heading: Физические диски
+        heading: Физические диски и хранилища
         heading_style: subtitle
         icon: mdi:harddisk
       - type: custom:auto-entities
@@ -1167,7 +1167,12 @@ sections:
         card_param: cards
         filter:
           template: |-
+            {% set diag = 'sensor.dh_pve_agent_storage_diagnostics' %}
+            {% set smart = state_attr(diag, 'smart') or {} %}
+            {% set projection = state_attr(diag, 'pve_storages') or {} %}
+            {% set storage_items = projection.get('items') or {} %}
             {% set ns = namespace(items=[]) %}
+
             {% for disk in states.sensor | sort(attribute='entity_id') %}
               {% if state_attr(disk.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
                     and state_attr(disk.entity_id, 'proxmox_section') == 'disk'
@@ -1178,18 +1183,11 @@ sections:
                 {% set health = disk.entity_id %}
                 {% set temp = health | replace('_health', '_temperature') %}
                 {% set wear = health | replace('_health', '_wear') %}
-
-                {% set smart_problem =
-                  health
-                  | replace('sensor.', 'binary_sensor.')
-                  | replace('_health', '_smart_problem')
-                %}
-
-                {% set temp_problem =
-                  health
-                  | replace('sensor.', 'binary_sensor.')
-                  | replace('_health', '_temperature_problem')
-                %}
+                {% set smart_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_smart_problem') %}
+                {% set temp_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_temperature_problem') %}
+                {% set disk_id = state_attr(health, 'proxmox_object_id') %}
+                {% set fact = smart.get(disk_id, {}) %}
+                {% set diagnostic_id = fact.get('storage_object_id') %}
 
                 {% set name =
                   state_attr(health, 'proxmox_display_name')
@@ -1197,45 +1195,29 @@ sections:
                   or state_attr(health, 'friendly_name')
                   or health
                 %}
-
                 {% set disk_type = state_attr(health, 'disk_type') or 'Disk' %}
                 {% set parts = namespace(items=[disk_type]) %}
-
-                {# Disk capacity #}
                 {% set capacity = state_attr(health, 'capacity_bytes') | float(0) %}
-
                 {% if capacity >= 1000000000000 %}
-                  {% set parts.items = parts.items + [
-                    '%g TB' | format((capacity / 1000000000000) | round(2))
-                  ] %}
+                  {% set parts.items = parts.items + ['%g TB' | format((capacity / 1000000000000) | round(2))] %}
                 {% elif capacity > 0 %}
-                  {% set parts.items = parts.items + [
-                    '%g GB' | format((capacity / 1000000000) | round(1))
-                  ] %}
+                  {% set parts.items = parts.items + ['%g GB' | format((capacity / 1000000000) | round(1))] %}
                 {% endif %}
 
                 {% if states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
-                  {% set parts.items = parts.items + [
-                    states(temp)
-                    ~ ' '
-                    ~ (state_attr(temp, 'unit_of_measurement') or '°C')
-                  ] %}
+                  {% set parts.items = parts.items + [states(temp) ~ ' ' ~ (state_attr(temp, 'unit_of_measurement') or '°C')] %}
                 {% else %}
                   {% set parts.items = parts.items + ['Температура недоступна'] %}
                 {% endif %}
-
                 {% if states(wear) not in ['unknown', 'unavailable', 'none', ''] %}
-                  {% set parts.items = parts.items + [
-                    'wear ' ~ states(wear) ~ '%'
-                  ] %}
+                  {% set parts.items = parts.items + ['wear ' ~ states(wear) ~ '%'] %}
                 {% endif %}
 
                 {% set health_state = states(health) %}
                 {% set health_available = health_state in ['HEALTHY', 'WARNING', 'CRITICAL']
                       and state_attr(health, 'telemetry_available') is not sameas false %}
-
                 {% if is_state(smart_problem, 'on') %}
-                  {% set parts.items = parts.items + ['SMART: ERROR'] %}
+                  {% set parts.items = parts.items + ['SMART: ОШИБКА'] %}
                 {% endif %}
                 {% if not health_available %}
                   {% set parts.items = parts.items + ['SMART: телеметрия недоступна'] %}
@@ -1244,17 +1226,14 @@ sections:
                 {% elif not is_state(smart_problem, 'on') %}
                   {% set parts.items = parts.items + ['SMART: нет данных'] %}
                 {% endif %}
-
                 {% if health_available and health_state in ['WARNING', 'CRITICAL'] %}
                   {% set parts.items = parts.items + ['Состояние диска: ' ~ health_state] %}
                 {% endif %}
-
                 {% if is_state(temp_problem, 'on') %}
                   {% set parts.items = parts.items + ['ПЕРЕГРЕВ'] %}
                 {% endif %}
 
                 {% set disk_type_upper = disk_type | upper %}
-
                 {% if disk_type_upper == 'NVME' %}
                   {% set icon = 'mdi:expansion-card' %}
                 {% elif disk_type_upper == 'SSD' %}
@@ -1262,9 +1241,7 @@ sections:
                 {% else %}
                   {% set icon = 'mdi:harddisk' %}
                 {% endif %}
-
-                {% if is_state(smart_problem, 'on')
-                      or is_state(temp_problem, 'on')
+                {% if is_state(smart_problem, 'on') or is_state(temp_problem, 'on')
                       or (health_available and health_state == 'CRITICAL') %}
                   {% set icon_color = 'red' %}
                 {% elif health_available and health_state == 'WARNING' %}
@@ -1277,7 +1254,7 @@ sections:
                   {% set icon_color = 'green' %}
                 {% endif %}
 
-                {% set ns.items = ns.items + [{
+                {% set disk_cards = namespace(items=[{
                   'type': 'custom:mushroom-template-card',
                   'entity': temp,
                   'primary': name,
@@ -1285,310 +1262,274 @@ sections:
                   'icon': icon,
                   'icon_color': icon_color,
                   'multiline_secondary': true,
-                  'tap_action': {
-                    'action': 'more-info'
-                  }
-                }] %}
+                  'tap_action': {'action': 'more-info'}
+                }]) %}
+                {% set matched = namespace(count=0) %}
 
-              {% endif %}
-            {% endfor %}
-            {{- ns.items -}}
-        sort:
-          method: entity_id
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: Хранилища Proxmox
-        heading_style: subtitle
-        icon: mdi:database
-      - type: conditional
-        conditions:
-          - condition: state
-            entity: sensor.dh_pve_agent_storage_diagnostics
-            state_not: unavailable
-          - condition: state
-            entity: sensor.dh_pve_agent_storage_diagnostics
-            state_not: unknown
-        card:
-          type: vertical-stack
-          cards:
-            - type: entities
-              show_header_toggle: false
-              entities:
-                - entity: sensor.dh_pve_agent_storage_diagnostics
-                  name: Диагностика Storage
-            - type: markdown
-              entity_id: sensor.dh_pve_agent_storage_diagnostics
-              content: |-
-                {% set e = 'sensor.dh_pve_agent_storage_diagnostics' -%}
-                {% set caps = state_attr(e, 'capabilities') or {} -%}
-                {% set details = state_attr(e, 'capability_details') or {} -%}
-                {% set reason = state_attr(e, 'reason') -%}
-                {% set labels = {
-                  'ok': 'OK',
-                  'not_applicable': 'N/A',
-                  'unknown': 'Нет данных',
-                  'gap_possible': 'Неполная история',
-                  'ownership_gap': 'Не определена принадлежность',
-                  'container': 'Контейнер: локальная диагностика неприменима',
-                  'not_collected': 'Не собиралось',
-                  'no_imported_pools': 'Нет импортированных ZFS-пулов',
-                  'zfs_not_active': 'ZFS не активен',
-                  'incomplete_pool_report': 'Неполный отчёт о пулах',
-                  'command_unavailable_or_failed': 'Команда недоступна или завершилась ошибкой',
-                  'incomplete_local_coverage': 'Неполное покрытие локальных дисков',
-                  'no_supported_local_devices': 'Нет поддерживаемых локальных дисков',
-                  'unsupported_or_unverified_local_ownership': 'Локальная принадлежность не подтверждена или устройство не поддерживается',
-                  'no_fresh_observation': 'Нет свежего отчёта',
-                  'unverified_source': 'Источник не подтверждён',
-                  'generation_unverified_or_changed': 'Поколение устройства не подтверждено или изменилось',
-                  'boot_unverified_or_changed': 'Загрузка системы не подтверждена или изменилась',
-                  'invalid_report_or_identity': 'Некорректный отчёт или идентификатор',
-                  'missing_or_unusable_report': 'Отчёт отсутствует или непригоден',
-                  'controller_ownership_unverified': 'Принадлежность контроллера не подтверждена',
-                  'insufficient_smart_evidence': 'Недостаточно данных SMART',
-                  'smart_read_incomplete': 'Неполное чтение SMART',
-                  'unsupported_protocol': 'Протокол не поддерживается',
-                  'malformed_smart_report': 'Некорректный отчёт SMART',
-                  'bounded_journal_batch_full': 'Достигнут лимит записей журнала',
-                  'invalid_journal_report': 'Некорректный отчёт журнала',
-                  'mount_inventory_unavailable': 'Список точек монтирования недоступен',
-                  'filesystem_counters_unavailable': 'Счётчики файловой системы недоступны',
-                } -%}
-                {% if reason -%}
-                **Сбор недоступен:** {{ labels.get(reason, reason) }}
-                Последние сохранённые данные:
-                {% endif -%}
-                {% if caps is mapping and caps -%}
-                {% for key, label in [('ext4','ext4'), ('lvm','LVM-thin'), ('smart','SMART'), ('zfs','ZFS'), ('kernel','Kernel')] -%}
-                {% set status = caps.get(key, 'unknown') -%}
-                {% set d = details.get(key, {}) -%}
-                {% set r = d.get('reason') -%}
-                - {{ '🟢' if status == 'ok' else '⚪' if status == 'not_applicable' else '🟡' }} **{{ label }}:** {{ labels.get(status, status) }}{% if r %} — {{ labels.get(r, r) }}{% elif status not in ['ok','not_applicable'] %} — причина не предоставлена{% endif %}{% if d.get('exit_status') is not none %} (exit {{ d.get('exit_status') }}){% endif %}{% if d.get('records') is not none %} ({{ d.get('records') }} записей){% endif %}{% if d.get('unattributed_count') is not none %} ({{ d.get('unattributed_count') }} без привязки){% endif %}{{ '  ' }}
-                {% for device, why in (d.get('devices') or {}).items() -%}
-                {{ '  - ' }}{{ device }}: {{ labels.get(why, why) }}{{ '  ' }}
-                {% endfor -%}
-                {% if d.get('ambiguous_scan_basenames') -%}
-                {{ '  - ' }}Неоднозначные имена SMART: {{ d.get('ambiguous_scan_basenames') | join(', ') }}{{ '  ' }}
-                {% endif -%}
-                {% if d.get('bounded_batch_full') and r != 'bounded_journal_batch_full' -%}
-                {{ '  - ' }}{{ labels.get('bounded_journal_batch_full') }}{{ '  ' }}
-                {% endif -%}
-                {% endfor -%}
-                {% else -%}
-                Данные о покрытии пока отсутствуют.
-                {% endif -%}
-                {% if state_attr(e, 'active') is not none -%}
-                Активных инцидентов: **{{ state_attr(e, 'active') | count }}**
-                {% endif -%}
-        grid_options:
-          columns: 12
-      - type: custom:button-card
-        entity: sensor.dh_pve_agent_storage_diagnostics
-        triggers_update:
-          - sensor.dh_pve_agent_storage_diagnostics
-        show_icon: false
-        show_name: true
-        name: "Физические диски → PVE-хранилища"
-        show_state: false
-        tap_action:
-          action: none
-        styles:
-          card:
-            - padding: 12px
-            - text-align: left
-          name:
-            - justify-self: start
-            - font-weight: 600
-          grid:
-            - grid-template-areas: '"n" "storage_tree"'
-            - grid-template-columns: 1fr
-          custom_fields:
-            storage_tree:
-              - display: block
-              - overflow: visible
-              - white-space: normal
-              - text-align: left
-              - width: 100%
-              - line-height: 1.5
-        custom_fields:
-          storage_tree: |
-            [[[
-              const a = states['sensor.dh_pve_agent_storage_diagnostics']?.attributes || {};
-              const projection = a.pve_storages || {};
-              const topology = a.topology || {};
-              const nodes = topology.nodes || {};
-              const smart = a.smart || {};
-              const items = projection.items || {};
-              const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({
-                '&': '&amp;', '<': '&lt;', '>': '&gt;',
-                '"': '&quot;', "'": '&#39;'
-              }[ch]));
-              const lines = [];
+                {% if projection.get('status') == 'ok' and diagnostic_id %}
+                  {% for storage_id, item in storage_items | dictsort %}
+                    {% if item.get('status') == 'mapped'
+                          and diagnostic_id in (item.get('disk_diagnostic_ids') or []) %}
+                      {% set matched.count = matched.count + 1 %}
+                      {% set usage = namespace(entity=none, fallback=none) %}
+                      {% for candidate in states.sensor %}
+                        {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                              and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                              and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
+                              and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
+                          {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                          {% if metric == 'usage' and usage.entity is none %}
+                            {% set usage.entity = candidate.entity_id %}
+                          {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
+                                and usage.fallback is none %}
+                            {% set usage.fallback = candidate.entity_id %}
+                          {% endif %}
+                        {% endif %}
+                      {% endfor %}
+                      {% if usage.entity is none %}
+                        {% set usage.entity = usage.fallback %}
+                      {% endif %}
 
-              if (projection.status === 'ok') {
-                const physical = Object.entries(nodes)
-                  .filter(([, node]) => node?.kind === 'physical')
-                  .sort(([a], [b]) => a.localeCompare(b));
-                let diskCount = 0;
-                for (const [, node] of physical) {
-                  const diagnosticIds = Array.isArray(node?.diagnostic_ids)
-                    ? node.diagnostic_ids : [];
-                  for (const diagnosticId of diagnosticIds) {
-                    diskCount += 1;
-                    const disk = Object.values(smart).find(
-                      value => value?.storage_object_id === diagnosticId
-                    ) || {};
-                    const label = disk.model || 'Физический диск · SMART недоступен';
-                    lines.push('<div><strong>' + esc(label) + '</strong></div>');
+                      {% set storage_type = item.get('storage_type') or 'storage' %}
+                      {% if usage.entity and states(usage.entity) | is_number %}
+                        {% set percent = states(usage.entity) | float(0) %}
+                        {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
+                        {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
+                        {% if used < 0 and total > 0 %}
+                          {% set used = total * percent / 100 %}
+                        {% endif %}
+                        {% if total > 0 and used >= 0 %}
+                          {% set secondary = 'Занято ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
+                        {% else %}
+                          {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '%' %}
+                        {% endif %}
+                        {% set threshold = states('number.dh_pve_agent_storage_percent_used_threshold') | float(80) %}
+                        {% if percent >= threshold %}
+                          {% set bar_color = 'red' %}
+                        {% elif percent >= threshold * 0.8 %}
+                          {% set bar_color = 'orange' %}
+                        {% else %}
+                          {% set bar_color = 'green' %}
+                        {% endif %}
+                        {% set child = {
+                          'type': 'custom:entity-progress-card-template',
+                          'entity': usage.entity,
+                          'name': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
+                          'secondary': secondary,
+                          'percent': '%.2f' | format(percent),
+                          'icon': 'mdi:database-check',
+                          'color': bar_color,
+                          'bar_color': bar_color,
+                          'bar_size': 'medium',
+                          'tap_action': {'action': 'more-info'}
+                        } %}
+                      {% else %}
+                        {% set child = {
+                          'type': 'custom:mushroom-template-card',
+                          'entity': diag,
+                          'primary': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
+                          'secondary': 'Данные заполнения недоступны',
+                          'icon': 'mdi:database',
+                          'icon_color': 'grey',
+                          'multiline_secondary': true,
+                          'tap_action': {'action': 'more-info'}
+                        } %}
+                      {% endif %}
+                      {% set disk_cards.items = disk_cards.items + [child] %}
+                    {% endif %}
+                  {% endfor %}
+                {% endif %}
 
-                    const mapped = Object.entries(items)
-                      .filter(([, item]) => item?.status === 'mapped'
-                        && Array.isArray(item.disk_diagnostic_ids)
-                        && item.disk_diagnostic_ids.includes(diagnosticId))
-                      .map(([storageId]) => storageId)
-                      .sort();
-                    if (mapped.length) {
-                      for (const storageId of mapped) {
-                        lines.push('<div style="padding-left:16px">↳ ' + esc(storageId) + '</div>');
-                      }
-                    } else {
-                      lines.push('<div style="padding-left:16px">↳ Нет подтверждённого PVE-хранилища</div>');
-                    }
-                  }
-                }
-                if (!diskCount) lines.push('<div>Физические диски с подтверждённой SMART-идентичностью не обнаружены.</div>');
-              } else {
-                lines.push('<div>⚠️ Backing links are not verified: '
-                  + esc(projection.status || 'unknown') + '</div>');
-              }
-
-              const remote = Object.entries(items)
-                .filter(([, item]) => item?.status === 'remote')
-                .map(([storageId]) => storageId).sort();
-              if (remote.length) {
-                lines.push('<div><strong>Удалённые хранилища</strong></div>');
-                for (const storageId of remote) {
-                  lines.push('<div style="padding-left:16px">↳ ' + esc(storageId) + '</div>');
-                }
-              }
-
-              const unresolved = Object.entries(items)
-                .filter(([, item]) => ['unmapped', 'ambiguous', 'partial', 'stale'].includes(item?.status))
-                .map(([storageId]) => storageId).sort();
-              if (unresolved.length) {
-                lines.push('<div><strong>Связь не подтверждена</strong></div>');
-                for (const storageId of unresolved) {
-                  lines.push('<div style="padding-left:16px">↳ ' + esc(storageId) + '</div>');
-                }
-              }
-
-              if (!projection.inventory_available) {
-                lines.push('<div>Инвентарь PVE-хранилищ пока недоступен.</div>');
-              } else if (!Object.keys(items).length) {
-                lines.push('<div>Нет настроенных PVE-хранилищ.</div>');
-              }
-              return '<div>' + lines.join('') + '</div>';
-            ]]]
-        grid_options:
-          columns: 12
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set ns = namespace(items=[]) %}
-
-            {% for storage in states.sensor | sort(attribute='entity_id') %}
-              {% if state_attr(storage.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                    and state_attr(storage.entity_id, 'proxmox_section') == 'storage'
-                    and state_attr(storage.entity_id, 'proxmox_subject') == 'storage'
-                    and state_attr(storage.entity_id, 'proxmox_metric') == 'usage'
-                    and storage.entity_id.endswith('_percent_used') %}
-
-                {% set problem_entity =
-                  storage.entity_id
-                  | replace('sensor.', 'binary_sensor.')
-                  | replace('_percent_used', '_percent_used_problem')
-                %}
-
-                {% set available = storage.state | is_number %}
-                {% set total = state_attr(storage.entity_id, 'total_gib') %}
-
-                {% set name =
-                  state_attr(storage.entity_id, 'proxmox_display_name')
-                  or storage.name
-                %}
-
-                {% if available %}
-                  {% set used_percent = storage.state | float %}
-
-                  {% if total is number %}
-                    {% set used = total | float * used_percent / 100 %}
-                    {% set secondary =
-                      'Занято '
-                      ~ ('%.2f' | format(used))
-                      ~ ' / '
-                      ~ ('%.2f' | format(total | float))
-                      ~ ' GiB'
-                    %}
+                {% if matched.count == 0 %}
+                  {% if projection.get('status') == 'ok' %}
+                    {% set child = {
+                      'type': 'custom:mushroom-template-card',
+                      'entity': diag,
+                      'primary': '↳ Нет подтверждённых локальных хранилищ',
+                      'secondary': '',
+                      'icon': 'mdi:database-outline',
+                      'icon_color': 'grey',
+                      'tap_action': {'action': 'more-info'}
+                    } %}
                   {% else %}
-                    {% set secondary =
-                      'Занято ' ~ ('%.1f' | format(used_percent)) ~ '%'
-                    %}
+                    {% set child = {
+                      'type': 'custom:mushroom-template-card',
+                      'entity': diag,
+                      'primary': '↳ Связи не подтверждены',
+                      'secondary': 'состояние: ' ~ (projection.get('status') or 'unknown'),
+                      'icon': 'mdi:database-alert',
+                      'icon_color': 'orange',
+                      'tap_action': {'action': 'more-info'}
+                    } %}
                   {% endif %}
-
-                  {% set card_name =
-                    name ~ ' · занято ' ~ ('%.1f' | format(used_percent)) ~ '%'
-                  %}
-
-                  {% set percent = '%.2f' | format(used_percent) %}
-
-                  {% if is_state(problem_entity, 'on') %}
-                    {% set color = 'red' %}
-                    {% set icon = 'mdi:database-alert' %}
-                  {% elif is_state(problem_entity, 'off') %}
-                    {% set color = 'green' %}
-                    {% set icon = 'mdi:database-check' %}
-                  {% else %}
-                    {% set color = 'grey' %}
-                    {% set icon = 'mdi:database' %}
-                  {% endif %}
-
-                {% else %}
-                  {% set card_name = name %}
-                  {% set secondary = 'Данные недоступны' %}
-                  {% set percent = '0' %}
-                  {% set color = 'grey' %}
-                  {% set icon = 'mdi:database' %}
+                  {% set disk_cards.items = disk_cards.items + [child] %}
                 {% endif %}
 
                 {% set ns.items = ns.items + [{
-                  'type': 'custom:entity-progress-card-template',
-                  'entity': storage.entity_id,
-                  'name': card_name,
-                  'secondary': secondary,
-                  'percent': percent,
-                  'icon': icon,
-                  'color': color,
-                  'bar_color': color,
-                  'bar_size': 'medium',
-                  'tap_action': {
-                    'action': 'more-info'
-                  }
+                  'type': 'vertical-stack',
+                  'cards': disk_cards.items
                 }] %}
-
               {% endif %}
             {% endfor %}
 
+            {% set remote = namespace(items=[]) %}
+            {% for storage_id, item in storage_items | dictsort %}
+              {% if item.get('status') == 'remote' %}
+                {% set usage = namespace(entity=none, fallback=none) %}
+                {% for candidate in states.sensor %}
+                  {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                        and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                        and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
+                        and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
+                    {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                    {% if metric == 'usage' and usage.entity is none %}
+                      {% set usage.entity = candidate.entity_id %}
+                    {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
+                          and usage.fallback is none %}
+                      {% set usage.fallback = candidate.entity_id %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% if usage.entity is none %}
+                  {% set usage.entity = usage.fallback %}
+                {% endif %}
+                {% set storage_type = item.get('storage_type') or 'remote' %}
+                {% if usage.entity and states(usage.entity) | is_number %}
+                  {% set percent = states(usage.entity) | float(0) %}
+                  {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
+                  {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
+                  {% if used < 0 and total > 0 %}
+                    {% set used = total * percent / 100 %}
+                  {% endif %}
+                  {% if total > 0 and used >= 0 %}
+                    {% set secondary = 'Занято ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
+                  {% else %}
+                    {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '%' %}
+                  {% endif %}
+                  {% set remote.items = remote.items + [{
+                    'type': 'custom:entity-progress-card-template',
+                    'entity': usage.entity,
+                    'name': storage_id ~ ' · ' ~ storage_type,
+                    'secondary': secondary,
+                    'percent': '%.2f' | format(percent),
+                    'icon': 'mdi:database-arrow-right',
+                    'color': 'blue',
+                    'bar_color': 'blue',
+                    'bar_size': 'medium',
+                    'tap_action': {'action': 'more-info'}
+                  }] %}
+                {% else %}
+                  {% set remote.items = remote.items + [{
+                    'type': 'custom:mushroom-template-card',
+                    'entity': diag,
+                    'primary': storage_id ~ ' · ' ~ storage_type,
+                    'secondary': 'Данные заполнения недоступны',
+                    'icon': 'mdi:database-arrow-right',
+                    'icon_color': 'blue',
+                    'multiline_secondary': true,
+                    'tap_action': {'action': 'more-info'}
+                  }] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if remote.items %}
+              {% set remote_cards = namespace(items=[{
+                'type': 'heading',
+                'heading': 'Удалённые хранилища',
+                'heading_style': 'subtitle',
+                'icon': 'mdi:database-arrow-right'
+              }]) %}
+              {% set remote_cards.items = remote_cards.items + remote.items %}
+              {% set ns.items = ns.items + [{
+                'type': 'vertical-stack',
+                'cards': remote_cards.items
+              }] %}
+            {% endif %}
+
+            {% set unresolved = namespace(items=[]) %}
+            {% set reason_labels = {
+                  'physical_backing_not_verified': 'Физическая принадлежность не подтверждена',
+                  'mount_not_observed': 'Точка монтирования не обнаружена',
+                  'filesystem_device_identity_unavailable': 'Идентификатор файловой системы недоступен',
+                  'filesystem_not_backed_by_verified_physical_disk': 'Нет подтверждённой связи с физическим диском',
+                  'storage_path_unavailable': 'Путь хранилища недоступен',
+                  'lvm_thinpool_config_incomplete': 'Неполная конфигурация LVM-thin',
+                  'lvm_thinpool_not_observed': 'LVM-thin pool не обнаружен',
+                  'lvm_thinpool_not_in_compact_topology': 'LVM-thin pool отсутствует в топологии',
+                  'lvm_volume_group_not_exposed_in_compact_topology': 'Группа LVM не представлена в компактной топологии',
+                  'zfs_pool_config_incomplete': 'Неполная конфигурация ZFS pool',
+                  'zfs_pool_not_observed': 'ZFS pool не обнаружен',
+                  'storage_type_or_backing_not_supported': 'Тип хранилища или связь не поддерживается',
+                  'mount_mapping_ambiguous': 'Неоднозначная связь с mount',
+                  'lvm_thinpool_mapping_ambiguous': 'Неоднозначная связь с LVM-thin pool',
+                  'zfs_pool_mapping_ambiguous': 'Неоднозначная связь с ZFS pool',
+                  'topology_stale_or_unavailable': 'Данные топологии устарели или недоступны',
+                  'topology_partial': 'Топология собрана не полностью'
+                } %}
+            {% for storage_id, item in storage_items | dictsort %}
+              {% if item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
+                {% set reason = item.get('reason') or item.get('status') %}
+                {% set unresolved.items = unresolved.items + [{
+                  'type': 'custom:mushroom-template-card',
+                  'entity': diag,
+                  'primary': storage_id ~ ' · ' ~ (item.get('storage_type') or 'storage'),
+                  'secondary': reason_labels.get(reason, reason),
+                  'icon': 'mdi:database-alert',
+                  'icon_color': 'orange',
+                  'multiline_secondary': true,
+                  'tap_action': {'action': 'more-info'}
+                }] %}
+              {% endif %}
+            {% endfor %}
+            {% if unresolved.items %}
+              {% set unresolved_cards = namespace(items=[{
+                'type': 'heading',
+                'heading': 'Связь не подтверждена',
+                'heading_style': 'subtitle',
+                'icon': 'mdi:database-alert'
+              }]) %}
+              {% set unresolved_cards.items = unresolved_cards.items + unresolved.items %}
+              {% set ns.items = ns.items + [{
+                'type': 'vertical-stack',
+                'cards': unresolved_cards.items
+              }] %}
+            {% endif %}
+
+            {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
+            {% for storage_id, item in storage_items.items() %}
+              {% if item.get('status') == 'mapped' %}
+                {% set counts.mapped = counts.mapped + 1 %}
+              {% elif item.get('status') == 'remote' %}
+                {% set counts.remote = counts.remote + 1 %}
+              {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
+                {% set counts.unresolved = counts.unresolved + 1 %}
+              {% endif %}
+            {% endfor %}
+            {% set capabilities = state_attr(diag, 'capabilities') or {} %}
+            {% set active = state_attr(diag, 'active') %}
+            {% set summary = 'Хранилищ: ' ~ (storage_items | count)
+                ~ ' · локальных связей: ' ~ counts.mapped
+                ~ ' · удалённых: ' ~ counts.remote
+                ~ ' · не подтверждено: ' ~ counts.unresolved
+                ~ ' · покрытие: ' ~ (capabilities | count) %}
+            {% if active is not none %}
+              {% set summary = summary ~ ' · активных инцидентов: ' ~ (active | count) %}
+            {% endif %}
+            {% if projection.get('status') not in ['ok', 'unknown'] %}
+              {% set summary = summary ~ ' · состояние: ' ~ projection.get('status') %}
+            {% endif %}
+            {% set ns.items = ns.items + [{
+              'type': 'custom:mushroom-template-card',
+              'entity': diag,
+              'primary': 'Диагностика Storage',
+              'secondary': summary,
+              'icon': 'mdi:clipboard-check-outline',
+              'icon_color': 'green' if projection.get('status') == 'ok' and counts.unresolved == 0 else 'orange',
+              'multiline_secondary': true,
+              'tap_action': {'action': 'more-info'}
+            }] %}
+
             {{- ns.items -}}
-        sort:
-          method: entity_id
         grid_options:
           columns: 12
       - type: vertical-stack
