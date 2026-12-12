@@ -688,13 +688,13 @@ sections:
         const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
         const numeric = s => ok(s) && Number.isFinite(Number(s.state));
         const fmt = (v,d=1) => Number.isFinite(Number(v)) ? Number(v).toLocaleString('ru-RU',{maximumFractionDigits:d}) : '—';
-        const muted = v => html§BT§<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">§{v}</div>§BT§;
-        const dot = color => html§BT§<span style="color:§{color}">●</span>§BT§;
-        const branch = (label,body,open=false) => html§BT§<details ?open=§{open} style="border-bottom:1px solid var(--divider-color);padding:7px 0">
-          <summary @click=§{e=>e.stopPropagation()} @touchstart=§{e=>e.stopPropagation()} @touchend=§{e=>e.stopPropagation()} @touchcancel=§{e=>e.stopPropagation()} @mousedown=§{e=>e.stopPropagation()} @keydown=§{e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">§{label}</summary>
-          <div style="padding:5px 0 1px 7px;min-width:0">§{body}</div>
-        </details>§BT§;
-        const bar = (v,color) => html§BT§<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 18px"><div style="height:100%;width:§{Math.max(0,Math.min(100,v))}%;background:§{color};border-radius:4px"></div></div>§BT§;
+        const muted = v => html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const dot = color => html`<span style="color:${color}">●</span>`;
+        const branch = (label,body,open=false) => html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0">
+          <summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary>
+          <div style="padding:5px 0 1px 7px;min-width:0">${body}</div>
+        </details>`;
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 18px"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
         
         const logicalNames = {filesystem:'Файловая система',lvm_thin_pool:'LVM-thin pool',zfs_pool:'ZFS pool'};
         const logicalIcons = {filesystem:'mdi:folder-network',lvm_thin_pool:'mdi:layers-triple',zfs_pool:'mdi:database'};
@@ -710,9 +710,9 @@ sections:
         const storageRow = (storageId,item) => {
           const type=item.storage_type||'storage';
           const found=findUsage(storageId), usageId=found?.[0], usage=found?.[1];
-          if(!numeric(usage)) return html§BT§<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
-            §{dot('#888888')} <b>§{storageId} · §{type}</b>§{muted('Данные заполнения недоступны')}
-          </div>§BT§;
+          if(!numeric(usage)) return html`<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
+            ${dot('#888888')} <b>${storageId} · ${type}</b>${muted('Данные заполнения недоступны')}
+          </div>`;
           const percent=Number(usage.state), a=usage.attributes||{};
           const total=Number(a.total_gib), usedValue=Number(a.used_gib);
           const hasTotal=a.total_gib!==undefined&&a.total_gib!==null&&Number.isFinite(total)&&total>0;
@@ -723,9 +723,9 @@ sections:
           const thresholdValue=Number(states['number.dh_pve_agent_storage_percent_used_threshold']?.state);
           const threshold=Number.isFinite(thresholdValue)?thresholdValue:80;
           const color=states[problemId]?.state==='on'||percent>=threshold?'var(--error-color)':'var(--success-color)';
-          return html§BT§<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
-            §{dot(color)} <b>§{storageId} · §{type}</b>§{muted(capacity+' · '+fmt(percent,1)+'%')}§{bar(percent,color)}
-          </div>§BT§;
+          return html`<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
+            ${dot(color)} <b>${storageId} · ${type}</b>${muted(capacity+' · '+fmt(percent,1)+'%')}${bar(percent,color)}
+          </div>`;
         };
         
         const disks=[];
@@ -752,7 +752,7 @@ sections:
                 .sort(([left],[right])=>left.localeCompare(right));
               if(!storages.length) continue;
               const children=storages.map(([sid,item])=>storageRow(sid,item));
-              const logicalLabel=html§BT§§{dot('#5799db')} <ha-icon icon=§{logicalIcons[node.kind]} style="width:18px;height:18px;--mdc-icon-size:18px;vertical-align:middle"></ha-icon> <b>§{label}</b>§BT§;
+              const logicalLabel=html`${dot('#5799db')} <ha-icon icon=${logicalIcons[node.kind]} style="width:18px;height:18px;--mdc-icon-size:18px;vertical-align:middle"></ha-icon> <b>${label}</b>`;
               logicalBranches.push(branch(logicalLabel,children,false));
             }
           }
@@ -782,7 +782,7 @@ sections:
           if(healthAvailable&&['WARNING','CRITICAL'].includes(healthState)) parts.push('Состояние диска: '+healthState);
           if(tempProblem==='on') parts.push('ПЕРЕГРЕВ');
         
-          const diskLabel=html§BT§<ha-icon icon=§{icon} style="color:§{diskColor};width:20px;height:20px;--mdc-icon-size:20px;vertical-align:middle"></ha-icon> <b>§{name}</b>§{muted(parts.filter(Boolean).join(' · '))}§BT§;
+          const diskLabel=html`<ha-icon icon=${icon} style="color:${diskColor};width:20px;height:20px;--mdc-icon-size:20px;vertical-align:middle"></ha-icon> <b>${name}</b>${muted(parts.filter(Boolean).join(' · '))}`;
           const children=logicalBranches.length?logicalBranches:muted(projection.status==='ok'&&topology.status==='ok'
             ?'Нет подтверждённых локальных хранилищ':'Связи с физическим диском не подтверждены');
           disks.push({sort:a.proxmox_sort_key||String(diskId||name),card:branch(diskLabel,children,true)});
