@@ -10,7 +10,7 @@ from .ups_event_context import (
     ups_snapshot_event_context,
 )
 from .ups_problem_events import semantic_ups_problem_event
-from .ups_problems import UpsProblemEngine, transition_uses_status_event
+from .ups_problems import UpsProblemEngine
 from .ups_runtime import UpsRuntime
 from .ups_nut import calibration_with_healthy_input
 from .ups_status_events import UpsStatusEventTracker, semantic_status_events
@@ -18,10 +18,6 @@ from .ups_status_events import UpsStatusEventTracker, semantic_status_events
 
 class AdaptiveUpsRuntime(UpsRuntime):
     """UPS runtime that publishes independent retained presentation groups.
-
-    The legacy monolithic path remains available when a bridge does not expose
-    ``publish_ups_state_group`` so older unit fakes and compatibility callers
-    keep their existing contract. Production MqttBridge uses this group path.
 
     App-owned UPS problem state is layered on top of the grouped path. It never
     changes NUT collection cadence or shutdown policy semantics. Diagnostic
@@ -48,9 +44,6 @@ class AdaptiveUpsRuntime(UpsRuntime):
         self._published_problem_ids: set[str] = set()
         self._pending_problem_transitions: list[ProblemTransition] = []
         self._problem_snapshot_dirty = False
-
-    def _group_capable(self) -> bool:
-        return callable(getattr(self.bridge, "publish_ups_state_group", None))
 
     def _problem_capable(self) -> bool:
         return all(
@@ -206,7 +199,9 @@ class AdaptiveUpsRuntime(UpsRuntime):
         aggregate = self.problem_engine.aggregate()
         while self._pending_problem_transitions:
             transition = self._pending_problem_transitions[0]
-            if self._semantic_events_enabled() and transition_uses_status_event(transition):
+            if self._semantic_events_enabled():
+                # Status and NUT problem events were captured at observation
+                # time in the existing outbox, not reconstructed on delivery.
                 self._published_problem_ids.add(transition.current.problem_id)
                 self._pending_problem_transitions.pop(0)
                 continue
@@ -280,17 +275,24 @@ class AdaptiveUpsRuntime(UpsRuntime):
         snapshot,
         *,
         nut_available: bool,
-    ) -> bool:
-        if not self._problem_capable():
-            return True
-        transitions = self.problem_engine.observe(
-            snapshot,
-            nut_available=nut_available,
-        )
-        self._pending_problem_transitions.extend(transitions)
-        transitions_ok = self._flush_pending_problem_transitions()
-        snapshot_ok = self._sync_current_problem_states()
-        return bool(transitions_ok and snapshot_ok)
+        observed_at: str,
+    ) -> None:
+        transitions = self.problem_engine.observe(snapshot, nut_available=nut_available)
+        for transition in transitions:
+            if self.machine_event_outbox is not None:
+                event = semantic_ups_problem_event(
+                    transition, observed_at=observed_at,
+                    context=ups_snapshot_event_context(snapshot) if nut_available else {},
+                )
+                if event is not None:
+                    self.machine_event_outbox.enqueue(*event)
+                # The outbox preserves event history; retained state only
+                # needs the newest pending value for each problem.
+                self._pending_problem_transitions = [
+                    item for item in self._pending_problem_transitions
+                    if item.current.problem_id != transition.current.problem_id
+                ]
+            self._pending_problem_transitions.append(transition)
 
     def _republish_problem_snapshot(self) -> bool:
         if not self._problem_capable():
@@ -355,24 +357,14 @@ class AdaptiveUpsRuntime(UpsRuntime):
         return True
 
     def _collect(self, *, force: bool = False, manual_refresh: bool = False) -> bool:
-        if not self._group_capable():
-            return super()._collect(force=force, manual_refresh=manual_refresh)
-
-        # A pending semantic Event is older than any NUT sample we could read
-        # now. Deliver it first so tracker state cannot advance past undelivered
-        # machine semantics.
-        delivery_ok = self._flush_machine_event_outbox()
-        # Preserve event order, but never make delivery a prerequisite for a
-        # fresh NUT read and the software shutdown safety evaluation.
-        if delivery_ok:
-            delivery_ok = self._flush_pending_problem_transitions()
-
         collected_at = self.now_iso()
         now = self.now_monotonic()
         try:
             snapshot = self.reader(self.config)
         except Exception as exc:
             self.nut_available = False
+            self.local_problem_fields = self._problem_fields(None, nut_available=False)
+            self._observe_problem_snapshot(None, nut_available=False, observed_at=collected_at)
             error = f"{type(exc).__name__}: {exc}"
             self.log.warning("Не удалось прочитать UPS через NUT: %s", exc)
             payload = self._failure_payload(collected_at=collected_at, error=error)
@@ -382,15 +374,20 @@ class AdaptiveUpsRuntime(UpsRuntime):
                 force=bool(force and not self._last_group_payloads),
                 manual=False,
             )
-            self._publish_groups(publications, collected_at=collected_at)
-            self.sync_discovery(force=False)
-            self._observe_problem_snapshot(None, nut_available=False)
+            discovery_ok = self.sync_discovery(force=False)
+            state_ok = self._publish_groups(publications, collected_at=collected_at)
+            if discovery_ok and state_ok and self._flush_pending_problem_transitions():
+                if self._sync_current_problem_states():
+                    self._flush_machine_event_outbox()
             return False
 
         self.nut_available = True
         self.last_snapshot = snapshot
         self.last_sample_at = collected_at
+        self._evaluate_local_sample(manual_refresh=manual_refresh)
         self.local_problem_fields = self._problem_fields(snapshot, nut_available=True)
+        self._observe_problem_snapshot(snapshot, nut_available=True, observed_at=collected_at)
+        semantic_ok = self._enqueue_semantic_events(snapshot, observed_at=collected_at)
         history_changed = self._update_open_test_history(snapshot)
         previous_refresh = self.last_refresh
         if manual_refresh:
@@ -413,24 +410,11 @@ class AdaptiveUpsRuntime(UpsRuntime):
             manual_refresh=manual_refresh,
         )
 
-        problem_ok = True
-        if state_ok and delivery_ok:
-            problem_ok = self._observe_problem_snapshot(
-                snapshot,
-                nut_available=True,
-            )
-
-        semantic_ok = True
-        if state_ok and problem_ok and delivery_ok:
-            semantic_ok = self._enqueue_semantic_events(
-                snapshot,
-                observed_at=collected_at,
-            )
-            if semantic_ok:
-                semantic_ok = self._flush_machine_event_outbox()
+        problem_ok = discovery_ok and state_ok and self._flush_pending_problem_transitions()
+        problem_ok = problem_ok and self._sync_current_problem_states()
+        delivery_ok = problem_ok and semantic_ok and self._flush_machine_event_outbox()
 
         if state_ok:
-            self._last_state_payload = payload
             if manual_refresh or history_changed:
                 self._persist()
         elif manual_refresh:
@@ -439,19 +423,11 @@ class AdaptiveUpsRuntime(UpsRuntime):
         return bool(delivery_ok and discovery_ok and state_ok and problem_ok and semantic_ok)
 
     def startup(self) -> bool:
-        if not self._group_capable():
-            return super().startup()
-        cleanup_ok = True
-        cleaner = getattr(self.bridge, "clear_legacy_ups_state", None)
-        if callable(cleaner):
-            cleanup_ok = bool(cleaner())
+        cleanup_ok = self.bridge.clear_legacy_ups_state()
         startup_ok = super().startup()
         return bool(cleanup_ok and startup_ok)
 
     def republish_after_reconnect(self) -> bool:
-        if not self._group_capable():
-            return super().republish_after_reconnect()
-
         availability_ok = self.bridge.publish_ups_availability(True)
         discovery_ok = self.sync_discovery(force=True)
         # Refresh NUT first and force the current sample into all groups.

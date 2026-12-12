@@ -34,7 +34,6 @@ from .agent_card import AgentCard
 from .agent_process_cpu import AgentProcessCpu
 from .agent_cpu_presentation import AgentCpuPresentation
 from .production import _run
-from .publish_policy import PublishPolicy
 from .pve_cache import read_pve_version
 from .runtime_settings import RuntimeSettings
 from .runtime_status import HostIdentity, RuntimeStatus, STATUS_PATH, load_build_info
@@ -80,7 +79,6 @@ DEFAULT_STATE_DIR = Path("/var/lib/digitalhouses_pve_agent")
 FAST_SECONDS = 10.0
 SLOW_SECONDS = 60.0
 STORAGE_CAPACITY_SECONDS = 900.0
-HEALTH_SECONDS = 3600.0
 # Passive event stream handles normal transitions; occasionally reconcile missed events.
 EVENT_RECONCILE_SECONDS = 300.0
 RESTART_EXIT_CODE = 75
@@ -172,6 +170,7 @@ def build_runtime(
         disk_state_store=disk_state_store,
         fan_state_store=fan_presence_store,
         fan_max_rpm_registry=fan_max_rpm_registry,
+        fan_refresh_requested=bridge.refresh_in_progress.is_set,
         topology=topology,
         shutdown_history_tracker=tracker,
     )
@@ -181,10 +180,9 @@ def build_runtime(
     now = time.monotonic()
     for name in ("cpu", "memory", "fans"):
         scheduler.add(name, interval_seconds=FAST_SECONDS, now=now)
-    for name in ("guests", "gpu", "disk_temperature"):
+    for name in ("guests", "gpu"):
         scheduler.add(name, interval_seconds=SLOW_SECONDS, now=now)
     scheduler.add("storage", interval_seconds=STORAGE_CAPACITY_SECONDS, now=now)
-    scheduler.add("smart", interval_seconds=HEALTH_SECONDS, now=now)
 
     def pve_version_fingerprint() -> str:
         return read_pve_version(topology.pve_root / ".version").fingerprint
@@ -193,7 +191,6 @@ def build_runtime(
         collectors=collectors,
         bridge=bridge,
         settings=settings,
-        publish_policy=PublishPolicy(settings),
         state_store=runtime_store,
         scheduler=scheduler,
         now_iso=_now_iso,
@@ -210,7 +207,7 @@ def build_runtime(
             "gpu",
         ),
         static_collectors=("topology", "host"),
-        slow_tasks=("guests", "storage", "gpu", "disk_temperature"),
+        slow_tasks=("guests", "storage", "gpu"),
         version_probe=pve_version_fingerprint,
         app_version=version,
         agent_started_at=PROCESS_STARTED_AT,

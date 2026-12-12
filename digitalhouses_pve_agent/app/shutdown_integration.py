@@ -11,7 +11,6 @@ from .line_power_statistics import (
     LinePowerStatisticsTracker,
     line_power_state_from_snapshot,
 )
-from .publish_policy import MetricValue
 from .production_guest import GuestAwareProductionCollectors
 from .shutdown_discovery import build_shutdown_aware_ups_discovery_payload
 from .shutdown_history import ShutdownHistoryTracker, evaluate_shutdown_readiness
@@ -336,7 +335,7 @@ class ShutdownAwareProductionCollectors(GuestAwareProductionCollectors):
 
         self._guest_status_cache = current_statuses
         self._guest_status_initialized = True
-        return CollectorSample(data=data, metrics=dict(sample.metrics))
+        return CollectorSample(data=data)
 
     def host(self) -> CollectorSample:
         sample = super().host()
@@ -345,16 +344,7 @@ class ShutdownAwareProductionCollectors(GuestAwareProductionCollectors):
         data = dict(sample.data)
         history = self.shutdown_history_tracker.payload()
         data["shutdown_history"] = history
-        metrics = dict(sample.metrics)
-        previous = history.get("previous_shutdown")
-        if isinstance(previous, Mapping):
-            shutdown_class = previous.get("shutdown_class")
-            if isinstance(shutdown_class, str):
-                metrics["previous_shutdown_class"] = MetricValue(
-                    shutdown_class,
-                    "discrete",
-                )
-        return CollectorSample(data=data, metrics=metrics)
+        return CollectorSample(data=data)
 
 
 class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
@@ -563,7 +553,6 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
             f"shutdown_committed:{observed_at}:{public_reason}",
             payload,
         )
-        self._flush_machine_event_outbox()
 
     def _evaluate_software_shutdown(self, *, force_budget_refresh: bool = False) -> None:
         controller = self.software_shutdown_controller
@@ -817,10 +806,11 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
             if transaction.get("phase") == "event_pending":
                 self._clear_policy_apply_transaction()
 
+    def _evaluate_local_sample(self, *, manual_refresh: bool = False) -> None:
+        self._evaluate_software_shutdown(force_budget_refresh=manual_refresh)
+
     def _collect(self, *, force: bool = False, manual_refresh: bool = False) -> bool:
         result = super()._collect(force=force, manual_refresh=manual_refresh)
-        if self.nut_available and self.last_snapshot is not None:
-            self._evaluate_software_shutdown(force_budget_refresh=manual_refresh)
         if result:
             self._flush_pending_policy_config_event()
         return result

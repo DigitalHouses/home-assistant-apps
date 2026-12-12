@@ -35,6 +35,27 @@ def stable_version(version: str) -> tuple[int, int, int]:
     return tuple(int(x) for x in match.groups())
 
 
+def stable_release_is_newer(release_version: str, installed_version: str) -> bool:
+    """Compare a stable release with a stable or SemVer prerelease install.
+
+    A stable release supersedes a prerelease with the same numeric version;
+    an older stable release must never downgrade a newer DEV candidate.
+    """
+    release = stable_version(release_version)
+    match = re.fullmatch(
+        r"(\d+)\.(\d+)\.(\d+)"
+        r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+        r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?",
+        installed_version,
+    )
+    if match is None:
+        raise ValueError(f"Invalid installed version: {installed_version}")
+    installed = tuple(int(x) for x in match.groups()[:3])
+    if release != installed:
+        return release > installed
+    return match.group(4) is not None
+
+
 def latest_release(*, opener=urllib.request.urlopen, state_dir=None) -> tuple[str, str]:
     """Find the newest published stable PVE Release, never main or a tag alone."""
     latest: tuple[int, int, int] | None = None
@@ -222,7 +243,7 @@ class UpdateManager:
         ):
             status, error = worker_state, worker.get("error")
         available = (
-            (stable_version(self.latest) > stable_version(self.version))
+            stable_release_is_newer(self.latest, self.version)
             if self.known else None
         )
         return {

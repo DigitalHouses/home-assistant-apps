@@ -433,30 +433,6 @@ def print_disk_tree(name: str, metrics: str, attachment: str | None, info: Mappi
         print(f'     └─ {guest_label("VM", owner, info.get("source_guest_name"))}')
 
 
-def refresh_quick_reference(app_dir: Path, destination: Path) -> None:
-    """Recreate the local guide with no runtime mutation or network access."""
-    build = load_build_info(app_dir)
-    if not re.fullmatch(r'[0-9a-f]{40}', build.commit):
-        raise CliError('installed build commit unavailable; cannot generate verified quick reference')
-    metadata = dict(line.split(' = ', 1) for line in (app_dir / 'BUILD_INFO').read_text().splitlines() if ' = ' in line)
-    source = metadata.get('source', '')
-    if not source or build.version != (app_dir / 'VERSION').read_text().strip():
-        raise CliError('installed build metadata incomplete; cannot generate quick reference')
-    body = (app_dir / 'dh-pve-agent.txt').read_text(encoding='utf-8')
-    content = (f'DIGITALHOUSES PVE AGENT\n======================\nVersion : {build.version}\n'
-               f'Source  : {source}\nCommit  : {build.commit}\n\n' + body)
-    fd, filename = tempfile.mkstemp(prefix='.dh-pve-agent-guide.', dir=destination.parent)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-            os.fchmod(handle.fileno(), 0o600)
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(filename, destination)
-    finally:
-        Path(filename).unlink(missing_ok=True)
-
-
 def print_status(path: Path, runtime_path: Path = RUNTIME_STATUS) -> None:
     """Compact human-readable local summary, never a live hardware probe."""
     from .runtime_status import host_identity, read_status, sample_live, timestamp
@@ -762,12 +738,10 @@ def status_with_consent(path: Path) -> None:
         if answer in ('Y', 'y'):
             set_config(path, ['telemetry_enabled=true'], accept_policy3=True)
             print_status(path)
-    try:
-        refresh_quick_reference(APP_ROOT, QUICK_REFERENCE)
-    except (OSError, ValueError):
-        print('\nQUICK REFERENCE\n  Unable to refresh quick reference; use --help')
-    else:
+    if QUICK_REFERENCE.is_file():
         print(f'\nQUICK REFERENCE\n  cat {QUICK_REFERENCE}')
+    else:
+        print('\nQUICK REFERENCE\n  Use --help')
 
 
 def print_help() -> None:

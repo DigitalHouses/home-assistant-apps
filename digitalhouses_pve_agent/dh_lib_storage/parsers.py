@@ -53,6 +53,8 @@ def kernel_fact(message):
     controller = re.match(r"^nvme\s+(nvme\d+):\s*(.*)", low)
     if controller:
         name, body = controller.groups()
+        if re.fullmatch(r"shutdown timeout set to \d+ seconds?\.?", body.strip()):
+            return None
         if re.search(r"\b(?:controller reset (?:complete|completed|successful|succeeded)|reset controller successfully)\b", body):
             return {"layer": "controller", "code": "nvme_controller_recovered", "locator": name}
         if re.search(r"\b(?:timeout|timed out|reset(?:ting)? controller|controller reset|abort(?:ed)?|(?:i/o|io) error|controller is down|controller (?:failed|fatal))\b", body):
@@ -118,11 +120,12 @@ def zfs_status(text):
         p["redundancy"] = ("configured" if top and all(x in groups for x in top)
                            else "none" if top and not any(x in groups for x in top)
                            else "mixed" if top else "unknown")
-        p["scrub_clean"] = bool(p["scan"] and re.search(r"scrub repaired .* with 0 errors", p["scan"]))
+        scrub = re.search(r"\bscrub repaired .* with (\d+) errors?\b", p["scan"] or "")
+        p["scrub_clean"] = int(scrub.group(1)) == 0 if scrub else None
     return pools
 
 def lvm_thin(text):
-    rows = json.loads(text)["report"]
+    rows = (json.loads(text) if isinstance(text, str) else text)["report"]
     result = []
     for report in rows:
         for lv in report.get("lv", []):

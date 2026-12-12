@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -128,9 +129,13 @@ def _with_k15_fallback(
     return fans + ec_fans if ec_fans else fans
 
 
-def collect_fans(hwmon_root: Path = Path("/sys/class/hwmon")) -> tuple[FanSnapshot, ...]:
+def collect_fans(
+    hwmon_root: Path = Path("/sys/class/hwmon"),
+    *,
+    ipmi_reader: Callable[[], tuple[FanSnapshot, ...]] = collect_ipmi_fans,
+) -> tuple[FanSnapshot, ...]:
     if not hwmon_root.exists():
-        baseline = collect_ipmi_fans() if hwmon_root == Path("/sys/class/hwmon") else ()
+        baseline = ipmi_reader() if hwmon_root == Path("/sys/class/hwmon") else ()
         return _with_k15_fallback(hwmon_root, baseline)
     result: list[FanSnapshot] = []
     for hwmon in sorted(hwmon_root.glob("hwmon*")):
@@ -195,6 +200,6 @@ def collect_fans(hwmon_root: Path = Path("/sys/class/hwmon")) -> tuple[FanSnapsh
         fan.chip not in GPU_HWMON_CHIPS and (fan.rpm or 0) > 0
         for fan in result
     ):
-        selected = select_fan_sources(tuple(result), collect_ipmi_fans())
+        selected = select_fan_sources(tuple(result), ipmi_reader())
         return _with_k15_fallback(hwmon_root, selected)
     return _with_k15_fallback(hwmon_root, tuple(result))

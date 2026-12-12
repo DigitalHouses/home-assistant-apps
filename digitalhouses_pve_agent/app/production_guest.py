@@ -4,31 +4,25 @@ import platform
 import re
 from dataclasses import asdict
 
-from . import production as base_production
 from .app import CollectorSample
 from .collectors.gpu import (
     build_gpu_snapshots,
     parse_lspci_gpus,
     read_gpu_temperature,
 )
-from .production_v1 import ResilientProductionCollectors
-from .publish_policy import MetricValue
-
-
-def _metric(value: object, policy: str) -> MetricValue:
-    return MetricValue(value=value, policy=policy)
+from .production import ProductionCollectors
 
 
 def _pci_object_id(pci: str) -> str:
     return "pci_" + re.sub(r"[^a-z0-9]+", "_", pci.lower()).strip("_")
 
 
-class GuestAwareProductionCollectors(ResilientProductionCollectors):
+class GuestAwareProductionCollectors(ProductionCollectors):
     """Production collectors backed by one shared guest/passthrough topology."""
 
     def topology_inventory(self) -> CollectorSample:
         if self.topology is None:
-            return CollectorSample(data={"revision": None, "assignments": {}}, metrics={})
+            return CollectorSample(data={"revision": None, "assignments": {}})
         snapshot = self.topology.full_scan()
         assignments: dict[str, dict[str, object]] = {}
         for pci, assignment in sorted(snapshot.pci.items()):
@@ -119,38 +113,22 @@ class GuestAwareProductionCollectors(ResilientProductionCollectors):
             "usb_inventory_errors": self.topology.usb_inventory_errors(),
             "pci_inventory_errors": self.topology.pci_inventory_errors(),
         }
-        return CollectorSample(
-            data=data,
-            metrics={"revision": _metric(snapshot.revision, "discrete")},
-        )
+        return CollectorSample(data=data)
 
     def guests(self) -> CollectorSample:
         if self.topology is None:
             return CollectorSample(
                 data={"vms": {}, "lxcs": {}, "summary": {}},
-                metrics={},
             )
-        status = self.topology.poll_guest_status()
+        self.topology.poll_guest_status()
         data = self.topology.guest_payload()
-        metrics: dict[str, MetricValue] = {}
-        for kind, records in (("vm", status.vms), ("lxc", status.lxcs)):
-            for guest_id, guest in records.items():
-                metrics[f"{kind}.{guest_id}.status"] = _metric(guest.status, "discrete")
-        summary = data.get("summary", {})
-        if isinstance(summary, dict):
-            for plural in ("vms", "lxcs"):
-                raw = summary.get(plural)
-                if isinstance(raw, dict):
-                    metrics[f"{plural}.running"] = _metric(
-                        int(raw.get("running", 0) or 0), "discrete"
-                    )
-        return CollectorSample(data=data, metrics=metrics)
+        return CollectorSample(data=data)
 
     def gpu(self) -> CollectorSample:
         if self.topology is None:
             # STATIC topology is authoritative for GPU inventory. Missing cache
             # must not silently re-enable the legacy lspci/qm/pct polling path.
-            return CollectorSample(data={}, metrics={})
+            return CollectorSample(data={})
 
         catalog_reader = getattr(self.topology, "gpu_catalog_text", None)
         lspci = catalog_reader() if callable(catalog_reader) else ""
@@ -174,16 +152,7 @@ class GuestAwareProductionCollectors(ResilientProductionCollectors):
             hostname=platform.node(),
         )
         data = {item.gpu_id: asdict(item) for item in snapshots}
-        metrics: dict[str, MetricValue] = {}
-        for item in snapshots:
-            metrics[f"{item.gpu_id}.owner"] = _metric(
-                f"{item.connection}:{item.source_type}:{item.source_id}", "discrete"
-            )
-            if item.temperature_c is not None:
-                metrics[f"{item.gpu_id}.temperature_c"] = _metric(
-                    item.temperature_c, "temperature_c"
-                )
-        return CollectorSample(data=data, metrics=metrics)
+        return CollectorSample(data=data)
 
     def mapping(self):
         # Keep the guest-aware collector surface even if STATIC topology is

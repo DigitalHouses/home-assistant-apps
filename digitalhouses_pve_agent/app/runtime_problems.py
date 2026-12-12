@@ -121,35 +121,18 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             return False
         return True
 
-    def _publish_transition(self, transition: ProblemTransition) -> bool:
-        state = transition.current
-        if not self._publish_problem_core(state):
-            return False
-        if not self._publish_aggregate_bundle():
-            return False
-
-        self._published_problem_ids.add(state.problem_id)
-        self._problem_snapshot_dirty = False
-
-        if transition.event_type == "problem_updated":
-            # Retained problem/metric state already carries the changed values.
-            # Do not emit an immediate generic transient Event: the public PVE
-            # Event contract is semantic start/recovery after debounce.
-            return True
-
-        self.problem_event_debouncer.observe(
-            transition,
-            now=self.now_monotonic(),
-        )
-        return True
-
-    def _flush_pending_transitions(self) -> bool:
-        while self._pending_problem_transitions:
-            transition = self._pending_problem_transitions[0]
-            if not self._publish_transition(transition):
-                return False
-            self._pending_problem_transitions.pop(0)
-        return True
+    def _queue_problem_transitions(self, transitions) -> None:
+        now = self.now_monotonic()
+        for transition in transitions:
+            # Retained state represents the latest observation, not a backlog
+            # of obsolete states. Debounce uses actual local observation time.
+            problem_id = transition.current.problem_id
+            self._pending_problem_transitions = [
+                item for item in self._pending_problem_transitions
+                if item.current.problem_id != problem_id
+            ]
+            self._pending_problem_transitions.append(transition)
+            self.problem_event_debouncer.observe(transition, now=now)
 
     def _current_problem_states(self) -> dict[str, ProblemState]:
         return {
@@ -158,6 +141,9 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         }
 
     def _flush_due_problem_events(self, now: float | None = None) -> bool:
+        # Semantic events still require the related retained bundle first.
+        if self._pending_problem_transitions or self._problem_snapshot_dirty:
+            return False
         current_states = self._current_problem_states()
         due = self.problem_event_debouncer.due(
             now=self.now_monotonic() if now is None else float(now),
@@ -191,26 +177,20 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             transition.current.problem_id
             for transition in self._pending_problem_transitions
         }
-        unpublished = [
-            state
-            for state in self.problem_engine.states()
-            if state.problem_id not in self._published_problem_ids
-            and state.problem_id not in pending_ids
-        ]
-
-        published_any = False
-        for state in unpublished:
+        # New and changed states share one retained bundle. Use current local
+        # values rather than replaying an obsolete transition snapshot.
+        for state in self.problem_engine.states():
+            if state.problem_id in self._published_problem_ids and state.problem_id not in pending_ids:
+                continue
+            self._problem_snapshot_dirty = True
             if not self._publish_problem_core(state):
                 return False
             self._published_problem_ids.add(state.problem_id)
-            published_any = True
 
-        if published_any:
-            self._problem_snapshot_dirty = True
-
-        if self._problem_snapshot_dirty:
+        if pending_ids or self._problem_snapshot_dirty:
             if not self._publish_aggregate_bundle():
                 return False
+            self._pending_problem_transitions.clear()
             self._problem_snapshot_dirty = False
         return True
 
@@ -247,7 +227,13 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         # reuse existing retained group/retry cache. Reconnect is cache-only.
         if not callable(self.storage_diagnostics_reader):
             return True
-        data = self.storage_diagnostics_reader()
+        storage_state = self._subsystems.get("storage")
+        storage_data = (
+            storage_state.data
+            if storage_state is not None and storage_state.available
+            else None
+        )
+        data = dict(self.storage_diagnostics_reader(storage_data) or {})
         group = "subsystem/storage_diagnostics"
         payload = {"subsystems": {"storage_diagnostics": {
             "data": data, "available": data.get("status") != "UNKNOWN",
@@ -282,7 +268,19 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
             self._published_problem_ids.discard("agent_cpu_overload")
             self._problem_snapshot_dirty = True
         elif transition is not None:
-            self._pending_problem_transitions.append(transition)
+            self._queue_problem_transitions((transition,))
+
+    def _observe_collected(self, selected: tuple[str, ...], collected_at: str) -> None:
+        if "smart" in selected:
+            state = self._subsystems.get("smart")
+            if state is not None and state.available and isinstance(state.data, Mapping):
+                changed = self.problem_engine.project_smart(state.data)
+                self._published_problem_ids.difference_update(changed)
+                self._problem_snapshot_dirty |= bool(changed)
+        self.last_problem_sample_at = collected_at
+        self._queue_problem_transitions(self.problem_engine.observe(
+            self.now_monotonic(), self._problem_inputs(selected), self.settings.as_dict(),
+        ))
 
     def run_collection(
         self,
@@ -291,36 +289,18 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         force: bool = False,
         manual_refresh: bool = False,
     ) -> bool:
-        # An Event for an earlier transition must never be overtaken by a new
-        # observation. Retry its retained bundle first.
-        pending_ok = self._flush_pending_transitions()
-        if pending_ok:
-            pending_ok = self._flush_due_problem_events()
-
         selected = tuple(self.collectors) if names is None else tuple(names)
-        storage_work = bool({"smart", "disk_temperature", "storage"}.intersection(selected))
-        diagnostics_changed = False
-        if storage_work and callable(self.storage_update):
-            smart = "smart" in selected
-            temperature = "disk_temperature" in selected
-            zfs = "storage" in selected
-            manual = self.bridge.refresh_in_progress.is_set()
-            if manual:
-                # The button requests only operational data. A coincident full
-                # SMART cycle is left to Scheduler so due sources coalesce.
-                due = set(self.scheduler.due(self.now_monotonic()))
-                temperature = temperature and "disk_temperature" in due and "smart" not in due
-                zfs = zfs and "storage" in due and "smart" not in due
-            changed, diagnostics_changed, queued = self.storage_update(
-                smart=smart, temperature=temperature, zfs=zfs)
+        diagnostics_changed = queued = False
+        if callable(self.storage_update):
+            # Existing collection loop drives the bound Storage producer.
+            # Only actual changed projections enter the existing MQTT routes.
+            smart_changed, temperature_changed, diagnostics_changed, queued = self.storage_update()
             if queued:
                 self._disk_events_pending = True
-            if changed and not smart:
-                selected = (*selected, "smart")  # cached projection only
-            if manual:
-                for name, done in (("disk_temperature", temperature), ("storage", zfs)):
-                    if done:
-                        self.scheduler.mark_run(name, now=self.now_monotonic())
+            if smart_changed and "smart" not in selected:
+                selected = (*selected, "smart")
+            if temperature_changed and "disk_temperature" not in selected:
+                selected = (*selected, "disk_temperature")
         state_ok = super().run_collection(
             selected,
             force=force,
@@ -328,47 +308,31 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         )
 
         storage_ok = True
-        if storage_work and (diagnostics_changed or "smart" in selected or "storage" in selected):
+        if diagnostics_changed or "smart" in selected or "storage" in selected:
             storage_ok = self._publish_storage_diagnostics()
-        if "smart" in selected:
-            state = self._subsystems.get("smart")
-            if state is not None and state.available and isinstance(state.data, Mapping):
-                changed = self.problem_engine.project_smart(state.data)
-                self._published_problem_ids.difference_update(changed)
-                self._problem_snapshot_dirty |= bool(changed)
-
-        if not pending_ok:
-            # Sampling is independent; defer semantic transitions until the
-            # earlier event bundle is delivered, preserving its ordering.
-            return False
-        self.last_problem_sample_at = self.now_iso()
-        inputs = self._problem_inputs(selected)
-        transitions = self.problem_engine.observe(
-            self.now_monotonic(),
-            inputs,
-            self.settings.as_dict(),
-        )
-        self._pending_problem_transitions.extend(transitions)
-
-        transitions_ok = self._flush_pending_transitions()
-        events_ok = self._flush_due_problem_events()
         snapshot_ok = self._sync_current_problem_states()
-        disk_events_ok = (
-            self._flush_disk_events()
-            if storage_work and state_ok and transitions_ok and snapshot_ok
-            else True
-        )
-        return state_ok and transitions_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok
+        events_ok = snapshot_ok and self._flush_due_problem_events()
+        disk_events_ok = True
+        if queued and state_ok and snapshot_ok:
+            self._next_disk_event_retry = self.now_monotonic() + 5.0
+            disk_events_ok = self._flush_disk_events()
+        return state_ok and events_ok and snapshot_ok and disk_events_ok and storage_ok
 
 
     def tick(self, now_monotonic: float) -> bool:
-        if now_monotonic >= self._next_disk_event_retry:
-            self._next_disk_event_retry = now_monotonic + 5.0
-            self._flush_disk_events()
-        self._flush_pending_transitions()
-        self._flush_due_problem_events(now_monotonic)
+        collecting = bool(self.scheduler.due(now_monotonic))
         published = super().tick(now_monotonic)
-        if not self._flush_due_problem_events(now_monotonic):
+        now = self.now_monotonic()
+        if now >= self._next_disk_event_retry:
+            self._next_disk_event_retry = now + 5.0
+            self._flush_disk_events()
+        # run_collection already handled problem publication in this tick.
+        if collecting:
+            return published
+        if self._pending_problem_transitions or self._problem_snapshot_dirty:
+            if not self._sync_current_problem_states():
+                return False
+        if not self._flush_due_problem_events():
             return False
         return published
 
@@ -378,14 +342,11 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
         return self._sync_current_problem_states()
 
     def process_events(self) -> bool:
-        if not self._flush_due_problem_events():
-            return False
         handled = False
 
         if self.bridge.reconnect_requested.is_set():
             self.bridge.reconnect_requested.clear()
             self.republish_after_reconnect()
-            self._flush_pending_transitions()
             self._republish_problem_snapshot()
             handled = True
 
@@ -405,9 +366,8 @@ class ProblemAwareRuntime(DynamicDiscoveryRuntime):
                 update.value,
             )
             if transitions:
-                self._pending_problem_transitions.extend(transitions)
-                self._flush_pending_transitions()
-                self._flush_due_problem_events()
+                # The next tick publishes the pending snapshot and events.
+                self._queue_problem_transitions(transitions)
             else:
                 self.bridge.publish_setting_value(update.key, update.value)
 
