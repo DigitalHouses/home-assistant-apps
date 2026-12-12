@@ -753,7 +753,7 @@ sections:
                 const hasUsed = attrs.used_gib !== undefined && attrs.used_gib !== null && Number.isFinite(usedValue);
                 const used = hasUsed ? usedValue : hasTotal ? totalValue * percent / 100 : null;
                 const capacity = hasTotal && used !== null
-                  ? `Занято ${fmt(used, 2)} / ${fmt(totalValue, 2)} GiB`
+                  ? `Занято ${used.toFixed(2)} / ${totalValue.toFixed(2)} GiB`
                   : `Занято ${fmt(percent, 1)}%`;
                 const problemId = usageId.replace("sensor.", "binary_sensor.")
                   .replace("_percent_used", "_percent_used_problem")
@@ -764,10 +764,9 @@ sections:
                 const color = problem || percent >= threshold ? "var(--error-color)" : "var(--success-color)";
                 const barWidth = Math.max(0, Math.min(100, percent));
                 return html`<div style="margin:4px 0 4px 10px;padding:7px 9px 7px 10px;border-left:2px solid var(--divider-color);border-bottom:1px solid var(--divider-color);cursor:pointer" @click=${e => {e.stopPropagation(); e.currentTarget.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:usageId},bubbles:true,composed:true}));}}>
-                  <div style="display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:7px;align-items:center">
+                  <div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:7px;align-items:center">
                     <span style="color:var(--secondary-text-color)">${index === total - 1 ? "└─" : "├─"}</span>
                     <div><b>${storageId} · ${storageType}</b><div style="font-size:11px;color:var(--secondary-text-color)">${capacity}</div></div>
-                    <b style="font-size:14px;color:${color}">${fmt(percent, 1)}%</b>
                   </div>
                   <div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 0 27px"><div style="height:100%;width:${barWidth}%;background:${color};border-radius:4px"></div></div>
                 </div>`;
@@ -808,15 +807,15 @@ sections:
                 ? "var(--error-color)"
                 : healthAvailable && healthState === "WARNING" ? "var(--warning-color)"
                 : !healthAvailable || smartProblem !== "off" ? "var(--secondary-text-color)"
-                : "var(--success-color)";
+                : valid(temp) ? "var(--primary-color)" : "var(--success-color)";
               const icon = type === "NVME" ? "mdi:expansion-card" : type === "SSD" ? "mdi:chip" : "mdi:harddisk";
               const capacityBytes = Number(a.capacity_bytes);
-              const capacity = capacityBytes >= 1e12 ? `${(capacityBytes / 1e12).toFixed(2)} TB`
-                : capacityBytes > 0 ? `${(capacityBytes / 1e9).toFixed(1)} GB` : "";
+              const capacity = capacityBytes >= 1e12 ? `${fmt(capacityBytes / 1e12, 2)} TB`
+                : capacityBytes > 0 ? `${fmt(capacityBytes / 1e9, 1)} GB` : "";
               const name = a.proxmox_display_name || a.model || a.friendly_name || entity.entity_id;
               const parts = [type, capacity];
-              parts.push(valid(temp) ? `${fmt(temp.state, 1)} ${temp.attributes?.unit_of_measurement || "°C"}` : "Температура недоступна");
-              if (valid(wear)) parts.push(`wear ${fmt(wear.state, 1)}%`);
+              parts.push(valid(temp) ? `${temp.state} ${temp.attributes?.unit_of_measurement || "°C"}` : "Температура недоступна");
+              if (valid(wear)) parts.push(`wear ${wear.state}%`);
               if (!healthAvailable) parts.push("SMART: телеметрия недоступна");
               else if (smartProblem === "on") parts.push("SMART: ОШИБКА");
               else if (smartProblem === "off") parts.push("SMART: нет активной ошибки");
