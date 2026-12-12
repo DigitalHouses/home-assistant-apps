@@ -1303,11 +1303,9 @@ sections:
                         {% else %}
                           {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '%' %}
                         {% endif %}
-                        {% set threshold = states('number.dh_pve_agent_storage_percent_used_threshold') | float(80) %}
-                        {% if percent >= threshold %}
+                        {% set problem_entity = usage.entity | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
+                        {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
                           {% set bar_color = 'red' %}
-                        {% elif percent >= threshold * 0.8 %}
-                          {% set bar_color = 'orange' %}
                         {% else %}
                           {% set bar_color = 'green' %}
                         {% endif %}
@@ -1406,6 +1404,8 @@ sections:
                   {% else %}
                     {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '%' %}
                   {% endif %}
+                  {% set remote_threshold = states('number.dh_pve_agent_storage_percent_used_threshold') | float(80) %}
+                  {% set remote_color = 'red' if percent >= remote_threshold else 'blue' %}
                   {% set remote.items = remote.items + [{
                     'type': 'custom:entity-progress-card-template',
                     'entity': usage.entity,
@@ -1413,8 +1413,8 @@ sections:
                     'secondary': secondary,
                     'percent': '%.2f' | format(percent),
                     'icon': 'mdi:database-arrow-right',
-                    'color': 'blue',
-                    'bar_color': 'blue',
+                    'color': remote_color,
+                    'bar_color': remote_color,
                     'bar_size': 'medium',
                     'tap_action': {'action': 'more-info'}
                   }] %}
@@ -1498,7 +1498,7 @@ sections:
             {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
             {% for storage_id, item in storage_items.items() %}
               {% if item.get('status') == 'mapped' %}
-                {% set counts.mapped = counts.mapped + 1 %}
+                {% set counts.mapped = counts.mapped + ((item.get('disk_diagnostic_ids') or []) | count) %}
               {% elif item.get('status') == 'remote' %}
                 {% set counts.remote = counts.remote + 1 %}
               {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
@@ -1546,50 +1546,69 @@ sections:
                 entity: number.dh_pve_agent_storage_percent_used_threshold
                 primary: Storage
                 secondary: >-
-                  {% set ns = namespace(values=[]) %} {% for e in states.sensor
-                  %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_storage_.*_percent_used')
+                  {% set ns = namespace(values=[]) %}
+                  {% for e in states.sensor %}
+                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
                           and e.state | is_number %}
                       {% set ns.values = ns.values + [e.state | float] %}
                     {% endif %}
-                  {% endfor %} {% if ns.values %}
-                    {{ ns.values | max | round(0) | int }}% · threshold {{ states(entity) | int('—') }}%
+                  {% endfor %}
+                  {% set threshold = states(entity) | float(80) %}
+                  {% if ns.values %}
+                    {{ ns.values | max | round(0) | int }}% · threshold {{ threshold | int }}%
                   {% else %}
-                    — · threshold {{ states(entity) | int('—') }}%
+                    — · threshold {{ threshold | int }}%
                   {% endif %}
                 icon: mdi:database
                 icon_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.binary_sensor %}
-                    {% if e.entity_id is match('binary_sensor\.dh_pve_agent_storage_.*_percent_used_problem') %}
-                      {% set ns.found = true %}
-                      {% if e.state == 'on' %}
-                        {% set ns.problem = true %}
-                      {% endif %}
+                  {% set ns = namespace(values=[]) %}
+                  {% for e in states.sensor %}
+                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
+                          and e.state | is_number %}
+                      {% set ns.values = ns.values + [e.state | float] %}
                     {% endif %}
-                  {% endfor %} {% if not ns.found %} grey {% elif ns.problem %}
-                  red {% else %} green {% endif %}
+                  {% endfor %}
+                  {% set threshold = states(entity) | float(80) %}
+                  {% if not ns.values %} grey
+                  {% elif ns.values | max >= threshold %} red
+                  {% else %} green
+                  {% endif %}
                 badge_icon: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.binary_sensor %}
-                    {% if e.entity_id is match('binary_sensor\.dh_pve_agent_storage_.*_percent_used_problem') %}
-                      {% set ns.found = true %}
-                      {% if e.state == 'on' %}
-                        {% set ns.problem = true %}
-                      {% endif %}
+                  {% set ns = namespace(values=[]) %}
+                  {% for e in states.sensor %}
+                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
+                          and e.state | is_number %}
+                      {% set ns.values = ns.values + [e.state | float] %}
                     {% endif %}
-                  {% endfor %} {% if ns.problem %} mdi:alert {% elif ns.found %}
-                  mdi:check {% endif %}
+                  {% endfor %}
+                  {% set threshold = states(entity) | float(80) %}
+                  {% if ns.values and ns.values | max >= threshold %} mdi:alert
+                  {% elif ns.values %} mdi:check
+                  {% endif %}
                 badge_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.binary_sensor %}
-                    {% if e.entity_id is match('binary_sensor\.dh_pve_agent_storage_.*_percent_used_problem') %}
-                      {% set ns.found = true %}
-                      {% if e.state == 'on' %}
-                        {% set ns.problem = true %}
-                      {% endif %}
+                  {% set ns = namespace(values=[]) %}
+                  {% for e in states.sensor %}
+                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
+                          and e.state | is_number %}
+                      {% set ns.values = ns.values + [e.state | float] %}
                     {% endif %}
-                  {% endfor %} {% if ns.problem %} red {% elif ns.found %} green
+                  {% endfor %}
+                  {% set threshold = states(entity) | float(80) %}
+                  {% if ns.values and ns.values | max >= threshold %} red
+                  {% elif ns.values %} green
+                  {% else %} grey
                   {% endif %}
                 tap_action:
                   action: more-info
@@ -2726,7 +2745,8 @@ sections:
             sort(attribute='entity_id') %}
               {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
                     and state_attr(e.entity_id, 'proxmox_section') == 'storage'
-                    and e.entity_id is match('sensor\\.dh_pve_agent_storage_.*_percent_used')
+                    and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                    and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
                     and e.state not in ['unknown', 'unavailable'] %}
                 {% set label = state_attr(e.entity_id, 'proxmox_display_name') or e.name %}
                 {% set ns.entities = ns.entities + [{'entity': e.entity_id, 'name': label}] %}
