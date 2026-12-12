@@ -687,6 +687,7 @@ sections:
         const smart = diagnostics.smart || {};
         const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
         const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+        const hasNumber = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
         const fmt = (v,d=1) => Number.isFinite(Number(v)) ? Number(v).toLocaleString('ru-RU',{maximumFractionDigits:d}) : '—';
         const muted = v => html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
         const dot = color => html`<span style="color:${color}">●</span>`;
@@ -696,8 +697,6 @@ sections:
         </details>`;
         const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 18px"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
         
-        const logicalNames = {filesystem:'Файловая система',lvm_thin_pool:'LVM-thin pool',zfs_pool:'ZFS pool'};
-        const logicalIcons = {filesystem:'mdi:folder-network',lvm_thin_pool:'mdi:layers-triple',zfs_pool:'mdi:database'};
         const findUsage = storageId => {
           const candidates = Object.entries(states).filter(([id,s]) => {
             const x=s?.attributes||{};
@@ -707,24 +706,32 @@ sections:
           return candidates.find(([id,s])=>s?.attributes?.proxmox_metric==='usage')
             || candidates.find(([id,s])=>s?.attributes?.proxmox_metric==='percent_used'||id.endsWith('_percent_used'));
         };
-        const storageRow = (storageId,item) => {
-          const type=item.storage_type||'storage';
+        
+        const storageRow = (storageId,item,node) => {
           const found=findUsage(storageId), usageId=found?.[0], usage=found?.[1];
-          if(!numeric(usage)) return html`<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
-            ${dot('#888888')} <b>${storageId} · ${type}</b>${muted('Данные заполнения недоступны')}
-          </div>`;
-          const percent=Number(usage.state), a=usage.attributes||{};
-          const total=Number(a.total_gib), usedValue=Number(a.used_gib);
-          const hasTotal=a.total_gib!==undefined&&a.total_gib!==null&&Number.isFinite(total)&&total>0;
-          const hasUsed=a.used_gib!==undefined&&a.used_gib!==null&&Number.isFinite(usedValue);
-          const used=hasUsed?usedValue:hasTotal?total*percent/100:null;
-          const capacity=hasTotal&&used!==null?'Занято '+used.toFixed(2)+' / '+total.toFixed(2)+' GiB':'Занято '+fmt(percent,1)+'%';
-          const problemId=usageId.replace('sensor.','binary_sensor.').replace('_percent_used','_percent_used_problem').replace('_usage','_usage_problem');
+          const a=usage?.attributes||{};
+          const total=hasNumber(a.total_gib)?Number(a.total_gib):null;
+          const used=hasNumber(a.used_gib)?Number(a.used_gib):null;
+          const available=hasNumber(a.available_gib)?Number(a.available_gib)
+            :(total!==null&&used!==null?Math.max(0,total-used):null);
+          const percent=numeric(usage)?Number(usage.state)
+            :(total!==null&&available!==null&&total>0?(total-available)/total*100:null);
+          const problemId=usageId?usageId.replace('sensor.','binary_sensor.').replace('_percent_used','_percent_used_problem').replace('_usage','_usage_problem'):null;
           const thresholdValue=Number(states['number.dh_pve_agent_storage_percent_used_threshold']?.state);
           const threshold=Number.isFinite(thresholdValue)?thresholdValue:80;
-          const color=states[problemId]?.state==='on'||percent>=threshold?'var(--error-color)':'var(--success-color)';
+          const color=percent===null?'#888888'
+            :(states[problemId]?.state==='on'||percent>=threshold?'var(--error-color)':'var(--success-color)');
+          const logicalType=node.kind==='filesystem'?(item.filesystem_type||'ФС не определена')
+            :node.kind==='lvm_thin_pool'?'LVM-thin'
+            :node.kind==='zfs_pool'?'ZFS'
+            :(item.storage_type||'Storage');
+          const capacity=available!==null&&total!==null
+            ?'Доступно '+fmt(available,2)+' / '+fmt(total,2)+' GiB'
+            :'Данные заполнения недоступны';
           return html`<div style="padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere">
-            ${dot(color)} <b>${storageId} · ${type}</b>${muted(capacity+' · '+fmt(percent,1)+'%')}${bar(percent,color)}
+            ${dot(color)} <b>${storageId}</b> <span style="color:var(--secondary-text-color)">· ${logicalType}</span>
+            ${muted(capacity)}
+            ${percent!==null?bar(percent,color):''}
           </div>`;
         };
         
@@ -743,17 +750,16 @@ sections:
           const physicalIds=Object.entries(nodes).filter(([nodeId,node])=>node?.kind==='physical'
             &&diagnosticId&&(node.diagnostic_ids||[]).includes(diagnosticId)).map(([nodeId])=>nodeId);
           const targetIds=[...new Set(links.filter(link=>link?.relation==='backs'&&physicalIds.includes(link.from)).map(link=>link.to))];
-          const logicalBranches=[];
+          const logicalRows=[];
           if(projection.status==='ok'&&topology.status==='ok'&&diagnosticId){
             for(const targetId of targetIds){
-              const node=nodes[targetId]||{}, label=logicalNames[node.kind];
-              if(!label) continue;
+              const node=nodes[targetId]||{};
+              if(!['filesystem','lvm_thin_pool','zfs_pool'].includes(node.kind)) continue;
               const storages=Object.entries(storageItems).filter(([sid,item])=>item?.status==='mapped'&&item?.target_id===targetId)
                 .sort(([left],[right])=>left.localeCompare(right));
-              if(!storages.length) continue;
-              const children=storages.map(([sid,item])=>storageRow(sid,item));
-              const logicalLabel=html`${dot('#5799db')} <ha-icon icon=${logicalIcons[node.kind]} style="width:18px;height:18px;--mdc-icon-size:18px;vertical-align:middle"></ha-icon> <b>${label}</b>`;
-              logicalBranches.push(branch(logicalLabel,children,false));
+              for(const [storageId,item] of storages){
+                logicalRows.push({id:storageId,row:storageRow(storageId,item,node)});
+              }
             }
           }
         
@@ -783,8 +789,11 @@ sections:
           if(tempProblem==='on') parts.push('ПЕРЕГРЕВ');
         
           const diskLabel=html`<ha-icon icon=${icon} style="color:${diskColor};width:20px;height:20px;--mdc-icon-size:20px;vertical-align:middle"></ha-icon> <b>${name}</b>${muted(parts.filter(Boolean).join(' · '))}`;
-          const children=logicalBranches.length?logicalBranches:muted(projection.status==='ok'&&topology.status==='ok'
-            ?'Нет подтверждённых локальных хранилищ':'Связи с физическим диском не подтверждены');
+          const children=logicalRows.length
+            ?logicalRows.sort((a,b)=>a.id.localeCompare(b.id)).map(item=>item.row)
+            :muted(projection.status==='ok'&&topology.status==='ok'
+              ?'Нет подтверждённых локальных PVE-хранилищ'
+              :'Связи с физическим диском не подтверждены');
           disks.push({sort:a.proxmox_sort_key||String(diskId||name),card:branch(diskLabel,children,true)});
         }
         disks.sort((a,b)=>String(a.sort).localeCompare(String(b.sort)));
