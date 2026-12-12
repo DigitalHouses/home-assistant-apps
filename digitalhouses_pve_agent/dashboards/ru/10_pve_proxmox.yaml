@@ -643,8 +643,201 @@ sections:
   cards:
   - type: heading
     heading: Физические диски и хранилища
-    heading_style: subtitle
     icon: mdi:harddisk
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_disk_*_health
+        device: DH PVE
+        attributes:
+          proxmox_integration: digitalhouses_pve_agent
+          proxmox_section: disk
+          proxmox_subject: disk
+          proxmox_metric: health
+        options:
+          type: custom:button-card
+          show_icon: false
+          show_name: false
+          show_state: false
+          tap_action:
+            action: more-info
+            entity: "[[[ const id = entity.entity_id.replace('_health', '_temperature'); return states[id] ? id : entity.entity_id; ]]]"
+          hold_action:
+            action: more-info
+            entity: "[[[ return entity.entity_id; ]]]"
+          styles:
+            card:
+            - padding: 12px
+            grid:
+            - grid-template-areas: '"tree"'
+            - grid-template-columns: 1fr
+            custom_fields:
+              tree:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+          custom_fields:
+            tree: |
+              [[[
+              const a = entity?.attributes || {};
+              const valid = s => !!s && !["unknown", "unavailable", "none", ""].includes(s.state);
+              const fmt = (value, digits=1) => {
+                const number = Number(value);
+                return Number.isFinite(number) ? number.toLocaleString("ru-RU", {maximumFractionDigits: digits}) : "—";
+              };
+              const diag = states["sensor.dh_pve_agent_storage_diagnostics"];
+              const diagnostics = diag?.attributes || {};
+              const smart = diagnostics.smart || {};
+              const projection = diagnostics.pve_storages || {};
+              const storageItems = projection.items || {};
+              const topology = diagnostics.topology || {};
+              const nodes = topology.nodes || {};
+              const links = Array.isArray(topology.links) ? topology.links : [];
+              const diskId = a.proxmox_object_id;
+              const diagnosticId = smart[diskId]?.storage_object_id;
+              const physicalIds = Object.entries(nodes)
+                .filter(([id, node]) => node?.kind === "physical" && diagnosticId && (node.diagnostic_ids || []).includes(diagnosticId))
+                .map(([id]) => id);
+              const targetIds = [...new Set(links
+                .filter(link => link?.relation === "backs" && physicalIds.includes(link.from))
+                .map(link => link.to))];
+              const logicalNames = {
+                filesystem: "Файловая система",
+                lvm_thin_pool: "LVM-thin pool",
+                zfs_pool: "ZFS pool"
+              };
+              const logicalIcons = {
+                filesystem: "mdi:folder-network",
+                lvm_thin_pool: "mdi:layers-triple",
+                zfs_pool: "mdi:database"
+              };
+              const findUsage = storageId => {
+                const candidates = Object.entries(states).filter(([id, state]) => {
+                  const x = state?.attributes || {};
+                  return x.proxmox_integration === "digitalhouses_pve_agent"
+                    && x.proxmox_section === "storage"
+                    && x.proxmox_subject === "storage"
+                    && x.proxmox_object_id === storageId;
+                });
+                return candidates.find(([id, state]) => state?.attributes?.proxmox_metric === "usage")
+                  || candidates.find(([id, state]) => state?.attributes?.proxmox_metric === "percent_used" || id.endsWith("_percent_used"));
+              };
+              const storageLeaf = (entry, index, total) => {
+                const [storageId, item] = entry;
+                const storageType = item.storage_type || "storage";
+                const usageEntry = findUsage(storageId);
+                const usageId = usageEntry?.[0];
+                const usage = usageEntry?.[1];
+                if (!usage || !Number.isFinite(Number(usage.state))) {
+                  return html`<div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:7px;align-items:center;margin:4px 0 4px 10px;padding:7px 9px;border-left:2px solid var(--divider-color);color:var(--secondary-text-color)" @click=${e => {e.stopPropagation(); e.currentTarget.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:"sensor.dh_pve_agent_storage_diagnostics"},bubbles:true,composed:true}));}}>
+                    <span>${index === total - 1 ? "└─" : "├─"}</span>
+                    <div><b>${storageId} · ${storageType}</b><div style="font-size:11px">Данные заполнения недоступны</div></div>
+                  </div>`;
+                }
+                const percent = Number(usage.state);
+                const attrs = usage.attributes || {};
+                const totalValue = Number(attrs.total_gib);
+                const hasTotal = attrs.total_gib !== undefined && attrs.total_gib !== null && Number.isFinite(totalValue) && totalValue > 0;
+                const usedValue = Number(attrs.used_gib);
+                const hasUsed = attrs.used_gib !== undefined && attrs.used_gib !== null && Number.isFinite(usedValue);
+                const used = hasUsed ? usedValue : hasTotal ? totalValue * percent / 100 : null;
+                const capacity = hasTotal && used !== null
+                  ? `Занято ${fmt(used, 2)} / ${fmt(totalValue, 2)} GiB`
+                  : `Занято ${fmt(percent, 1)}%`;
+                const problemId = usageId.replace("sensor.", "binary_sensor.")
+                  .replace("_percent_used", "_percent_used_problem")
+                  .replace("_usage", "_usage_problem");
+                const thresholdValue = Number(states["number.dh_pve_agent_storage_percent_used_threshold"]?.state);
+                const threshold = Number.isFinite(thresholdValue) ? thresholdValue : 80;
+                const problem = states[problemId]?.state === "on";
+                const color = problem || percent >= threshold ? "var(--error-color)" : "var(--success-color)";
+                const barWidth = Math.max(0, Math.min(100, percent));
+                return html`<div style="margin:4px 0 4px 10px;padding:7px 9px 7px 10px;border-left:2px solid var(--divider-color);border-bottom:1px solid var(--divider-color);cursor:pointer" @click=${e => {e.stopPropagation(); e.currentTarget.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:usageId},bubbles:true,composed:true}));}}>
+                  <div style="display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:7px;align-items:center">
+                    <span style="color:var(--secondary-text-color)">${index === total - 1 ? "└─" : "├─"}</span>
+                    <div><b>${storageId} · ${storageType}</b><div style="font-size:11px;color:var(--secondary-text-color)">${capacity}</div></div>
+                    <b style="font-size:14px;color:${color}">${fmt(percent, 1)}%</b>
+                  </div>
+                  <div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 0 27px"><div style="height:100%;width:${barWidth}%;background:${color};border-radius:4px"></div></div>
+                </div>`;
+              };
+              const branches = [];
+              const topologyReady = projection.status === "ok" && topology.status === "ok" && diagnosticId;
+              if (topologyReady) {
+                for (const targetId of targetIds) {
+                  const node = nodes[targetId] || {};
+                  const label = logicalNames[node.kind];
+                  if (!label) continue;
+                  const storages = Object.entries(storageItems)
+                    .filter(([id, item]) => item?.status === "mapped" && item?.target_id === targetId)
+                    .sort(([left], [right]) => left.localeCompare(right));
+                  if (storages.length) branches.push({label, icon: logicalIcons[node.kind], storages});
+                }
+              }
+              const branch = (entry, index, total) => html`<details ?open=${true} style="border-left:2px solid var(--divider-color);margin:5px 0 5px 8px;padding:4px 0 4px 10px">
+                <summary @click=${e => e.stopPropagation()} @touchstart=${e => e.stopPropagation()} @touchend=${e => e.stopPropagation()} @touchcancel=${e => e.stopPropagation()} @mousedown=${e => e.stopPropagation()} @keydown=${e => e.stopPropagation()} style="display:flex;align-items:center;gap:7px;cursor:pointer;line-height:1.4;list-style-position:outside">
+                  <span style="color:var(--secondary-text-color)">${index === total - 1 ? "└─" : "├─"}</span>
+                  <ha-icon icon=${entry.icon} style="color:var(--secondary-text-color);width:18px;height:18px;--mdc-icon-size:18px"></ha-icon>
+                  <b>${entry.label}</b>
+                </summary>
+                <div style="padding:5px 0 2px 8px">${entry.storages.map((item, i) => storageLeaf(item, i, entry.storages.length))}</div>
+              </details>`;
+              const type = String(a.disk_type || "Disk").toUpperCase();
+              const tempId = entity.entity_id.replace("_health", "_temperature");
+              const wearId = entity.entity_id.replace("_health", "_wear");
+              const smartProblemId = entity.entity_id.replace("sensor.", "binary_sensor.").replace("_health", "_smart_problem");
+              const tempProblemId = entity.entity_id.replace("sensor.", "binary_sensor.").replace("_health", "_temperature_problem");
+              const temp = states[tempId];
+              const wear = states[wearId];
+              const smartProblem = states[smartProblemId]?.state;
+              const tempProblem = states[tempProblemId]?.state;
+              const healthState = entity.state;
+              const healthAvailable = ["HEALTHY", "WARNING", "CRITICAL"].includes(healthState) && a.telemetry_available !== false;
+              const diskColor = smartProblem === "on" || tempProblem === "on" || (healthAvailable && healthState === "CRITICAL")
+                ? "var(--error-color)"
+                : healthAvailable && healthState === "WARNING" ? "var(--warning-color)"
+                : !healthAvailable || smartProblem !== "off" ? "var(--secondary-text-color)"
+                : "var(--success-color)";
+              const icon = type === "NVME" ? "mdi:expansion-card" : type === "SSD" ? "mdi:chip" : "mdi:harddisk";
+              const capacityBytes = Number(a.capacity_bytes);
+              const capacity = capacityBytes >= 1e12 ? `${(capacityBytes / 1e12).toFixed(2)} TB`
+                : capacityBytes > 0 ? `${(capacityBytes / 1e9).toFixed(1)} GB` : "";
+              const name = a.proxmox_display_name || a.model || a.friendly_name || entity.entity_id;
+              const parts = [type, capacity];
+              parts.push(valid(temp) ? `${fmt(temp.state, 1)} ${temp.attributes?.unit_of_measurement || "°C"}` : "Температура недоступна");
+              if (valid(wear)) parts.push(`wear ${fmt(wear.state, 1)}%`);
+              if (!healthAvailable) parts.push("SMART: телеметрия недоступна");
+              else if (smartProblem === "on") parts.push("SMART: ОШИБКА");
+              else if (smartProblem === "off") parts.push("SMART: нет активной ошибки");
+              else parts.push("SMART: нет данных");
+              if (healthAvailable && ["WARNING", "CRITICAL"].includes(healthState)) parts.push(`Состояние диска: ${healthState}`);
+              if (tempProblem === "on") parts.push("ПЕРЕГРЕВ");
+              const header = html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:7px">
+                <ha-icon icon=${icon} style="color:${diskColor};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon>
+                <div><b>${name}</b><div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${parts.filter(Boolean).join(" · ")}</div></div>
+              </div>`;
+              const tree = branches.length
+                ? branches.map((entry, index) => branch(entry, index, branches.length))
+                : html`<div style="margin:7px 0 0 8px;padding:7px 10px;border-left:2px solid var(--divider-color);font-size:11px;color:var(--secondary-text-color)">${topologyReady ? "Нет подтверждённых локальных хранилищ" : "Связи с физическим диском не подтверждены"}</div>`;
+              return html`${header}<div style="border-top:1px solid var(--divider-color);padding-top:4px">${tree}</div>`;
+              ]]]
+    sort:
+      method: attribute
+      attribute: proxmox_sort_key
+    grid_options:
+      columns: full
+      rows: auto
   - type: custom:auto-entities
     show_empty: false
     unique: true
@@ -656,248 +849,12 @@ sections:
     filter:
       template: |-
         {% set diag = 'sensor.dh_pve_agent_storage_diagnostics' %}
-        {% set smart = state_attr(diag, 'smart') or {} %}
         {% set projection = state_attr(diag, 'pve_storages') or {} %}
         {% set storage_items = projection.get('items') or {} %}
         {% set topology = state_attr(diag, 'topology') or {} %}
         {% set topology_nodes = topology.get('nodes') or {} %}
         {% set topology_links = topology.get('links') or [] %}
         {% set ns = namespace(items=[]) %}
-
-        {% for disk in states.sensor | sort(attribute='entity_id') %}
-          {% if state_attr(disk.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                and state_attr(disk.entity_id, 'proxmox_section') == 'disk'
-                and state_attr(disk.entity_id, 'proxmox_subject') == 'disk'
-                and state_attr(disk.entity_id, 'proxmox_metric') == 'health'
-                and disk.entity_id.endswith('_health') %}
-
-            {% set health = disk.entity_id %}
-            {% set temp = health | replace('_health', '_temperature') %}
-            {% set wear = health | replace('_health', '_wear') %}
-            {% set smart_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_smart_problem') %}
-            {% set temp_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_temperature_problem') %}
-            {% set disk_id = state_attr(health, 'proxmox_object_id') %}
-            {% set fact = smart.get(disk_id, {}) %}
-            {% set diagnostic_id = fact.get('storage_object_id') %}
-
-            {% set name =
-              state_attr(health, 'proxmox_display_name')
-              or state_attr(health, 'model')
-              or state_attr(health, 'friendly_name')
-              or health
-            %}
-            {% set disk_type = state_attr(health, 'disk_type') or 'Disk' %}
-            {% set parts = namespace(items=[disk_type]) %}
-            {% set capacity = state_attr(health, 'capacity_bytes') | float(0) %}
-            {% if capacity >= 1000000000000 %}
-              {% set parts.items = parts.items + ['%g TB' | format((capacity / 1000000000000) | round(2))] %}
-            {% elif capacity > 0 %}
-              {% set parts.items = parts.items + ['%g GB' | format((capacity / 1000000000) | round(1))] %}
-            {% endif %}
-
-            {% if states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
-              {% set parts.items = parts.items + [states(temp) ~ ' ' ~ (state_attr(temp, 'unit_of_measurement') or '°C')] %}
-            {% else %}
-              {% set parts.items = parts.items + ['Температура недоступна'] %}
-            {% endif %}
-            {% if states(wear) not in ['unknown', 'unavailable', 'none', ''] %}
-              {% set parts.items = parts.items + ['wear ' ~ states(wear) ~ '%'] %}
-            {% endif %}
-
-            {% set health_state = states(health) %}
-            {% set health_available = health_state in ['HEALTHY', 'WARNING', 'CRITICAL']
-                  and state_attr(health, 'telemetry_available') is not sameas false %}
-            {% if is_state(smart_problem, 'on') %}
-              {% set parts.items = parts.items + ['SMART: ОШИБКА'] %}
-            {% endif %}
-            {% if not health_available %}
-              {% set parts.items = parts.items + ['SMART: телеметрия недоступна'] %}
-            {% elif is_state(smart_problem, 'off') %}
-              {% set parts.items = parts.items + ['SMART: нет активной ошибки'] %}
-            {% elif not is_state(smart_problem, 'on') %}
-              {% set parts.items = parts.items + ['SMART: нет данных'] %}
-            {% endif %}
-            {% if health_available and health_state in ['WARNING', 'CRITICAL'] %}
-              {% set parts.items = parts.items + ['Состояние диска: ' ~ health_state] %}
-            {% endif %}
-            {% if is_state(temp_problem, 'on') %}
-              {% set parts.items = parts.items + ['ПЕРЕГРЕВ'] %}
-            {% endif %}
-
-            {% set disk_type_upper = disk_type | upper %}
-            {% if disk_type_upper == 'NVME' %}
-              {% set icon = 'mdi:expansion-card' %}
-            {% elif disk_type_upper == 'SSD' %}
-              {% set icon = 'mdi:chip' %}
-            {% else %}
-              {% set icon = 'mdi:harddisk' %}
-            {% endif %}
-            {% if is_state(smart_problem, 'on') or is_state(temp_problem, 'on')
-                  or (health_available and health_state == 'CRITICAL') %}
-              {% set icon_color = 'red' %}
-            {% elif health_available and health_state == 'WARNING' %}
-              {% set icon_color = 'orange' %}
-            {% elif not health_available or not is_state(smart_problem, 'off') %}
-              {% set icon_color = 'grey' %}
-            {% elif states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
-              {% set icon_color = 'blue' %}
-            {% else %}
-              {% set icon_color = 'green' %}
-            {% endif %}
-
-            {% set disk_cards = namespace(items=[{
-              'type': 'custom:mushroom-template-card',
-              'entity': temp,
-              'primary': name,
-              'secondary': parts.items | join(' · '),
-              'icon': icon,
-              'icon_color': icon_color,
-              'multiline_secondary': true,
-              'tap_action': {'action': 'more-info'}
-            }]) %}
-            {# Resolve this SMART disk to the physical node, then follow only the library's verified backs edges. #}
-            {% set physical_nodes = namespace(ids=[]) %}
-            {% if projection.get('status') == 'ok' and topology.get('status') == 'ok' and diagnostic_id %}
-              {% for node_id, node in topology_nodes.items() %}
-                {% if node.get('kind') == 'physical' and diagnostic_id in (node.get('diagnostic_ids') or []) %}
-                  {% set physical_nodes.ids = physical_nodes.ids + [node_id] %}
-                {% endif %}
-              {% endfor %}
-            {% endif %}
-            {% set target_ids = namespace(items=[]) %}
-            {% for link in topology_links %}
-              {% if link.get('relation') == 'backs'
-                    and link.get('from') in physical_nodes.ids
-                    and link.get('to') not in target_ids.items %}
-                {% set target_ids.items = target_ids.items + [link.get('to')] %}
-              {% endif %}
-            {% endfor %}
-            {% set matched = namespace(count=0) %}
-            {% set logical_names = {'filesystem': 'Файловая система', 'lvm_thin_pool': 'LVM-thin pool', 'zfs_pool': 'ZFS pool'} %}
-            {% set logical_icons = {'filesystem': 'mdi:folder-network', 'lvm_thin_pool': 'mdi:layers-triple', 'zfs_pool': 'mdi:database'} %}
-            {% if projection.get('status') == 'ok' and topology.get('status') == 'ok' %}
-              {% for target_id in target_ids.items %}
-                {% set logical = topology_nodes.get(target_id, {}) %}
-                {% set logical_kind = logical.get('kind') %}
-                {% if logical_kind in logical_names %}
-                  {% set target_cards = namespace(items=[]) %}
-                  {% for storage_id, item in storage_items | dictsort %}
-                    {% if item.get('status') == 'mapped' and item.get('target_id') == target_id %}
-                      {% set matched.count = matched.count + 1 %}
-                      {% set usage = namespace(entity=none, fallback=none) %}
-                      {% for candidate in states.sensor %}
-                        {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                              and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
-                              and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
-                              and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
-                          {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
-                          {% if metric == 'usage' and usage.entity is none %}
-                            {% set usage.entity = candidate.entity_id %}
-                          {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
-                                and usage.fallback is none %}
-                            {% set usage.fallback = candidate.entity_id %}
-                          {% endif %}
-                        {% endif %}
-                      {% endfor %}
-                      {% if usage.entity is none %}
-                        {% set usage.entity = usage.fallback %}
-                      {% endif %}
-
-                      {% set storage_type = item.get('storage_type') or 'storage' %}
-                      {% if usage.entity and states(usage.entity) | is_number %}
-                        {% set percent = states(usage.entity) | float(0) %}
-                        {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
-                        {% set used_value = state_attr(usage.entity, 'used_gib') | float(-1) %}
-                        {% if used_value < 0 and total > 0 %}
-                          {% set used_value = total * percent / 100 %}
-                        {% endif %}
-                        {% if total > 0 and used_value >= 0 %}
-                          {% set secondary = 'Занято ' ~ ('%.2f' | format(used_value)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
-                        {% else %}
-                          {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '%' %}
-                        {% endif %}
-                        {% set problem_entity = usage.entity | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
-                        {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
-                          {% set bar_color = 'red' %}
-                        {% else %}
-                          {% set bar_color = 'green' %}
-                        {% endif %}
-                        {% set child = {
-                          'type': 'custom:entity-progress-card-template',
-                          'entity': usage.entity,
-                          'name': '└─ ' ~ storage_id ~ ' · ' ~ storage_type,
-                          'secondary': secondary,
-                          'percent': '%.2f' | format(percent),
-                          'icon': 'mdi:database-check',
-                          'color': bar_color,
-                          'bar_color': bar_color,
-                          'bar_size': 'medium',
-                          'tap_action': {'action': 'more-info'}
-                        } %}
-                      {% else %}
-                        {% set child = {
-                          'type': 'custom:mushroom-template-card',
-                          'entity': diag,
-                          'primary': '└─ ' ~ storage_id ~ ' · ' ~ storage_type,
-                          'secondary': 'Данные заполнения недоступны',
-                          'icon': 'mdi:database',
-                          'icon_color': 'grey',
-                          'multiline_secondary': true,
-                          'tap_action': {'action': 'more-info'}
-                        } %}
-                      {% endif %}
-                      {% set target_cards.items = target_cards.items + [child] %}
-                    {% endif %}
-                  {% endfor %}
-                  {% if target_cards.items %}
-                    {% set logical_card = {
-                      'type': 'custom:mushroom-template-card',
-                      'entity': diag,
-                      'primary': '├─ ' ~ logical_names[logical_kind],
-                      'secondary': 'Подтверждённый backing-объект',
-                      'icon': logical_icons[logical_kind],
-                      'icon_color': 'green',
-                      'multiline_secondary': true,
-                      'tap_action': {'action': 'more-info'}
-                    } %}
-                    {% set disk_cards.items = disk_cards.items + [logical_card] + target_cards.items %}
-                  {% endif %}
-                {% endif %}
-              {% endfor %}
-            {% endif %}
-
-            {% if matched.count == 0 %}
-              {% if projection.get('status') == 'ok' and topology.get('status') == 'ok' %}
-                {% set child = {
-                  'type': 'custom:mushroom-template-card',
-                  'entity': diag,
-                  'primary': '↳ Нет подтверждённых локальных хранилищ',
-                  'secondary': '',
-                  'icon': 'mdi:database-outline',
-                  'icon_color': 'grey',
-                  'tap_action': {'action': 'more-info'}
-                } %}
-              {% else %}
-                {% set child = {
-                  'type': 'custom:mushroom-template-card',
-                  'entity': diag,
-                  'primary': '↳ Связи с физическим диском не подтверждены',
-                  'secondary': 'status: ' ~ (projection.get('status') or 'unknown'),
-                  'icon': 'mdi:database-alert',
-                  'icon_color': 'orange',
-                  'tap_action': {'action': 'more-info'}
-                } %}
-              {% endif %}
-              {% set disk_cards.items = disk_cards.items + [child] %}
-            {% endif %}
-
-            {% set ns.items = ns.items + [{
-              'type': 'vertical-stack',
-              'cards': disk_cards.items
-            }] %}
-          {% endif %}
-        {% endfor %}
-
         {% set remote = namespace(items=[]) %}
         {% for storage_id, item in storage_items | dictsort %}
           {% if item.get('status') == 'remote' %}
