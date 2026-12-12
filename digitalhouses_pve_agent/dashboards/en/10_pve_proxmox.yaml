@@ -522,7 +522,7 @@ sections:
         >${v}</div>`;\nconst dot=color=>html`<span style=\"color:${color}\">●</span>`;\nconst kpi=(label,value,color='var(--primary-text-color)')=>html`<div\
         \ style=\"padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0\">${muted(label)}<b\
         \ style=\"font-size:15px;color:${color}\">${value}</b></div>`;\nconst kpis=items=>html`<div style=\"display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px\"\
-        >${items}</div>`;\nconst colors={running:'#22c55e',stopped:'#f59e0b',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};\n\
+        >${items}</div>`;\nconst colors={running:'#22c55e',stopped:'#888888',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};\n\
         const child=p=>html`<div style=\"padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere\"\
         >${dot(p.unavailable?'#888888':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+(p.unavailable?' · unavailable':''))}</div>`;\n\
         const guestRow=(kind,x)=>{const key=`${kind}:${x.id}`;const children=assignments.get(key)||[];assignments.delete(key);const\
@@ -534,7 +534,7 @@ sections:
         \ count=state=>all.filter(x=>x.state===state).length;\nconst render=kind=>{const list=groups[kind].sort((a,b)=>Number(a.id)-Number(b.id));const\
         \ live=list.filter(x=>x.state==='running').length;return branch(html`<b>${kind==='vm'?'VM':'LXC'} · ${live}/${list.length}</b>`,list.length?list.map(x=>guestRow(kind,x)):muted('No\
         \ guests'),true);};\nconst vm=render('vm'),lxc=render('lxc');\nreturn html`${!ok(entity)?muted('Agent unavailable ·\
-        \ latest data may be incomplete'):''}${kpis([kpi('Guests',all.length),kpi('Running',count('running'),'#22c55e'),kpi('Stopped',count('stopped'),'#f59e0b'),kpi('Other',all.length-count('running')-count('stopped'))])}${vm}${lxc}${hostUsb.length?branch(html`<b>USB\
+        \ latest data may be incomplete'):''}${kpis([kpi('Guests',all.length),kpi('Running',count('running'),'#22c55e'),kpi('Stopped',count('stopped'),'#888888'),kpi('Other',all.length-count('running')-count('stopped'))])}${vm}${lxc}${hostUsb.length?branch(html`<b>USB\
         \ · PVE · ${hostUsb.length}</b>`,hostUsb.map(child)):''}${assignments.size?branch(html`${dot('#f59e0b')} <b>Passthrough\
         \ · owner not found</b>`,Array.from(assignments.values()).flat().map(child),true):''}`;\n]]]\n"
     entity: sensor.dh_pve_agent_version
