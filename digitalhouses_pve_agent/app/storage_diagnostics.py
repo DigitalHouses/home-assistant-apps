@@ -106,7 +106,7 @@ def project_pve_storage_topology(snapshot, storages):
 
     def mount_target(path):
         if not isinstance(path, str) or not path.startswith("/"):
-            return None, "unmapped", "storage_path_unavailable"
+            return None, "unmapped", "storage_path_unavailable", None
         target = posixpath.normpath(path)
         candidates = []
         for mount in mounts:
@@ -123,11 +123,11 @@ def project_pve_storage_topology(snapshot, storages):
             ):
                 candidates.append((len(mountpoint), mount))
         if not candidates:
-            return None, "unmapped", "mount_not_observed"
+            return None, "unmapped", "mount_not_observed", None
         longest = max(length for length, _ in candidates)
         best = [mount for length, mount in candidates if length == longest]
         if len(best) != 1:
-            return None, "ambiguous", "mount_mapping_ambiguous"
+            return None, "ambiguous", "mount_mapping_ambiguous", None
 
         mount = best[0]
         fs_type = str(mount.get("type") or "").lower()
@@ -136,32 +136,32 @@ def project_pve_storage_topology(snapshot, storages):
             "fuse.glusterfs", "ceph", "cephfs", "glusterfs",
         }
         if fs_type in remote_mount_types:
-            return None, "remote", "remote_mount_no_local_physical_owner"
+            return None, "remote", "remote_mount_no_local_physical_owner", fs_type
 
         if fs_type == "zfs":
             source = mount.get("source")
             pool = str(source).split("/", 1)[0] if source else ""
             if not pool:
-                return None, "unmapped", "zfs_pool_identity_unavailable"
+                return None, "unmapped", "zfs_pool_identity_unavailable", fs_type
             target_id, error = diagnostic_target("zpool:" + pool, "zfs_pool")
             if error == "ambiguous":
-                return None, "ambiguous", "zfs_pool_mapping_ambiguous"
+                return None, "ambiguous", "zfs_pool_mapping_ambiguous", fs_type
             if error:
-                return None, "unmapped", "zfs_pool_not_observed"
-            return target_id, "mapped", None
+                return None, "unmapped", "zfs_pool_not_observed", fs_type
+            return target_id, "mapped", None, fs_type
 
         if fs_type in {"ext4", "xfs", "btrfs", "f2fs"}:
             major_minor = mount.get("major_minor")
             if not isinstance(major_minor, str) or not major_minor:
-                return None, "unmapped", "filesystem_device_identity_unavailable"
+                return None, "unmapped", "filesystem_device_identity_unavailable", fs_type
             matches = filesystems_by_mm.get(major_minor, [])
             if len(matches) == 1:
                 return matches[0], "mapped", None
             if len(matches) > 1:
-                return None, "ambiguous", "filesystem_mapping_ambiguous"
-            return None, "unmapped", "filesystem_not_backed_by_verified_physical_disk"
+                return None, "ambiguous", "filesystem_mapping_ambiguous", fs_type
+            return None, "unmapped", "filesystem_not_backed_by_verified_physical_disk", fs_type
 
-        return None, "unmapped", "filesystem_type_not_in_compact_topology"
+        return None, "unmapped", "filesystem_type_not_in_compact_topology", fs_type
 
     def attach_target(item, target_id):
         disk_ids = disk_ids_for_target(target_id)
@@ -205,13 +205,14 @@ def project_pve_storage_topology(snapshot, storages):
             if snapshot.get("mount_status") != "ok":
                 item["reason"] = "mount_inventory_unavailable"
             else:
-                target_id, mapping_status, reason = mount_target(backing.get("path"))
+                target_id, mapping_status, reason, filesystem_type = mount_target(backing.get("path"))
                 if mapping_status == "remote":
                     item.update(status="remote", reason=reason)
                 elif mapping_status != "mapped":
                     item.update(status=mapping_status, reason=reason)
                 else:
                     attach_target(item, target_id)
+                    item["filesystem_type"] = filesystem_type
         elif storage_type == "lvmthin":
             vgname = backing.get("vgname")
             thinpool = backing.get("thinpool")
