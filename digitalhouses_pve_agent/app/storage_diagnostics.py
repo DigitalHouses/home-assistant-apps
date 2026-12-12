@@ -156,7 +156,7 @@ def project_pve_storage_topology(snapshot, storages):
                 return None, "unmapped", "filesystem_device_identity_unavailable", fs_type
             matches = filesystems_by_mm.get(major_minor, [])
             if len(matches) == 1:
-                return matches[0], "mapped", None
+                return matches[0], "mapped", None, fs_type
             if len(matches) > 1:
                 return None, "ambiguous", "filesystem_mapping_ambiguous", fs_type
             return None, "unmapped", "filesystem_not_backed_by_verified_physical_disk", fs_type
