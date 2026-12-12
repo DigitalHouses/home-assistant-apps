@@ -1495,6 +1495,67 @@ sections:
               }] %}
             {% endif %}
 
+            {% set legacy = namespace(items=[], seen=[]) %}
+            {% if not projection.get('inventory_available') %}
+              {% for candidate in states.sensor | sort(attribute='entity_id') %}
+                {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                      and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                      and state_attr(candidate.entity_id, 'proxmox_subject') in ['storage', none]
+                      and (metric in ['usage', 'percent_used'] or candidate.entity_id.endswith('_percent_used'))
+                      and candidate.state | is_number %}
+                  {% set storage_key = state_attr(candidate.entity_id, 'proxmox_object_id')
+                        or state_attr(candidate.entity_id, 'proxmox_display_name')
+                        or candidate.entity_id %}
+                  {% if storage_key not in legacy.seen %}
+                    {% set legacy.seen = legacy.seen + [storage_key] %}
+                    {% set percent = candidate.state | float(0) %}
+                    {% set total = state_attr(candidate.entity_id, 'total_gib') | float(0) %}
+                    {% set used = state_attr(candidate.entity_id, 'used_gib') | float(-1) %}
+                    {% if used < 0 and total > 0 %}
+                      {% set used = total * percent / 100 %}
+                    {% endif %}
+                    {% if total > 0 and used >= 0 %}
+                      {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB · Physical backing is not published' %}
+                    {% else %}
+                      {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '% · Physical backing is not published' %}
+                    {% endif %}
+                    {% set problem_entity = candidate.entity_id | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
+                    {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
+                      {% set bar_color = 'red' %}
+                    {% else %}
+                      {% set bar_color = 'green' %}
+                    {% endif %}
+                    {% set legacy.items = legacy.items + [{
+                      'type': 'custom:entity-progress-card-template',
+                      'entity': candidate.entity_id,
+                      'name': state_attr(candidate.entity_id, 'proxmox_display_name') or candidate.name,
+                      'secondary': secondary,
+                      'percent': '%.2f' | format(percent),
+                      'icon': 'mdi:database-alert',
+                      'color': bar_color,
+                      'bar_color': bar_color,
+                      'bar_size': 'medium',
+                      'tap_action': {'action': 'more-info'}
+                    }] %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+            {% if legacy.items %}
+              {% set legacy_cards = namespace(items=[{
+                'type': 'heading',
+                'heading': 'Backing not verified',
+                'heading_style': 'subtitle',
+                'icon': 'mdi:database-alert'
+              }]) %}
+              {% set legacy_cards.items = legacy_cards.items + legacy.items %}
+              {% set ns.items = ns.items + [{
+                'type': 'vertical-stack',
+                'cards': legacy_cards.items
+              }] %}
+            {% endif %}
+
             {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
             {% for storage_id, item in storage_items.items() %}
               {% if item.get('status') == 'mapped' %}
@@ -1507,15 +1568,23 @@ sections:
             {% endfor %}
             {% set capabilities = state_attr(diag, 'capabilities') or {} %}
             {% set active = state_attr(diag, 'active') %}
-            {% set summary = 'Storages: ' ~ (storage_items | count)
-                ~ ' · local links: ' ~ counts.mapped
-                ~ ' · remote: ' ~ counts.remote
-                ~ ' · unverified: ' ~ counts.unresolved
-                ~ ' · coverage: ' ~ (capabilities | count) %}
+            {% if projection.get('inventory_available') %}
+              {% set summary = 'Storages: ' ~ (storage_items | count)
+                  ~ ' · local links: ' ~ counts.mapped
+                  ~ ' · remote: ' ~ counts.remote
+                  ~ ' · unverified: ' ~ counts.unresolved
+                  ~ ' · coverage: ' ~ (capabilities | count) %}
+            {% elif legacy.items %}
+              {% set summary = 'Storages: ' ~ (legacy.items | count)
+                  ~ ' · physical backing not published · coverage: ' ~ (capabilities | count) %}
+            {% else %}
+              {% set summary = 'Storages: ' ~ (storage_items | count)
+                  ~ ' · coverage: ' ~ (capabilities | count) %}
+            {% endif %}
             {% if active is not none %}
               {% set summary = summary ~ ' · active incidents: ' ~ (active | count) %}
             {% endif %}
-            {% if projection.get('status') not in ['ok', 'unknown'] %}
+            {% if projection.get('status') and projection.get('status') not in ['ok', 'unknown'] %}
               {% set summary = summary ~ ' · status: ' ~ projection.get('status') %}
             {% endif %}
             {% set ns.items = ns.items + [{
