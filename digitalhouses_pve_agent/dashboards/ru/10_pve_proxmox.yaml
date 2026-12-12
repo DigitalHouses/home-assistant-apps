@@ -659,6 +659,9 @@ sections:
         {% set smart = state_attr(diag, 'smart') or {} %}
         {% set projection = state_attr(diag, 'pve_storages') or {} %}
         {% set storage_items = projection.get('items') or {} %}
+        {% set topology = state_attr(diag, 'topology') or {} %}
+        {% set topology_nodes = topology.get('nodes') or {} %}
+        {% set topology_links = topology.get('links') or [] %}
         {% set ns = namespace(items=[]) %}
 
         {% for disk in states.sensor | sort(attribute='entity_id') %}
@@ -752,82 +755,119 @@ sections:
               'multiline_secondary': true,
               'tap_action': {'action': 'more-info'}
             }]) %}
+            {# Resolve this SMART disk to the physical node, then follow only the library's verified backs edges. #}
+            {% set physical_nodes = namespace(ids=[]) %}
+            {% if projection.get('status') == 'ok' and topology.get('status') == 'ok' and diagnostic_id %}
+              {% for node_id, node in topology_nodes.items() %}
+                {% if node.get('kind') == 'physical' and diagnostic_id in (node.get('diagnostic_ids') or []) %}
+                  {% set physical_nodes.ids = physical_nodes.ids + [node_id] %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+            {% set target_ids = namespace(items=[]) %}
+            {% for link in topology_links %}
+              {% if link.get('relation') == 'backs'
+                    and link.get('from') in physical_nodes.ids
+                    and link.get('to') not in target_ids.items %}
+                {% set target_ids.items = target_ids.items + [link.get('to')] %}
+              {% endif %}
+            {% endfor %}
             {% set matched = namespace(count=0) %}
-
-            {% if projection.get('status') == 'ok' and diagnostic_id %}
-              {% for storage_id, item in storage_items | dictsort %}
-                {% if item.get('status') == 'mapped'
-                      and diagnostic_id in (item.get('disk_diagnostic_ids') or []) %}
-                  {% set matched.count = matched.count + 1 %}
-                  {% set usage = namespace(entity=none, fallback=none) %}
-                  {% for candidate in states.sensor %}
-                    {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                          and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
-                          and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
-                          and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
-                      {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
-                      {% if metric == 'usage' and usage.entity is none %}
-                        {% set usage.entity = candidate.entity_id %}
-                      {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
-                            and usage.fallback is none %}
-                        {% set usage.fallback = candidate.entity_id %}
+            {% set logical_names = {'filesystem': 'Файловая система', 'lvm_thin_pool': 'LVM-thin pool', 'zfs_pool': 'ZFS pool'} %}
+            {% set logical_icons = {'filesystem': 'mdi:folder-network', 'lvm_thin_pool': 'mdi:layers-triple', 'zfs_pool': 'mdi:database'} %}
+            {% if projection.get('status') == 'ok' and topology.get('status') == 'ok' %}
+              {% for target_id in target_ids.items %}
+                {% set logical = topology_nodes.get(target_id, {}) %}
+                {% set logical_kind = logical.get('kind') %}
+                {% if logical_kind in logical_names %}
+                  {% set target_cards = namespace(items=[]) %}
+                  {% for storage_id, item in storage_items | dictsort %}
+                    {% if item.get('status') == 'mapped' and item.get('target_id') == target_id %}
+                      {% set matched.count = matched.count + 1 %}
+                      {% set usage = namespace(entity=none, fallback=none) %}
+                      {% for candidate in states.sensor %}
+                        {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                              and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                              and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
+                              and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
+                          {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                          {% if metric == 'usage' and usage.entity is none %}
+                            {% set usage.entity = candidate.entity_id %}
+                          {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
+                                and usage.fallback is none %}
+                            {% set usage.fallback = candidate.entity_id %}
+                          {% endif %}
+                        {% endif %}
+                      {% endfor %}
+                      {% if usage.entity is none %}
+                        {% set usage.entity = usage.fallback %}
                       {% endif %}
+
+                      {% set storage_type = item.get('storage_type') or 'storage' %}
+                      {% if usage.entity and states(usage.entity) | is_number %}
+                        {% set percent = states(usage.entity) | float(0) %}
+                        {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
+                        {% set used_value = state_attr(usage.entity, 'used_gib') | float(-1) %}
+                        {% if used_value < 0 and total > 0 %}
+                          {% set used_value = total * percent / 100 %}
+                        {% endif %}
+                        {% if total > 0 and used_value >= 0 %}
+                          {% set secondary = 'Занято ' ~ ('%.2f' | format(used_value)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
+                        {% else %}
+                          {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '%' %}
+                        {% endif %}
+                        {% set problem_entity = usage.entity | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
+                        {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
+                          {% set bar_color = 'red' %}
+                        {% else %}
+                          {% set bar_color = 'green' %}
+                        {% endif %}
+                        {% set child = {
+                          'type': 'custom:entity-progress-card-template',
+                          'entity': usage.entity,
+                          'name': '└─ ' ~ storage_id ~ ' · ' ~ storage_type,
+                          'secondary': secondary,
+                          'percent': '%.2f' | format(percent),
+                          'icon': 'mdi:database-check',
+                          'color': bar_color,
+                          'bar_color': bar_color,
+                          'bar_size': 'medium',
+                          'tap_action': {'action': 'more-info'}
+                        } %}
+                      {% else %}
+                        {% set child = {
+                          'type': 'custom:mushroom-template-card',
+                          'entity': diag,
+                          'primary': '└─ ' ~ storage_id ~ ' · ' ~ storage_type,
+                          'secondary': 'Данные заполнения недоступны',
+                          'icon': 'mdi:database',
+                          'icon_color': 'grey',
+                          'multiline_secondary': true,
+                          'tap_action': {'action': 'more-info'}
+                        } %}
+                      {% endif %}
+                      {% set target_cards.items = target_cards.items + [child] %}
                     {% endif %}
                   {% endfor %}
-                  {% if usage.entity is none %}
-                    {% set usage.entity = usage.fallback %}
-                  {% endif %}
-
-                  {% set storage_type = item.get('storage_type') or 'storage' %}
-                  {% if usage.entity and states(usage.entity) | is_number %}
-                    {% set percent = states(usage.entity) | float(0) %}
-                    {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
-                    {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
-                    {% if used < 0 and total > 0 %}
-                      {% set used = total * percent / 100 %}
-                    {% endif %}
-                    {% if total > 0 and used >= 0 %}
-                      {% set secondary = 'Занято ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
-                    {% else %}
-                      {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '%' %}
-                    {% endif %}
-                    {% set problem_entity = usage.entity | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
-                    {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
-                      {% set bar_color = 'red' %}
-                    {% else %}
-                      {% set bar_color = 'green' %}
-                    {% endif %}
-                    {% set child = {
-                      'type': 'custom:entity-progress-card-template',
-                      'entity': usage.entity,
-                      'name': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
-                      'secondary': secondary,
-                      'percent': '%.2f' | format(percent),
-                      'icon': 'mdi:database-check',
-                      'color': bar_color,
-                      'bar_color': bar_color,
-                      'bar_size': 'medium',
-                      'tap_action': {'action': 'more-info'}
-                    } %}
-                  {% else %}
-                    {% set child = {
+                  {% if target_cards.items %}
+                    {% set logical_card = {
                       'type': 'custom:mushroom-template-card',
                       'entity': diag,
-                      'primary': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
-                      'secondary': 'Данные заполнения недоступны',
-                      'icon': 'mdi:database',
-                      'icon_color': 'grey',
+                      'primary': '├─ ' ~ logical_names[logical_kind],
+                      'secondary': 'Подтверждённый backing-объект',
+                      'icon': logical_icons[logical_kind],
+                      'icon_color': 'green',
                       'multiline_secondary': true,
                       'tap_action': {'action': 'more-info'}
                     } %}
+                    {% set disk_cards.items = disk_cards.items + [logical_card] + target_cards.items %}
                   {% endif %}
-                  {% set disk_cards.items = disk_cards.items + [child] %}
                 {% endif %}
               {% endfor %}
             {% endif %}
 
             {% if matched.count == 0 %}
-              {% if projection.get('status') == 'ok' %}
+              {% if projection.get('status') == 'ok' and topology.get('status') == 'ok' %}
                 {% set child = {
                   'type': 'custom:mushroom-template-card',
                   'entity': diag,
@@ -841,8 +881,8 @@ sections:
                 {% set child = {
                   'type': 'custom:mushroom-template-card',
                   'entity': diag,
-                  'primary': '↳ Связи не подтверждены',
-                  'secondary': 'состояние: ' ~ (projection.get('status') or 'unknown'),
+                  'primary': '↳ Связи с физическим диском не подтверждены',
+                  'secondary': 'status: ' ~ (projection.get('status') or 'unknown'),
                   'icon': 'mdi:database-alert',
                   'icon_color': 'orange',
                   'tap_action': {'action': 'more-info'}
@@ -1047,7 +1087,14 @@ sections:
         {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
         {% for storage_id, item in storage_items.items() %}
           {% if item.get('status') == 'mapped' %}
-            {% set counts.mapped = counts.mapped + ((item.get('disk_diagnostic_ids') or []) | count) %}
+            {% set target_id = item.get('target_id') %}
+            {% for link in topology_links %}
+              {% if link.get('relation') == 'backs'
+                    and link.get('to') == target_id
+                    and topology_nodes.get(link.get('from'), {}).get('kind') == 'physical' %}
+                {% set counts.mapped = counts.mapped + 1 %}
+              {% endif %}
+            {% endfor %}
           {% elif item.get('status') == 'remote' %}
             {% set counts.remote = counts.remote + 1 %}
           {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
