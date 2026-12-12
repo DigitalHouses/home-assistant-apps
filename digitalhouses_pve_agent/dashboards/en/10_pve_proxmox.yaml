@@ -1,2852 +1,1453 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.5
-# DH-View-Date: 2026-12-09
+# DH-View-Version: 1.0.6
+# DH-View-Date: 2026-12-12
+# PVE Dashboard DEV 0.7.10-dev.2
+# Requires PVE Agent DEV 0.7.10-dev.2 and DH Lib Storage 0.7.0.
+# Temporary owner-acceptance view; restore canonical path dh_pve_agent before merge.
 
-title: Proxmox
-path: dh_pve_agent
+title: PVE · Test
+path: pve-refactor-test-en
 icon: mdi:server
-show_icon_and_title: false
 type: sections
 max_columns: 4
 sections:
+- type: grid
+  cards:
+  - type: heading
+    heading: Proxmox status
+    icon: mdi:server
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"problems"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        problems:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      problems: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''en-US'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''en-US'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const active=Array.isArray(a.active)?a.active:null;
+
+        const available=ok(entity)&&active!==null&&Number(entity.state)===active.length;
+
+        const color=!available?''#888888'':active.length?''#ef4444'':''#22c55e'';
+
+        const labels={cpu_temperature:''High CPU temperature'',cpu_throttling:''CPU Throttling'',agent_cpu_overload:''High PVE Agent CPU load''};
+
+        const label=id=>labels[id]||(id.endsWith(''_percent_used'')?''Storage usage'':id.endsWith(''_temperature'')?''High temperature'':id.endsWith(''_smart'')?''SMART error'':id.endsWith(''_control_restore'')?''Fan control not restored'':id||''Unknown problem'');
+
+        return html`${header(!available?''mdi:help-circle-outline'':active.length?''mdi:alert-circle'':''mdi:check-circle'',!available?''No current data'':active.length?`Problems detected: ${active.length}`:''No problems detected'',color,available&&!active.length?''No active problems reported by the agent'':'''')}${available?active.map(p=>{const id=String(p.problem_id||'''');const unit=id.endsWith(''_temperature'')?''°C'':id.endsWith(''_percent_used'')?''%'':'''';return
+        html`<div style="border-top:1px solid var(--divider-color);padding-top:7px;margin-top:7px"><b>${p.object_name||''PVE
+        Agent''}</b><div>${label(id)}</div>${typeof p.average===''number''&&typeof p.threshold===''number''?html`<small>${p.average.toFixed(1)}
+        ${unit} · threshold ${p.threshold} ${unit}</small>`:''''}</div>`;}):''''}`;
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_problems
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"agent"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        agent:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      agent: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''en-US'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''en-US'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const installed=states[''sensor.dh_pve_agent_version''];
+
+        const latest=states[''sensor.dh_pve_agent_latest_version''];
+
+        const update=states[''binary_sensor.dh_pve_agent_update_available'']?.state;
+
+        const ops={refresh:''Data refresh'',check:''Version check'',install:''Version installation'',restart:''Agent restart''};
+
+        const results={refresh:''Data updated'',check:update===''on''?''Update available'':update===''off''?''Version up to date'':''Check completed'',install:''Version installed'',restart:''Agent restarted''};
+
+        const state=entity?.state;
+
+        const color=!ok(entity)?''#888888'':state===''error''?''#ef4444'':state===''running''?''#5799db'':update===''on''?''#f59e0b'':''#22c55e'';
+
+        const title=''PVE Agent''+(ok(installed)?'' · v''+installed.state:'''')+(update===''on''&&ok(latest)&&latest.state!==installed?.state?''
+        → v''+latest.state:'''');
+
+        let label=!ok(entity)?''Agent disconnected'':state===''running''?(ops[a.operation]||''Operation'')+''…'':state===''error''?''Error: ''+(a.error||''Operation failed''):state===''success''?(results[a.operation]||''Done'')+(typeof a.duration_seconds===''number''?''
+        · ''+a.duration_seconds.toFixed(1)+'' s'':''''):update===''on''?''Update available'':a.last_collection_at?''Data updated · ''+date(a.last_collection_at):''Waiting for data'';
+
+        return header(!ok(entity)?''mdi:robot-off'':state===''running''?''mdi:progress-clock'':state===''error''?''mdi:alert-circle'':state===''success''?''mdi:check-circle'':update===''on''?''mdi:package-up'':''mdi:robot-outline'',title,color,label);
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_card
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:mushroom-chips-card
+    alignment: center
+    chips:
+    - type: template
+      icon: mdi:refresh
+      content: Refresh
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.dh_pve_agent_refresh
+    - type: template
+      icon: mdi:cloud-search
+      content: Version
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.dh_pve_agent_check_updates
+    - type: conditional
+      conditions:
+      - entity: binary_sensor.dh_pve_agent_update_available
+        state: 'on'
+      chip:
+        type: template
+        icon: mdi:package-down
+        content: New version
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.dh_pve_agent_update
+          confirmation:
+            text: Install the new PVE Agent version? Monitoring and UPS logic will be temporarily interrupted.
+    - type: template
+      icon: mdi:restart
+      content: Restart
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.dh_pve_agent_restart_agent
+        confirmation:
+          text: Restart PVE Agent? Monitoring and UPS logic will be temporarily interrupted. Proxmox and guests will not be restarted.
+    - type: entity
+      entity: switch.dh_pve_agent_auto_update
+      icon: mdi:autorenew
+      icon_color: state
+      content_info: name
+      name: Auto-update
+      tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+    grid_options:
+      columns: full
+      rows: auto
   - type: grid
+    columns: 3
+    square: false
     cards:
-      - type: heading
-        heading: Proxmox status
-        heading_style: title
-        icon: phu:proxmox
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_problems
-        primary: |-
-          {% set active = state_attr(entity, 'active') or [] %}
-          {% if states(entity) in ['unknown', 'unavailable', 'none', ''] %}
-            Problem data unavailable
-          {% elif active | count == 0 %}
-            No problems detected
-          {% else %}
-            Problems detected: {{ active | count }}
-          {% endif %}
-        secondary: |-
-          {% set active = state_attr(entity, 'active') or [] %}
-
-          {% if states(entity) in ['unknown', 'unavailable', 'none', ''] %}
-            Problem status unavailable.
-          {% elif active | count == 0 %}
-            System operating normally.
-          {% else %}
-            {% for item in active %}
-              {% set id = item.get('problem_id', '') %}
-              {% set name = item.get('object_name', 'Object') %}
-              {% set value = item.get('value') %}
-              {% set average = item.get('average') %}
-              {% set threshold = item.get('threshold') %}
-
-              {% if id == 'cpu_temperature' %}
-                • {{ name }} — high temperature{% if average is number and threshold is number %}: {{ average | round(1) }} °C · threshold {{ threshold | round(0) }} °C{% endif %}
-              {% elif id == 'cpu_throttling' %}
-                • {{ name }} — CPU throttling
-              {% elif id == 'agent_cpu_overload' %}
-                • PVE Agent — high CPU usage
-              {% elif id.startswith('storage_') and id.endswith('_percent_used') %}
-                • {{ name }} — high storage usage{% if average is number and threshold is number %}: {{ average | round(1) }}% · threshold {{ threshold | round(0) }}%{% endif %}
-              {% elif id.startswith('disk_') and id.endswith('_temperature') %}
-                • {{ name }} — high temperature{% if average is number and threshold is number %}: {{ average | round(1) }} °C · threshold {{ threshold | round(0) }} °C{% endif %}
-              {% elif id.startswith('disk_') and id.endswith('_smart') %}
-                • {{ name }} — SMART failure
-              {% elif id.startswith('gpu_') and id.endswith('_temperature') %}
-                • {{ name }} — high GPU temperature{% if average is number and threshold is number %}: {{ average | round(1) }} °C · threshold {{ threshold | round(0) }} °C{% endif %}
-              {% elif id.startswith('fan_') and id.endswith('_control_restore') %}
-                • {{ name }} — fan control restore failed
-              {% else %}
-                • {{ name }} — {{ id or 'unknown problem' }}
-              {% endif %}
-            {% endfor %}
-          {% endif %}
-        icon: |-
-          {% set active = state_attr(entity, 'active') or [] %}
-          {% if states(entity) in ['unknown', 'unavailable', 'none', ''] %}
-            mdi:help-circle-outline
-          {% elif active | count > 0 %}
-            mdi:alert-circle
-          {% else %}
-            mdi:check-circle
-          {% endif %}
-        icon_color: |-
-          {% if states(entity) in ['unknown', 'unavailable', 'none', ''] %}
-            grey
-          {% elif (state_attr(entity, 'active') or []) | count > 0 %}
-            red
-          {% else %}
-            green
-          {% endif %}
-        multiline_secondary: true
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_cpu_usage
+      name: CPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:cpu-64-bit
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_memory_usage
+      name: RAM
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:memory
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_swap_usage
+      name: Swap
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:harddisk
+      icon_color: blue
+    grid_options:
+      columns: full
+      rows: auto
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_cpu_temperature
+      name: Temperature
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:thermometer
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_cpu_frequency
+      name: Frequency
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:sine-wave
+      icon_color: blue
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.dh_pve_agent_cpu_package_power
+        state_not: unavailable
+      - condition: state
+        entity: sensor.dh_pve_agent_cpu_package_power
+        state_not: unknown
+      card:
+        type: custom:mushroom-entity-card
+        entity: sensor.dh_pve_agent_cpu_package_power
+        name: Power
+        layout: horizontal
         tap_action:
           action: more-info
-        grid_options:
-          columns: 12
-      - type: vertical-stack
-        cards:
-          - type: custom:button-card
-            update_timer: |
-              [[[
-                return states['sensor.dh_pve_agent_card']?.state === 'running'
-                  ? 100 : 5000;
-              ]]]
-            show_icon: true
-            show_name: true
-            show_label: true
-            icon: |
-              [[[
-                const s = states['sensor.dh_pve_agent_card']?.state;
-                const upgrade = states['binary_sensor.dh_pve_agent_update_available']?.state === 'on';
-                return s === 'running' ? 'mdi:progress-clock'
-                  : s === 'error' ? 'mdi:alert-circle'
-                  : s === 'success' ? 'mdi:check-circle'
-                  : upgrade ? 'mdi:package-up'
-                  : 'mdi:robot-outline';
-              ]]]    
-            name: |
-              [[[
-                const installed = states['sensor.dh_pve_agent_version']?.state;
-                const latest = states['sensor.dh_pve_agent_latest_version']?.state;
-                const available = states['binary_sensor.dh_pve_agent_update_available']?.state === 'on';
-                const valid = (v) =>
-                  typeof v === 'string' && !['unknown', 'unavailable', 'none', ''].includes(v);
-                const upgrade = available && valid(installed) && valid(latest) && latest !== installed;
-                return 'PVE Agent' + (valid(installed)
-                  ? ' · v' + installed + (upgrade ? ' → v' + latest : '')
-                  : '');
-              ]]]
-            label: |
-              [[[
-                const item = states['sensor.dh_pve_agent_card'];
-                if (!item || ['unknown','unavailable'].includes(item.state)) {
-                  return 'Agent disconnected';
-                }
-                const a = item.attributes || {};
-                const operation = a.operation;
-                const names = {
-                  refresh: 'Refreshing data',
-                  check: 'Checking version',
-                  install: 'Installing version',
-                  restart: 'Restarting agent'
-                };
-                const duration = (value) =>
-                  typeof value === 'number'
-                  ? value.toFixed(1) + ' s'
-                  : '—';
-                if (item.state === 'running') {
-                  const start = Date.parse(a.started_at || '');
-                  if (!Number.isFinite(start)) return (names[operation] || 'Operation') + '…';
-                  const tenths = Math.max(0, Math.floor((Date.now() - start) / 100));
-                  const mm = String(Math.floor(tenths / 600)).padStart(2, '0');
-                  const ss = String(Math.floor((tenths % 600) / 10)).padStart(2, '0');
-                  return (names[operation] || 'Operation') + '… ' + mm + ':' + ss + '.' + tenths % 10;
-                }
-                if (item.state === 'error') {
-                  return 'Error: ' + (a.error || 'operation failed');
-                }
-                if (item.state === 'success') {
-                  let message = {
-                    refresh: 'Refreshed',
-                    check: 'Version checked',
-                    install: 'Version installed',
-                    restart: 'Agent restarted'
-                  }[operation] || 'Done';
-                  if (operation === 'check') {
-                    const available = states['binary_sensor.dh_pve_agent_update_available']?.state;
-                    message = available === 'on' ? 'New version available'
-                      : available === 'off' ? 'Version up to date' : 'Check completed';
-                  }
-                  return message + ' · ' + duration(a.duration_seconds);
-                }
-                // A verified new release stays visible after the five-second result.
-                if (states['binary_sensor.dh_pve_agent_update_available']?.state === 'on') {
-                  return 'New version available';
-                }
-                const ts = Date.parse(a.last_collection_at || '');
-                if (!Number.isFinite(ts)) return 'Waiting for data';
-                const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-                if (sec < 60) return 'Updated ' + sec + ' s ago';
-                const min = Math.floor(sec / 60);
-                if (min < 60) return 'Updated ' + min + ' min ago';
-                const hr = Math.floor(min / 60);
-                if (hr < 24) return 'Updated ' + hr + ' h ago';
-                return 'Updated ' + Math.floor(hr / 24) + ' d ago';
-              ]]]
-            styles:
-              card:
-                - padding: 12px
-                - text-align: left
-              grid:
-                - grid-template-areas: '"i n" "i l"'
-                - grid-template-columns: 48px 1fr
-                - grid-template-rows: min-content min-content
-              img_cell:
-                - width: 40px
-                - justify-content: start
-              icon:
-                - width: 26px
-                - color: |
-                    [[[
-                      const s = states['sensor.dh_pve_agent_card']?.state;
-                      const upgrade = states['binary_sensor.dh_pve_agent_update_available']?.state === 'on';
-                      return s === 'error' ? 'var(--error-color)'
-                        : s === 'running' ? 'var(--info-color, var(--primary-color))'
-                        : s === 'success' ? 'var(--success-color, var(--primary-color))'
-                        : upgrade ? 'var(--warning-color, orange)'
-                        : 'var(--success-color, var(--primary-color))';
-                    ]]]
-              name:
-                - justify-self: start
-                - font-size: 14px
-                - font-weight: 600
-              label:
-                - justify-self: start
-                - white-space: normal
-                - text-align: left
-                - font-size: 13px
-                - color: var(--secondary-text-color)
-            tap_action:
-              action: none
-          - type: custom:mushroom-chips-card
-            alignment: center
-            chips:
-              - type: template
-                icon: mdi:refresh
-                content: Refresh
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pve_agent_refresh
-              - type: template
-                icon: mdi:cloud-search
-                content: Version
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pve_agent_check_updates
-              - type: conditional
-                conditions:
-                  - entity: binary_sensor.dh_pve_agent_update_available
-                    state: 'on'
-                chip:
-                  type: template
-                  icon: mdi:package-down
-                  icon_color: orange
-                  content: New version
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.dh_pve_agent_update
-                    confirmation:
-                      text: >-
-                        Install a new version of PVE Agent? Monitoring and
-                        UPS logic will be interrupted briefly.
-              - type: template
-                icon: mdi:restart
-                content: Restart
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pve_agent_restart_agent
-                  confirmation:
-                    text: >-
-                      Restart PVE Agent? Monitoring and UPS logic will be temporarily
-                      interrupted. The Proxmox host and its guests will not restart.
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: Hardware inventory
-        heading_style: title
-        icon: mdi:server
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_system
-        primary: ''
-        secondary: |-
-          {% if states(entity) in ['unknown', 'unavailable', 'none', ''] %}
-            No data from Proxmox
-          {% else %}
-            {% set manufacturer = state_attr(entity, 'manufacturer') or '' %}
-            {% set model = state_attr(entity, 'model') or '' %}
-            {% set board_vendor = state_attr(entity, 'board_vendor') or '' %}
-            {% set board_model = state_attr(entity, 'board_model') or '' %}
+        icon: mdi:flash
+        icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: binary_sensor.dh_pve_agent_cpu_throttling_problem
+      name: Throttling
+      layout: horizontal
+      tap_action:
+        action: more-info
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_process_cpu_usage
+      name: Agent CPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:cpu-64-bit
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: binary_sensor.dh_pve_agent_cpu_overload
+      name: Agent overload
+      layout: horizontal
+      tap_action:
+        action: more-info
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Hardware configuration
+    icon: mdi:chip
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"hardware"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        hardware:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      hardware: '[[[
 
-            {% set cpu_model = state_attr(entity, 'cpu_model') or '' %}
-            {% set cpu_cores = state_attr(entity, 'cpu_cores') %}
-            {% set cpu_threads = state_attr(entity, 'cpu_threads') %}
+        const a = entity?.attributes || {};
 
-            {% set memory_type = state_attr(entity, 'memory_type') or '' %}
-            {% set memory_form_factor = state_attr(entity, 'memory_form_factor') or '' %}
-            {% set slots_populated = state_attr(entity, 'memory_slots_populated') %}
-            {% set slots_total = state_attr(entity, 'memory_slots_total') %}
-            {% set memory_speed = state_attr(entity, 'memory_speed_mt_s') %}
-            {% set memory_total = state_attr(entity, 'memory_installed_gib') %}
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
 
-            {% set kernel = state_attr(entity, 'kernel_version') or '' %}
-            {% set pve_raw = state_attr(entity, 'proxmox_version') or '' %}
-            {% set ip = state_attr(entity, 'primary_ip') or '' %}
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
 
-            {% set lines = namespace(items=[]) %}
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''en-US'',{maximumFractionDigits:digits})+unit
+        : ''—'';
 
-            {# MANUFACTURER #}
-            {% if manufacturer %}
-              {% set lines.items = lines.items + [
-                'Manufacturer: ' ~ manufacturer
-              ] %}
-            {% endif %}
+        const has = v => v !== null && v !== undefined && v !== '''';
 
-            {# MODEL #}
-            {% if model %}
-              {% set lines.items = lines.items + [
-                'Model: ' ~ model
-              ] %}
-            {% endif %}
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
 
-            {# CPU #}
-            {% if cpu_model %}
-              {% set cpu = cpu_model
-                | replace('Intel(R)', 'Intel')
-                | replace('Core(TM)', 'Core')
-                | replace('(R)', '')
-                | replace('(TM)', '')
-                | replace('CPU ', '')
-                | replace('  ', ' ')
-                | trim
-              %}
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
 
-              {% if cpu_cores is not none and cpu_threads is not none %}
-                {% set cpu = cpu ~ ' · ' ~
-                  cpu_cores ~ 'C/' ~ cpu_threads ~ 'T'
-                %}
-              {% endif %}
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
 
-              {% set lines.items = lines.items + [
-                'CPU: ' ~ cpu
-              ] %}
-            {% endif %}
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''en-US'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
 
-            {# MOTHERBOARD #}
-            {% if board_model or board_vendor %}
-              {% set board = (board_vendor ~ ' ' ~ board_model) | trim %}
-              {% set lines.items = lines.items + [
-                'MB: ' ~ board
-              ] %}
-            {% endif %}
 
-            {# RAM #}
-            {% set ram = namespace(parts=[]) %}
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px
+        0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}
+        @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div
+        style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
 
-            {% if memory_total is number %}
-              {% set memory_value = memory_total | float %}
-              {% if memory_value == memory_value | int %}
-                {% set memory_label = memory_value | int %}
-              {% else %}
-                {% set memory_label = '%.1f' | format(memory_value) %}
-              {% endif %}
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
 
-              {% set ram.parts = ram.parts + [
-                memory_label ~ ' GiB'
-              ] %}
-            {% endif %}
+        const dot=color=>html`<span style="color:${color}">●</span>`;
 
-            {% if memory_type %}
-              {% set ram.parts = ram.parts + [memory_type] %}
-            {% endif %}
+        const kpi=(label,value,color=''var(--primary-text-color)'')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b
+        style="font-size:15px;color:${color}">${value}</b></div>`;
 
-            {% if memory_form_factor %}
-              {% set ram.parts = ram.parts + [memory_form_factor] %}
-            {% endif %}
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
 
-            {% if slots_populated is not none and slots_total is not none %}
-              {% set ram.parts = ram.parts + [
-                'slots ' ~ slots_populated ~ '/' ~ slots_total
-              ] %}
-            {% endif %}
+        if(!ok(entity))return ''No data from Proxmox'';
 
-            {% if memory_speed is number %}
-              {% set ram.parts = ram.parts + [
-                (memory_speed | int) ~ ' MT/s'
-              ] %}
-            {% endif %}
+        const join=(...v)=>v.filter(has).join('' · '');
 
-            {% if ram.parts | count > 0 %}
-              {% set lines.items = lines.items + [
-                'RAM: ' ~ (ram.parts | join(' · '))
-              ] %}
-            {% endif %}
+        const cpu=String(a.cpu_model||'''').replace(/\(R\)|\(TM\)/g,'''').replace(/\s+/g,'' '').trim();
 
-            {# FAN · DYNAMIC INVENTORY #}
-            {% set fans = namespace(items=[]) %}
+        const ram=join(has(a.memory_installed_gib)?`${a.memory_installed_gib} GiB`:null,a.memory_type,a.memory_form_factor,has(a.memory_speed_mt_s)?`${a.memory_speed_mt_s}
+        MT/s`:null,has(a.memory_slots_populated)&&has(a.memory_slots_total)?`${a.memory_slots_populated}/${a.memory_slots_total}
+        slots`:null);
 
-            {% for fan in states.sensor | sort(attribute='entity_id') %}
-              {% if
-                state_attr(fan.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                and state_attr(fan.entity_id, 'proxmox_section') == 'cooling'
-                and state_attr(fan.entity_id, 'proxmox_metric') == 'rpm'
-                and fan.state | is_number
-              %}
-                {% set fan_name =
-                  state_attr(fan.entity_id, 'proxmox_display_name')
-                  or state_attr(fan.entity_id, 'label')
-                  or 'Fan'
-                %}
+        const pve=String(a.proxmox_version||'''');const collector=states[''binary_sensor.dh_pve_agent_host_collector'']?.state;
 
-                {% set fans.items = fans.items + [
-                  fan_name ~ ': ' ~ (fan.state | int) ~ ' RPM'
-                ] %}
-              {% endif %}
-            {% endfor %}
+        const rows=[[''Manufacturer'',a.manufacturer],[''Model'',a.model],[''CPU'',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)],[''RAM'',ram],[''Motherboard'',join(a.board_vendor,a.board_model)],[''Proxmox'',pve.split(''/'')[1]||pve],[''Kernel'',a.kernel_version],[''IP'',a.primary_ip]];
 
-            {% if fans.items | count > 0 %}
-              {% set lines.items = lines.items + [
-                'FAN: ' ~ (fans.items | join(' · '))
-              ] %}
-            {% else %}
-              {% set lines.items = lines.items + [
-                'FAN: RPM unavailable'
-              ] %}
-            {% endif %}
+        return html`${header(''mdi:server'',join(a.manufacturer,a.model)||''Proxmox'',collector===''on''?''#22c55e'':collector===''off''?''#ef4444'':''#888888'',join(a.primary_ip,pve.split(''/'')[1]||pve))}${kpis([kpi(''CPU'',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)||''—''),kpi(''RAM'',has(a.memory_installed_gib)?`${a.memory_installed_gib}
+        GiB`:''—'')])}${branch(html`<b>Hardware configuration</b>`,rows.filter(r=>has(r[1])).map(r=>row(...r)))}`;
 
-            {# PROXMOX · KERNEL · IP #}
-            {% set software = namespace(parts=[]) %}
+        ]]]
 
-            {% set pve_version =
-              pve_raw.split('/')[1]
-              if '/' in pve_raw
-              else pve_raw
+        '
+    entity: sensor.dh_pve_agent_system
+    grid_options:
+      columns: full
+      rows: auto
+    hold_action:
+      action: more-info
+  - type: heading
+    heading: Notification thresholds
+    icon: mdi:tune-variant
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_storage_percent_used_threshold
+      name: Storage
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:database
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_cpu_temperature_threshold
+      name: CPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:cpu-64-bit
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_hdd_temperature_threshold
+      name: HDD
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:harddisk
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_ssd_temperature_threshold
+      name: SSD
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:chip
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_nvme_temperature_threshold
+      name: NVMe
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:expansion-card-variant
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_gpu_temperature_threshold
+      name: GPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:expansion-card
+      icon_color: blue
+    grid_options:
+      columns: full
+      rows: auto
+- type: grid
+  cards:
+  - type: heading
+    heading: VM / LXC / Passthrough
+    icon: mdi:server-network
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      tree: "[[[\nconst a = entity?.attributes || {};\nconst ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);\n\
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));\nconst fmt = (s, digits=1, unit='') => numeric(s)\
+        \ ? Number(s.state).toLocaleString('en-US',{maximumFractionDigits:digits})+unit : '—';\nconst has = v => v !== null\
+        \ && v !== undefined && v !== '';\nconst row = (label,value) => html`<div style=\"display:grid;grid-template-columns:minmax(80px,auto)\
+        \ minmax(0,1fr);gap:8px;padding:3px 0\"><span style=\"color:var(--secondary-text-color)\">${label}</span><span style=\"\
+        text-align:right;overflow-wrap:anywhere\">${value}</span></div>`;\nconst header = (icon,title,color='#5799db',subtitle='')\
+        \ => html`<div style=\"display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px\"\
+        ><ha-icon icon=${icon} style=\"color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0\"></ha-icon><div><b>${title}</b>${subtitle?html`<div\
+        \ style=\"font-size:12px;color:var(--secondary-text-color)\">${subtitle}</div>`:''}</div></div>`;\nconst bar = (v,color)\
+        \ => html`<div style=\"height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0\"\
+        ><div style=\"height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px\"></div></div>`;\n\
+        const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('en-US',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';\
+        \ };\n\nconst registry=hass.entities||{};\nconst device=registry['sensor.dh_pve_agent_version']?.device_id;\nif(!device)return\
+        \ 'DH PVE: device not found';\nconst groups={vm:[],lxc:[]}; const assignments=new Map();const hostUsb=[];const\
+        \ orphans=[];\nfor(const entry of Object.values(registry)){\n if(entry.device_id!==device)continue;\n const id=entry.entity_id;\n\
+        \ if(/^sensor\\.dh_pve_agent_(vm|lxc)_.*_status$/.test(id)){\n  const s=states[id];if(!s)continue;const x=s.attributes;\n\
+        \  if(!groups[x.guest_kind])continue;\n  groups[x.guest_kind].push({id:x.guest_id,name:x.proxmox_display_name,state:s.state});\n\
+        \ }else if(id.startsWith('sensor.dh_pve_agent_passthrough_')){\n  const s=states[id];if(!s)continue;const x=s.attributes;\n\
+        \  const key=`${x.owner_kind}:${x.owner_id}`;\n  if(!assignments.has(key))assignments.set(key,[]);\n  assignments.get(key).push({type:x.connection==='passthrough_usb'?'USB':x.pci_address?'PCI':'Device',address:x.pci_address||x.usb_id||x.usb_host||x.physical_port||'',name:x.model||x.class_name||x.proxmox_display_name||'',unavailable:!ok(s)});\n\
+        \ }else if(id.startsWith('sensor.dh_pve_agent_host_usb_')){\n  const s=states[id];if(!s)continue;const x=s.attributes;hostUsb.push({type:'USB',address:x.usb_id||x.physical_port||'',name:x.model||x.proxmox_display_name||'',unavailable:!ok(s)});\n\
+        \ }\n}\nconst branch=(label,body,open=false)=>html`<details ?open=${open} style=\"border-bottom:1px solid var(--divider-color);padding:7px\
+        \ 0\"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}\
+        \ @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style=\"\
+        cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4\">${label}</summary><div style=\"padding:5px\
+        \ 0 1px 7px;min-width:0\">${body}</div></details>`;\nconst muted=v=>html`<div style=\"font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere\"\
+        >${v}</div>`;\nconst dot=color=>html`<span style=\"color:${color}\">●</span>`;\nconst kpi=(label,value,color='var(--primary-text-color)')=>html`<div\
+        \ style=\"padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0\">${muted(label)}<b\
+        \ style=\"font-size:15px;color:${color}\">${value}</b></div>`;\nconst kpis=items=>html`<div style=\"display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px\"\
+        >${items}</div>`;\nconst colors={running:'#22c55e',stopped:'#f59e0b',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};\n\
+        const child=p=>html`<div style=\"padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere\"\
+        >${dot(p.unavailable?'#888888':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+(p.unavailable?' · unavailable':''))}</div>`;\n\
+        const guestRow=(kind,x)=>{const key=`${kind}:${x.id}`;const children=assignments.get(key)||[];assignments.delete(key);const\
+        \ statusColor=colors[x.state]||'#888888';const status=html`<span style=\"color:${statusColor};font-size:11px;font-weight:600\"\
+        >${x.state}</span>`;const label=html`${dot(statusColor)} <b>${x.id} · ${x.name||'—'}</b> ${status}${children.length?muted('Passthrough:\
+        \ '+children.length):''}`;return children.length?branch(label,children.map(child)):html`<div style=\"display:grid;grid-template-columns:minmax(0,1fr)\
+        \ auto;gap:6px;padding:6px 0;border-bottom:1px solid var(--divider-color);align-items:center\"><span style=\"overflow-wrap:anywhere\"\
+        >${dot(statusColor)} ${x.id} · ${x.name||'—'}</span>${status}</div>`;};\nconst all=[...groups.vm,...groups.lxc];const\
+        \ count=state=>all.filter(x=>x.state===state).length;\nconst render=kind=>{const list=groups[kind].sort((a,b)=>Number(a.id)-Number(b.id));const\
+        \ live=list.filter(x=>x.state==='running').length;return branch(html`<b>${kind==='vm'?'VM':'LXC'} · ${live}/${list.length}</b>`,list.length?list.map(x=>guestRow(kind,x)):muted('No\
+        \ guests'),true);};\nconst vm=render('vm'),lxc=render('lxc');\nreturn html`${!ok(entity)?muted('Agent unavailable ·\
+        \ latest data may be incomplete'):''}${kpis([kpi('Guests',all.length),kpi('Running',count('running'),'#22c55e'),kpi('Stopped',count('stopped'),'#f59e0b'),kpi('Other',all.length-count('running')-count('stopped'))])}${vm}${lxc}${hostUsb.length?branch(html`<b>USB\
+        \ · PVE · ${hostUsb.length}</b>`,hostUsb.map(child)):''}${assignments.size?branch(html`${dot('#f59e0b')} <b>Passthrough\
+        \ · owner not found</b>`,Array.from(assignments.values()).flat().map(child),true):''}`;\n]]]\n"
+    entity: sensor.dh_pve_agent_version
+    grid_options:
+      columns: full
+      rows: auto
+    hold_action:
+      action: more-info
+  - type: heading
+    heading: Memory events
+    icon: mdi:memory
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"memory"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        memory:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      memory: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''en-US'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''en-US'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px
+        0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}
+        @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div
+        style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+
+        const kpi=(label,value,color=''var(--primary-text-color)'')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b
+        style="font-size:15px;color:${color}">${value}</b></div>`;
+
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
+
+        const events=Array.isArray(a.events)?a.events:[];const complete=ok(entity)&&a.journal_status===''ok''&&a.pressure_status===''ok'';
+
+        const color=e=>e.level===''red''?''#ef4444'':e.level===''orange''?''#f59e0b'':''#eab308'';
+
+        return html`${!complete?html`<div style="color:#f59e0b">Incomplete diagnostics · Journal: ${a.journal_status||''?''}
+        · PSI: ${a.pressure_status||''?''}</div>`:''''}${!events.length?(complete?''No suspicious events.'':''No confirmed data.''):html`${kpis([kpi(''Events'',events.length),kpi(''Red'',events.filter(e=>e.level===''red'').length,''#ef4444''),kpi(''Orange'',events.filter(e=>e.level===''orange'').length,''#f59e0b'')])}${branch(html`<b>Event history · ${events.length}</b>`,events.map(e=>html`<div style="padding:5px 0;border-bottom:1px solid var(--divider-color)">${dot(color(e))}
+        <b>${date(e.at)} · ${e.guest||''PVE''}</b>${muted(e.description||''—'')}</div>`),events.some(e=>e.level===''red''))}`}${a.truncated?muted(`Showing ${events.length} of ${entity.state}`):''''}`;
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_memory_history
+    grid_options:
+      columns: full
+      rows: auto
+    hold_action:
+      action: more-info
+- type: grid
+  cards:
+  - type: heading
+    heading: Physical disks and storage
+    heading_style: subtitle
+    icon: mdi:harddisk
+  - type: custom:auto-entities
+    show_empty: false
+    unique: true
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    filter:
+      template: |-
+        {% set diag = 'sensor.dh_pve_agent_storage_diagnostics' %}
+        {% set smart = state_attr(diag, 'smart') or {} %}
+        {% set projection = state_attr(diag, 'pve_storages') or {} %}
+        {% set storage_items = projection.get('items') or {} %}
+        {% set ns = namespace(items=[]) %}
+
+        {% for disk in states.sensor | sort(attribute='entity_id') %}
+          {% if state_attr(disk.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                and state_attr(disk.entity_id, 'proxmox_section') == 'disk'
+                and state_attr(disk.entity_id, 'proxmox_subject') == 'disk'
+                and state_attr(disk.entity_id, 'proxmox_metric') == 'health'
+                and disk.entity_id.endswith('_health') %}
+
+            {% set health = disk.entity_id %}
+            {% set temp = health | replace('_health', '_temperature') %}
+            {% set wear = health | replace('_health', '_wear') %}
+            {% set smart_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_smart_problem') %}
+            {% set temp_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_temperature_problem') %}
+            {% set disk_id = state_attr(health, 'proxmox_object_id') %}
+            {% set fact = smart.get(disk_id, {}) %}
+            {% set diagnostic_id = fact.get('storage_object_id') %}
+
+            {% set name =
+              state_attr(health, 'proxmox_display_name')
+              or state_attr(health, 'model')
+              or state_attr(health, 'friendly_name')
+              or health
             %}
-
-            {% set kernel_short = kernel | replace('-pve', '') %}
-
-            {% if pve_version %}
-              {% set software.parts = software.parts + [
-                pve_version
-              ] %}
+            {% set disk_type = state_attr(health, 'disk_type') or 'Disk' %}
+            {% set parts = namespace(items=[disk_type]) %}
+            {% set capacity = state_attr(health, 'capacity_bytes') | float(0) %}
+            {% if capacity >= 1000000000000 %}
+              {% set parts.items = parts.items + ['%g TB' | format((capacity / 1000000000000) | round(2))] %}
+            {% elif capacity > 0 %}
+              {% set parts.items = parts.items + ['%g GB' | format((capacity / 1000000000) | round(1))] %}
             {% endif %}
 
-            {% if kernel_short %}
-              {% set software.parts = software.parts + [
-                'Kernel ' ~ kernel_short
-              ] %}
+            {% if states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
+              {% set parts.items = parts.items + [states(temp) ~ ' ' ~ (state_attr(temp, 'unit_of_measurement') or '°C')] %}
+            {% else %}
+              {% set parts.items = parts.items + ['Temperature unavailable'] %}
+            {% endif %}
+            {% if states(wear) not in ['unknown', 'unavailable', 'none', ''] %}
+              {% set parts.items = parts.items + ['wear ' ~ states(wear) ~ '%'] %}
             {% endif %}
 
-            {% if ip %}
-              {% set software.parts = software.parts + [
-                'IP: ' ~ ip
-              ] %}
+            {% set health_state = states(health) %}
+            {% set health_available = health_state in ['HEALTHY', 'WARNING', 'CRITICAL']
+                  and state_attr(health, 'telemetry_available') is not sameas false %}
+            {% if is_state(smart_problem, 'on') %}
+              {% set parts.items = parts.items + ['SMART: ERROR'] %}
+            {% endif %}
+            {% if not health_available %}
+              {% set parts.items = parts.items + ['SMART: telemetry unavailable'] %}
+            {% elif is_state(smart_problem, 'off') %}
+              {% set parts.items = parts.items + ['SMART: no active fault'] %}
+            {% elif not is_state(smart_problem, 'on') %}
+              {% set parts.items = parts.items + ['SMART: no data'] %}
+            {% endif %}
+            {% if health_available and health_state in ['WARNING', 'CRITICAL'] %}
+              {% set parts.items = parts.items + ['Disk health: ' ~ health_state] %}
+            {% endif %}
+            {% if is_state(temp_problem, 'on') %}
+              {% set parts.items = parts.items + ['OVERHEATING'] %}
             {% endif %}
 
-            {% if software.parts | count > 0 %}
-              {% set lines.items = lines.items + [
-                'Proxmox ver: ' ~ (software.parts | join(' · '))
-              ] %}
+            {% set disk_type_upper = disk_type | upper %}
+            {% if disk_type_upper == 'NVME' %}
+              {% set icon = 'mdi:expansion-card' %}
+            {% elif disk_type_upper == 'SSD' %}
+              {% set icon = 'mdi:chip' %}
+            {% else %}
+              {% set icon = 'mdi:harddisk' %}
+            {% endif %}
+            {% if is_state(smart_problem, 'on') or is_state(temp_problem, 'on')
+                  or (health_available and health_state == 'CRITICAL') %}
+              {% set icon_color = 'red' %}
+            {% elif health_available and health_state == 'WARNING' %}
+              {% set icon_color = 'orange' %}
+            {% elif not health_available or not is_state(smart_problem, 'off') %}
+              {% set icon_color = 'grey' %}
+            {% elif states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
+              {% set icon_color = 'blue' %}
+            {% else %}
+              {% set icon_color = 'green' %}
             {% endif %}
 
-            {{ lines.items | join('\n') }}
-          {% endif %}
-        icon: mdi:server
-        icon_color: >-
-          {% if is_state('binary_sensor.dh_pve_agent_host_collector', 'on') %}
-            green
-          {% elif is_state('binary_sensor.dh_pve_agent_host_collector', 'off')
-          %}
-            red
-          {% else %}
-            grey
-          {% endif %}
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: VM / LXC
-        heading_style: subtitle
-        icon: mdi:server-network
-      - type: markdown
-        content: >-
-          {%- set ns = namespace(vms=[], lxcs=[], host_usb=[], lines=[]) -%}
-
-          {# ------------------------------------------------------------------
-          #} {# VM /
-          LXC                                                           #} {#
-          ------------------------------------------------------------------ #}
-
-          {%- for e in states.sensor -%}
-            {%- if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                  and state_attr(e.entity_id, 'proxmox_section') == 'guests'
-                  and state_attr(e.entity_id, 'proxmox_subject') in ['vm', 'lxc']
-                  and state_attr(e.entity_id, 'proxmox_metric') == 'status' -%}
-
-              {%- set item = {
-                'id':
-                  state_attr(e.entity_id, 'guest_id')
-                  or state_attr(e.entity_id, 'proxmox_object_id'),
-                'name':
-                  state_attr(e.entity_id, 'proxmox_display_name')
-                  or e.name,
-                'state': e.state | lower,
-                'sort':
-                  state_attr(e.entity_id, 'proxmox_sort_key')
-                  or e.entity_id
-              } -%}
-
-              {%- if state_attr(e.entity_id, 'proxmox_subject') == 'vm' -%}
-                {%- set ns.vms = ns.vms + [item] -%}
-              {%- else -%}
-                {%- set ns.lxcs = ns.lxcs + [item] -%}
-              {%- endif -%}
-
-            {# ---------------------------------------------------------------- #}
-            {# USB devices owned by PVE                                         #}
-            {# ---------------------------------------------------------------- #}
-
-            {%- elif state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                  and state_attr(e.entity_id, 'proxmox_section') == 'guests'
-                  and state_attr(e.entity_id, 'proxmox_subject') == 'host_usb'
-                  and state_attr(e.entity_id, 'proxmox_metric') == 'owner' -%}
-
-              {%- set ns.host_usb = ns.host_usb + [{
-                'id':
-                  state_attr(e.entity_id, 'usb_id')
-                  or state_attr(e.entity_id, 'physical_port')
-                  or state_attr(e.entity_id, 'proxmox_object_id'),
-                'name':
-                  state_attr(e.entity_id, 'proxmox_display_name')
-                  or state_attr(e.entity_id, 'model')
-                  or e.name,
-                'sort':
-                  state_attr(e.entity_id, 'proxmox_sort_key')
-                  or e.entity_id
-              }] -%}
-
-            {%- endif -%}
-          {%- endfor -%}
-
-
-          {# ------------------------------------------------------------------
-          #} {#
-          COUNTERS                                                           #}
-          {# ------------------------------------------------------------------
-          #}
-
-          {%- set vm_running =
-            state_attr('sensor.dh_pve_agent_vms', 'running') | int(0)
-          -%}
-
-          {%- set vm_total =
-            state_attr('sensor.dh_pve_agent_vms', 'total') | int(0)
-          -%}
-
-          {%- set lxc_running =
-            state_attr('sensor.dh_pve_agent_lxcs', 'running') | int(0)
-          -%}
-
-          {%- set lxc_total =
-            state_attr('sensor.dh_pve_agent_lxcs', 'total') | int(0)
-          -%}
-
-
-          {# ------------------------------------------------------------------
-          #} {# ROOT ·
-          PVE                                                         #} {#
-          ------------------------------------------------------------------ #}
-
-          {%- set ns.lines = ns.lines + ['PVE'] -%}
-
-
-          {# ------------------------------------------------------------------
-          #} {# HOST
-          USB                                                           #} {#
-          ------------------------------------------------------------------ #}
-
-          {%- for usb in ns.host_usb | sort(attribute='sort') -%}
-
-            {%- set ns.lines = ns.lines + [
-              '├─ USB ' ~ usb.id,
-              '│  └─ ' ~ usb.name
-            ] -%}
-
-          {%- endfor -%}
-
-
-          {# ------------------------------------------------------------------
-          #} {#
-          VM                                                                 #}
-          {# ------------------------------------------------------------------
-          #}
-
-          {%- set ns.lines = ns.lines + [
-            '├─ VM ' ~ vm_running ~ '/' ~ vm_total
-          ] -%}
-
-          {%- for vm in ns.vms | sort(attribute='sort') -%}
-
-            {%- set vm_last = loop.last -%}
-
-            {%- set marker =
-              '🟢' if vm.state == 'running'
-              else '🟠' if vm.state == 'paused'
-              else '⚪' if vm.state == 'stopped'
-              else '🔴'
-            -%}
-
-            {%- set branch =
-              '└─' if vm_last
-              else '├─'
-            -%}
-
-            {%- set ns.lines = ns.lines + [
-              '│  ' ~ branch ~ ' ' ~ marker ~ ' '
-                ~ vm.id ~ ' · ' ~ vm.name
-            ] -%}
-
-
-            {# -------------------------------------------------------------- #}
-            {# VM passthrough                                                 #}
-            {# -------------------------------------------------------------- #}
-
-            {%- set pt = namespace(items=[]) -%}
-
-            {%- for p in states.sensor -%}
-              {%- if state_attr(p.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                    and state_attr(p.entity_id, 'proxmox_section') == 'guests'
-                    and state_attr(p.entity_id, 'proxmox_subject') == 'passthrough'
-                    and state_attr(p.entity_id, 'proxmox_metric') == 'owner'
-                    and (state_attr(p.entity_id, 'owner_id') | string)
-                        == (vm.id | string) -%}
-
-                {%- set connection =
-                  state_attr(p.entity_id, 'connection')
-                  or ''
-                -%}
-
-                {%- if connection == 'passthrough_usb' -%}
-
-                  {%- set kind = 'USB' -%}
-
-                  {%- set technical =
-                    state_attr(p.entity_id, 'usb_id')
-                    or state_attr(p.entity_id, 'usb_host')
-                    or state_attr(p.entity_id, 'physical_port')
-                    or state_attr(p.entity_id, 'proxmox_object_id')
-                  -%}
-
-                {%- else -%}
-
-                  {%- set kind = 'PCI' -%}
-
-                  {%- set technical =
-                    state_attr(p.entity_id, 'pci_address')
-                    or state_attr(p.entity_id, 'proxmox_object_id')
-                  -%}
-
-                {%- endif -%}
-
-                {%- set pt.items = pt.items + [{
-                  'kind': kind,
-                  'id': technical,
-                  'name':
-                    state_attr(p.entity_id, 'model')
-                    or state_attr(p.entity_id, 'class_name')
-                    or state_attr(p.entity_id, 'proxmox_display_name')
-                    or p.name,
-                  'sort':
-                    state_attr(p.entity_id, 'proxmox_sort_key')
-                    or p.entity_id
-                }] -%}
-
-              {%- endif -%}
-            {%- endfor -%}
-
-
-            {%- for p in pt.items | sort(attribute='sort') -%}
-
-              {%- set p_last = loop.last -%}
-
-              {%- set child =
-                '└─' if p_last
-                else '├─'
-              -%}
-
-              {%- set base =
-                '│     ' if vm_last
-                else '│  │  '
-              -%}
-
-              {%- set continuation =
-                base ~ ('   ' if p_last else '│  ')
-              -%}
-
-              {%- set model =
-                p.name | string | wordwrap(34, false)
-              -%}
-
-              {%- set model =
-                model | replace(
-                  '\n',
-                  '\n' ~ continuation ~ '   '
-                )
-              -%}
-
-              {%- set ns.lines = ns.lines + [
-                base ~ child ~ ' ' ~ p.kind ~ ' ' ~ p.id,
-                continuation ~ '└─ ' ~ model
-              ] -%}
-
-            {%- endfor -%}
-
-          {%- endfor -%}
-
-
-          {# ------------------------------------------------------------------
-          #} {#
-          LXC                                                                #}
-          {# ------------------------------------------------------------------
-          #}
-
-          {%- set ns.lines = ns.lines + [
-            '└─ LXC ' ~ lxc_running ~ '/' ~ lxc_total
-          ] -%}
-
-          {%- for lxc in ns.lxcs | sort(attribute='sort') -%}
-
-            {%- set lxc_last = loop.last -%}
-
-            {%- set marker =
-              '🟢' if lxc.state == 'running'
-              else '🟠' if lxc.state == 'paused'
-              else '⚪' if lxc.state == 'stopped'
-              else '🔴'
-            -%}
-
-            {%- set branch =
-              '└─' if lxc_last
-              else '├─'
-            -%}
-
-            {%- set ns.lines = ns.lines + [
-              '   ' ~ branch ~ ' ' ~ marker ~ ' '
-                ~ lxc.id ~ ' · ' ~ lxc.name
-            ] -%}
-
-
-            {# -------------------------------------------------------------- #}
-            {# LXC passthrough                                                #}
-            {# -------------------------------------------------------------- #}
-
-            {%- set pt = namespace(items=[]) -%}
-
-            {%- for p in states.sensor -%}
-              {%- if state_attr(p.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                    and state_attr(p.entity_id, 'proxmox_section') == 'guests'
-                    and state_attr(p.entity_id, 'proxmox_subject') == 'passthrough'
-                    and state_attr(p.entity_id, 'proxmox_metric') == 'owner'
-                    and (state_attr(p.entity_id, 'owner_id') | string)
-                        == (lxc.id | string) -%}
-
-                {%- set connection =
-                  state_attr(p.entity_id, 'connection')
-                  or ''
-                -%}
-
-                {%- if connection == 'passthrough_usb' -%}
-
-                  {%- set kind = 'USB' -%}
-
-                  {%- set technical =
-                    state_attr(p.entity_id, 'usb_id')
-                    or state_attr(p.entity_id, 'usb_host')
-                    or state_attr(p.entity_id, 'physical_port')
-                    or state_attr(p.entity_id, 'proxmox_object_id')
-                  -%}
-
-                {%- else -%}
-
-                  {%- set kind = 'PCI' -%}
-
-                  {%- set technical =
-                    state_attr(p.entity_id, 'pci_address')
-                    or state_attr(p.entity_id, 'proxmox_object_id')
-                  -%}
-
-                {%- endif -%}
-
-                {%- set pt.items = pt.items + [{
-                  'kind': kind,
-                  'id': technical,
-                  'name':
-                    state_attr(p.entity_id, 'model')
-                    or state_attr(p.entity_id, 'class_name')
-                    or state_attr(p.entity_id, 'proxmox_display_name')
-                    or p.name,
-                  'sort':
-                    state_attr(p.entity_id, 'proxmox_sort_key')
-                    or p.entity_id
-                }] -%}
-
-              {%- endif -%}
-            {%- endfor -%}
-
-
-            {%- for p in pt.items | sort(attribute='sort') -%}
-
-              {%- set p_last = loop.last -%}
-
-              {%- set child =
-                '└─' if p_last
-                else '├─'
-              -%}
-
-              {%- set base =
-                '      ' if lxc_last
-                else '   │  '
-              -%}
-
-              {%- set continuation =
-                base ~ ('   ' if p_last else '│  ')
-              -%}
-
-              {%- set model =
-                p.name | string | wordwrap(34, false)
-              -%}
-
-              {%- set model =
-                model | replace(
-                  '\n',
-                  '\n' ~ continuation ~ '   '
-                )
-              -%}
-
-              {%- set ns.lines = ns.lines + [
-                base ~ child ~ ' ' ~ p.kind ~ ' ' ~ p.id,
-                continuation ~ '└─ ' ~ model
-              ] -%}
-
-            {%- endfor -%}
-
-          {%- endfor -%}
-
-
-          <pre style="margin:0; padding:0; line-height:1; font-family:'Courier
-          New',monospace; white-space:pre;">{{ ns.lines | join('\n') }}</pre>
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: PVE backup
-        heading_style: subtitle
-        icon: mdi:backup-restore
-      - type: custom:button-card
-        entity: sensor.dh_pve_agent_backup_history
-        show_icon: false
-        show_name: false
-        show_state: false
-        tap_action:
-          action: none
-        styles:
-          card:
-            - padding: 12px
-            - text-align: left
-          grid:
-            - grid-template-areas: '"backup_tree"'
-            - grid-template-columns: 1fr
-          custom_fields:
-            backup_tree:
-              - display: block
-              - overflow: visible
-              - white-space: normal
-              - text-align: left
-              - width: 100%
-              - pointer-events: auto
-        custom_fields:
-          backup_tree: |
-            [[[
-              const a = states['sensor.dh_pve_agent_backup_history']?.attributes || {};
-              const items = Array.isArray(a.runs) ? a.runs : [];
-              const esc = (v) => String(v ?? '').replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;').replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-              const date = (s) => {
-                if (!s) return '—';
-                const d = new Date(s);
-                return isNaN(d.getTime()) ? '—'
-                  : new Intl.DateTimeFormat('ru-RU', {
-                      day: '2-digit', month: '2-digit',
-                      hour: '2-digit', minute: '2-digit'
-                    }).format(d);
-              };
-              const length = (s) => {
-                if (typeof s !== 'number') return '';
-                return s < 60 ? s + ' s'
-                  : s < 3600 ? Math.round(s / 60) + ' min'
-                  : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min';
-              };
-              const size = (n, k) => {
-                if (typeof n !== 'number' || !Number.isFinite(n)) return '';
-                return (k === 'archive' ? 'archive ' : 'processed ')
-                  + n.toFixed(2) + ' GiB';
-              };
-              const colors = {
-                success: '🟢', failed: '🔴', running: '🟡',
-                skipped: '⚪', unknown: '⚪'
-              };
-              const statesText = {
-                success: 'Success', failed: 'Failed',
-                running: 'Running', skipped: 'Skipped',
-                unknown: 'Unknown'
-              };
-              let result = '<div style="font-size:13px;line-height:1.65;">';
-              if (a.coverage !== 'available') {
-                result += '<div style="opacity:.75">⚠ PVE history is unavailable or stale</div>';
-              }
-              if (!items.length) {
-                result += '<div style="opacity:.75">No confirmed vzdump runs</div>';
-              }
-              for (const r of items) {
-                const state = r.s || 'unknown';
-                const suffix = [statesText[state] || state, length(r.m), size(r.z, r.k)]
-                  .filter(Boolean).join(' · ');
-                const open = state !== 'success' ? ' open' : '';
-                result += '<details' + open + ' style="border-bottom:1px solid var(--divider-color);padding:5px 0;">'
-                  + '<summary style="cursor:pointer;white-space:normal;list-style:revert;">'
-                  + (colors[state] || '⚪') + ' <b>' + esc(date(r.d))
-                  + ' · ' + esc(r.n || 'vzdump') + '</b>'
-                  + '<span style="opacity:.75"> · ' + esc(suffix) + '</span></summary>';
-                const guests = Array.isArray(r.g) ? r.g : [];
-                result += '<div style="padding:4px 0 4px 23px;">';
-                if (!guests.length) {
-                  result += '<div style="opacity:.65">Guest details unavailable</div>';
-                }
-                for (const g of guests) {
-                  const detail = [statesText[g.s] || 'Unknown', length(g.m), size(g.z, g.t)]
-                    .filter(Boolean).join(' · ');
-                  result += '<div>' + (colors[g.s] || '⚪') + ' '
-                    + esc((g.k || 'VM/CT') + ' ' + g.id)
-                    + (g.n ? ' · ' + esc(g.n) : '')
-                    + '<span style="opacity:.75"> · ' + esc(detail) + '</span>'
-                    + (g.e ? '<div style="color:var(--error-color);padding-left:20px;white-space:normal;">'
-                        + esc(g.e) + '</div>' : '')
-                    + '</div>';
-                }
-                if (r.e && state === 'failed') {
-                  result += '<div style="opacity:.8">' + esc(r.e) + '</div>';
-                }
-                result += '</div></details>';
-              }
-              if (a.details_limited) {
-                result += '<div style="opacity:.7;padding-top:4px">Some details are hidden due to Home Assistant attribute limits</div>';
-              }
-              result += '</div>';
-              return result;
-            ]]]
-        grid_options:
-          columns: 12
-      - type: markdown
-        title: PVE · Backup job coverage
-        content: |-
-          {% set e = 'sensor.dh_pve_agent_backup_job_coverage' %}
-          {% set c = state_attr(e, 'counts') %}
-          {% if states(e) not in ['available', 'unknown'] or c is not mapping or not ('covered' in c and 'uncovered' in c and 'excluded' in c and 'unknown' in c) %}
-          ⚪ Inventory unavailable
-          {% else %}
-          {% if states(e) == 'unknown' %}
-          ⚠ Coverage is incomplete
-          {% endif %}
-          🟢 Covered: {{ c.covered | default(0) }} · 🔴 Uncovered: {{ c.uncovered | default(0) }} · ⚪ Excluded: {{ c.excluded | default(0) }} · Unknown: {{ c.unknown | default(0) }}
-          {% for job in state_attr(e, 'jobs') or [] %}
-          - {{ job.name }} · {{ job.schedule or '—' }} · {{ job.members | length }} VM/CT{% if job.status != 'enabled' %} · {{ job.status }}{% endif %}
-          {% endfor %}
-          {% for guest in state_attr(e, 'guests') or [] if guest.status != 'covered' %}
-          - {{ guest.id }} · {{ guest.name }} · {{ {'uncovered':'no job','excluded':'excluded','unknown':'unknown'}.get(guest.status, guest.status) }}
-          {% endfor %}
-          {% if state_attr(e, 'details_limited') %}Some details hidden due to attribute limits.{% endif %}
-          {% endif %}
-        grid_options:
-          columns: 12
-      - type: entities
-        entities:
-          - entity: number.dh_pve_agent_backup_history_limit
-            name: History limit
-        grid_options:
-          columns: 6
-      - type: markdown
-        title: PVE · Memory events
-        content: |-
-          {% set src = 'sensor.dh_pve_agent_memory_history' -%}
-          {% set events = state_attr(src, 'events') or [] -%}
-          {% set count = states(src) | int(0) -%}
-          {% set journal = state_attr(src, 'journal_status') -%}
-          {% set psi = state_attr(src, 'pressure_status') -%}
-          {% set ns = namespace(lines=[]) -%}
-
-          {% if journal != 'ok' or psi != 'ok' -%}
-            {% set ns.lines = ns.lines + [
-              '⚪ **Diagnostics incomplete** · Journal: ' ~
-              (journal or '?') ~ ' · PSI: ' ~ (psi or '?'),
-              ''
-            ] -%}
-          {% endif -%}
-
-          {% if events -%}
-            {% set ns.lines = ns.lines + [
-              '| No. | Time | PVE / LXC | Event |',
-              '|:--:|:--|:--|:--|'
-            ] -%}
-
-            {% for e in events -%}
-              {% set color =
-                '🔴' if e.level == 'red'
-                else '🟠' if e.level == 'orange'
-                else '🟡'
-              -%}
-              {% set dt = as_timestamp(e.at)
-                | timestamp_custom('%d.%m %H:%M', true)
-              -%}
-              {% set desc = e.description
-                | replace('|', '/')
-                | replace('\n', ' ')
-              -%}
-              {% set ns.lines = ns.lines + [
-                '| ' ~ loop.index ~
-                ' | ' ~ dt ~
-                ' | ' ~ e.guest ~
-                ' | ' ~ color ~ ' ' ~ desc ~ ' |'
-              ] -%}
-            {% endfor -%}
-
-            {% if state_attr(src, 'truncated') -%}
-              {% set ns.lines = ns.lines + [
-                '',
-                'Showing ' ~ (events | count) ~
-                ' of ' ~ count ~ ' events.'
-              ] -%}
-            {% endif -%}
-
-          {% elif journal == 'ok' and psi == 'ok' -%}
-            {% set ns.lines = ns.lines + [
-              '🟢 No suspicious events.'
-            ] -%}
-          {% else -%}
-            {% set ns.lines = ns.lines + [
-              '⚪ No confirmed data.'
-            ] -%}
-          {% endif -%}
-
-          {{ ns.lines | join('\n') }}
-  - type: grid
-    cards:
-      - type: heading
-        heading: Disks and storage
-        heading_style: title
-        icon: mdi:harddisk
-      - type: heading
-        heading: Disk diagnostics
-        heading_style: subtitle
-        icon: mdi:harddisk-plus
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_problems
-        primary: >-
-          {% set problems_available =
-            states(entity) not in ['unknown', 'unavailable', 'none', '']
-          %} {% set active = state_attr(entity, 'active') or [] %} {% set disk =
-            active
-            | selectattr('category', 'equalto', 'disk')
-            | list
-          %} {% set smart = states('binary_sensor.dh_pve_agent_smart_collector')
-          %}
-
-          {% if not problems_available or smart in ['unknown', 'unavailable',
-          'none', ''] %}
-            Disk status unavailable
-          {% elif disk | count > 0 %}
-            Disk problems detected
-          {% elif smart == 'off' %}
-            Unable to check disks
-          {% else %}
-            No active disk problems
-          {% endif %}
-        secondary: >-
-          {% set problems_available =
-            states(entity) not in ['unknown', 'unavailable', 'none', '']
-          %} {% set active = state_attr(entity, 'active') or [] %} {% set disk =
-            active
-            | selectattr('category', 'equalto', 'disk')
-            | list
-          %} {% set smart = states('binary_sensor.dh_pve_agent_smart_collector')
-          %} {% set ns = namespace(items=[]) %}
-
-          {% if not problems_available %}
-            Problem list unavailable.
-          {% else %}
-
-            {% for item in disk %}
-              {% set object_name = item.get('object_name', 'Disk') %}
-              {% set summary = item.get('summary', 'Problem') %}
-              {% set details = item.get('details', '') %}
-
-              {% set ns.items = ns.items + [
-                object_name
-                ~ ': '
-                ~ summary
-                ~ ((' · ' ~ details) if details else '')
-              ] %}
-            {% endfor %}
-
-            {% if smart == 'off' %}
-              {% set ns.items =
-                ns.items + ['SMART read failed']
-              %}
-            {% elif smart in ['unknown', 'unavailable', 'none', ''] %}
-              {% set ns.items =
-                ns.items + ['SMART status unavailable']
-              %}
-            {% endif %}
-
-            {{ ns.items | join('\n')
-               if ns.items
-               else 'No active problems reported by the agent. Per-disk telemetry is shown below.' }}
-
-          {% endif %}
-        icon: >-
-          {% set problems_available =
-            states(entity) not in ['unknown', 'unavailable', 'none', '']
-          %} {% set active = state_attr(entity, 'active') or [] %} {% set disk =
-            active
-            | selectattr('category', 'equalto', 'disk')
-            | list
-          %} {% set smart = states('binary_sensor.dh_pve_agent_smart_collector')
-          %}
-
-          {% if not problems_available or smart in ['unknown', 'unavailable',
-          'none', ''] %}
-            mdi:harddisk-question
-          {% elif disk | count > 0 or smart == 'off' %}
-            mdi:harddisk-alert
-          {% else %}
-            mdi:harddisk-check
-          {% endif %}
-        icon_color: >-
-          {% set problems_available =
-            states(entity) not in ['unknown', 'unavailable', 'none', '']
-          %} {% set active = state_attr(entity, 'active') or [] %} {% set disk =
-            active
-            | selectattr('category', 'equalto', 'disk')
-            | list
-          %} {% set smart = states('binary_sensor.dh_pve_agent_smart_collector')
-          %}
-
-          {% if not problems_available or smart in ['unknown', 'unavailable',
-          'none', ''] %}
-            grey
-          {% elif disk | count > 0 or smart == 'off' %}
-            red
-          {% else %}
-            green
-          {% endif %}
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: Physical disks and storage
-        heading_style: subtitle
-        icon: mdi:harddisk
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set diag = 'sensor.dh_pve_agent_storage_diagnostics' %}
-            {% set smart = state_attr(diag, 'smart') or {} %}
-            {% set projection = state_attr(diag, 'pve_storages') or {} %}
-            {% set storage_items = projection.get('items') or {} %}
-            {% set ns = namespace(items=[]) %}
-
-            {% for disk in states.sensor | sort(attribute='entity_id') %}
-              {% if state_attr(disk.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                    and state_attr(disk.entity_id, 'proxmox_section') == 'disk'
-                    and state_attr(disk.entity_id, 'proxmox_subject') == 'disk'
-                    and state_attr(disk.entity_id, 'proxmox_metric') == 'health'
-                    and disk.entity_id.endswith('_health') %}
-
-                {% set health = disk.entity_id %}
-                {% set temp = health | replace('_health', '_temperature') %}
-                {% set wear = health | replace('_health', '_wear') %}
-                {% set smart_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_smart_problem') %}
-                {% set temp_problem = health | replace('sensor.', 'binary_sensor.') | replace('_health', '_temperature_problem') %}
-                {% set disk_id = state_attr(health, 'proxmox_object_id') %}
-                {% set fact = smart.get(disk_id, {}) %}
-                {% set diagnostic_id = fact.get('storage_object_id') %}
-
-                {% set name =
-                  state_attr(health, 'proxmox_display_name')
-                  or state_attr(health, 'model')
-                  or state_attr(health, 'friendly_name')
-                  or health
-                %}
-                {% set disk_type = state_attr(health, 'disk_type') or 'Disk' %}
-                {% set parts = namespace(items=[disk_type]) %}
-                {% set capacity = state_attr(health, 'capacity_bytes') | float(0) %}
-                {% if capacity >= 1000000000000 %}
-                  {% set parts.items = parts.items + ['%g TB' | format((capacity / 1000000000000) | round(2))] %}
-                {% elif capacity > 0 %}
-                  {% set parts.items = parts.items + ['%g GB' | format((capacity / 1000000000) | round(1))] %}
-                {% endif %}
-
-                {% if states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
-                  {% set parts.items = parts.items + [states(temp) ~ ' ' ~ (state_attr(temp, 'unit_of_measurement') or '°C')] %}
-                {% else %}
-                  {% set parts.items = parts.items + ['Temperature unavailable'] %}
-                {% endif %}
-                {% if states(wear) not in ['unknown', 'unavailable', 'none', ''] %}
-                  {% set parts.items = parts.items + ['wear ' ~ states(wear) ~ '%'] %}
-                {% endif %}
-
-                {% set health_state = states(health) %}
-                {% set health_available = health_state in ['HEALTHY', 'WARNING', 'CRITICAL']
-                      and state_attr(health, 'telemetry_available') is not sameas false %}
-                {% if is_state(smart_problem, 'on') %}
-                  {% set parts.items = parts.items + ['SMART: ERROR'] %}
-                {% endif %}
-                {% if not health_available %}
-                  {% set parts.items = parts.items + ['SMART: telemetry unavailable'] %}
-                {% elif is_state(smart_problem, 'off') %}
-                  {% set parts.items = parts.items + ['SMART: no active fault'] %}
-                {% elif not is_state(smart_problem, 'on') %}
-                  {% set parts.items = parts.items + ['SMART: no data'] %}
-                {% endif %}
-                {% if health_available and health_state in ['WARNING', 'CRITICAL'] %}
-                  {% set parts.items = parts.items + ['Disk health: ' ~ health_state] %}
-                {% endif %}
-                {% if is_state(temp_problem, 'on') %}
-                  {% set parts.items = parts.items + ['OVERHEATING'] %}
-                {% endif %}
-
-                {% set disk_type_upper = disk_type | upper %}
-                {% if disk_type_upper == 'NVME' %}
-                  {% set icon = 'mdi:expansion-card' %}
-                {% elif disk_type_upper == 'SSD' %}
-                  {% set icon = 'mdi:chip' %}
-                {% else %}
-                  {% set icon = 'mdi:harddisk' %}
-                {% endif %}
-                {% if is_state(smart_problem, 'on') or is_state(temp_problem, 'on')
-                      or (health_available and health_state == 'CRITICAL') %}
-                  {% set icon_color = 'red' %}
-                {% elif health_available and health_state == 'WARNING' %}
-                  {% set icon_color = 'orange' %}
-                {% elif not health_available or not is_state(smart_problem, 'off') %}
-                  {% set icon_color = 'grey' %}
-                {% elif states(temp) not in ['unknown', 'unavailable', 'none', ''] %}
-                  {% set icon_color = 'blue' %}
-                {% else %}
-                  {% set icon_color = 'green' %}
-                {% endif %}
-
-                {% set disk_cards = namespace(items=[{
-                  'type': 'custom:mushroom-template-card',
-                  'entity': temp,
-                  'primary': name,
-                  'secondary': parts.items | join(' · '),
-                  'icon': icon,
-                  'icon_color': icon_color,
-                  'multiline_secondary': true,
-                  'tap_action': {'action': 'more-info'}
-                }]) %}
-                {% set matched = namespace(count=0) %}
-
-                {% if projection.get('status') == 'ok' and diagnostic_id %}
-                  {% for storage_id, item in storage_items | dictsort %}
-                    {% if item.get('status') == 'mapped'
-                          and diagnostic_id in (item.get('disk_diagnostic_ids') or []) %}
-                      {% set matched.count = matched.count + 1 %}
-                      {% set usage = namespace(entity=none, fallback=none) %}
-                      {% for candidate in states.sensor %}
-                        {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                              and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
-                              and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
-                              and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
-                          {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
-                          {% if metric == 'usage' and usage.entity is none %}
-                            {% set usage.entity = candidate.entity_id %}
-                          {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
-                                and usage.fallback is none %}
-                            {% set usage.fallback = candidate.entity_id %}
-                          {% endif %}
-                        {% endif %}
-                      {% endfor %}
-                      {% if usage.entity is none %}
-                        {% set usage.entity = usage.fallback %}
+            {% set disk_cards = namespace(items=[{
+              'type': 'custom:mushroom-template-card',
+              'entity': temp,
+              'primary': name,
+              'secondary': parts.items | join(' · '),
+              'icon': icon,
+              'icon_color': icon_color,
+              'multiline_secondary': true,
+              'tap_action': {'action': 'more-info'}
+            }]) %}
+            {% set matched = namespace(count=0) %}
+
+            {% if projection.get('status') == 'ok' and diagnostic_id %}
+              {% for storage_id, item in storage_items | dictsort %}
+                {% if item.get('status') == 'mapped'
+                      and diagnostic_id in (item.get('disk_diagnostic_ids') or []) %}
+                  {% set matched.count = matched.count + 1 %}
+                  {% set usage = namespace(entity=none, fallback=none) %}
+                  {% for candidate in states.sensor %}
+                    {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                          and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                          and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
+                          and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
+                      {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                      {% if metric == 'usage' and usage.entity is none %}
+                        {% set usage.entity = candidate.entity_id %}
+                      {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
+                            and usage.fallback is none %}
+                        {% set usage.fallback = candidate.entity_id %}
                       {% endif %}
-
-                      {% set storage_type = item.get('storage_type') or 'storage' %}
-                      {% if usage.entity and states(usage.entity) | is_number %}
-                        {% set percent = states(usage.entity) | float(0) %}
-                        {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
-                        {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
-                        {% if used < 0 and total > 0 %}
-                          {% set used = total * percent / 100 %}
-                        {% endif %}
-                        {% if total > 0 and used >= 0 %}
-                          {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
-                        {% else %}
-                          {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '%' %}
-                        {% endif %}
-                        {% set problem_entity = usage.entity | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
-                        {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
-                          {% set bar_color = 'red' %}
-                        {% else %}
-                          {% set bar_color = 'green' %}
-                        {% endif %}
-                        {% set child = {
-                          'type': 'custom:entity-progress-card-template',
-                          'entity': usage.entity,
-                          'name': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
-                          'secondary': secondary,
-                          'percent': '%.2f' | format(percent),
-                          'icon': 'mdi:database-check',
-                          'color': bar_color,
-                          'bar_color': bar_color,
-                          'bar_size': 'medium',
-                          'tap_action': {'action': 'more-info'}
-                        } %}
-                      {% else %}
-                        {% set child = {
-                          'type': 'custom:mushroom-template-card',
-                          'entity': diag,
-                          'primary': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
-                          'secondary': 'Usage data unavailable',
-                          'icon': 'mdi:database',
-                          'icon_color': 'grey',
-                          'multiline_secondary': true,
-                          'tap_action': {'action': 'more-info'}
-                        } %}
-                      {% endif %}
-                      {% set disk_cards.items = disk_cards.items + [child] %}
                     {% endif %}
                   {% endfor %}
-                {% endif %}
-
-                {% if matched.count == 0 %}
-                  {% if projection.get('status') == 'ok' %}
-                    {% set child = {
-                      'type': 'custom:mushroom-template-card',
-                      'entity': diag,
-                      'primary': '↳ No verified local storage',
-                      'secondary': '',
-                      'icon': 'mdi:database-outline',
-                      'icon_color': 'grey',
-                      'tap_action': {'action': 'more-info'}
-                    } %}
-                  {% else %}
-                    {% set child = {
-                      'type': 'custom:mushroom-template-card',
-                      'entity': diag,
-                      'primary': '↳ Backing links are not verified',
-                      'secondary': 'status: ' ~ (projection.get('status') or 'unknown'),
-                      'icon': 'mdi:database-alert',
-                      'icon_color': 'orange',
-                      'tap_action': {'action': 'more-info'}
-                    } %}
+                  {% if usage.entity is none %}
+                    {% set usage.entity = usage.fallback %}
                   {% endif %}
-                  {% set disk_cards.items = disk_cards.items + [child] %}
-                {% endif %}
 
-                {% set ns.items = ns.items + [{
-                  'type': 'vertical-stack',
-                  'cards': disk_cards.items
-                }] %}
-              {% endif %}
-            {% endfor %}
-
-            {% set remote = namespace(items=[]) %}
-            {% for storage_id, item in storage_items | dictsort %}
-              {% if item.get('status') == 'remote' %}
-                {% set usage = namespace(entity=none, fallback=none) %}
-                {% for candidate in states.sensor %}
-                  {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                        and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
-                        and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
-                        and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
-                    {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
-                    {% if metric == 'usage' and usage.entity is none %}
-                      {% set usage.entity = candidate.entity_id %}
-                    {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
-                          and usage.fallback is none %}
-                      {% set usage.fallback = candidate.entity_id %}
-                    {% endif %}
-                  {% endif %}
-                {% endfor %}
-                {% if usage.entity is none %}
-                  {% set usage.entity = usage.fallback %}
-                {% endif %}
-                {% set storage_type = item.get('storage_type') or 'remote' %}
-                {% if usage.entity and states(usage.entity) | is_number %}
-                  {% set percent = states(usage.entity) | float(0) %}
-                  {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
-                  {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
-                  {% if used < 0 and total > 0 %}
-                    {% set used = total * percent / 100 %}
-                  {% endif %}
-                  {% if total > 0 and used >= 0 %}
-                    {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
-                  {% else %}
-                    {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '%' %}
-                  {% endif %}
-                  {% set remote_threshold = states('number.dh_pve_agent_storage_percent_used_threshold') | float(80) %}
-                  {% set remote_color = 'red' if percent >= remote_threshold else 'blue' %}
-                  {% set remote.items = remote.items + [{
-                    'type': 'custom:entity-progress-card-template',
-                    'entity': usage.entity,
-                    'name': storage_id ~ ' · ' ~ storage_type,
-                    'secondary': secondary,
-                    'percent': '%.2f' | format(percent),
-                    'icon': 'mdi:database-arrow-right',
-                    'color': remote_color,
-                    'bar_color': remote_color,
-                    'bar_size': 'medium',
-                    'tap_action': {'action': 'more-info'}
-                  }] %}
-                {% else %}
-                  {% set remote.items = remote.items + [{
-                    'type': 'custom:mushroom-template-card',
-                    'entity': diag,
-                    'primary': storage_id ~ ' · ' ~ storage_type,
-                    'secondary': 'Usage data unavailable',
-                    'icon': 'mdi:database-arrow-right',
-                    'icon_color': 'blue',
-                    'multiline_secondary': true,
-                    'tap_action': {'action': 'more-info'}
-                  }] %}
-                {% endif %}
-              {% endif %}
-            {% endfor %}
-            {% if remote.items %}
-              {% set remote_cards = namespace(items=[{
-                'type': 'heading',
-                'heading': 'Remote storage',
-                'heading_style': 'subtitle',
-                'icon': 'mdi:database-arrow-right'
-              }]) %}
-              {% set remote_cards.items = remote_cards.items + remote.items %}
-              {% set ns.items = ns.items + [{
-                'type': 'vertical-stack',
-                'cards': remote_cards.items
-              }] %}
-            {% endif %}
-
-            {% set unresolved = namespace(items=[]) %}
-            {% set reason_labels = {
-                  'physical_backing_not_verified': 'Physical backing is not verified',
-                  'mount_not_observed': 'Mount point was not observed',
-                  'filesystem_device_identity_unavailable': 'Filesystem identity unavailable',
-                  'filesystem_not_backed_by_verified_physical_disk': 'No verified physical disk backing',
-                  'storage_path_unavailable': 'Storage path unavailable',
-                  'lvm_thinpool_config_incomplete': 'Incomplete LVM-thin configuration',
-                  'lvm_thinpool_not_observed': 'LVM-thin pool was not observed',
-                  'lvm_thinpool_not_in_compact_topology': 'LVM-thin pool is absent from topology',
-                  'lvm_volume_group_not_exposed_in_compact_topology': 'LVM volume group is not exposed in compact topology',
-                  'zfs_pool_config_incomplete': 'Incomplete ZFS pool configuration',
-                  'zfs_pool_not_observed': 'ZFS pool was not observed',
-                  'storage_type_or_backing_not_supported': 'Storage type or backing is unsupported',
-                  'mount_mapping_ambiguous': 'Ambiguous mount mapping',
-                  'lvm_thinpool_mapping_ambiguous': 'Ambiguous LVM-thin pool mapping',
-                  'zfs_pool_mapping_ambiguous': 'Ambiguous ZFS pool mapping',
-                  'topology_stale_or_unavailable': 'Topology is stale or unavailable',
-                  'topology_partial': 'Topology is incomplete'
-                } %}
-            {% for storage_id, item in storage_items | dictsort %}
-              {% if item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
-                {% set reason = item.get('reason') or item.get('status') %}
-                {% set unresolved.items = unresolved.items + [{
-                  'type': 'custom:mushroom-template-card',
-                  'entity': diag,
-                  'primary': storage_id ~ ' · ' ~ (item.get('storage_type') or 'storage'),
-                  'secondary': reason_labels.get(reason, reason),
-                  'icon': 'mdi:database-alert',
-                  'icon_color': 'orange',
-                  'multiline_secondary': true,
-                  'tap_action': {'action': 'more-info'}
-                }] %}
-              {% endif %}
-            {% endfor %}
-            {% if unresolved.items %}
-              {% set unresolved_cards = namespace(items=[{
-                'type': 'heading',
-                'heading': 'Backing not verified',
-                'heading_style': 'subtitle',
-                'icon': 'mdi:database-alert'
-              }]) %}
-              {% set unresolved_cards.items = unresolved_cards.items + unresolved.items %}
-              {% set ns.items = ns.items + [{
-                'type': 'vertical-stack',
-                'cards': unresolved_cards.items
-              }] %}
-            {% endif %}
-
-            {% set legacy = namespace(items=[], seen=[]) %}
-            {% if not projection.get('inventory_available') %}
-              {% for candidate in states.sensor | sort(attribute='entity_id') %}
-                {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
-                {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                      and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
-                      and state_attr(candidate.entity_id, 'proxmox_subject') in ['storage', none]
-                      and (metric in ['usage', 'percent_used'] or candidate.entity_id.endswith('_percent_used'))
-                      and candidate.state | is_number %}
-                  {% set storage_key = state_attr(candidate.entity_id, 'proxmox_object_id')
-                        or state_attr(candidate.entity_id, 'proxmox_display_name')
-                        or candidate.entity_id %}
-                  {% if storage_key not in legacy.seen %}
-                    {% set legacy.seen = legacy.seen + [storage_key] %}
-                    {% set percent = candidate.state | float(0) %}
-                    {% set total = state_attr(candidate.entity_id, 'total_gib') | float(0) %}
-                    {% set used = state_attr(candidate.entity_id, 'used_gib') | float(-1) %}
+                  {% set storage_type = item.get('storage_type') or 'storage' %}
+                  {% if usage.entity and states(usage.entity) | is_number %}
+                    {% set percent = states(usage.entity) | float(0) %}
+                    {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
+                    {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
                     {% if used < 0 and total > 0 %}
                       {% set used = total * percent / 100 %}
                     {% endif %}
                     {% if total > 0 and used >= 0 %}
-                      {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB · Physical backing is not published' %}
+                      {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
                     {% else %}
-                      {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '% · Physical backing is not published' %}
+                      {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '%' %}
                     {% endif %}
-                    {% set problem_entity = candidate.entity_id | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
+                    {% set problem_entity = usage.entity | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
                     {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
                       {% set bar_color = 'red' %}
                     {% else %}
                       {% set bar_color = 'green' %}
                     {% endif %}
-                    {% set legacy.items = legacy.items + [{
+                    {% set child = {
                       'type': 'custom:entity-progress-card-template',
-                      'entity': candidate.entity_id,
-                      'name': state_attr(candidate.entity_id, 'proxmox_display_name') or candidate.name,
+                      'entity': usage.entity,
+                      'name': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
                       'secondary': secondary,
                       'percent': '%.2f' | format(percent),
-                      'icon': 'mdi:database-alert',
+                      'icon': 'mdi:database-check',
                       'color': bar_color,
                       'bar_color': bar_color,
                       'bar_size': 'medium',
                       'tap_action': {'action': 'more-info'}
-                    }] %}
+                    } %}
+                  {% else %}
+                    {% set child = {
+                      'type': 'custom:mushroom-template-card',
+                      'entity': diag,
+                      'primary': '↳ ' ~ storage_id ~ ' · ' ~ storage_type,
+                      'secondary': 'Usage data unavailable',
+                      'icon': 'mdi:database',
+                      'icon_color': 'grey',
+                      'multiline_secondary': true,
+                      'tap_action': {'action': 'more-info'}
+                    } %}
                   {% endif %}
+                  {% set disk_cards.items = disk_cards.items + [child] %}
                 {% endif %}
               {% endfor %}
             {% endif %}
-            {% if legacy.items %}
-              {% set legacy_cards = namespace(items=[{
-                'type': 'heading',
-                'heading': 'Backing not verified',
-                'heading_style': 'subtitle',
-                'icon': 'mdi:database-alert'
-              }]) %}
-              {% set legacy_cards.items = legacy_cards.items + legacy.items %}
-              {% set ns.items = ns.items + [{
-                'type': 'vertical-stack',
-                'cards': legacy_cards.items
-              }] %}
+
+            {% if matched.count == 0 %}
+              {% if projection.get('status') == 'ok' %}
+                {% set child = {
+                  'type': 'custom:mushroom-template-card',
+                  'entity': diag,
+                  'primary': '↳ No verified local storage',
+                  'secondary': '',
+                  'icon': 'mdi:database-outline',
+                  'icon_color': 'grey',
+                  'tap_action': {'action': 'more-info'}
+                } %}
+              {% else %}
+                {% set child = {
+                  'type': 'custom:mushroom-template-card',
+                  'entity': diag,
+                  'primary': '↳ Backing links are not verified',
+                  'secondary': 'status: ' ~ (projection.get('status') or 'unknown'),
+                  'icon': 'mdi:database-alert',
+                  'icon_color': 'orange',
+                  'tap_action': {'action': 'more-info'}
+                } %}
+              {% endif %}
+              {% set disk_cards.items = disk_cards.items + [child] %}
             {% endif %}
 
-            {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
-            {% for storage_id, item in storage_items.items() %}
-              {% if item.get('status') == 'mapped' %}
-                {% set counts.mapped = counts.mapped + ((item.get('disk_diagnostic_ids') or []) | count) %}
-              {% elif item.get('status') == 'remote' %}
-                {% set counts.remote = counts.remote + 1 %}
-              {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
-                {% set counts.unresolved = counts.unresolved + 1 %}
+            {% set ns.items = ns.items + [{
+              'type': 'vertical-stack',
+              'cards': disk_cards.items
+            }] %}
+          {% endif %}
+        {% endfor %}
+
+        {% set remote = namespace(items=[]) %}
+        {% for storage_id, item in storage_items | dictsort %}
+          {% if item.get('status') == 'remote' %}
+            {% set usage = namespace(entity=none, fallback=none) %}
+            {% for candidate in states.sensor %}
+              {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                    and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                    and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
+                    and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
+                {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                {% if metric == 'usage' and usage.entity is none %}
+                  {% set usage.entity = candidate.entity_id %}
+                {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
+                      and usage.fallback is none %}
+                  {% set usage.fallback = candidate.entity_id %}
+                {% endif %}
               {% endif %}
             {% endfor %}
-            {% set capabilities = state_attr(diag, 'capabilities') or {} %}
-            {% set active = state_attr(diag, 'active') %}
-            {% if projection.get('inventory_available') %}
-              {% set summary = 'Storages: ' ~ (storage_items | count)
-                  ~ ' · local links: ' ~ counts.mapped
-                  ~ ' · remote: ' ~ counts.remote
-                  ~ ' · unverified: ' ~ counts.unresolved
-                  ~ ' · coverage: ' ~ (capabilities | count) %}
-            {% elif legacy.items %}
-              {% set summary = 'Storages: ' ~ (legacy.items | count)
-                  ~ ' · physical backing not published · coverage: ' ~ (capabilities | count) %}
+            {% if usage.entity is none %}
+              {% set usage.entity = usage.fallback %}
+            {% endif %}
+            {% set storage_type = item.get('storage_type') or 'remote' %}
+            {% if usage.entity and states(usage.entity) | is_number %}
+              {% set percent = states(usage.entity) | float(0) %}
+              {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
+              {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
+              {% if used < 0 and total > 0 %}
+                {% set used = total * percent / 100 %}
+              {% endif %}
+              {% if total > 0 and used >= 0 %}
+                {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
+              {% else %}
+                {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '%' %}
+              {% endif %}
+              {% set remote_threshold = states('number.dh_pve_agent_storage_percent_used_threshold') | float(80) %}
+              {% set remote_color = 'red' if percent >= remote_threshold else 'blue' %}
+              {% set remote.items = remote.items + [{
+                'type': 'custom:entity-progress-card-template',
+                'entity': usage.entity,
+                'name': storage_id ~ ' · ' ~ storage_type,
+                'secondary': secondary,
+                'percent': '%.2f' | format(percent),
+                'icon': 'mdi:database-arrow-right',
+                'color': remote_color,
+                'bar_color': remote_color,
+                'bar_size': 'medium',
+                'tap_action': {'action': 'more-info'}
+              }] %}
             {% else %}
-              {% set summary = 'Storages: ' ~ (storage_items | count)
-                  ~ ' · coverage: ' ~ (capabilities | count) %}
+              {% set remote.items = remote.items + [{
+                'type': 'custom:mushroom-template-card',
+                'entity': diag,
+                'primary': storage_id ~ ' · ' ~ storage_type,
+                'secondary': 'Usage data unavailable',
+                'icon': 'mdi:database-arrow-right',
+                'icon_color': 'blue',
+                'multiline_secondary': true,
+                'tap_action': {'action': 'more-info'}
+              }] %}
             {% endif %}
-            {% if active is not none %}
-              {% set summary = summary ~ ' · active incidents: ' ~ (active | count) %}
-            {% endif %}
-            {% if projection.get('status') and projection.get('status') not in ['ok', 'unknown'] %}
-              {% set summary = summary ~ ' · status: ' ~ projection.get('status') %}
-            {% endif %}
-            {% set ns.items = ns.items + [{
+          {% endif %}
+        {% endfor %}
+        {% if remote.items %}
+          {% set remote_cards = namespace(items=[{
+            'type': 'heading',
+            'heading': 'Remote storage',
+            'heading_style': 'subtitle',
+            'icon': 'mdi:database-arrow-right'
+          }]) %}
+          {% set remote_cards.items = remote_cards.items + remote.items %}
+          {% set ns.items = ns.items + [{
+            'type': 'vertical-stack',
+            'cards': remote_cards.items
+          }] %}
+        {% endif %}
+
+        {% set unresolved = namespace(items=[]) %}
+        {% set reason_labels = {
+              'physical_backing_not_verified': 'Physical backing is not verified',
+              'mount_not_observed': 'Mount point was not observed',
+              'filesystem_device_identity_unavailable': 'Filesystem identity unavailable',
+              'filesystem_not_backed_by_verified_physical_disk': 'No verified physical disk backing',
+              'storage_path_unavailable': 'Storage path unavailable',
+              'lvm_thinpool_config_incomplete': 'Incomplete LVM-thin configuration',
+              'lvm_thinpool_not_observed': 'LVM-thin pool was not observed',
+              'lvm_thinpool_not_in_compact_topology': 'LVM-thin pool is absent from topology',
+              'lvm_volume_group_not_exposed_in_compact_topology': 'LVM volume group is not exposed in compact topology',
+              'zfs_pool_config_incomplete': 'Incomplete ZFS pool configuration',
+              'zfs_pool_not_observed': 'ZFS pool was not observed',
+              'storage_type_or_backing_not_supported': 'Storage type or backing is unsupported',
+              'mount_mapping_ambiguous': 'Ambiguous mount mapping',
+              'lvm_thinpool_mapping_ambiguous': 'Ambiguous LVM-thin pool mapping',
+              'zfs_pool_mapping_ambiguous': 'Ambiguous ZFS pool mapping',
+              'topology_stale_or_unavailable': 'Topology is stale or unavailable',
+              'topology_partial': 'Topology is incomplete'
+            } %}
+        {% for storage_id, item in storage_items | dictsort %}
+          {% if item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
+            {% set reason = item.get('reason') or item.get('status') %}
+            {% set unresolved.items = unresolved.items + [{
               'type': 'custom:mushroom-template-card',
               'entity': diag,
-              'primary': 'Storage diagnostics',
-              'secondary': summary,
-              'icon': 'mdi:clipboard-check-outline',
-              'icon_color': 'green' if projection.get('status') == 'ok' and counts.unresolved == 0 else 'orange',
+              'primary': storage_id ~ ' · ' ~ (item.get('storage_type') or 'storage'),
+              'secondary': reason_labels.get(reason, reason),
+              'icon': 'mdi:database-alert',
+              'icon_color': 'orange',
               'multiline_secondary': true,
               'tap_action': {'action': 'more-info'}
             }] %}
+          {% endif %}
+        {% endfor %}
+        {% if unresolved.items %}
+          {% set unresolved_cards = namespace(items=[{
+            'type': 'heading',
+            'heading': 'Backing not verified',
+            'heading_style': 'subtitle',
+            'icon': 'mdi:database-alert'
+          }]) %}
+          {% set unresolved_cards.items = unresolved_cards.items + unresolved.items %}
+          {% set ns.items = ns.items + [{
+            'type': 'vertical-stack',
+            'cards': unresolved_cards.items
+          }] %}
+        {% endif %}
 
-            {{- ns.items -}}
-        grid_options:
-          columns: 12
-      - type: vertical-stack
-        cards:
-          - type: heading
-            heading: Notification thresholds
-            heading_style: subtitle
-            icon: mdi:tune-variant
-          - type: grid
-            columns: 2
-            square: false
-            cards:
-              - type: custom:mushroom-template-card
-                entity: number.dh_pve_agent_storage_percent_used_threshold
-                primary: Storage
-                secondary: >-
-                  {% set ns = namespace(values=[]) %}
-                  {% for e in states.sensor %}
-                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %}
-                  {% set threshold = states(entity) | float(80) %}
-                  {% if ns.values %}
-                    {{ ns.values | max | round(0) | int }}% · threshold {{ threshold | int }}%
-                  {% else %}
-                    — · threshold {{ threshold | int }}%
-                  {% endif %}
-                icon: mdi:database
-                icon_color: >-
-                  {% set ns = namespace(values=[]) %}
-                  {% for e in states.sensor %}
-                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %}
-                  {% set threshold = states(entity) | float(80) %}
-                  {% if not ns.values %} grey
-                  {% elif ns.values | max >= threshold %} red
-                  {% else %} green
-                  {% endif %}
-                badge_icon: >-
-                  {% set ns = namespace(values=[]) %}
-                  {% for e in states.sensor %}
-                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %}
-                  {% set threshold = states(entity) | float(80) %}
-                  {% if ns.values and ns.values | max >= threshold %} mdi:alert
-                  {% elif ns.values %} mdi:check
-                  {% endif %}
-                badge_color: >-
-                  {% set ns = namespace(values=[]) %}
-                  {% for e in states.sensor %}
-                    {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                          and state_attr(e.entity_id, 'proxmox_section') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
-                          and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %}
-                  {% set threshold = states(entity) | float(80) %}
-                  {% if ns.values and ns.values | max >= threshold %} red
-                  {% elif ns.values %} green
-                  {% else %} grey
-                  {% endif %}
-                tap_action:
-                  action: more-info
-              - type: custom:mushroom-template-card
-                entity: number.dh_pve_agent_cpu_temperature_threshold
-                primary: CPU
-                secondary: >-
-                  {% set value = states('sensor.dh_pve_agent_cpu_temperature')
-                  %} {% if value | is_number %}
-                    {{ value | float | round(0) | int }} °C · threshold {{ states(entity) | int('—') }} °C
-                  {% else %}
-                    — · threshold {{ states(entity) | int('—') }} °C
-                  {% endif %}
-                icon: mdi:cpu-64-bit
-                icon_color: >-
-                  {% if
-                  is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-                  'on') %}
-                    red
-                  {% elif
-                  is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-                  'off') %}
-                    green
-                  {% else %}
-                    grey
-                  {% endif %}
-                badge_icon: >-
-                  {% if
-                  is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-                  'on') %}
-                    mdi:alert
-                  {% elif
-                  is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-                  'off') %}
-                    mdi:check
-                  {% endif %}
-                badge_color: >-
-                  {% if
-                  is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-                  'on') %}
-                    red
-                  {% elif
-                  is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-                  'off') %}
-                    green
-                  {% endif %}
-                tap_action:
-                  action: more-info
-              - type: custom:mushroom-template-card
-                entity: number.dh_pve_agent_hdd_temperature_threshold
-                primary: HDD
-                secondary: >-
-                  {% set ns = namespace(values=[]) %} {% for e in states.sensor
-                  %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'HDD'
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %} {% if ns.values %}
-                    {{ ns.values | max | round(0) | int }} °C · threshold {{ states(entity) | int('—') }} °C
-                  {% else %}
-                    — · threshold {{ states(entity) | int('—') }} °C
-                  {% endif %}
-                icon: mdi:harddisk
-                icon_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'HDD' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if not ns.found %} grey {% elif ns.problem %}
-                  red {% else %} green {% endif %}
-                badge_icon: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'HDD' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} mdi:alert {% elif ns.found %}
-                  mdi:check {% endif %}
-                badge_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'HDD' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} red {% elif ns.found %} green
-                  {% endif %}
-                tap_action:
-                  action: more-info
-              - type: custom:mushroom-template-card
-                entity: number.dh_pve_agent_ssd_temperature_threshold
-                primary: SSD
-                secondary: >-
-                  {% set ns = namespace(values=[]) %} {% for e in states.sensor
-                  %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'SSD'
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %} {% if ns.values %}
-                    {{ ns.values | max | round(0) | int }} °C · threshold {{ states(entity) | int('—') }} °C
-                  {% else %}
-                    — · threshold {{ states(entity) | int('—') }} °C
-                  {% endif %}
-                icon: mdi:chip
-                icon_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'SSD' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if not ns.found %} grey {% elif ns.problem %}
-                  red {% else %} green {% endif %}
-                badge_icon: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'SSD' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} mdi:alert {% elif ns.found %}
-                  mdi:check {% endif %}
-                badge_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'SSD' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} red {% elif ns.found %} green
-                  {% endif %}
-                tap_action:
-                  action: more-info
-              - type: custom:mushroom-template-card
-                entity: number.dh_pve_agent_nvme_temperature_threshold
-                primary: NVMe
-                secondary: >-
-                  {% set ns = namespace(values=[]) %} {% for e in states.sensor
-                  %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'NVME'
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %} {% if ns.values %}
-                    {{ ns.values | max | round(0) | int }} °C · threshold {{ states(entity) | int('—') }} °C
-                  {% else %}
-                    — · threshold {{ states(entity) | int('—') }} °C
-                  {% endif %}
-                icon: mdi:expansion-card-variant
-                icon_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'NVME' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if not ns.found %} grey {% elif ns.problem %}
-                  red {% else %} green {% endif %}
-                badge_icon: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'NVME' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} mdi:alert {% elif ns.found %}
-                  mdi:check {% endif %}
-                badge_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_disk_.*_temperature')
-                          and state_attr(e.entity_id, 'disk_type') | upper == 'NVME' %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} red {% elif ns.found %} green
-                  {% endif %}
-                tap_action:
-                  action: more-info
-              - type: custom:mushroom-template-card
-                entity: number.dh_pve_agent_gpu_temperature_threshold
-                primary: GPU
-                secondary: >-
-                  {% set ns = namespace(values=[]) %} {% for e in states.sensor
-                  %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_gpu_.*_temperature')
-                          and e.state | is_number %}
-                      {% set ns.values = ns.values + [e.state | float] %}
-                    {% endif %}
-                  {% endfor %} {% if ns.values %}
-                    {{ ns.values | max | round(0) | int }} °C · threshold {{ states(entity) | int('—') }} °C
-                  {% else %}
-                    — · threshold {{ states(entity) | int('—') }} °C
-                  {% endif %}
-                icon: mdi:expansion-card
-                icon_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_gpu_.*_temperature') %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if not ns.found %} grey {% elif ns.problem %}
-                  red {% else %} green {% endif %}
-                badge_icon: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_gpu_.*_temperature') %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} mdi:alert {% elif ns.found %}
-                  mdi:check {% endif %}
-                badge_color: >-
-                  {% set ns = namespace(found=false, problem=false) %} {% for e
-                  in states.sensor %}
-                    {% if e.entity_id is match('sensor\.dh_pve_agent_gpu_.*_temperature') %}
-                      {% set ns.found = true %}
-                      {% set problem = e.entity_id
-                        | replace('sensor.', 'binary_sensor.')
-                        | replace('_temperature', '_temperature_problem') %}
-                      {% if is_state(problem, 'on') %}
-                        {% set ns.problem = true %}
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %} {% if ns.problem %} red {% elif ns.found %} green
-                  {% endif %}
-                tap_action:
-                  action: more-info
-        grid_options:
-          columns: 12
-  - type: grid
-    cards:
-      - type: heading
-        heading: Hardware
-        heading_style: title
-        icon: mdi:chip
-      - type: heading
-        heading: CPU / RAM / Swap
-        heading_style: subtitle
-        icon: mdi:cpu-64-bit
-      - square: false
-        type: grid
-        columns: 3
-        cards:
-          - type: tile
-            entity: sensor.dh_pve_agent_cpu_usage
-            name: CPU
-            icon: mdi:cpu-64-bit
-            vertical: false
-            features:
-              - type: trend-graph
-                hours_to_show: 3
-                detail: true
-            features_position: bottom
-          - type: tile
-            entity: sensor.dh_pve_agent_memory_usage
-            name: Memory
-            icon: mdi:movie-cog
-            features_position: bottom
-            features:
-              - type: trend-graph
-                hours_to_show: 3
-                detail: true
-          - type: tile
-            entity: sensor.dh_pve_agent_swap_usage
-            name: SWAP
-            icon: mdi:harddisk
-            features_position: bottom
-            features:
-              - type: trend-graph
-                hours_to_show: 3
-                detail: true
-      - type: heading
-        heading: CPU & Throttling
-        heading_style: subtitle
-        icon: mdi:cpu-64-bit
-      - type: custom:entity-progress-card-template
-        entity: sensor.dh_pve_agent_cpu_temperature
-        name: |-
-          {% set model =
-            state_attr('sensor.dh_pve_agent_system', 'cpu_model')
-            or 'CPU'
-          %}
-          {% set model =
-            model
-            | replace('Intel(R)', 'Intel')
-            | replace('Intel Core(TM)', 'Intel Core')
-            | replace('(R)', '')
-            | replace('(TM)', '')
-            | replace('  ', ' ')
-            | trim
-          %}
-          {% if states(entity) not in ['unknown', 'unavailable', 'none', ''] %}
-            CPU ({{ model }}) · {{ '%.1f' | format(states(entity) | float) }}°C
-          {% else %}
-            CPU ({{ model }})
-          {% endif %}
-        secondary: |-
-          {% set threshold =
-            states('number.dh_pve_agent_cpu_temperature_threshold')
-          %}
-          {% if states(entity) in ['unknown', 'unavailable', 'none', ''] %}
-            Temperature unavailable
-          {% elif threshold not in ['unknown', 'unavailable', 'none', ''] %}
-            Threshold {{ threshold }}°C
-          {% else %}
-            Threshold unavailable
-          {% endif %}
-        percent: |-
-          {% set temp = states(entity) | float(0) %}
-          {{ [0, [temp, 100] | min] | max | round(1) }}
-        icon: >-
-          {% if is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-          'on') %}
-            mdi:thermometer-alert
-          {% elif is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-          'off') %}
-            mdi:thermometer-check
-          {% else %}
-            mdi:thermometer
-          {% endif %}
-        color: >-
-          {% if is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-          'on') %}
-            red
-          {% elif is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-          'off') %}
-            blue
-          {% else %}
-            grey
-          {% endif %}
-        bar_color: >-
-          {% if is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-          'on') %}
-            red
-          {% elif is_state('binary_sensor.dh_pve_agent_cpu_temperature_problem',
-          'off') %}
-            blue
-          {% else %}
-            grey
-          {% endif %}
-        bar_size: medium
-        tap_action:
-          action: more-info
-        card_mod:
-          style: |
-            :host {
-              --epb-progress-transition: none;
-            }
-        grid_options:
-          columns: 12
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_cpu_frequency
-        primary: CPU frequency
-        secondary: |-
-          {% if states(entity) not in ['unknown', 'unavailable', 'none', ''] %}
-            {{ states(entity) }}
-            {{ state_attr(entity, 'unit_of_measurement') or 'MHz' }}
-            {% if is_state('binary_sensor.dh_pve_agent_cpu_throttling_problem', 'on') %}
-              · THROTTLING
-            {% endif %}
-          {% else %}
-            Frequency unavailable
-          {% endif %}
-        icon: >-
-          {% if is_state('binary_sensor.dh_pve_agent_cpu_throttling_problem',
-          'on') %}
-            mdi:speedometer-slow
-          {% else %}
-            mdi:sine-wave
-          {% endif %}
-        icon_color: >-
-          {% if is_state('binary_sensor.dh_pve_agent_cpu_throttling_problem',
-          'on') %}
-            red
-          {% elif is_state('binary_sensor.dh_pve_agent_cpu_throttling_problem',
-          'off') %}
-            blue
-          {% else %}
-            grey
-          {% endif %}
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-      - type: custom:mushroom-template-card
-        entity: binary_sensor.dh_pve_agent_cpu_throttling_problem
-        primary: |-
-          {% set model =
-            state_attr('sensor.dh_pve_agent_system', 'cpu_model')
-            or 'CPU'
-          %}
-          {% set model =
-            model
-            | replace('Intel(R)', 'Intel')
-            | replace('(R)', '')
-            | replace('(TM)', '')
-            | replace('  ', ' ')
-            | trim
-          %}
-          CPU throttling ({{ model }})
-        secondary: |-
-          {% if is_state(entity, 'on') %}
-            CPU throttling detected.
-          {% elif is_state(entity, 'off') %}
-            CPU throttling not detected.
-          {% else %}
-            CPU throttling status unavailable.
-          {% endif %}
-        icon: |-
-          {% if is_state(entity, 'on') %}
-            mdi:speedometer-slow
-          {% else %}
-            mdi:speedometer
-          {% endif %}
-        icon_color: |-
-          {% if is_state(entity, 'on') %}
-            red
-          {% elif is_state(entity, 'off') %}
-            blue
-          {% else %}
-            grey
-          {% endif %}
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: Cooling
-        heading_style: subtitle
-        icon: mdi:fan
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set ns = namespace(items=[]) %}
-
-            {% for fan in states.sensor | sort(attribute='entity_id') %}
-              {% if
-                state_attr(fan.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                and state_attr(fan.entity_id, 'proxmox_section') == 'cooling'
-                and state_attr(fan.entity_id, 'proxmox_metric') == 'rpm'
-              %}
-
-                {% set rpm_id = fan.entity_id %}
-                {% set speed_id = rpm_id | replace('_rpm', '_speed') %}
-                {% set max_id =
-                  rpm_id
-                  | replace('sensor.', 'number.')
-                  | replace('_rpm', '_max_rpm')
-                %}
-
-                {% set raw_name =
-                  state_attr(speed_id, 'friendly_name')
-                  or state_attr(rpm_id, 'proxmox_display_name')
-                  or 'Fan'
-                %}
-                {% set fan_numbers = raw_name | regex_findall('(?i)fan\s*(\d+)') %}
-                {% set name = 'FAN ' ~ fan_numbers[0] if fan_numbers else raw_name %}
-
-                {% set rpm_raw = states(rpm_id) %}
-                {% set speed_raw = states(speed_id) %}
-                {% set max_raw = states(max_id) %}
-
-                {% set rpm =
-                  rpm_raw | int if rpm_raw | is_number else none
-                %}
-                {% set speed =
-                  speed_raw | int if speed_raw | is_number else none
-                %}
-
-                {% if rpm is none %}
-                  {% set color = 'grey' %}
-                  {% set icon = 'mdi:fan-alert' %}
-                  {% set secondary = 'RPM unavailable' %}
-                {% elif rpm == 0 %}
-                  {% set color = 'red' %}
-                  {% set icon = 'mdi:fan-off' %}
-                  {% set secondary =
-                    ('0% · ' if speed is not none else '') ~ '0 RPM'
-                  %}
-                {% else %}
-                  {% set color = 'blue' %}
-                  {% set icon = 'mdi:fan' %}
-                  {% set secondary =
-                    ((speed ~ '% · ') if speed is not none else '')
-                    ~ rpm ~ ' RPM'
-                  %}
+        {% set legacy = namespace(items=[], seen=[]) %}
+        {% if not projection.get('inventory_available') %}
+          {% for candidate in states.sensor | sort(attribute='entity_id') %}
+            {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+            {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                  and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                  and state_attr(candidate.entity_id, 'proxmox_subject') in ['storage', none]
+                  and (metric in ['usage', 'percent_used'] or candidate.entity_id.endswith('_percent_used'))
+                  and candidate.state | is_number %}
+              {% set storage_key = state_attr(candidate.entity_id, 'proxmox_object_id')
+                    or state_attr(candidate.entity_id, 'proxmox_display_name')
+                    or candidate.entity_id %}
+              {% if storage_key not in legacy.seen %}
+                {% set legacy.seen = legacy.seen + [storage_key] %}
+                {% set percent = candidate.state | float(0) %}
+                {% set total = state_attr(candidate.entity_id, 'total_gib') | float(0) %}
+                {% set used = state_attr(candidate.entity_id, 'used_gib') | float(-1) %}
+                {% if used < 0 and total > 0 %}
+                  {% set used = total * percent / 100 %}
                 {% endif %}
-
-                {% set max_text =
-                  (max_raw | int | string) ~ ' RPM'
-                  if max_raw | is_number
-                  else 'Not configured'
-                %}
-
-                {% set ns.items = ns.items + [{
-                  'type': 'horizontal-stack',
-                  'cards': [
-                    {
-                      'type': 'custom:mushroom-template-card',
-                      'entity': rpm_id,
-                      'primary': name,
-                      'secondary': secondary,
-                      'icon': icon,
-                      'icon_color': color,
-                      'layout': 'horizontal',
-                      'fill_container': true,
-                      'tap_action': {
-                        'action': 'more-info'
-                      }
-                    },
-                    {
-                      'type': 'custom:mushroom-template-card',
-                      'entity': max_id,
-                      'primary': 'Max RPM',
-                      'secondary': max_text,
-                      'icon': 'mdi:speedometer',
-                      'icon_color': 'grey',
-                      'layout': 'horizontal',
-                      'fill_container': true,
-                      'tap_action': {
-                        'action': 'more-info'
-                      }
-                    }
-                  ]
+                {% if total > 0 and used >= 0 %}
+                  {% set secondary = 'Used ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB · Physical backing is not published' %}
+                {% else %}
+                  {% set secondary = 'Used ' ~ ('%.1f' | format(percent)) ~ '% · Physical backing is not published' %}
+                {% endif %}
+                {% set problem_entity = candidate.entity_id | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
+                {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
+                  {% set bar_color = 'red' %}
+                {% else %}
+                  {% set bar_color = 'green' %}
+                {% endif %}
+                {% set legacy.items = legacy.items + [{
+                  'type': 'custom:entity-progress-card-template',
+                  'entity': candidate.entity_id,
+                  'name': state_attr(candidate.entity_id, 'proxmox_display_name') or candidate.name,
+                  'secondary': secondary,
+                  'percent': '%.2f' | format(percent),
+                  'icon': 'mdi:database-alert',
+                  'color': bar_color,
+                  'bar_color': bar_color,
+                  'bar_size': 'medium',
+                  'tap_action': {'action': 'more-info'}
                 }] %}
-
               {% endif %}
-            {% endfor %}
-
-            {% if ns.items | count == 0 %}
-              {% set ns.items = [{
-                'type': 'custom:mushroom-template-card',
-                'primary': 'Fan: RPM',
-                'secondary': 'No fan telemetry',
-                'icon': 'mdi:fan',
-                'icon_color': 'grey'
-              }] %}
             {% endif %}
+          {% endfor %}
+        {% endif %}
+        {% if legacy.items %}
+          {% set legacy_cards = namespace(items=[{
+            'type': 'heading',
+            'heading': 'Backing not verified',
+            'heading_style': 'subtitle',
+            'icon': 'mdi:database-alert'
+          }]) %}
+          {% set legacy_cards.items = legacy_cards.items + legacy.items %}
+          {% set ns.items = ns.items + [{
+            'type': 'vertical-stack',
+            'cards': legacy_cards.items
+          }] %}
+        {% endif %}
 
-            {{ ns.items }}
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: heading
-        heading: Graphics
-        heading_style: subtitle
-        icon: mdi:expansion-card
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set ns = namespace(items=[]) %}
-            {% for e in states.sensor | sort(attribute='entity_id') %}
-              {% if
-                state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                and state_attr(e.entity_id, 'proxmox_section') == 'graphics'
-                and state_attr(e.entity_id, 'proxmox_metric') != 'transcoding'
-              %}
-
-                {% set metric = state_attr(e.entity_id, 'proxmox_metric') %}
-
-                {% set name =
-                  state_attr(e.entity_id, 'proxmox_display_name')
-                  or state_attr(e.entity_id, 'model')
-                  or e.name
-                %}
-
-                {% if metric == 'temperature' %}
-
-                  {% set problem =
-                    e.entity_id
-                    | replace('sensor.', 'binary_sensor.')
-                    | replace('_temperature', '_temperature_problem')
-                  %}
-
-                  {% if is_state(problem, 'on') %}
-                    {% set color = 'red' %}
-                    {% set icon = 'mdi:thermometer-alert' %}
-                  {% elif is_state(problem, 'off') %}
-                    {% set color = 'blue' %}
-                    {% set icon = 'mdi:thermometer' %}
-                  {% else %}
-                    {% set color = 'grey' %}
-                    {% set icon = 'mdi:thermometer' %}
-                  {% endif %}
-
-                  {% set threshold =
-                    states('number.dh_pve_agent_gpu_temperature_threshold')
-                  %}
-
-                  {% if e.state | is_number %}
-                    {% set secondary =
-                      ('%.1f' | format(e.state | float))
-                      ~ '°C'
-                      ~ (
-                        ' · threshold ' ~ threshold ~ '°C'
-                        if threshold not in ['unknown', 'unavailable', 'none', '']
-                        else ''
-                      )
-                    %}
-                  {% else %}
-                    {% set secondary = 'Temperature unavailable' %}
-                  {% endif %}
-
-                  {% set ns.items = ns.items + [{
-                    'type': 'custom:mushroom-template-card',
-                    'entity': e.entity_id,
-                    'primary': 'GPU · ' ~ name,
-                    'secondary': secondary,
-                    'icon': icon,
-                    'icon_color': color,
-                    'tap_action': {
-                      'action': 'more-info'
-                    }
-                  }] %}
-
-                {% else %}
-
-                  {% set available =
-                    e.state not in ['unknown', 'unavailable', 'none', '']
-                  %}
-
-                  {% set ns.items = ns.items + [{
-                    'type': 'custom:mushroom-template-card',
-                    'entity': e.entity_id,
-                    'primary': name,
-                    'secondary': e.state if available else 'No data',
-                    'icon': state_attr(e.entity_id, 'icon') or 'mdi:expansion-card',
-                    'icon_color': 'blue' if available else 'grey',
-                    'layout': 'horizontal',
-                    'fill_container': true,
-                    'tap_action': {
-                      'action': 'more-info'
-                    }
-                  }] %}
-
-                {% endif %}
-
-              {% endif %}
-            {% endfor %}
-            {{- ns.items -}}
-        sort:
-          method: entity_id
-        grid_options:
-          columns: 12
-      - type: heading
-        heading_style: subtitle
-        icon: mdi:server
-        heading: Diagnostics
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_last_boot
-        primary: PVE host uptime
-        secondary: >-
-          {% set boot = states(entity) %} {% if boot not in ['unknown',
-          'unavailable', 'none', ''] %}
-            {% set sec = (as_timestamp(now()) - as_timestamp(boot)) | int %}
-            {% set days = sec // 86400 %}
-            {% set hours = (sec % 86400) // 3600 %}
-            {% set minutes = (sec % 3600) // 60 %}
-
-            {% if days > 0 %}
-              {{ days }} d. {{ '%02d:%02d' | format(hours, minutes) }}
-            {% else %}
-              {{ '%02d:%02d' | format(hours, minutes) }}
-            {% endif %}
-          {% else %}
-            No data
+        {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
+        {% for storage_id, item in storage_items.items() %}
+          {% if item.get('status') == 'mapped' %}
+            {% set counts.mapped = counts.mapped + ((item.get('disk_diagnostic_ids') or []) | count) %}
+          {% elif item.get('status') == 'remote' %}
+            {% set counts.remote = counts.remote + 1 %}
+          {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
+            {% set counts.unresolved = counts.unresolved + 1 %}
           {% endif %}
-        icon: mdi:timer-outline
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-        color: |-
-          {% if states(entity) not in ['unknown', 'unavailable', 'none', ''] %}
-            green
-          {% else %}
-            grey
+        {% endfor %}
+        {% set capabilities = state_attr(diag, 'capabilities') or {} %}
+        {% set active = state_attr(diag, 'active') %}
+        {% if projection.get('inventory_available') %}
+          {% set summary = 'Storages: ' ~ (storage_items | count)
+              ~ ' · local links: ' ~ counts.mapped
+              ~ ' · remote: ' ~ counts.remote
+              ~ ' · unverified: ' ~ counts.unresolved
+              ~ ' · coverage: ' ~ (capabilities | count) %}
+        {% elif legacy.items %}
+          {% set summary = 'Storages: ' ~ (legacy.items | count)
+              ~ ' · physical backing not published · coverage: ' ~ (capabilities | count) %}
+        {% else %}
+          {% set summary = 'Storages: ' ~ (storage_items | count)
+              ~ ' · coverage: ' ~ (capabilities | count) %}
+        {% endif %}
+        {% if active is not none %}
+          {% set summary = summary ~ ' · active incidents: ' ~ (active | count) %}
+        {% endif %}
+        {% if projection.get('status') and projection.get('status') not in ['ok', 'unknown'] %}
+          {% set summary = summary ~ ' · status: ' ~ projection.get('status') %}
+        {% endif %}
+        {% set ns.items = ns.items + [{
+          'type': 'custom:mushroom-template-card',
+          'entity': diag,
+          'primary': 'Storage diagnostics',
+          'secondary': summary,
+          'icon': 'mdi:clipboard-check-outline',
+          'icon_color': 'green' if projection.get('status') == 'ok' and counts.unresolved == 0 else 'orange',
+          'multiline_secondary': true,
+          'tap_action': {'action': 'more-info'}
+        }] %}
+
+        {{- ns.items -}}
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Cooling
+    icon: mdi:fan
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_fan_*_speed
+        device: DH PVE
+        options:
+          type: custom:button-card
+          show_icon: false
+          show_name: false
+          show_state: false
+          tap_action:
+            action: more-info
+            entity: "[[[\n  const base = entity.entity_id.replace(/_speed$/, '');\n  return states[base + '_rpm_percent']\
+              \ ? base + '_rpm_percent' : states[base + '_rpm'] ? base + '_rpm' : entity.entity_id;\n]]]\n"
+          styles:
+            card:
+            - padding: 12px
+            grid:
+            - grid-template-areas: '"fan"'
+            - grid-template-columns: 1fr
+            custom_fields:
+              fan:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+          custom_fields:
+            fan: '[[[
+
+              const a = entity?.attributes || {};
+
+              const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+              const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+              const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''en-US'',{maximumFractionDigits:digits})+unit
+              : ''—'';
+
+              const has = v => v !== null && v !== undefined && v !== '''';
+
+              const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+              0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+              const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+              minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+              style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+              const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+              0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+              const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''en-US'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+              };
+
+
+              const base = entity.entity_id.replace(/_speed$/, '''');
+
+              const rpm = states[base + ''_rpm''];
+
+              const max = states[base.replace(/^sensor\./, ''number.'') + ''_max_rpm''];
+
+              const recorded = states[base + ''_rpm_percent''];
+
+              const source = recorded || entity;
+
+              const calibrated = numeric(max) && Number(max.state) > 0;
+
+              const speed = calibrated && numeric(source) ? Number(source.state) : null;
+
+              const color = speed === null ? ''#888888'' : ''#5799db'';
+
+              return html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center"><ha-icon
+              icon="mdi:fan" style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><b>${a.proxmox_display_name||a.label||''Fan''}</b><b
+              style="font-size:18px;color:${color}">${speed === null ? ''—'' : speed.toLocaleString(''en-US'',{maximumFractionDigits:1})+''%''}</b></div>${bar(speed??0,color)}<div
+              style="display:flex;justify-content:space-between;font-size:12px;color:var(--secondary-text-color)"><span>${fmt(rpm,0,''
+              RPM'')}</span><span>Max: ${calibrated?fmt(max,0,'' RPM''):''not set''}</span></div>`;
+
+              ]]]
+
+              '
+          hold_action:
+            action: more-info
+            entity: "[[[\n  const id = entity.entity_id.replace(/_speed$/, '_rpm');\n  return states[id] ? id : entity.entity_id;\n\
+              ]]]\n"
+    card_param: cards
+    sort:
+      method: attribute
+      attribute: proxmox_sort_key
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 2
+      square: false
+    filter:
+      include:
+      - entity_id: number.dh_pve_agent_fan_*_max_rpm
+        device: DH PVE
+        options:
+          type: custom:button-card
+          icon: mdi:speedometer
+          show_icon: true
+          show_name: true
+          show_state: false
+          name: "[[[\n  const a = entity.attributes || {};\n  const label = String(a.proxmox_display_name || a.label || a.friendly_name\
+            \ || 'Fan').replace(/^DH PVE\\s+/, '').replace(/\\s+100% RPM$/i, '');\n  const rpm = Number(entity.state);\n \
+            \ const value = entity.state !== '' && Number.isFinite(rpm) && rpm > 0 ? rpm.toLocaleString('en-US') + ' RPM'\
+            \ : '—';\n  return html`${label} Max · ${value}`;\n]]]\n"
+          tap_action:
+            action: more-info
+          styles:
+            card:
+            - padding: 3px 8px
+            - height: 32px
+            - border-radius: 20px
+            grid:
+            - grid-template-areas: '"i n"'
+            - grid-template-columns: 20px minmax(0, 1fr)
+            - grid-template-rows: 24px
+            - column-gap: 4px
+            img_cell:
+            - width: 16px
+            - height: 16px
+            icon:
+            - width: 16px
+            - color: var(--primary-color)
+            name:
+            - justify-self: start
+            - font-size: 11px
+            - font-weight: 500
+    grid_options:
+      columns: full
+      rows: auto
+    card_param: cards
+    sort:
+      method: entity_id
+  - type: heading
+    heading: Graphics
+    icon: mdi:expansion-card
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_gpu_*_owner
+        device: DH PVE
+        options:
+          type: custom:button-card
+          show_icon: false
+          show_name: false
+          show_state: false
+          tap_action:
+            action: more-info
+          styles:
+            card:
+            - padding: 12px
+            grid:
+            - grid-template-areas: '"gpu"'
+            - grid-template-columns: 1fr
+            custom_fields:
+              gpu:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+          custom_fields:
+            gpu: '[[[
+
+              const a = entity?.attributes || {};
+
+              const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+              const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+              const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''en-US'',{maximumFractionDigits:digits})+unit
+              : ''—'';
+
+              const has = v => v !== null && v !== undefined && v !== '''';
+
+              const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+              0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+              const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+              minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+              style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+              const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+              0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+              const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''en-US'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+              };
+
+
+              const base=entity.entity_id.replace(/_owner$/,'''');const temp=states[base+''_temperature''];const problem=states[base.replace(/^sensor\./,''binary_sensor.'')+''_temperature_problem'']?.state;
+
+              const color=problem===''on''?''#ef4444'':ok(entity)?''#5799db'':''#888888'';
+
+              return html`${header(''mdi:expansion-card'',a.proxmox_display_name||a.model||''GPU'',color,a.pci_address||'''')}${row(''Owner'',ok(entity)?entity.state:''No data'')}${temp?row(''Temperature'',fmt(temp,1,'' °C'')):''''}`;
+
+              ]]]
+
+              '
+    card_param: cards
+    sort:
+      method: attribute
+      attribute: proxmox_sort_key
+    grid_options:
+      columns: full
+      rows: auto
+- type: grid
+  cards:
+  - type: heading
+    heading: History
+    heading_style: subtitle
+    icon: mdi:chart-line
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: statistics-graph
+      title: CPU / RAM / Swap / Fans · 24h
+      chart_type: line
+      days_to_show: 1
+      period: 5minute
+      stat_types:
+      - mean
+      hide_legend: false
+      min_y_axis: 0
+      max_y_axis: 100
+      fit_y_data: false
+    card_param: entities
+    entities:
+    - entity: sensor.dh_pve_agent_cpu_usage
+      name: CPU
+    - entity: sensor.dh_pve_agent_memory_usage
+      name: RAM
+    - entity: sensor.dh_pve_agent_swap_usage
+      name: Swap
+    filter:
+      include:
+      - device: DH PVE
+        entity_id: sensor.dh_pve_agent_fan_*_rpm_percent
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: statistics-graph
+      title: Temperatures · 24 hours
+      chart_type: line
+      days_to_show: 1
+      period: 5minute
+      stat_types:
+      - mean
+      hide_legend: false
+    card_param: entities
+    entities:
+    - entity: sensor.dh_pve_agent_cpu_temperature
+      name: CPU
+    filter:
+      include:
+      - device: DH PVE
+        entity_id: sensor.dh_pve_agent_disk_*_temperature
+        attributes:
+          proxmox_metric: temperature
+      - device: DH PVE
+        entity_id: sensor.dh_pve_agent_gpu_*_temperature
+    grid_options:
+      columns: full
+      rows: auto
+  - type: statistics-graph
+    title: CPU breakdown · 24 hours
+    chart_type: line
+    days_to_show: 1
+    period: 5minute
+    stat_types:
+    - mean
+    hide_legend: false
+    entities:
+    - entity: sensor.dh_pve_agent_cpu_user
+      name: User
+    - entity: sensor.dh_pve_agent_cpu_system
+      name: System
+    - entity: sensor.dh_pve_agent_cpu_guest
+      name: Guest (KVM)
+    - entity: sensor.dh_pve_agent_cpu_iowait
+      name: IOWait
+    - entity: sensor.dh_pve_agent_cpu_irq
+      name: IRQ + SoftIRQ
+    - entity: sensor.dh_pve_agent_process_cpu_usage
+      name: Agent
+    min_y_axis: 0
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Storage usage · 7 days
+    heading_style: subtitle
+    icon: mdi:database-clock
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    filter:
+      template: >-
+        {% set ns = namespace(entities=[]) %} {% for e in states.sensor |
+        sort(attribute='entity_id') %}
+          {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                and state_attr(e.entity_id, 'proxmox_section') == 'storage'
+                and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
+                and e.state not in ['unknown', 'unavailable'] %}
+            {% set label = state_attr(e.entity_id, 'proxmox_display_name') or e.name %}
+            {% set ns.entities = ns.entities + [{'entity': e.entity_id, 'name': label}] %}
           {% endif %}
-        features_position: bottom
-      - type: vertical-stack
-        cards:
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_last_refresh
-            primary: Last manual refresh
-            secondary: >-
-              {% set ts = states(entity) %} {% if ts not in ['unknown',
-              'unavailable', 'none', ''] %}
-                {{ as_timestamp(ts)
-                  | timestamp_custom('%d.%m.%Y %H:%M:%S', true) }}
-              {% else %}
-                No data
-              {% endif %}
-            icon: mdi:clock-check-outline
-            icon_color: >-
-              {% if states(entity) not in ['unknown', 'unavailable', 'none', '']
-              %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_started
-            primary: Last agent start
-            secondary: >-
-              {% set ts = states(entity) %} {% if ts not in ['unknown',
-              'unavailable', 'none', ''] %}
-                {{ as_timestamp(ts)
-                  | timestamp_custom('%d.%m.%Y %H:%M:%S', true) }}
-              {% else %}
-                No data
-              {% endif %}
-            icon: mdi:ray-start-arrow
-            icon_color: >-
-              {% if states(entity) not in ['unknown', 'unavailable', 'none', '']
-              %}
-                blue
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-        grid_options:
-          columns: 12
-      - type: horizontal-stack
-        cards:
-          - type: custom:mushroom-entity-card
-            entity: sensor.dh_pve_agent_process_cpu_usage
-            name: Agent CPU usage
-            icon: mdi:cpu-64-bit
-            icon_color: blue
-            primary_info: name
-            secondary_info: state
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_cpu_overload
-            primary: CPU overload
-            secondary: |-
-              {% set s = states(entity) %} {{ 'Problem' if s == 'on'
-                 else 'Normal' if s == 'off'
-                 else 'No data' }}
-            icon: mdi:alert-circle-outline
-            icon_color: >-
-              {% if is_state(entity, 'on') %} red {% elif is_state(entity,
-              'off') %} green {% else %} grey {% endif %}
-            tap_action:
-              action: more-info
-      - type: custom:mushroom-entity-card
-        entity: switch.dh_pve_agent_auto_update
-        name: Auto-update PVE Agent
-        icon: mdi:autorenew
-        primary_info: name
-        secondary_info: state
-        tap_action:
-          action: toggle
-        hold_action:
-          action: more-info
-        grid_options:
-          columns: 12
-  - type: grid
-    cards:
-      - type: heading
-        heading: History
-        heading_style: title
-        icon: mdi:chart-line
-      - type: heading
-        heading: Temperatures · 24 hours
-        heading_style: subtitle
-        icon: mdi:thermometer
-      - type: custom:auto-entities
-        show_empty: false
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: >-
-            {% set ns = namespace(entities=[]) %} {% for e in states.sensor |
-            sort(attribute='entity_id') %}
-              {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                    and state_attr(e.entity_id, 'proxmox_metric') == 'temperature'
-                    and e.state not in ['unknown', 'unavailable'] %}
-                {% set label = state_attr(e.entity_id, 'proxmox_display_name')
-                    or state_attr(e.entity_id, 'model') or e.name %}
-                {% if state_attr(e.entity_id, 'proxmox_section') == 'cpu' %}
-                  {% set label = 'CPU' %}
-                {% elif state_attr(e.entity_id, 'proxmox_section') == 'graphics' %}
-                  {% set label = 'GPU ' ~ label %}
-                {% endif %}
-                {% set ns.entities = ns.entities + [{'entity': e.entity_id, 'name': label}] %}
-              {% endif %}
-            {% endfor %} {% if ns.entities | count > 0 %}
-              {{ [{
-                'type': 'custom:mini-graph-card',
-                'name': 'Temperatures',
-                'icon': 'mdi:thermometer',
-                'entities': ns.entities,
-                'hours_to_show': 24,
-                'points_per_hour': 2,
-                'line_width': 2,
-                'height': 120,
-                'decimals': 1,
-                'show': {
-                  'name': true,
-                  'icon': true,
-                  'state': false,
-                  'graph': 'line',
-                  'fill': false,
-                  'points': false,
-                  'labels': false,
-                  'legend': true,
-                  'extrema': false
-                }
-              }] }}
-            {% else %}
-              {{ [] }}
-            {% endif %}
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: CPU / RAM / Swap · 24 hours
-        heading_style: subtitle
-        icon: mdi:chart-areaspline
-      - type: custom:auto-entities
-        show_empty: false
-        unique: entity
-        entities:
-          - entity: sensor.dh_pve_agent_cpu_usage
-            name: CPU
-          - entity: sensor.dh_pve_agent_memory_usage
-            name: RAM
-          - entity: sensor.dh_pve_agent_swap_usage
-            name: Swap
-        card:
-          type: custom:mini-graph-card
-          name: CPU / RAM / Swap / Fans
-          icon: mdi:chart-areaspline
-          hours_to_show: 24
-          points_per_hour: 2
-          line_width: 2
-          height: 120
-          decimals: 1
-          lower_bound: 0
-          upper_bound: 100
-          show:
-            name: true
-            icon: true
-            state: false
-            graph: line
-            fill: false
-            points: false
-            labels: false
-            legend: true
-            extrema: false
-        filter:
-          include:
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?1_rpm_percent$/'
-              options:
-                name: FAN 1
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?2_rpm_percent$/'
-              options:
-                name: FAN 2
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?3_rpm_percent$/'
-              options:
-                name: FAN 3
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?4_rpm_percent$/'
-              options:
-                name: FAN 4
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?5_rpm_percent$/'
-              options:
-                name: FAN 5
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?6_rpm_percent$/'
-              options:
-                name: FAN 6
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?7_rpm_percent$/'
-              options:
-                name: FAN 7
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?8_rpm_percent$/'
-              options:
-                name: FAN 8
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?9_rpm_percent$/'
-              options:
-                name: FAN 9
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?10_rpm_percent$/'
-              options:
-                name: FAN 10
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?11_rpm_percent$/'
-              options:
-                name: FAN 11
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?12_rpm_percent$/'
-              options:
-                name: FAN 12
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?13_rpm_percent$/'
-              options:
-                name: FAN 13
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?14_rpm_percent$/'
-              options:
-                name: FAN 14
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?15_rpm_percent$/'
-              options:
-                name: FAN 15
-            - entity_id: '/^sensor\.dh_pve_agent_fan_.*fan_?16_rpm_percent$/'
-              options:
-                name: FAN 16
-            - entity_id: sensor.dh_pve_agent_fan_*_rpm_percent
-        card_param: entities
-        grid_options:
-          columns: 12
-      - type: statistics-graph
-        title: CPU breakdown · 24 hours
-        chart_type: line-stack
-        days_to_show: 1
-        period: 5minute
-        stat_types:
-          - mean
-        min_y_axis: 0
-        entities:
-          - entity: sensor.dh_pve_agent_cpu_user
-            name: User
-            color: '#43a047'
-          - entity: sensor.dh_pve_agent_cpu_system
-            name: System
-            color: '#1e88e5'
-          - entity: sensor.dh_pve_agent_cpu_guest
-            name: Guest (KVM)
-            color: '#8e24aa'
-          - entity: sensor.dh_pve_agent_cpu_iowait
-            name: IOWait
-            color: '#fb8c00'
-          - entity: sensor.dh_pve_agent_cpu_irq
-            name: IRQ + SoftIRQ
-            color: '#e53935'
-        visibility:
-          - condition: numeric_state
-            entity: sensor.dh_pve_agent_cpu_user
-            above: -1
-        grid_options:
-          columns: 12
-      - type: statistics-graph
-        title: CPU detail · 24 hours
-        chart_type: line
-        days_to_show: 1
-        period: 5minute
-        stat_types:
-          - mean
-        min_y_axis: 0
-        entities:
-          - entity: sensor.dh_pve_agent_cpu_user
-            name: User
-            color: '#43a047'
-          - entity: sensor.dh_pve_agent_cpu_system
-            name: System
-            color: '#1e88e5'
-          - entity: sensor.dh_pve_agent_cpu_guest
-            name: Guest (KVM)
-            color: '#8e24aa'
-          - entity: sensor.dh_pve_agent_cpu_iowait
-            name: IOWait
-            color: '#fb8c00'
-          - entity: sensor.dh_pve_agent_cpu_irq
-            name: IRQ + SoftIRQ
-            color: '#e53935'
-        visibility:
-          - condition: numeric_state
-            entity: sensor.dh_pve_agent_cpu_user
-            above: -1
-        grid_options:
-          columns: 12
-      - type: custom:mini-graph-card
-        name: CPU temperature and power · 24 hours
-        icon: mdi:flash
-        entities:
-          - entity: sensor.dh_pve_agent_cpu_temperature
-            name: Temperature (°C)
-            color: '#e53935'
-          - entity: sensor.dh_pve_agent_cpu_package_power
-            name: Power (W)
-            color: '#1e88e5'
-            y_axis: secondary
-        hours_to_show: 24
-        points_per_hour: 12
-        line_width: 2
-        height: 120
-        decimals: 1
-        lower_bound_secondary: 0
-        show:
-          name: true
-          icon: true
-          state: true
-          graph: line
-          fill: false
-          points: false
-          labels: true
-          labels_secondary: true
-          legend: true
-          extrema: false
-        visibility:
-          - condition: numeric_state
-            entity: sensor.dh_pve_agent_cpu_package_power
-            above: -1
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: CPU frequency · 24 hours
-        heading_style: subtitle
-        icon: mdi:sine-wave
-      - type: custom:mini-graph-card
-        entity: sensor.dh_pve_agent_cpu_frequency
-        name: CPU frequency
-        icon: mdi:sine-wave
-        entities:
-          - sensor.dh_pve_agent_cpu_frequency
-        hours_to_show: 24
-        points_per_hour: 2
-        line_width: 2
-        height: 80
-        decimals: 0
-        show:
-          name: true
-          icon: true
-          state: true
-          graph: line
-          fill: true
-          points: false
-          labels: false
-          legend: false
-          extrema: false
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: Storage usage · 7 days
-        heading_style: subtitle
-        icon: mdi:database-clock
-      - type: custom:auto-entities
-        show_empty: false
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: >-
-            {% set ns = namespace(entities=[]) %} {% for e in states.sensor |
-            sort(attribute='entity_id') %}
-              {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
-                    and state_attr(e.entity_id, 'proxmox_section') == 'storage'
-                    and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
-                    and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
-                    and e.state not in ['unknown', 'unavailable'] %}
-                {% set label = state_attr(e.entity_id, 'proxmox_display_name') or e.name %}
-                {% set ns.entities = ns.entities + [{'entity': e.entity_id, 'name': label}] %}
-              {% endif %}
-            {% endfor %} {% if ns.entities | count > 0 %}
-              {{ [{
-                'type': 'custom:mini-graph-card',
-                'name': 'Storage',
-                'icon': 'mdi:database',
-                'entities': ns.entities,
-                'hours_to_show': 168,
-                'points_per_hour': 0.25,
-                'line_width': 2,
-                'height': 120,
-                'decimals': 1,
-                'show': {
-                  'name': true,
-                  'icon': true,
-                  'state': false,
-                  'graph': 'line',
-                  'fill': false,
-                  'points': false,
-                  'labels': false,
-                  'legend': true,
-                  'extrema': false
-                }
-              }] }}
-            {% else %}
-              {{ [] }}
-            {% endif %}
-        grid_options:
-          columns: 12
+        {% endfor %} {% if ns.entities | count > 0 %}
+          {{ [{
+            'type': 'custom:mini-graph-card',
+            'name': 'Storage',
+            'icon': 'mdi:database',
+            'entities': ns.entities,
+            'hours_to_show': 168,
+            'points_per_hour': 0.25,
+            'line_width': 2,
+            'height': 120,
+            'decimals': 1,
+            'show': {
+              'name': true,
+              'icon': true,
+              'state': false,
+              'graph': 'line',
+              'fill': false,
+              'points': false,
+              'labels': false,
+              'legend': true,
+              'extrema': false
+            }
+          }] }}
+        {% else %}
+          {{ [] }}
+        {% endif %}
+    grid_options:
+      columns: full
+      rows: auto
 cards: []
 badges: []
