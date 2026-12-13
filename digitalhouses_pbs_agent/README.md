@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.27-dev.1
+# DigitalHouses PBS Agent v0.1.27-dev.2
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -27,7 +27,7 @@ child processes. First CPU sample or unreadable cgroup is unavailable; no new
 worker, command or SMART poll. Existing MQTT minute publication carries both
 numeric sensors. HA Recorder filter applies after the normal HA restart.
 
-## Physical storage monitoring (0.1.27-dev.1)
+## Physical storage monitoring (0.1.27-dev.2)
 
 [DH Lib Storage 0.7.0](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.7.0/dh_lib_storage/STANDARD.md)
 is bundled byte-for-byte from its published release. The library exposes only verified physical-disk → filesystem / LVM-thin / ZFS-pool `backs` edges. The PBS Agent joins configured local datastore paths to existing mount facts and the matching logical node; only a confirmed physical backing is shown in the tree. S3 and remote filesystems remain separate, while partial, stale, ambiguous or missing relationships remain unverified.
@@ -148,6 +148,11 @@ CHANGED ON
 /usr/local/bin/dh-pbs-agent auto-update on
 UNCHANGED ON
 ```
+
+Development builds (for example, `0.1.27-dev.2`) are not compared with
+stable releases. `check-update` reports `NON_STABLE_BUILD`; `update` refuses
+to replace a development source with a stable release. Install another DEV
+candidate only by explicitly pinning its source ref.
 
 The exact installed/current versions are only printed when verified;
 an unsuccessful installer never reports `UPDATED`. `set` validates the

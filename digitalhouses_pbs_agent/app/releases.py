@@ -16,6 +16,16 @@ def stable_version(value: str) -> tuple[int, int, int]:
     return tuple(map(int, match.groups()))
 
 
+def stable_update_available(latest: str, installed: str) -> bool | None:
+    """Compare stable releases; DEV/prerelease installations are not comparable."""
+    latest_version = stable_version(latest)
+    try:
+        installed_version = stable_version(installed)
+    except (TypeError, ValueError):
+        return None
+    return latest_version > installed_version
+
+
 def latest_release(*, opener=urllib.request.urlopen) -> tuple[str, str]:
     best: tuple[tuple[int, int, int], str] | None = None
     for page in range(1, 11):

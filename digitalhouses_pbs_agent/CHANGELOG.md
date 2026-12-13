@@ -1,5 +1,9 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.2
+
+- Prevent DEV/prerelease versions from crashing the update controller; stable update checks compare stable versions only, and CLI reports or refuses stable updates for non-stable builds.
+
 ## 0.1.27-dev.1
 
 - Vendor exact DH Lib Storage 0.7.0 from the published stable tag and commit; preserve the existing StorageMonitor update/snapshot, SMART facts, event outbox, identities and acquisition cadence.

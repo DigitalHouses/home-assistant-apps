@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.27-dev.1
+# DH-View-Version: 0.1.27-dev.2
 # DH-View-Date: 2026-12-13
 title: PBS
 path: dh_pbs_agent
@@ -90,8 +90,12 @@ sections:
                   }[operation] || 'Готово';
                   if (operation === 'check') {
                     const available = states['binary_sensor.dh_pbs_agent_update_available']?.state;
+                    const updateStatus = states['sensor.dh_pbs_agent_update_status']?.state;
                     message = available === 'on' ? 'Доступна новая версия'
-                      : available === 'off' ? 'Версия актуальна' : 'Проверка завершена';
+                      : available === 'off' ? 'Версия актуальна'
+                      : updateStatus === 'non_stable_build'
+                        ? 'DEV-сборка · стабильное автообновление не применяется'
+                        : 'Проверка завершена';
                   }
                   return message + ' · ' + duration(a.duration_seconds);
                 }

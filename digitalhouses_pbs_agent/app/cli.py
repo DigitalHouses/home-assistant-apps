@@ -376,18 +376,24 @@ def _telemetry_delete() -> int:
 
 def _release_update() -> int:
     """PVE-compatible CLI lifecycle; PBS retains its shipped installer."""
-    from .releases import latest_release, stable_version
+    from .releases import latest_release, stable_update_available, stable_version
 
     if _service_state() != "active":
         raise CliError("agent service is not running; update requires an active agent")
     try:
         tag, version = latest_release()
         current = _read_version()
-        if stable_version(version) <= stable_version(current):
-            print(f"UP_TO_DATE {current}")
-            return 0
+        available = stable_update_available(version, current)
     except (OSError, ValueError) as exc:
         raise CliError("unable to verify latest stable GitHub Release") from exc
+    if available is None:
+        raise CliError(
+            f"stable update is disabled for non-stable build {current}; "
+            "install the intended development source ref explicitly"
+        )
+    if not available:
+        print(f"UP_TO_DATE {current}")
+        return 0
     print(f"UPDATING {current} -> {version}", flush=True)
     env = dict(os.environ)
     env["DIGITALHOUSES_SOURCE_REF"] = tag
@@ -412,10 +418,14 @@ def _release_update() -> int:
 
 
 def _release_check() -> int:
-    from .releases import latest_release, stable_version
+    from .releases import latest_release, stable_update_available
     tag, version = latest_release()
-    available = stable_version(version) > stable_version(_read_version())
-    print(("AVAILABLE" if available else "UP_TO_DATE"), version, tag)
+    current = _read_version()
+    available = stable_update_available(version, current)
+    if available is None:
+        print(f"NON_STABLE_BUILD {current} | latest stable {version} | comparison skipped")
+    else:
+        print(("AVAILABLE" if available else "UP_TO_DATE"), version, tag)
     return 0
 
 
