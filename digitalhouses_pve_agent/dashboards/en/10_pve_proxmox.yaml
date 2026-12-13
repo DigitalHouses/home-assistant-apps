@@ -1,12 +1,11 @@
 # DH-View: dh_pve_agent
 # DH-View-Version: 1.0.6
 # DH-View-Date: 2026-12-12
-# PVE Dashboard DEV 0.7.10-dev.2
-# Requires PVE Agent DEV 0.7.10-dev.2 and DH Lib Storage 0.7.0.
-# Temporary owner-acceptance view; restore canonical path dh_pve_agent before merge.
+# PVE Dashboard DEV 0.7.10-dev.3
+# Requires PVE Agent DEV 0.7.10-dev.3 and DH Lib Storage 0.7.0.
 
-title: PVE · Test
-path: pve-refactor-test-en
+title: Proxmox
+path: dh_pve_agent
 icon: mdi:server
 type: sections
 max_columns: 4
@@ -665,7 +664,7 @@ sections:
         const registry = hass.entities || {};
         const device = registry['sensor.dh_pve_agent_version']?.device_id;
         if (!device) return 'DH PVE: device not found';
-        
+
         const diagnostics = states['sensor.dh_pve_agent_storage_diagnostics']?.attributes || {};
         const projection = diagnostics.pve_storages || {};
         const storageItems = projection.items || {};
@@ -684,7 +683,7 @@ sections:
           <div style="padding:5px 0 1px 7px;min-width:0">${body}</div>
         </details>`;
         const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 18px"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
-        
+
         const findUsage = storageId => {
           const candidates = Object.entries(states).filter(([id,s]) => {
             const x=s?.attributes||{};
@@ -694,7 +693,7 @@ sections:
           return candidates.find(([id,s])=>s?.attributes?.proxmox_metric==='usage')
             || candidates.find(([id,s])=>s?.attributes?.proxmox_metric==='percent_used'||id.endsWith('_percent_used'));
         };
-        
+
         const storageRow = (storageId,item,node) => {
           const found=findUsage(storageId), usageId=found?.[0], usage=found?.[1];
           const a=usage?.attributes||{};
@@ -722,7 +721,7 @@ sections:
             ${percent!==null?bar(percent,color):''}
           </div>`;
         };
-        
+
         const disks=[];
         for(const entry of Object.values(registry)){
           if(entry.device_id!==device) continue;
@@ -733,7 +732,7 @@ sections:
           const a=sensor.attributes||{};
           if(a.proxmox_integration!=='digitalhouses_pve_agent'||a.proxmox_section!=='disk'
               ||a.proxmox_subject!=='disk'||a.proxmox_metric!=='health'||!id.endsWith('_health')) continue;
-        
+
           const diskId=a.proxmox_object_id, diagnosticId=smart[diskId]?.storage_object_id;
           const physicalIds=Object.entries(nodes).filter(([nodeId,node])=>node?.kind==='physical'
             &&diagnosticId&&(node.diagnostic_ids||[]).includes(diagnosticId)).map(([nodeId])=>nodeId);
@@ -750,7 +749,7 @@ sections:
               }
             }
           }
-        
+
           const temp=states[id.replace('_health','_temperature')], wear=states[id.replace('_health','_wear')];
           const smartProblem=states[id.replace('sensor.','binary_sensor.').replace('_health','_smart_problem')]?.state;
           const tempProblem=states[id.replace('sensor.','binary_sensor.').replace('_health','_temperature_problem')]?.state;
@@ -760,7 +759,7 @@ sections:
           if(smartProblem==='on'||tempProblem==='on'||(healthAvailable&&healthState==='CRITICAL')) diskColor='#ef4444';
           else if(healthAvailable&&healthState==='WARNING') diskColor='#f59e0b';
           else if(healthAvailable&&smartProblem==='off') diskColor='#22c55e';
-        
+
           const type=String(a.disk_type||'Disk').toUpperCase();
           const icon=type==='NVME'?'mdi:expansion-card':type==='SSD'?'mdi:chip':'mdi:harddisk';
           const bytes=Number(a.capacity_bytes);
@@ -775,7 +774,7 @@ sections:
           else if(smartProblem!=='on') parts.push('SMART: no data');
           if(healthAvailable&&['WARNING','CRITICAL'].includes(healthState)) parts.push('Disk health: '+healthState);
           if(tempProblem==='on') parts.push('OVERHEATING');
-        
+
           const diskLabel=html`<ha-icon icon=${icon} style="color:${diskColor};width:20px;height:20px;--mdc-icon-size:20px;vertical-align:middle"></ha-icon> <b>${name}</b>${muted(parts.filter(Boolean).join(' · '))}`;
           const children=logicalRows.length
             ?logicalRows.sort((a,b)=>a.id.localeCompare(b.id)).map(item=>item.row)
