@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.10-dev.3
+
+- Restore Python-produced `used_gib` to each existing PVE storage usage entity alongside `usage_percent`; keep `total_gib` as stable capacity metadata. Both numeric values use the same adaptive per-storage MQTT group, with no new entities, topics, collectors, polling or Recorder sensors.
+
 ## 0.7.10-dev.2
 
 - Vendor DH Lib Storage 0.7.0 byte-for-byte from the exact PR #39 commit; the upstream release tag is still pending.
