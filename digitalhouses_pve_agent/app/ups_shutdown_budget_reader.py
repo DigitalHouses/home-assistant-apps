@@ -4,7 +4,6 @@ import hashlib
 import ipaddress
 import json
 import os
-import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -12,7 +11,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from .config import UpsConfig
-from .pve_cache import read_pve_rrd
+from .ups_policy_host import read_complete_running_ids
+from .ups_shutdown_policy import _directive_conflicts, _directive_map, _first_int
 from .ups_policy import GuestShutdownTask, calculate_guest_shutdown_budget
 from .ups_shutdown_budget import (
     ShutdownBudgetInputs,
@@ -100,49 +100,41 @@ def _running_tasks(
     now_epoch: float,
 ) -> list[tuple[str, GuestShutdownTask]] | None:
     try:
-        snapshot = read_pve_rrd(
-            rrd_path,
+        running_vm, running_lxc = read_complete_running_ids(
+            pve_root=rrd_path.parent,
             node_name=node_name,
             now_epoch=now_epoch,
+            qemu_dir=qemu_dir,
+            lxc_dir=lxc_dir,
+            rrd_path=rrd_path,
         )
-    except (OSError, ValueError):
-        return None
-    if snapshot.node is None:
+    except (OSError, ValueError, UnicodeError):
         return None
 
     tasks: list[tuple[str, GuestShutdownTask]] = []
-    for vmid, runtime in sorted(snapshot.guests.items(), key=lambda item: int(item[0])):
-        if runtime.status != "running" or runtime.template is True:
-            continue
-        config_path: Path | None = None
-        kind: str | None = None
-        qemu_path = qemu_dir / f"{vmid}.conf"
-        lxc_path = lxc_dir / f"{vmid}.conf"
-        if qemu_path.is_file():
-            config_path = qemu_path
-            kind = "vm"
-        elif lxc_path.is_file():
-            config_path = lxc_path
-            kind = "lxc"
-        if config_path is None or kind is None:
-            return None
-        try:
-            config = _read_simple_config(config_path)
-        except OSError:
-            return None
-        if config.get("template", "0").strip().casefold() in {"1", "true", "yes", "on"}:
-            continue
-        order, timeout = _startup_values(config)
-        tasks.append(
-            (
-                kind,
-                GuestShutdownTask(
-                    vmid=int(vmid),
-                    order=order,
-                    timeout_seconds=timeout,
-                ),
+    for kind, vmids, directory in (
+        ("vm", running_vm, qemu_dir),
+        ("lxc", running_lxc, lxc_dir),
+    ):
+        for vmid in sorted(vmids):
+            config_path = directory / f"{vmid}.conf"
+            try:
+                config = _read_simple_config(config_path)
+            except OSError:
+                return None
+            if config.get("template", "0").strip().casefold() in {"1", "true", "yes", "on"}:
+                return None
+            order, timeout = _startup_values(config)
+            tasks.append(
+                (
+                    kind,
+                    GuestShutdownTask(
+                        vmid=vmid,
+                        order=order,
+                        timeout_seconds=timeout,
+                    ),
+                )
             )
-        )
     return tasks
 
 
@@ -225,25 +217,15 @@ def _running_guest_ids(
 
 
 def _upsmon_timing(path: Path) -> tuple[int | None, int | None]:
-    hostsync: int | None = None
-    finaldelay: int | None = None
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return None, None
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        match = re.match(r"^(HOSTSYNC|FINALDELAY)\s+(\d+)\s*$", line, re.IGNORECASE)
-        if match is None:
-            continue
-        value = int(match.group(2))
-        if match.group(1).upper() == "HOSTSYNC":
-            hostsync = value
-        else:
-            finaldelay = value
-    return hostsync, finaldelay
+    directives = _directive_map(text)
+    for key in ("HOSTSYNC", "FINALDELAY"):
+        if _directive_conflicts(directives, key):
+            raise ValueError(f"Conflicting duplicate NUT directive: {key}")
+    return _first_int(directives, "HOSTSYNC"), _first_int(directives, "FINALDELAY")
 
 
 def _client_is_remote(value: str) -> bool:
@@ -378,7 +360,10 @@ def read_shutdown_budget(
         if all_tasks is not None
         else None
     )
-    hostsync_seconds, finaldelay_seconds = _upsmon_timing(upsmon_path)
+    try:
+        hostsync_seconds, finaldelay_seconds = _upsmon_timing(upsmon_path)
+    except ValueError:
+        return _unavailable("nut_timing_ambiguous")
     hostsync_applicable = _hostsync_applicable(config, runner=runner)
     if hostsync_applicable is None:
         return _unavailable("hostsync_applicability_unavailable")

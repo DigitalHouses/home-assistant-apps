@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.10-dev.4
+
+- Gate App-initiated UPS FSD on a fresh Native Shutdown preflight; commissioning, non-PRIMARY, invalid shutdown command/POWERDOWNFLAG and ambiguous NUT policy cannot be reported as ready.
+- Require a complete local VM/LXC inventory for the active shutdown budget, using the existing fresh RRD or read-only runtime evidence. Incomplete inventory blocks Trigger B without disabling the independent charge guard.
+- Unify safety-directive parsing so conflicting SHUTDOWNCMD, HOSTSYNC, FINALDELAY, POWERDOWNFLAG and selected MONITOR entries fail closed. Preserve existing MQTT entities, Recorder history and dashboard contracts.
+
 ## 0.7.10-dev.3
 
 - Restore Python-produced `used_gib` to each existing PVE storage usage entity alongside `usage_percent`; keep `total_gib` as stable capacity metadata. Both numeric values use the same adaptive per-storage MQTT group, with no new entities, topics, collectors, polling or Recorder sensors.

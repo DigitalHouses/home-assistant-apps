@@ -8,6 +8,10 @@ from pathlib import Path
 from typing import Callable
 
 
+EXPECTED_SHUTDOWN_COMMAND = "/sbin/shutdown -h now"
+EXPECTED_POWERDOWN_FLAG = "/etc/killpower"
+
+
 @dataclass(frozen=True)
 class UpsShutdownPolicy:
     state: str
@@ -28,6 +32,8 @@ class UpsShutdownPolicy:
     power_restore_behavior: str
     on_battery_delay_minutes: int | None = None
     power_restore_delay_seconds: int | None = None
+    powerdown_flag: str | None = None
+    configuration_issues: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -49,6 +55,8 @@ class UpsShutdownPolicy:
             "power_restore_behavior": self.power_restore_behavior,
             "on_battery_delay_minutes": self.on_battery_delay_minutes,
             "power_restore_delay_seconds": self.power_restore_delay_seconds,
+            "powerdown_flag": self.powerdown_flag,
+            "configuration_issues": list(self.configuration_issues),
         }
 
 
@@ -77,12 +85,30 @@ def _directive_map(text: str) -> dict[str, list[list[str]]]:
     return result
 
 
-def _first_int(directives: dict[str, list[list[str]]], key: str) -> int | None:
+def _unique_directive(
+    directives: dict[str, list[list[str]]],
+    key: str,
+) -> tuple[list[str] | None, bool]:
     values = directives.get(key, [])
-    if not values or not values[0]:
+    if not values:
+        return None, False
+    first = values[0]
+    normalized = " ".join(first).strip()
+    if any(" ".join(value).strip() != normalized for value in values[1:]):
+        return None, True
+    return first, False
+
+
+def _directive_conflicts(directives: dict[str, list[list[str]]], key: str) -> bool:
+    return _unique_directive(directives, key)[1]
+
+
+def _first_int(directives: dict[str, list[list[str]]], key: str) -> int | None:
+    value, conflict = _unique_directive(directives, key)
+    if conflict or not value:
         return None
     try:
-        return int(values[0][0])
+        return int(value[0])
     except ValueError:
         return None
 
@@ -158,18 +184,36 @@ def parse_shutdown_policy(
     power_restore_behavior: str = "Not configured",
 ) -> UpsShutdownPolicy:
     directives = _directive_map(upsmon_text)
+    configuration_issues: list[str] = []
+    for key in ("SHUTDOWNCMD", "HOSTSYNC", "FINALDELAY", "POWERDOWNFLAG"):
+        if _directive_conflicts(directives, key):
+            configuration_issues.append(f"conflicting_{key.casefold()}")
 
     role = "unknown"
-    monitor_entries = directives.get("MONITOR", [])
-    if monitor_entries and monitor_entries[0]:
+    monitor_entries = [
+        entry
+        for entry in directives.get("MONITOR", [])
+        if entry and entry[0].split("@", 1)[0].casefold() == ups_name.casefold()
+    ]
+    if len(monitor_entries) == 1:
         candidate = monitor_entries[0][-1].lower()
         if candidate in {"primary", "secondary"}:
             role = candidate
+    elif len(monitor_entries) > 1:
+        configuration_issues.append("duplicate_monitor")
 
-    shutdown_command: str | None = None
-    shutdown_entries = directives.get("SHUTDOWNCMD", [])
-    if shutdown_entries:
-        shutdown_command = " ".join(shutdown_entries[0]).strip() or None
+    shutdown_entries, shutdown_conflict = _unique_directive(directives, "SHUTDOWNCMD")
+    shutdown_command = (
+        " ".join(shutdown_entries).strip() or None
+        if shutdown_entries and not shutdown_conflict
+        else None
+    )
+    powerdown_entries, powerdown_conflict = _unique_directive(directives, "POWERDOWNFLAG")
+    powerdown_flag = (
+        " ".join(powerdown_entries).strip() or None
+        if powerdown_entries and not powerdown_conflict
+        else None
+    )
 
     if monitor_active is True:
         monitor_state = "active"
@@ -180,11 +224,15 @@ def parse_shutdown_policy(
 
     shutdown_enabled = bool(
         monitor_active is True
-        and shutdown_command
-        and shutdown_command != "/bin/true"
+        and role == "primary"
+        and shutdown_command == EXPECTED_SHUTDOWN_COMMAND
+        and powerdown_flag == EXPECTED_POWERDOWN_FLAG
+        and not configuration_issues
     )
     if monitor_active is False or shutdown_command == "/bin/true":
         state = "Commissioning"
+    elif configuration_issues:
+        state = "Invalid"
     elif shutdown_enabled:
         state = "Enabled"
     else:
@@ -220,6 +268,8 @@ def parse_shutdown_policy(
             ups_name,
             "ondelay",
         ),
+        powerdown_flag=powerdown_flag,
+        configuration_issues=tuple(configuration_issues),
     )
 
 

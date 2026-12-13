@@ -22,6 +22,7 @@ from .ups_event_context import (
     ups_snapshot_event_context,
 )
 from .ups_nut import read_ups
+from .ups_policy_preflight import read_policy_preflight
 from .ups_debug import UpsDebugRecorder
 from .ups_policy import (
     PolicyValidationError,
@@ -364,8 +365,23 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
         self.shutdown_budget_reader = shutdown_budget_reader
         self.policy_reload_executor = policy_reload_executor
         self.ups_debug = ups_debug
+        self._last_software_shutdown_block_reason: str | None = None
 
         def observed_shutdown_executor(reason: str) -> None:
+            # Recheck the real local shutdown chain only when a software trigger
+            # is about to commit. Runtime guard budget is deliberately excluded:
+            # Trigger A must remain independent of guest-budget availability.
+            preflight = read_policy_preflight(
+                self.config,
+                shutdown_policy_reader=self.shutdown_policy_reader,
+                require_guest_budget=False,
+            )
+            if not preflight.ready:
+                blocked = [check.detail for check in preflight.checks if not check.ok]
+                raise RuntimeError(
+                    "Native UPS shutdown не готов: " + "; ".join(blocked)
+                )
+
             # Log BEFORE invoking upsmon -c fsd. Any debug failure is non-fatal.
             if self.ups_debug is not None:
                 try:
@@ -572,12 +588,16 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
             )
             self.last_software_shutdown_trigger = result
         except Exception as exc:
-            self.log.error(
-                "Не удалось зафиксировать software shutdown UPS (%s); повтор на следующем опросе",
-                type(exc).__name__,
-            )
+            reason = f"{type(exc).__name__}: {exc}"
+            if reason != self._last_software_shutdown_block_reason:
+                self.log.warning(
+                    "Software shutdown UPS заблокирован или не выполнен; повтор на следующем опросе: %s",
+                    reason,
+                )
+            self._last_software_shutdown_block_reason = reason
             return
 
+        self._last_software_shutdown_block_reason = None
         if not was_committed and controller.committed and result is not None and result.reason:
             try:
                 self.shutdown_history_tracker.record_software_shutdown_commit(

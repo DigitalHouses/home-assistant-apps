@@ -369,6 +369,7 @@ def read_policy_preflight(
     helper_expected_uid: int = 0,
     helper_expected_gid: int = 0,
     killpower_path: Path = Path("/etc/killpower"),
+    require_guest_budget: bool = True,
 ) -> UpsPolicyPreflight:
     checks: list[PreflightCheck] = []
 
@@ -384,21 +385,32 @@ def read_policy_preflight(
             )
         )
 
-    driver_ok, driver_detail = _service_active(
-        runner, f"nut-driver@{config.name}.service"
-    )
-    checks.append(PreflightCheck("nut_driver_active", driver_ok, driver_detail))
-    server_ok, server_detail = _service_active(runner, "nut-server.service")
-    checks.append(PreflightCheck("nut_server_active", server_ok, server_detail))
-
-    checks.extend(
-        _identity_checks(
-            config=config,
-            upsd_users_path=upsd_users_path,
-            upsmon_path=upsmon_path,
-            app_config_path=app_config_path,
+    local_nut = config.host.strip().casefold() in {"127.0.0.1", "localhost", "::1"}
+    if local_nut:
+        driver_ok, driver_detail = _service_active(
+            runner, f"nut-driver@{config.name}.service"
         )
-    )
+        checks.append(PreflightCheck("nut_driver_active", driver_ok, driver_detail))
+        server_ok, server_detail = _service_active(runner, "nut-server.service")
+        checks.append(PreflightCheck("nut_server_active", server_ok, server_detail))
+        checks.extend(
+            _identity_checks(
+                config=config,
+                upsd_users_path=upsd_users_path,
+                upsmon_path=upsmon_path,
+                app_config_path=app_config_path,
+            )
+        )
+    else:
+        # A remote NUT server owns its driver, upsd and credentials. The local
+        # PVE shutdown path is still verified below through its own upsmon.
+        checks.append(
+            PreflightCheck(
+                "nut_remote_source",
+                True,
+                f"Используется удалённый NUT server: {config.host}:{config.port}.",
+            )
+        )
 
     policy: UpsShutdownPolicy | None
     try:
@@ -441,6 +453,34 @@ def read_policy_preflight(
                 f"SHUTDOWNCMD: {policy.shutdown_command or 'не задан'}.",
             )
         )
+        checks.append(
+            PreflightCheck(
+                "nut_policy_unambiguous",
+                not policy.configuration_issues,
+                (
+                    "Критические директивы NUT однозначны."
+                    if not policy.configuration_issues
+                    else "Неоднозначная конфигурация NUT: "
+                    + ", ".join(policy.configuration_issues)
+                    + "."
+                ),
+            )
+        )
+        powerdown_ok = policy.powerdown_flag == str(killpower_path)
+        checks.append(
+            PreflightCheck(
+                "powerdownflag_valid",
+                powerdown_ok,
+                (
+                    f"POWERDOWNFLAG: {policy.powerdown_flag}."
+                    if powerdown_ok
+                    else (
+                        f"Ожидается POWERDOWNFLAG {killpower_path}; "
+                        f"получено {policy.powerdown_flag or 'не задан'}."
+                    )
+                ),
+            )
+        )
 
     legacy_ok, legacy_detail = _legacy_timer_check(upssched_path)
     checks.append(PreflightCheck("legacy_upssched_retired", legacy_ok, legacy_detail))
@@ -465,29 +505,30 @@ def read_policy_preflight(
     )
     checks.append(PreflightCheck("helper_secure", helper_ok, helper_detail))
 
-    lb_ok, lb_detail = _hardware_lb_check(ups_conf_path, config.name)
-    checks.append(PreflightCheck("hardware_lb_native", lb_ok, lb_detail))
+    if local_nut:
+        lb_ok, lb_detail = _hardware_lb_check(ups_conf_path, config.name)
+        checks.append(PreflightCheck("hardware_lb_native", lb_ok, lb_detail))
 
-    facts: PolicySafetyFacts | None
-    try:
-        facts = facts_reader(config)
-    except Exception as exc:
-        facts = None
-        checks.append(
-            PreflightCheck(
-                "shutdown_budget_readable",
-                False,
-                f"Не удалось рассчитать shutdown budget: {type(exc).__name__}: {exc}",
+    facts: PolicySafetyFacts | None = None
+    if require_guest_budget:
+        try:
+            facts = facts_reader(config)
+        except Exception as exc:
+            checks.append(
+                PreflightCheck(
+                    "shutdown_budget_readable",
+                    False,
+                    f"Не удалось рассчитать shutdown budget: {type(exc).__name__}: {exc}",
+                )
             )
-        )
-    else:
-        checks.append(
-            PreflightCheck(
-                "shutdown_budget_readable",
-                facts.guest_shutdown_budget_seconds >= 0,
-                f"Guest shutdown budget: {facts.guest_shutdown_budget_seconds} s.",
+        else:
+            checks.append(
+                PreflightCheck(
+                    "shutdown_budget_readable",
+                    facts.guest_shutdown_budget_seconds >= 0,
+                    f"Guest shutdown budget: {facts.guest_shutdown_budget_seconds} s.",
+                )
             )
-        )
 
     ready = bool(checks) and all(check.ok for check in checks)
     return UpsPolicyPreflight(
