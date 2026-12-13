@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.26
+# DigitalHouses PBS Agent v0.1.27-dev.1
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -27,11 +27,23 @@ child processes. First CPU sample or unreadable cgroup is unavailable; no new
 worker, command or SMART poll. Existing MQTT minute publication carries both
 numeric sensors. HA Recorder filter applies after the normal HA restart.
 
-## Physical storage monitoring (0.1.26)
+## Physical storage monitoring (0.1.27-dev.1)
 
-[DH Lib Storage 0.5.0](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.5.0/dh_lib_storage/STANDARD.md)
-is bundled unchanged. The existing worker binds one LinuxSource to one
-StorageMonitor and calls update(), then reads snapshot() by reference.
+[DH Lib Storage 0.7.0](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.7.0/dh_lib_storage/STANDARD.md)
+is bundled byte-for-byte from its published release. The library exposes only verified physical-disk → filesystem / LVM-thin / ZFS-pool `backs` edges. The PBS Agent joins configured local datastore paths to existing mount facts and the matching logical node; only a confirmed physical backing is shown in the tree. S3 and remote filesystems remain separate, while partial, stale, ambiguous or missing relationships remain unverified.
+
+The canonical Storage view renders physical disk → logical object → PBS datastore.
+Datastore paths are joined through the existing `local_filesystems()` capacity
+observation (including path resolution), then matched to the library's verified
+logical identity; a string-prefix match alone never creates a physical link.
+It reuses the existing disk diagnostics MQTT payload and datastore capacity
+sensors; no new entity IDs, topics, Recorder series, probes, polling, workers
+or independent caches are added. The disk tree shows SMART OK/ERROR with
+translated Health reasons; clicking a datastore opens its existing used-percent
+history graph.
+
+The existing worker binds one LinuxSource to one StorageMonitor and calls
+update(), then reads snapshot() by reference.
 Storage alone schedules SMART/topology/LVM/ext4 (3600 s), temperature
 and Kernel Journal (60 s), ZFS (900 s) and targeted collection. No duplicate
 storage cache, source flags, parsers, remote probes, threads or services.

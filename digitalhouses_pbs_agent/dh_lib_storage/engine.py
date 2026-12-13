@@ -5,6 +5,7 @@ from .smart import parse_smart, smart_conditions, health_from_conditions, legacy
 from .temperature import DiskTemperatureReader
 from .parsers import kernel_fact, zfs_data_error_state
 from .state import State, StateLimitError
+from .linux import with_zfs_topology
 from copy import deepcopy
 from functools import wraps
 from itertools import islice
@@ -488,6 +489,9 @@ class StorageMonitor:
             snapshot["zfs_collected_at"] = self.cached.get("zfs_collected_at")
         elif collect_options.get("logical", True):
             snapshot["zfs_collected_at"] = at
+        if snapshot.get("topology"):
+            snapshot["topology"] = with_zfs_topology(snapshot["topology"], snapshot["zfs"],
+                snapshot["capabilities"].get("zfs"), snapshot.get("zfs_collected_at"))
         snapshot["status"] = "ok"
         self.checkpoint()
         self.cached = snapshot
@@ -608,6 +612,8 @@ class StorageMonitor:
             self.target_due.clear()
             self.next_due = 0
             updated["owned_locators"] = {}
+            if updated.get("topology"):
+                updated["topology"] = {**updated["topology"], "status": "unknown", "stale": True}
             updated["smart_facts"] = [{**f, "stale": True,
                                        "health": {"state": "UNKNOWN", "reasons": ["topology_changed"]}}
                                       for f in cached.get("smart_facts", [])]
@@ -657,6 +663,9 @@ class StorageMonitor:
                        "capabilities": {**cached.get("capabilities", {}), **snapshot["capabilities"]},
                        "capability_details": {k: v for k, v in cached.get("capability_details", {}).items() if k != "zfs"} | snapshot["capability_details"],
                        "zfs_collected_at": at}
+        if cached.get("topology"):
+            updated["topology"] = with_zfs_topology(cached["topology"], snapshot["zfs"],
+                snapshot["capabilities"].get("zfs"), at)
         self.checkpoint()
         self.cached = updated
         return snapshot
@@ -735,6 +744,9 @@ class StorageMonitor:
         source.invalidate_topology()
         self.target_due.clear()
         self.next_due = 0
+        if self.cached and self.cached.get("topology"):
+            self.cached = {**self.cached, "topology": {**self.cached["topology"], "status": "unknown", "stale": True}}
+            self._published_snapshot = self.cached
         return True
 
     def pending_events(self):

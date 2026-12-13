@@ -217,7 +217,11 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 if capacity_due:
                     storage.refresh_capacity(started, config, pbs, snapshot,
                                              fresh_mounts=fresh_mounts, force=refresh)
-                disk_payload = storage.disk_payload(snapshot)
+                disk_payload = storage.disk_payload(
+                    snapshot, storage.datastore_config, config.datastores,
+                    datastore_config_available=storage.datastore_config_available,
+                    datastore_paths_available=storage.datastore_paths_available,
+                )
                 sample = storage.apply(native_sample, config, snapshot, disk_payload)
                 health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"])
                 publish_disks = changed or resources_due
@@ -301,7 +305,11 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 }
                 unavailable["problems"] = []
                 native_sample = unavailable
-                disk_payload = storage.disk_payload(snapshot) if snapshot is not None else {}
+                disk_payload = storage.disk_payload(
+                    snapshot, storage.datastore_config, config.datastores,
+                    datastore_config_available=storage.datastore_config_available,
+                    datastore_paths_available=storage.datastore_paths_available,
+                ) if snapshot is not None else {}
                 publisher.state({**unavailable, **disk_payload, "performance": resources})
                 last_snapshot = snapshot
                 last_health = None

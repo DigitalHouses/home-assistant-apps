@@ -1,5 +1,13 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.1
+
+- Vendor exact DH Lib Storage 0.7.0 from the published stable tag and commit; preserve the existing StorageMonitor update/snapshot, SMART facts, event outbox, identities and acquisition cadence.
+- Join PBS-local datastore paths to verified compact filesystem/ZFS topology using the existing PBS datastore config and existing local-filesystem capacity observation, including path resolution. Keep S3 and remote mounts separate; ambiguous, stale, partial or unverified backing is never attached to a physical disk.
+- Publish topology and PBS datastore mapping inside the existing disk diagnostics payload; no new MQTT entities, topics, probes, polling, workers or independent caches.
+- Expose the existing SMART pass/fail fact on disk entities and translate common library Health reason codes in the dashboard; datastore rows retain click-through to the existing used-percent history.
+- Replace flat disk/filesystem/datastore cards with the physical disk → logical object → PBS datastore tree, retaining capacity bars and 30-day daily GiB history. Keep remote and unresolved storage separate.
+
 ## 0.1.26
 
 - Adopt exact DH Lib Storage 0.5.0: one bound source and monitor, update() in the existing worker, read-only snapshot(), durable pending_events()/acknowledge().
