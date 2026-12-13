@@ -315,6 +315,7 @@ class PvePresentationRouter:
             item = _mapping(item_raw)
             group_name = f"storage/{_slug(storage_id)}"
             usage = _number(item.get("usage_percent"))
+            used = _number(item.get("used_gib"))
             stable = {
                 key: item.get(key)
                 for key in ("name", "type", "storage_type", "total_gib")
@@ -326,13 +327,17 @@ class PvePresentationRouter:
                 source_interval_seconds=60.0,
             ).observe(
                 now=now,
-                continuous={"usage_percent": usage},
+                continuous={"usage_percent": usage, "used_gib": used},
                 discrete={"available": state.available, "error": state.error, **stable},
                 force=force,
                 manual=manual,
             )
             if decision.publish:
-                data = {"usage_percent": decision.values.get("usage_percent"), **stable}
+                data = {
+                    "usage_percent": decision.values.get("usage_percent"),
+                    "used_gib": decision.values.get("used_gib"),
+                    **stable,
+                }
                 publication = self._publication(
                     group_name, decision, "storage", state, {str(storage_id): data},
                     collected_at=collected_at, last_refresh=last_refresh,

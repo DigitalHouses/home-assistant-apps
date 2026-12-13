@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import queue
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -9,7 +8,6 @@ from enum import Enum
 from typing import Any, Protocol
 
 from .presentation_pve import PresentationSubsystem, PvePresentationRouter
-from .publish_policy import MetricValue, PublishPolicy
 from .operation_status import operation_payload
 from .runtime_settings import RuntimeSettings
 from .scheduler import Scheduler
@@ -19,14 +17,12 @@ from .state_store import StateStore
 @dataclass(frozen=True)
 class CollectorSample:
     data: object
-    metrics: Mapping[str, MetricValue]
 
 
 @dataclass
 class SubsystemState:
     available: bool
     data: object | None
-    metrics: dict[str, MetricValue]
     last_success: str | None
     error: str | None
 
@@ -37,7 +33,6 @@ class RuntimeBridge(Protocol):
     setting_updates: Any
 
     def publish_discovery(self) -> bool: ...
-    def publish_state(self, payload: dict[str, object]) -> bool: ...
     def publish_state_group(self, group: str, payload: dict[str, object]) -> bool: ...
     def publish_setting_value(self, key: str, value: float) -> bool: ...
 
@@ -51,12 +46,10 @@ class DhPveRuntime:
         collectors: Mapping[str, Callable[[], CollectorSample]],
         bridge: RuntimeBridge,
         settings: RuntimeSettings,
-        publish_policy: PublishPolicy,
         state_store: StateStore,
         scheduler: Scheduler,
         now_iso: Callable[[], str],
         now_monotonic: Callable[[], float] = time.monotonic,
-        setting_tasks: Mapping[str, tuple[str, ...]] | None = None,
         manual_refresh_collectors: tuple[str, ...] | None = None,
         presentation_router: PvePresentationRouter | None = None,
         static_collectors: tuple[str, ...] = (),
@@ -69,15 +62,10 @@ class DhPveRuntime:
         self.collectors = dict(collectors)
         self.bridge = bridge
         self.settings = settings
-        # Retained only as a compatibility path during migration. Production
-        # MqttBridge exposes publish_state_group(), so adaptive presentation is
-        # authoritative there and the legacy delta policy is not consulted.
-        self.publish_policy = publish_policy
         self.state_store = state_store
         self.scheduler = scheduler
         self.now_iso = now_iso
         self.now_monotonic = now_monotonic
-        self.setting_tasks = dict(setting_tasks or {})
         self.manual_refresh_collectors = (
             tuple(self.collectors)
             if manual_refresh_collectors is None
@@ -139,17 +127,9 @@ class DhPveRuntime:
             sample = self.collectors[name]()
             if not isinstance(sample, CollectorSample):
                 raise TypeError("collector must return CollectorSample")
-            metrics = {
-                str(key): metric
-                for key, metric in sample.metrics.items()
-                if isinstance(metric, MetricValue)
-            }
-            if len(metrics) != len(sample.metrics):
-                raise TypeError("collector metrics must contain MetricValue values")
             self._subsystems[name] = SubsystemState(
                 available=True,
                 data=sample.data,
-                metrics=metrics,
                 last_success=collected_at,
                 error=None,
             )
@@ -157,45 +137,9 @@ class DhPveRuntime:
             self._subsystems[name] = SubsystemState(
                 available=False,
                 data=previous.data if previous is not None else None,
-                metrics=dict(previous.metrics) if previous is not None else {},
                 last_success=previous.last_success if previous is not None else None,
                 error=f"{type(exc).__name__}: {exc}",
             )
-
-    def _policy_metrics(self) -> dict[str, MetricValue]:
-        result: dict[str, MetricValue] = {}
-        for name in sorted(self._subsystems):
-            state = self._subsystems[name]
-            result[f"subsystem.{name}.available"] = MetricValue(
-                state.available, "discrete"
-            )
-            for key, metric in state.metrics.items():
-                result[f"{name}.{key}"] = metric
-        return result
-
-    def _state_payload(
-        self,
-        *,
-        collected_at: str,
-        last_refresh: str | None = None,
-    ) -> dict[str, object]:
-        subsystems: dict[str, object] = {}
-        for name in sorted(self._subsystems):
-            state = self._subsystems[name]
-            subsystems[name] = {
-                "available": state.available,
-                "data": self._jsonable(state.data),
-                "last_success": state.last_success,
-                "error": state.error,
-            }
-        return {
-            "collected_at": collected_at,
-            "last_refresh": self.last_refresh if last_refresh is None else last_refresh,
-            "subsystems": subsystems,
-        }
-
-    def _group_capable(self) -> bool:
-        return callable(getattr(self.bridge, "publish_state_group", None))
 
     def _presentation_subsystems(self) -> dict[str, PresentationSubsystem]:
         return {
@@ -334,39 +278,13 @@ class DhPveRuntime:
         ):
             return False
 
-        # Keep the old baseline coherent for migration/tests, but it no longer
-        # decides production publication once group publishing is available.
-        self.publish_policy.mark_published(self._policy_metrics())
         if manual_refresh and candidate_refresh != self.last_refresh:
             self.last_refresh = candidate_refresh
             self._persist_runtime_state()
         return True
 
-    def _run_legacy_publication(
-        self,
-        *,
-        collected_at: str,
-        candidate_refresh: str | None,
-        force: bool,
-        manual_refresh: bool,
-    ) -> bool:
-        metrics = self._policy_metrics()
-        decision = self.publish_policy.evaluate(metrics, force=force or manual_refresh)
-        if not decision.publish:
-            return False
-
-        payload = self._state_payload(
-            collected_at=collected_at,
-            last_refresh=candidate_refresh,
-        )
-        if not self.bridge.publish_state(payload):
-            return False
-
-        self.publish_policy.mark_published(metrics)
-        if manual_refresh and candidate_refresh != self.last_refresh:
-            self.last_refresh = candidate_refresh
-            self._persist_runtime_state()
-        return True
+    def _observe_collected(self, selected: tuple[str, ...], collected_at: str) -> None:
+        """Handle local decisions before publication of collected data."""
 
     def run_collection(
         self,
@@ -381,6 +299,8 @@ class DhPveRuntime:
             if name not in self.collectors:
                 continue
             self._collect_one(name, collected_at)
+
+        self._observe_collected(selected, collected_at)
 
         candidate_refresh = self.last_refresh
         if manual_refresh and all(
@@ -397,15 +317,8 @@ class DhPveRuntime:
         ):
             self.collection_observer(collected_at)
 
-        if self._group_capable():
-            return self._run_group_publication(
-                selected=selected,
-                collected_at=collected_at,
-                candidate_refresh=candidate_refresh,
-                force=force,
-                manual_refresh=manual_refresh,
-            )
-        return self._run_legacy_publication(
+        return self._run_group_publication(
+            selected=selected,
             collected_at=collected_at,
             candidate_refresh=candidate_refresh,
             force=force,
@@ -448,37 +361,29 @@ class DhPveRuntime:
         )
 
     def _commit_manual_refresh(self, completed_at: str) -> bool:
-        if self._group_capable():
-            profile = str(
-                self.presentation_router.profile_summary().get("state") or "normal"
-            )
-            payload: dict[str, object] = {
-                "collected_at": completed_at,
-                "app_version": self.app_version,
-                "agent_started_at": self.agent_started_at,
-                "ups_configured": self.ups_configured,
-                "last_refresh": completed_at,
-                "app_profile": self.presentation_router.profile_summary(),
-                "last_publication": {
-                    "timestamp": completed_at,
-                    "group": "diagnostics",
-                    "reason": "manual_refresh",
-                    "profile": profile,
-                    "group_count": len(self.manual_refresh_collectors),
-                },
-            }
-            publisher = getattr(self.bridge, "publish_state_group")
-            if not publisher("diagnostics", payload):
-                return False
-            self._published_groups["diagnostics"] = payload
-            self._pending_groups.pop("diagnostics", None)
-        else:
-            payload = self._state_payload(
-                collected_at=completed_at,
-                last_refresh=completed_at,
-            )
-            if not self.bridge.publish_state(payload):
-                return False
+        profile = str(
+            self.presentation_router.profile_summary().get("state") or "normal"
+        )
+        payload: dict[str, object] = {
+            "collected_at": completed_at,
+            "app_version": self.app_version,
+            "agent_started_at": self.agent_started_at,
+            "ups_configured": self.ups_configured,
+            "last_refresh": completed_at,
+            "app_profile": self.presentation_router.profile_summary(),
+            "last_publication": {
+                "timestamp": completed_at,
+                "group": "diagnostics",
+                "reason": "manual_refresh",
+                "profile": profile,
+                "group_count": len(self.manual_refresh_collectors),
+            },
+        }
+        publisher = getattr(self.bridge, "publish_state_group")
+        if not publisher("diagnostics", payload):
+            return False
+        self._published_groups["diagnostics"] = payload
+        self._pending_groups.pop("diagnostics", None)
 
         self.last_refresh = completed_at
         self._persist_runtime_state()
@@ -568,81 +473,6 @@ class DhPveRuntime:
         for key, value in self.settings.as_dict().items():
             ok = self.bridge.publish_setting_value(key, value) and ok
         return ok
-
-    def startup(self) -> bool:
-        cleanup_ok = True
-        if self._group_capable():
-            cleaner = getattr(self.bridge, "clear_legacy_state", None)
-            if callable(cleaner):
-                cleanup_ok = bool(cleaner())
-        discovery_ok = self.bridge.publish_discovery()
-        settings_ok = self.publish_settings()
-        state_ok = self.run_collection(force=True)
-        refresh_publisher = getattr(self.bridge, "publish_refresh_operation", None)
-        if callable(refresh_publisher):
-            refresh_publisher(operation_payload("idle"))
-        if self._static_collectors_available():
-            self._prime_version_fingerprint()
-        return cleanup_ok and discovery_ok and settings_ok and state_ok
-
-    def _republish_group_cache(self) -> bool:
-        if not self._published_groups:
-            return self.run_collection(force=True)
-        publisher = getattr(self.bridge, "publish_state_group")
-        ok = True
-        for group, payload in self._published_groups.items():
-            if not publisher(group, payload):
-                self._pending_groups[group] = payload
-                ok = False
-            else:
-                self._pending_groups.pop(group, None)
-        return ok
-
-    def republish_after_reconnect(self) -> bool:
-        discovery_ok = self.bridge.publish_discovery()
-        settings_ok = self.publish_settings()
-        if self._group_capable():
-            state_ok = self._republish_group_cache()
-            return discovery_ok and settings_ok and state_ok
-        if not self._subsystems:
-            state_ok = self.run_collection(force=True)
-            return discovery_ok and settings_ok and state_ok
-
-        collected_at = self.now_iso()
-        metrics = self._policy_metrics()
-        payload = self._state_payload(collected_at=collected_at)
-        state_ok = self.bridge.publish_state(payload)
-        if state_ok:
-            self.publish_policy.mark_published(metrics)
-        return discovery_ok and settings_ok and state_ok
-
-    def process_events(self) -> bool:
-        handled = False
-        if self.bridge.reconnect_requested.is_set():
-            self.bridge.reconnect_requested.clear()
-            self.republish_after_reconnect()
-            handled = True
-        if self.bridge.refresh_requested.is_set():
-            self.bridge.refresh_requested.clear()
-            self.manual_refresh()
-            handled = True
-
-        while True:
-            try:
-                update = self.bridge.setting_updates.get_nowait()
-            except queue.Empty:
-                break
-            self.bridge.publish_setting_value(update.key, update.value)
-            for task_name in self.setting_tasks.get(update.key, ()):
-                try:
-                    self.scheduler.set_interval(
-                        task_name, update.value, now=self.now_monotonic()
-                    )
-                except KeyError:
-                    continue
-            self._persist_runtime_state()
-            handled = True
-        return handled
 
     def tick(self, now_monotonic: float) -> bool:
         due = self.scheduler.due(now_monotonic)

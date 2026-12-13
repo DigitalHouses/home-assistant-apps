@@ -633,13 +633,6 @@ class MqttBridge(MqttEvents):
             retain=True,
         )
 
-    def publish_state(self, payload: dict[str, object]) -> bool:
-        return self._publish(
-            self.topics.state,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            retain=True,
-        )
-
     def publish_diagnostic_event(self, payload: dict[str, object]) -> bool:
         return self._publish(
             self.topics.diagnostic_event,
@@ -796,15 +789,6 @@ class MqttBridge(MqttEvents):
         return self._publish(
             self.ups_topics.debug_state,
             "ON" if enabled else "OFF",
-            retain=True,
-        )
-
-    def publish_ups_state(self, payload: dict[str, object]) -> bool:
-        if self.ups_topics is None:
-            return False
-        return self._publish(
-            self.ups_topics.state,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             retain=True,
         )
 

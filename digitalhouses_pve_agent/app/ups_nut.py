@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .config import UpsConfig
-from .publish_policy import MetricValue
 from .ups_control import (
     NutControlError,
     UpsCapabilities,
@@ -248,64 +247,3 @@ def read_ups(
         raise _nut_read_error(exc) from exc
 
     return parse_upsc_output(completed.stdout)
-
-
-def _metric(value: object, policy: str) -> MetricValue:
-    return MetricValue(value=value, policy=policy)
-
-
-def ups_metrics(snapshot: UpsSnapshot) -> dict[str, MetricValue]:
-    metrics: dict[str, MetricValue] = {
-        "available": _metric(True, "discrete"),
-        "status": _metric(snapshot.status_raw, "discrete"),
-        "line_power": _metric(snapshot.line_power or calibration_with_healthy_input(snapshot), "discrete"),
-        "on_battery": _metric(snapshot.on_battery, "discrete"),
-        "low_battery": _metric(snapshot.low_battery, "discrete"),
-        "replace_battery": _metric(snapshot.replace_battery, "discrete"),
-        "overload": _metric(snapshot.overload, "discrete"),
-        "bypass": _metric(snapshot.bypass, "discrete"),
-        "charging": _metric(snapshot.charging, "discrete"),
-        "discharging": _metric(snapshot.discharging, "discrete"),
-        "battery_charger_status": _metric(snapshot.battery_charger_status, "discrete"),
-    }
-
-    mode = "battery" if snapshot.on_battery else "online"
-    numeric = (
-        ("battery_charge_percent", snapshot.battery_charge_percent, f"ups_charge_{mode}"),
-        ("load_percent", snapshot.load_percent, f"ups_load_{mode}"),
-        ("runtime_seconds", snapshot.runtime_seconds, f"ups_runtime_{mode}"),
-        ("battery_voltage_v", snapshot.battery_voltage_v, f"ups_voltage_{mode}"),
-        ("input_voltage_v", snapshot.input_voltage_v, f"ups_voltage_{mode}"),
-        ("output_voltage_v", snapshot.output_voltage_v, f"ups_voltage_{mode}"),
-        ("input_frequency_hz", snapshot.input_frequency_hz, f"ups_frequency_{mode}"),
-        ("output_frequency_hz", snapshot.output_frequency_hz, f"ups_frequency_{mode}"),
-    )
-    for key, value, policy in numeric:
-        if value is not None:
-            metrics[key] = _metric(value, policy)
-
-    discrete_facts = (
-        ("manufacturer", snapshot.manufacturer),
-        ("model", snapshot.model),
-        ("serial", snapshot.serial),
-        ("driver_name", snapshot.driver_name),
-        ("driver_version", snapshot.driver_version),
-        ("driver_data", snapshot.driver_data),
-        ("battery_nominal_voltage_v", snapshot.battery_nominal_voltage_v),
-        ("nominal_real_power_w", snapshot.nominal_real_power_w),
-        ("input_nominal_voltage_v", snapshot.input_nominal_voltage_v),
-        ("input_transfer_high_v", snapshot.input_transfer_high_v),
-        ("input_transfer_low_v", snapshot.input_transfer_low_v),
-        ("warning_charge_percent", snapshot.warning_charge_percent),
-        ("low_charge_percent", snapshot.low_charge_percent),
-        ("low_runtime_seconds", snapshot.low_runtime_seconds),
-        ("ups_shutdown_delay_seconds", snapshot.ups_shutdown_delay_seconds),
-        ("ups_start_delay_seconds", snapshot.ups_start_delay_seconds),
-        ("test_result", snapshot.test_result),
-        ("beeper_status", snapshot.beeper_status),
-    )
-    for key, value in discrete_facts:
-        if value is not None:
-            metrics[key] = _metric(value, "discrete")
-
-    return metrics

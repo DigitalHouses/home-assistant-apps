@@ -111,6 +111,7 @@ class NfsFailureMonitor:
         self.state.setdefault("seen_cursors", [])
         self.state.setdefault("last_scan_at", None)
         self._last_state_sent: str | None = None
+        self._last_idle_scan: float | None = None
 
     def _rrd_online(self, now: float) -> Mapping[str, float]:
         snapshot = read_pve_rrd(
@@ -306,11 +307,35 @@ class NfsFailureMonitor:
         current = time.time() if now is None else float(now)
         try:
             servers = _enabled_nfs(self.config_path, self.node_name)
+            if not servers:
+                # There is nothing to observe. Preserve incidents/history and
+                # the outbox; removed or disabled storage is not recovery.
+                if self.state["last_scan_at"] is not None or self.state["candidates"]:
+                    previous_scan = self.state["last_scan_at"]
+                    previous_candidates = self.state["candidates"]
+                    self.state["last_scan_at"] = None
+                    self.state["candidates"] = {}
+                    try:
+                        self._persist()
+                    except Exception:
+                        self.state["last_scan_at"] = previous_scan
+                        self.state["candidates"] = previous_candidates
+                        raise
+                if self._last_idle_scan is None:
+                    self._last_state_sent = None
+                self._last_idle_scan = current
+                if self._last_state_sent is None or self.state["pending_events"]:
+                    self._publish(servers)
+                return
+
             prior = self.state.get("last_scan_at")
+            if prior is None:
+                prior = self._last_idle_scan
             since = min(float(prior), current) - 2 if prior is not None else current - 2
             records = self.journal_reader(since, current)
             self._process_journal(records, servers)
             self.state["last_scan_at"] = current
+            self._last_idle_scan = None
             for sid, candidate in list(self.state["candidates"].items()):
                 if current - float(candidate["first_at"]) > CONFIRM_WINDOW_SECONDS:
                     del self.state["candidates"][sid]
