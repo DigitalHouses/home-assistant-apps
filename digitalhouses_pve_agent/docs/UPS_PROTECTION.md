@@ -61,7 +61,7 @@ Editable policy values are:
 
 The current default runtime reserve is 180 seconds.
 
-`shutdown_budget` is calculated by the App from current PVE shutdown configuration plus comparable clean shutdown history. The active guest budget uses only VM/LXC that are currently running. The App also calculates an all-configured-guest diagnostic budget, including stopped non-template guests, without inflating the active UPS budget. The regular Trigger B path uses cheap PVE files/cache; it does not run `qm list`/`pct list` every UPS poll. Budget/configuration fingerprints prevent unrelated historical shutdown samples from being treated as comparable.
+`shutdown_budget` is calculated by the App from current PVE shutdown configuration plus comparable clean shutdown history. The active guest budget uses only VM/LXC that are currently running. The App also calculates an all-configured-guest diagnostic budget, including stopped non-template guests, without inflating the active UPS budget. Before using the active budget, the Agent verifies that the local guest inventory, VM/LXC configuration files and runtime evidence are complete and consistent. It uses fresh PVE RRD data when complete, otherwise the existing read-only QEMU/LXC runtime evidence. If neither source proves the full inventory, the budget is unavailable and Trigger B is blocked; a partial guest list is never used as a smaller budget. This path does not run `qm list`/`pct list` every UPS poll. Budget/configuration fingerprints prevent unrelated historical shutdown samples from being treated as comparable.
 
 PVE shutdown history stores the plan that belonged to each boot/shutdown cycle instead of reconstructing it later from current settings. Records expose App-calculated planned/actual shutdown times, the running guest set, shutdown sequence and `shutdown_status` (`correct`, `incorrect` or `unknown`). Per-guest `last_shutdown_*` facts are tracked independently, so a standalone `qm shutdown`/`pct shutdown` can update that guest's factual duration without creating a PVE shutdown-history record. The separate `next_shutdown_*` fields project that measured duration onto the guest's current PVE timeout and are used by shutdown readiness; historical facts are not rewritten when configuration changes. VM/LXC status entities also expose `onboot` for compact autostart presentation.
 
@@ -92,6 +92,14 @@ A real Apply is a durable transaction:
 A no-op Apply does not reload the service, increment the policy revision or emit an event. Reload/request/verification failure rolls back to the previous active policy. An interrupted transaction is also recovered conservatively on startup.
 
 The service reload command is fixed internally. MQTT cannot provide a service name or shell command.
+
+## Native Shutdown readiness and software triggers
+
+Before either software trigger can commit FSD, the Agent rechecks the actual local Native Shutdown path using the existing UPS preflight. Commissioning mode (`SHUTDOWNCMD "/bin/true"`), inactive Monitor, a non-PRIMARY role, an unsupported host shutdown command, missing/incorrect `POWERDOWNFLAG`, a stale `/etc/killpower` flag, an unsafe/missing helper or a failed preflight blocks App-initiated FSD. This check runs only when a software trigger is about to commit; it adds no polling loop.
+
+Trigger A (charge guard) requires a ready Native Shutdown path but does not require the guest runtime budget. Trigger B (runtime guard) requires both Native Shutdown readiness and a complete available shutdown budget. If only the budget is unavailable, Trigger B is blocked while Trigger A and native NUT Low Battery remain independent.
+
+Conflicting duplicate safety directives in `upsmon.conf` are reported as an invalid NUT policy. The Agent does not silently choose the first or last value for `SHUTDOWNCMD`, `HOSTSYNC`, `FINALDELAY` or `POWERDOWNFLAG`; multiple `MONITOR` entries for the selected UPS are also ambiguous.
 
 ## Fixed FSD boundary
 

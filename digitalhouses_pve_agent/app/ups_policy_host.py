@@ -248,30 +248,84 @@ def _runtime_running_ids(*, pve_root: Path, node_name: str,
         qemu_dir=qemu_dir, lxc_dir=lxc_dir)
     if after != before:
         raise ValueError("guest inventory changed during runtime read")
+    for ids, directory in (
+        (running[0], qemu_dir),
+        (running[1], lxc_dir),
+    ):
+        for vmid in tuple(ids):
+            config = _read_key_values(directory / f"{vmid}.conf")
+            template = config.get("template", "0").strip().casefold()
+            if template not in {"0", "1", "false", "true", "no", "yes", "off", "on"}:
+                raise ValueError("guest template state is unknown")
+            if template in {"1", "true", "yes", "on"}:
+                ids.discard(vmid)
     return running
 
 
 def _cached_running_ids(*, pve_root: Path, node_name: str, now_epoch: float,
-                        qemu_dir: Path, lxc_dir: Path) -> tuple[set[int], set[int]]:
-    """Only a complete, fresh local inventory can support passive diagnostics."""
+                        qemu_dir: Path, lxc_dir: Path,
+                        rrd_path: Path | None = None) -> tuple[set[int], set[int]]:
+    """Only a complete, fresh local inventory can support shutdown budgeting."""
     raw, local, _ = _local_inventory(pve_root=pve_root, node_name=node_name,
         qemu_dir=qemu_dir, lxc_dir=lxc_dir)
-    runtime = read_pve_rrd(pve_root / ".rrd", node_name=node_name,
+    runtime = read_pve_rrd(rrd_path or pve_root / ".rrd", node_name=node_name,
                            now_epoch=now_epoch, stale_after_seconds=30)
     if runtime.node is None or not 0 <= now_epoch - runtime.node.ctime <= 30:
         raise ValueError("node RRD is unavailable")
+    if set(runtime.guests) != set(local):
+        raise ValueError("guest RRD inventory does not match local inventory")
     running = {"vm": set(), "lxc": set()}
     for vmid, item in local.items():
         guest = runtime.guests.get(vmid)
         if (guest is None or guest.status not in {"running", "stopped"}
+                or guest.template is None
                 or not 0 <= now_epoch - guest.ctime <= 30):
             raise ValueError("guest RRD incomplete or stale")
-        if guest.status == "running":
+        directory = qemu_dir if item.kind == "vm" else lxc_dir
+        config = _read_key_values(directory / f"{vmid}.conf")
+        config_template = config.get("template", "0").strip().casefold() in {
+            "1", "true", "yes", "on"
+        }
+        if guest.template != config_template:
+            raise ValueError("guest template state does not match configuration")
+        if guest.status == "running" and not config_template:
             running[item.kind].add(int(vmid))
     # Detect concurrent changes during the read.
     if json.loads((pve_root / ".vmlist").read_text(encoding="utf-8")) != raw:
         raise ValueError("guest inventory changed during read")
     return running["vm"], running["lxc"]
+
+
+def read_complete_running_ids(
+    *,
+    pve_root: Path,
+    node_name: str,
+    now_epoch: float,
+    qemu_dir: Path = DEFAULT_QEMU_DIR,
+    lxc_dir: Path = DEFAULT_LXC_DIR,
+    qemu_runtime: Path = Path("/run/qemu-server"),
+    proc_root: Path = Path("/proc"),
+    rrd_path: Path | None = None,
+) -> tuple[set[int], set[int]]:
+    """Return running guests only when one complete local inventory source is valid."""
+    try:
+        return _cached_running_ids(
+            pve_root=pve_root,
+            node_name=node_name,
+            now_epoch=now_epoch,
+            qemu_dir=qemu_dir,
+            lxc_dir=lxc_dir,
+            rrd_path=rrd_path,
+        )
+    except (OSError, ValueError, UnicodeError):
+        return _runtime_running_ids(
+            pve_root=pve_root,
+            node_name=node_name,
+            qemu_dir=qemu_dir,
+            lxc_dir=lxc_dir,
+            qemu_runtime=qemu_runtime,
+            proc_root=proc_root,
+        )
 
 
 def read_passive_policy_facts(
@@ -285,17 +339,23 @@ def read_passive_policy_facts(
 ) -> PolicySafetyFacts:
     """Dashboard-only estimate. The root apply/CLI path remains live."""
     try:
-        qemu, lxc = _cached_running_ids(pve_root=pve_root,
-            node_name=node_name or platform.node(), now_epoch=now_epoch(),
-            qemu_dir=qemu_dir, lxc_dir=lxc_dir)
+        qemu, lxc = read_complete_running_ids(
+            pve_root=pve_root,
+            node_name=node_name or platform.node(),
+            now_epoch=now_epoch(),
+            qemu_dir=qemu_dir,
+            lxc_dir=lxc_dir,
+            qemu_runtime=qemu_runtime,
+            proc_root=proc_root,
+        )
     except (OSError, ValueError, UnicodeError):
-        try:
-            qemu, lxc = _runtime_running_ids(pve_root=pve_root,
-                node_name=node_name or platform.node(), qemu_dir=qemu_dir,
-                lxc_dir=lxc_dir, qemu_runtime=qemu_runtime, proc_root=proc_root)
-        except (OSError, ValueError, UnicodeError):
-            return read_policy_safety_facts(config, qemu_dir=qemu_dir, lxc_dir=lxc_dir,
-                datacenter_path=datacenter_path, runner=runner,
-                shutdown_policy_reader=shutdown_policy_reader)
+        return read_policy_safety_facts(
+            config,
+            qemu_dir=qemu_dir,
+            lxc_dir=lxc_dir,
+            datacenter_path=datacenter_path,
+            runner=runner,
+            shutdown_policy_reader=shutdown_policy_reader,
+        )
     return _policy_facts(config, qemu_dir, lxc_dir, datacenter_path, runner,
                          shutdown_policy_reader, qemu, lxc)
