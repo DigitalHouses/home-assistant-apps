@@ -388,7 +388,8 @@ sections:
                   const color = failed ? 'var(--error-color, #ef4444)' : running ? 'var(--secondary-text-color)' : unavailable ? 'var(--secondary-text-color)' : 'var(--primary-text-color)';
                   const stamp = Date.parse(a.finished_at || '');
                   const last = Number.isFinite(stamp) ? 'Последнее обновление: ' + new Date(stamp).toLocaleString('ru-RU') : '';
-                  const duration = Number.isFinite(Number(a.duration_seconds)) ? ' · ' + Number(a.duration_seconds).toFixed(1) + ' с' : '';
+                  const hasDuration = a.duration_seconds !== null && a.duration_seconds !== undefined && Number.isFinite(Number(a.duration_seconds));
+                  const duration = hasDuration ? ' · ' + Number(a.duration_seconds).toFixed(1) + ' с' : '';
                   const detail = running ? 'Чтение текущих данных NUT' : failed ? String(a.error || 'Операция завершилась ошибкой').slice(0, 180) : last ? last + duration : 'Нажмите для обновления';
                   return html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:10px"><ha-icon icon="${icon}" style="color:${color};width:24px;height:24px"></ha-icon><div><b>${title}</b><div style="font-size:12px;color:var(--secondary-text-color);white-space:normal;overflow-wrap:anywhere">${detail}</div></div></div>`;
                 ]]]
@@ -428,7 +429,8 @@ sections:
                   const color = failed ? 'var(--error-color, #ef4444)' : running ? 'var(--secondary-text-color)' : unavailable ? 'var(--secondary-text-color)' : 'var(--primary-text-color)';
                   const stamp = Date.parse(a.finished_at || '');
                   const last = Number.isFinite(stamp) ? 'Последний поиск: ' + new Date(stamp).toLocaleString('ru-RU') : '';
-                  const duration = Number.isFinite(Number(a.duration_seconds)) ? ' · ' + Number(a.duration_seconds).toFixed(1) + ' с' : '';
+                  const hasDuration = a.duration_seconds !== null && a.duration_seconds !== undefined && Number.isFinite(Number(a.duration_seconds));
+                  const duration = hasDuration ? ' · ' + Number(a.duration_seconds).toFixed(1) + ' с' : '';
                   const detail = running ? 'Поиск доступных UPS и NUT-устройств' : failed ? String(a.error || 'Операция завершилась ошибкой').slice(0, 180) : last ? last + duration : 'Нажмите для поиска устройств';
                   return html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:10px"><ha-icon icon="${icon}" style="color:${color};width:24px;height:24px"></ha-icon><div><b>${title}</b><div style="font-size:12px;color:var(--secondary-text-color);white-space:normal;overflow-wrap:anywhere">${detail}</div></div></div>`;
                 ]]]
@@ -952,11 +954,13 @@ sections:
               const s = String(entity?.state || 'Unknown');
               const active = s === 'Active';
               const pending = s === 'Pending changes';
-              const charge = Number(a.active_charge_threshold_percent);
-              const reserve = Number(a.active_runtime_reserve_seconds);
+              const charge = a.active_charge_threshold_percent;
+              const reserve = a.active_runtime_reserve_seconds;
+              const hasCharge = charge !== null && charge !== undefined && charge !== '' && Number.isFinite(Number(charge));
+              const hasReserve = reserve !== null && reserve !== undefined && reserve !== '' && Number.isFinite(Number(reserve));
               const title = active ? 'Trigger Policy активна' : pending ? 'Есть неприменённые изменения' : 'Статус Trigger Policy недоступен';
-              const chargeText = Number.isFinite(charge) ? '≤ ' + Math.round(charge) + '%' : '—';
-              const reserveText = Number.isFinite(reserve) ? Math.round(reserve / 6) / 10 + ' мин' : '—';
+              const chargeText = hasCharge ? '≤ ' + Math.round(Number(charge)) + '%' : '—';
+              const reserveText = hasReserve ? Math.round(Number(reserve) / 6) / 10 + ' мин' : '—';
               const detail = 'Заряд ' + chargeText + ' · резерв ' + reserveText + ' · shutdown budget — в Lifecycle';
               const color = active ? '#22c55e' : pending ? '#f59e0b' : 'var(--secondary-text-color)';
               const icon = active ? 'mdi:shield-check' : pending ? 'mdi:shield-alert' : 'mdi:shield-question';
