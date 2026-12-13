@@ -563,7 +563,9 @@ def route_pve_discovery_groups(
     _drop_json_attribute(components.get("memory_usage"), "used_gib")
     for key, component in tuple(components.items()):
         if key.startswith("storage_") and key.endswith("_usage"):
-            _drop_json_attribute(component, "used_gib")
+            # used_gib is the Python-produced companion to usage_percent.
+            # It shares the same adaptive publication window and lets HA show
+            # occupied/total capacity without deriving bytes in Lovelace.
             _drop_json_attribute(component, "status")
 
     # Raw collector-derived problem binaries are superseded by the App-owned
