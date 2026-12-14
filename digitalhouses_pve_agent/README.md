@@ -53,7 +53,7 @@ Before installation, read the [Product Telemetry Policy](../docs/standards/PRODU
 
    See [HA integration](docs/ARCHITECTURE.md) and [Views & Packages](docs/DH_SYNC_COMPATIBILITY.md) for setup and compatible Recorder/notification packages. Avoid duplicate automation IDs.
 
-4. For UPS protection, use the [guided setup](docs/UPS_GUIDED_SETUP.md) or [manual NUT commissioning](docs/UPS_SHUTDOWN_SETUP.md). Verify shutdown readiness before enabling or testing protection.
+4. For UPS protection, use the [external NUT commissioning](docs/UPS_SHUTDOWN_SETUP.md). Verify shutdown readiness before enabling or testing protection.
 
 ## Hardware & storage health
 
@@ -112,7 +112,7 @@ The canonical package uses Russian HA persistent notifications; a manual English
 
 Prefer local Proxmox configuration and runtime data, Linux interfaces and existing events, with bounded reconciliation and read-only API fallback. Heavy SMART collection is separated from fast temperature sampling. Adaptive MQTT publication does not increase collection frequency. The agent measures its own CPU consumption, including subprocesses.
 
-No extra remote Proxmox API token is required for monitoring. Authorized UPS setup and protection/configuration actions are separate from passive monitoring. [Architecture](docs/ARCHITECTURE.md) · [Cache First](docs/PVE_CACHE_FIRST.md)
+No extra remote Proxmox API token is required for monitoring. NUT provisioning is external; UPS operation and Trigger Policy are separate from passive monitoring. [Architecture](docs/ARCHITECTURE.md) · [Cache First](docs/PVE_CACHE_FIRST.md)
 
 ## Management
 
@@ -139,7 +139,7 @@ The canonical `dh_pve_agent_notification_local_package.yaml` uses machine events
 
 </details>
 
-[Monitoring](docs/MONITORING.md) · [Architecture & HA](docs/ARCHITECTURE.md) · [Events](docs/EVENTS.md) · [CLI](docs/CLI.md) · [UPS protection](docs/UPS_PROTECTION.md) · [Guided NUT setup](docs/UPS_GUIDED_SETUP.md) · [Safe NUT commissioning](docs/UPS_SHUTDOWN_SETUP.md) · [DH Sync resources](docs/DH_SYNC_COMPATIBILITY.md) · [PVE 8/9 acceptance](docs/GMKTEC_K15_PVE8_PVE9.md) · [Practical examples](docs/EXAMPLES.md) · [Changelog](CHANGELOG.md)
+[Monitoring](docs/MONITORING.md) · [Architecture & HA](docs/ARCHITECTURE.md) · [Events](docs/EVENTS.md) · [CLI](docs/CLI.md) · [UPS protection](docs/UPS_PROTECTION.md) · [Safe NUT commissioning](docs/UPS_SHUTDOWN_SETUP.md) · [DH Sync resources](docs/DH_SYNC_COMPATIBILITY.md) · [PVE 8/9 acceptance](docs/GMKTEC_K15_PVE8_PVE9.md) · [Practical examples](docs/EXAMPLES.md) · [Changelog](CHANGELOG.md)
 
 ## Related projects
 

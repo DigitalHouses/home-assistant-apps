@@ -66,7 +66,7 @@ from .ups_policy_preflight import (
 from .ups_policy_reload import FixedServiceReloadExecutor
 from .ups_runtime import UpsRuntime
 from .ups_scan import UpsScanner
-from .ups_setup_runtime import UpsSetupManager
+from .ups_setup_runtime import UpsDiagnostics
 from .ups_shutdown_budget_reader import read_shutdown_budget
 from .ups_shutdown_executor import execute_fixed_ups_shutdown
 from .ups_shutdown_policy import read_shutdown_policy
@@ -400,7 +400,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         shutdown_history_tracker=shutdown_history_tracker,
         ups_debug=ups_debug,
     )
-    setup_manager = UpsSetupManager(bridge, config_path=config_path, state_dir=state_dir)
+    ups_diagnostics = UpsDiagnostics(bridge, config_path=config_path, state_dir=state_dir)
     telemetry_runner = TelemetryRunner(_telemetry_client(config, state_dir))
     update_manager = UpdateManager(state_dir, _version(), consent_allowed=config.telemetry.activation_allowed)
     card = AgentCard(bridge.publish_agent_card)
@@ -516,18 +516,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
 
     try:
         while not stop_event.is_set():
-            # Guided UPS setup is available before NUT is installed.
-            # Privileged changes run only in a separate fixed systemd oneshot.
-            if setup_manager.tick():
-                denied = _restart_denial_reason(
-                    ups_runtime, ups_startup_attempted=ups_startup_attempted
-                )
-                if denied:
-                    log.warning("UPS setup restart denied: %s", denied)
-                else:
-                    log.info("NUT setup complete: reload Agent/UPS configuration")
-                    restart_requested = True
-                    break
+            ups_diagnostics.tick()
             if bridge.reconnect_requested.is_set():
                 agent_cpu_presentation.request_refresh()
             process_now = time.monotonic()
@@ -880,7 +869,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         backup_worker.shutdown(wait=False, cancel_futures=True)
         memory_worker.shutdown(wait=False, cancel_futures=True)
         nfs_worker.shutdown(wait=False, cancel_futures=True)
-        setup_manager.close()
+        ups_diagnostics.close()
         telemetry_runner.stop()
         ups_debug.close()
         bridge.stop()

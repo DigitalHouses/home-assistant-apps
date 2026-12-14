@@ -1,4 +1,4 @@
-"""Read-only provisioning diagnostics for a locally connected USB UPS.
+"""Read-only diagnostics for a locally connected USB UPS.
 
 Unlike the normal UPS runtime, this collector works *before* NUT is installed.
 No udev writes, service restarts or USB polling loops are performed here.
@@ -19,7 +19,7 @@ from .ups_nut import read_ups
 from .ups_policy_preflight import read_policy_preflight
 from .ups_policy_host import read_passive_policy_facts
 from .ups_shutdown_policy import _directive_map
-from .ups_nut_settings import configured_values, read_files, revision, sections, DRIVER_FIELDS, MONITOR_FIELDS
+from .ups_nut_settings import configured_values, read_files, sections
 
 USB_VENDOR_IDS = frozenset({"0764", "051d", "0463", "09ae", "0d9f", "0665", "06da"})
 USB_HINT = re.compile(
@@ -28,11 +28,8 @@ USB_HINT = re.compile(
     re.IGNORECASE,
 )
 DRIVER_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
-DEFAULT_DRIVERS = ("usbhid-ups", "nutdrv_qx", "blazer_usb")
-USB_IDENTITY_DRIVERS = frozenset(DEFAULT_DRIVERS)
+USB_IDENTITY_DRIVERS = frozenset({"usbhid-ups", "nutdrv_qx", "blazer_usb"})
 POWERDOWN_FLAG = Path("/etc/killpower")
-GUIDED_STAGES = ("install", "driver", "server", "primary", "monitor", "activate")
-VALID_STAGES = (*GUIDED_STAGES, "configure", "configure_maintenance")
 
 
 def usb_ups_devices(root: Path = Path("/sys/bus/usb/devices")) -> list[dict[str, str]]:
@@ -65,18 +62,6 @@ def usb_ups_devices(root: Path = Path("/sys/bus/usb/devices")) -> list[dict[str,
     return devices[:8]
 
 
-def driver_options(root: Path = Path("/lib/nut")) -> list[str]:
-    available: set[str] = set()
-    for directory in (root, Path("/usr/lib/nut") if root == Path("/lib/nut") else root):
-        if not directory.is_dir():
-            continue
-        for path in directory.iterdir():
-            if path.is_file() and path.name not in {"upsdrvctl", "upssched", "upsmon", "upsd"}:
-                if DRIVER_PATTERN.fullmatch(path.name) and path.stat().st_mode & 0o111:
-                    available.add(path.name)
-    return sorted(available)[:128] if available else list(DEFAULT_DRIVERS)
-
-
 def service_status(unit: str, *, runner: Callable = subprocess.run) -> str:
     try:
         result = runner(["systemctl", "is-active", unit], capture_output=True,
@@ -92,7 +77,7 @@ def _has_nut(*, which: Callable = shutil.which) -> bool:
 
 
 def _managed_source(config: AppConfig, nut_dir: Path) -> bool:
-    """Never rewrite an SNMP, remote, or another host's managed NUT."""
+    """Identify the local USB diagnostic path."""
     if config.ups.host not in ("127.0.0.1", "localhost"):
         return False
     path = nut_dir / "ups.conf"
@@ -139,8 +124,6 @@ def setup_snapshot(
     name = _configured_name(config, state_dir, nut_dir)
     installed = _has_nut(which=which)
     can_manage = _managed_source(config, nut_dir)
-    preferred = StateStore(state_dir / "ups_setup_driver.json").load().get("driver")
-    driver_selected = preferred if isinstance(preferred, str) and DRIVER_PATTERN.fullmatch(preferred) else ""
     driver_reported = ""
     ups_online = False
     observed = None
@@ -155,10 +138,6 @@ def setup_snapshot(
             ups_online = bool(observed.line_power)
         except Exception:
             pass
-    options = driver_options()
-    if not driver_selected:
-        driver_selected = (driver_reported if driver_reported in options else
-                           "Выберите драйвер")
     unit_driver = service_status(f"nut-driver@{name}.service", runner=runner) if installed else "missing"
     unit_server = service_status("nut-server.service", runner=runner) if installed else "missing"
     unit_monitor = service_status("nut-monitor.service", runner=runner) if installed else "missing"
@@ -176,19 +155,13 @@ def setup_snapshot(
         except Exception:
             issues = ["Preflight UPS/NUT недоступен"]
     configured = {}
-    config_revision = None
-    single = False
     if config.ups.host in {"127.0.0.1", "localhost"}:
         try:
             files = read_files(nut_dir)
-            single = sections(files["ups.conf"]) == [name]
-            if single:
+            if sections(files["ups.conf"]) == [name]:
                 configured = configured_values(files, name)
-                config_revision = revision(files)
         except (OSError, ValueError):
             issues.append("Конфигурация NUT не читается однозначно.")
-    if isinstance(configured.get("driver"), str):
-        driver_selected = configured["driver"]
     actual = {}
     if observed is not None:
         for key, attr in (("driver", "driver_name"), ("serial", "serial"),
@@ -214,52 +187,23 @@ def setup_snapshot(
                and checks.get("credentials_consistent", False))
     monitor_ok = checks.get("monitor_active", False)
     shutdown_ok = checks.get("shutdown_enabled", False) and checks.get("helper_secure", False) and checks.get("powerdownflag_configured", True)
-    editable = []
-    if (config_revision and single and can_manage and len(usb) == 1 and installed and ups_online
-            and configured.get("mode") == "standalone"
-            and configured.get("port") == "auto"
-            and configured.get("driver") in USB_IDENTITY_DRIVERS
-            and configured.get("driver") == driver_reported
-            and unit_driver == unit_server == "active"):
-        if (configured.get("minsupplies") == 1 and role_ok
-                and unit_monitor in {"active", "inactive"}):
-            editable.extend(MONITOR_FIELDS)
-            if configured.get("driver") == "usbhid-ups":
-                editable.extend(DRIVER_FIELDS)
-
-    # No USB requirement for existing external UPS. It remains read-only to this wizard.
+    # No USB requirement for existing external UPS.
     ready = installed and ups_online and all(checks.values()) and bool(checks)
+    selected = StateStore(state_dir / "ups_selection.json").load().get("selected_name")
+    unconfigured = not selected and not config.ups.enabled and not configured and observed is None
     status = {
-        "ready": bool(ready), "state": "ready" if ready else "blocked",
+        "ready": bool(ready), "state": "ready" if ready else ("not_configured" if unconfigured else "blocked"),
         "transport": "usb" if can_manage else "external",
         "usb": {"detected": len(usb) == 1, "count": len(usb), "devices": usb,
                 "selected": usb[0] if len(usb) == 1 else None},
         "nut": {"installed": installed, "server": unit_server},
-        "driver": {"selected": driver_selected, "reported": driver_reported,
+        "driver": {"selected": configured.get("driver") or driver_reported, "reported": driver_reported,
                    "service": unit_driver, "responding": bool(driver_reported)},
         "primary": {"ready": role_ok},
         "monitor": {"ready": monitor_ok, "service": unit_monitor},
         "shutdown": {"ready": shutdown_ok},
         "ups": {"name": name, "on_line": ups_online},
         "checks": checks, "issues": issues[:30],
-        "can_manage": can_manage,
         "configured": configured, "actual": actual,
-        "editable": editable,
-        "_config_revision": config_revision,
-    }
-    candidates = len(usb) == 1 and can_manage
-    can_activate = bool(checks) and all(
-        ok for key, ok in checks.items() if key != "shutdown_enabled"
-    )
-    status["actions"] = {
-        "install": candidates and not installed,
-        "driver": candidates and installed and not driver_reported and unit_monitor in {"inactive", "failed"},
-        "server": candidates and installed and unit_driver == "active" and
-                  unit_server != "active",
-        "primary": candidates and installed and bool(driver_reported) and ups_online and not role_ok,
-        "monitor": candidates and role_ok and ups_online and not monitor_ok,
-        "activate": candidates and can_activate and monitor_ok and role_ok and ups_online and not shutdown_ok,
-        "configure": bool(editable),
-        "configure_maintenance": bool(set(editable) & DRIVER_FIELDS.keys()),
     }
     return status

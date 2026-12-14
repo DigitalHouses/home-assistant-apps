@@ -30,7 +30,7 @@ if [[ "${EUID}" -ne 0 ]]; then
     exit 1
 fi
 
-for stage in install driver server primary monitor activate; do
+for stage in install driver server primary monitor activate configure configure_maintenance; do
     if systemctl is-active --quiet "digitalhouses_pve_agent-ups-setup@${stage}.service"; then
         echo "UPS/NUT setup in progress; agent installation/removal denied." >&2
         exit 1

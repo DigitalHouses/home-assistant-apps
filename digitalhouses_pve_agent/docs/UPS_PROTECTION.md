@@ -10,15 +10,11 @@ In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Conf
 
 ![Proxmox guest shutdown configuration](../images/guest_shutdown_order.png)
 
-## Guided setup status
-
-The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. Canonical RU/EN UPS Views 1.0.2 expose the guided controls; Preview v13 is a historical reference. Physical UPS health and PVE protection readiness are separate; only explicitly permitted stages are actionable. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
-
 ## Optional UPS UI contract
 
 UPS monitoring is optional. The always-present PVE device exposes `binary_sensor.dh_pve_agent_ups_configured` from the persistent UPS selection state:
 
-- `off` — no UPS has been provisioned for this PVE host; the UPS dashboard should show one neutral “UPS not configured” card and hide the UPS-specific view;
+- `off` — no UPS has been provisioned for this PVE host; the UPS dashboard should show a neutral “UPS not configured” card, read-only NUT diagnostics and UPS discovery;
 - `on` + `binary_sensor.dh_pve_agent_ups_available = off` — a UPS is provisioned but NUT cannot currently read it; this is a real availability problem and must remain visible;
 - `on` + UPS available — show the full UPS dashboard.
 
@@ -38,7 +34,7 @@ See the [CyberPower RMCARD205 network UPS field case](../hardware/cyberpower-rmc
 
 Proxmox/NUT remains the shutdown authority. Home Assistant never decides to shut down Proxmox and does not expose generic shell, arbitrary `upscmd`, `load.*`, UPS output-off or arbitrary FSD controls.
 
-The long-running `digitalhouses_pve_agent.service` treats `/etc/nut` as read-only. Existing administrator NUT/upssched configuration may be observed for diagnostics, but the former App-managed ONBATT/upssched timer writer and root commissioning CLI are not part of the current product path.
+NUT installation and configuration are owned by external infrastructure provisioning (Ansible for DigitalHouses sites). The Agent and its installer treat `/etc/nut` as read-only. Existing administrator NUT/upssched configuration may be observed for diagnostics, but the former App-managed ONBATT/upssched timer writer and root commissioning CLI are not part of the current product path.
 
 Native UPS/NUT Low Battery behavior remains authoritative. The App does not install `ignorelb` and does not rewrite/synthesize hardware Low Battery thresholds.
 

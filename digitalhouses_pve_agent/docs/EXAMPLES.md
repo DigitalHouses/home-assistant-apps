@@ -204,9 +204,7 @@ Capability-driven controls support Standard (manual), Quick and Deep tests, stop
 
 An hourly reminder is generated while Replace Battery remains active. Normal calibration with verified healthy input is not treated as an ordinary power outage for the status and discharge-event logic.
 
-### Guided NUT setup & UPS diagnostics
-
-The released agent contains a guided USB/NUT commissioning backend with Home Assistant MQTT entities for USB identification, driver selection, NUT service/server, PRIMARY, monitor and shutdown activation checks. It provides state, readiness and error reasons, including before UPS selection. The canonical RU/EN Electricity Views expose the [guided setup](UPS_GUIDED_SETUP.md) with independent protection readiness, stage-specific actions and detailed diagnostics. Existing SNMP/network installations are not rewritten by the USB wizard.
+### UPS diagnostics
 
 UPS diagnostics distinguish NUT connectivity, source of power, battery state, overload, replacement requirement, bypass and UPS mode. Shutdown readiness is assessed separately using the Proxmox configuration and local protection path. See [safe commissioning](UPS_SHUTDOWN_SETUP.md) before enabling or testing shutdown.
 

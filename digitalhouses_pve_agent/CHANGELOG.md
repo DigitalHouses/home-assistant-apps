@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.10-dev.5
+
+- Remove Home Assistant guided NUT commissioning and NUT configuration writes, including the agent installer listener reconciliation. NUT provisioning belongs outside the agent (Ansible on DigitalHouses sites).
+- Keep read-only NUT/USB diagnostics, existing configured-value sensors, UPS discovery, battery tests, beeper, Trigger Policy and local Native Shutdown. Remove obsolete writable MQTT discovery components and the setup systemd unit on upgrade without changing NUT files or history.
+- Simplify RU/EN UPS Views to read-only NUT diagnostics and configuration; leave lifecycle and operational monitoring unchanged.
+
 ## 0.7.10-dev.4
 
 - Gate App-initiated UPS FSD on a fresh Native Shutdown preflight; commissioning, non-PRIMARY, invalid shutdown command/POWERDOWNFLAG and ambiguous NUT policy cannot be reported as ready.
