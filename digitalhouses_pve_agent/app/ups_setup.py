@@ -14,7 +14,9 @@ from typing import Callable
 
 from .config import AppConfig, UpsConfig
 from .state_store import StateStore
+from dataclasses import replace
 from .ups_nut import NutReadError, read_ups
+from .ups_control import resolve_nut_command_access
 from .ups_policy_preflight import read_policy_preflight
 from .ups_nut_settings import configured_values, read_files, sections
 
@@ -186,10 +188,12 @@ def setup_snapshot(
     ready = native_ready
     selected = StateStore(state_dir / "ups_selection.json").load().get("selected_name")
     unconfigured = not selected and not config.ups.enabled and observed is None
+    access = resolve_nut_command_access(replace(config.ups, name=name), nut_dir=nut_dir)
     status = {
         "telemetry_available": observed is not None,
         "native_ready": native_ready,
-        "agent_commands_configured": bool(config.ups.command_username and config.ups.command_password),
+        "agent_commands_configured": access.configured,
+        "agent_command_auth_source": access.source,
         "trigger_policy_ready": trigger_ready,
         "native_issues": [check.detail for check in report.native_checks if not check.ok] if report else [],
         "ready": bool(ready), "state": "ready" if ready else ("not_configured" if unconfigured else "blocked"),

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import socket
 import subprocess
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Callable
 
 from .config import UpsConfig
+from .ups_nut_identity import _local_monitor_identity, _directive_values
 
 
 _BATTERY_TEST_COMMANDS = {
@@ -14,6 +16,50 @@ _BATTERY_TEST_COMMANDS = {
     "deep": "test.battery.start.deep",
     "stop": "test.battery.stop",
 }
+
+
+@dataclass(frozen=True)
+class NutCommandAccess:
+    source: str
+    config: UpsConfig = field(repr=False)
+    allowed_commands: frozenset[str] | None = None
+
+    @property
+    def configured(self) -> bool:
+        return self.source != "unavailable"
+
+
+def resolve_nut_command_access(
+    config: UpsConfig, *, nut_dir: Path = Path("/etc/nut"),
+) -> NutCommandAccess:
+    """Use existing explicit credentials, otherwise the matching local MONITOR
+    account and its command ACL. No secret is saved or included in diagnostics.
+    A partially specified explicit credential is never mixed with local NUT.
+    """
+    unavailable = NutCommandAccess("unavailable", config, frozenset())
+    if config.command_username or config.command_password:
+        if config.command_username and config.command_password:
+            return NutCommandAccess("explicit", config)
+        return unavailable
+    if config.host.strip().casefold() not in {"127.0.0.1", "localhost", "::1"}:
+        return unavailable
+    try:
+        checks, user, password, account = _local_monitor_identity(
+            config=config, upsd_users_path=nut_dir / "upsd.users",
+            upsmon_path=nut_dir / "upsmon.conf")
+        if not user or not password or not all(check.ok for check in checks):
+            return unavailable
+        acl = _directive_values(account, "instcmds")
+        supported = frozenset(_BATTERY_TEST_COMMANDS.values()) | _BEEPER_COMMANDS
+        allowed = supported if any(value.casefold() == "all" for value in acl) else supported.intersection(acl)
+        if not allowed:
+            return unavailable
+        _nut_atom(user)
+        _nut_atom(password)
+        return NutCommandAccess("local_nut", replace(
+            config, command_username=user, command_password=password), allowed)
+    except (OSError, ValueError, NutControlError):
+        return unavailable
 
 
 class NutControlError(RuntimeError):
@@ -121,13 +167,17 @@ class UpsCapabilities:
     shutdown_control: bool
     supported_features: tuple[str, ...]
     controls_enabled: bool = True
+    authorized_commands: frozenset[str] | None = None
 
     def supports_test(self, action: str) -> bool:
-        return self.controls_enabled and action in self.battery_tests
+        return (self.controls_enabled and action in self.battery_tests
+                and (self.authorized_commands is None or
+                     _BATTERY_TEST_COMMANDS.get(action) in self.authorized_commands))
 
     def beeper_command(self, enabled: bool) -> str | None:
         candidates = ("beeper.enable", "beeper.on") if enabled else ("beeper.disable", "beeper.off")
-        return next((command for command in candidates if command in self.commands), None)
+        return next((command for command in candidates if command in self.commands
+                     and (self.authorized_commands is None or command in self.authorized_commands)), None)
 
     def supports_beeper_switch(self) -> bool:
         return (
@@ -220,8 +270,9 @@ def list_ups_commands(
         raise NutControlError(f"Не удалось запустить upscmd: {exc}") from exc
 
     capabilities = parse_upscmd_list_output(completed.stdout)
-    controls_enabled = bool(config.command_username and config.command_password)
-    return replace(capabilities, controls_enabled=controls_enabled)
+    access = resolve_nut_command_access(config)
+    return replace(capabilities, controls_enabled=access.configured,
+                   authorized_commands=access.allowed_commands)
 
 
 def _sanitize_detail(detail: str, config: UpsConfig) -> str:
@@ -246,8 +297,12 @@ def _run_instant_command(
     connector: Callable[..., object] = socket.create_connection,
 ) -> None:
     """Use NUT's native socket protocol; never expose passwords in process argv."""
-    if not config.command_username or not config.command_password:
+    access = resolve_nut_command_access(config)
+    if not access.configured:
         raise NutControlError("Не настроены учётные данные NUT для команд UPS")
+    if access.allowed_commands is not None and command_name not in access.allowed_commands:
+        raise NutControlError("NUT account does not permit this UPS command")
+    config = access.config
     # Only local code-specified, allowlisted actions reach this entry point.
     if not config.name or not config.name.replace("_", "").replace("-", "").replace(".", "").isalnum():
         raise NutControlError("Некорректное имя UPS")

@@ -22,6 +22,7 @@ def components(topics) -> dict[str, dict[str, object]]:
                 "'telemetry_available':value_json.telemetry_available | default(none), "
                 "'native_ready':value_json.native_ready | default(none), "
                 "'agent_commands_configured':value_json.agent_commands_configured | default(none), "
+                "'agent_command_auth_source':value_json.agent_command_auth_source | default(none), "
                 "'trigger_policy_ready':value_json.trigger_policy_ready | default(none), "
                 "'native_issues':value_json.native_issues | default([]), "
                 "'usb':value_json.usb | default({}), "

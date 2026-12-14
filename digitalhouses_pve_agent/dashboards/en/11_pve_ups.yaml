@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.5
+# DH-View-Version: 1.0.6
 # DH-View-Date: 2026-12-14
 
 title: Power
@@ -116,10 +116,11 @@ sections:
           {% set e = 'sensor.dh_pve_agent_ups_setup' %}
           {% set n = state_attr(e, 'native_ready') %}
           {% set a = state_attr(e, 'agent_commands_configured') %}
+          {% set auth = state_attr(e, 'agent_command_auth_source') %}
           {% set t = state_attr(e, 'trigger_policy_ready') %}
           **Native Shutdown:** {{ 'Not configured' if is_state(e, 'not_configured') else ('Ready' if n == true else ('Blocked' if n == false else 'Unknown')) }}
 
-          **NUT command credentials:** {{ 'Configured' if a == true else ('Not configured' if a == false else 'Unknown') }}
+          **NUT command credentials:** {{ 'Automatic authorization' if auth == 'local_nut' else ('Configured' if a == true else ('Not configured' if a == false else 'Unknown')) }}
 
           **Trigger Policy (FSD path):** {{ 'Ready' if t == true else ('Blocked' if t == false else 'Unknown') }}
         visibility:

@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.5
+# DH-View-Version: 1.0.6
 # DH-View-Date: 2026-12-14
 
 title: Электропитание
@@ -116,10 +116,11 @@ sections:
           {% set e = 'sensor.dh_pve_agent_ups_setup' %}
           {% set n = state_attr(e, 'native_ready') %}
           {% set a = state_attr(e, 'agent_commands_configured') %}
+          {% set auth = state_attr(e, 'agent_command_auth_source') %}
           {% set t = state_attr(e, 'trigger_policy_ready') %}
           **Native Shutdown:** {{ 'Не настроен' if is_state(e, 'not_configured') else ('Готов' if n == true else ('Не готов' if n == false else 'Нет данных')) }}
 
-          **Команды NUT:** {{ 'Настроены' if a == true else ('Не настроены' if a == false else 'Нет данных') }}
+          **Команды NUT:** {{ 'Автоматическая авторизация' if auth == 'local_nut' else ('Настроены' if a == true else ('Не настроены' if a == false else 'Нет данных')) }}
 
           **Trigger Policy (готовность FSD):** {{ 'Готов' if t == true else ('Не готов' if t == false else 'Нет данных') }}
         visibility:

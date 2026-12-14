@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.10-dev.7
+
+- Automatically authorize supported battery tests and beeper commands on local NUT using the existing matching PRIMARY MONITOR account and command ACL. Explicit credentials retain priority; no automatic remote credential lookup, no NUT changes or credential persistence/publication. Reuse existing capability refresh and command execution paths; no new polling.
+- Report command authentication source without secrets in the existing diagnostics. Native shutdown and Trigger Policy are unchanged.
+
 ## 0.7.10-dev.6
 
 - #998: discover externally configured NUT automatically using the existing UPS scan/runtime activation path; no required Agent UPS section for a single local UPS.

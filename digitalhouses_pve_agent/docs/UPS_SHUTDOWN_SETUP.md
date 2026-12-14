@@ -165,7 +165,7 @@ Only if an explicit endpoint or optional instant commands are needed, merge the 
 /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf
 ```
 
-With a single local UPS, the Agent discovers the existing NUT server automatically, even without an `[ups]` section. Native PRIMARY requires matching `upsd.users` and `upsmon.conf` credentials, not an Agent password. Optional Agent credentials authorize NUT instant commands (battery tests, beeper); use the actual authorized account, not a mandatory username. No credentials are copied from NUT automatically. The local FSD helper is independently checked before a software trigger.
+With a single local UPS, the Agent discovers the existing NUT server automatically, even without an `[ups]` section. Native PRIMARY requires matching `upsd.users` and `upsmon.conf` credentials, not an Agent password. For NUT instant commands (battery tests, beeper), explicit Agent credentials take precedence. With no explicit credentials on a local endpoint, the Agent resolves the matching PRIMARY MONITOR account and its authorized instant commands from the native configuration in memory. No additional file or secret persistence is introduced. Remote NUT uses explicit credentials. The local FSD helper is independently checked before a software trigger.
 
 Restart only the Agent after editing its own configuration:
 
