@@ -122,6 +122,30 @@ Supported controls are capability-driven:
 
 Quick and Deep schedules are independent. A scheduled test can temporarily set its configured beeper mode; the original physical beeper state is restored after completion, failure or stop. Manual tests use the current beeper state and do not apply a temporary override.
 
+Test lifecycle uses the existing UPS sample and history (no extra polling).
+Manual and scheduled starts use the same existing safety gate. A native CAL
+flag or a recognized running test result indicates a test in progress; an
+unchanged last result alone cannot prove completion. Tests observed outside
+the Agent are recorded as Vendor (external origin, not necessarily firmware);
+the actual type, start time or duration may be unknown. A changed terminal
+result or changed reported test date is evidence of a new result, not proof
+of the initiator. The first inactive sample is a baseline, not invented history.
+An unresolved request can be retried deliberately; an observed active test
+blocks another start. A host boot change during an open test is recorded as
+Interrupted, separately from the last reported NUT result. The observation
+timestamp is not the physical completion time.
+
+Trigger A/B remain independent of the test history. OL is not an outage;
+OB+CAL with independently corroborated healthy input uses the existing
+calibration exception even when LB is present or the runtime is below budget.
+Do not stop a Deep Test on a charge/runtime threshold. OB without CAL, missing
+or unhealthy input evidence during OB+CAL, and other unsafe flags are not
+suppressed by a test request or history. Native upsmon, FSD, hardware thresholds
+and NUT configuration are unchanged. Device firmware can still cut output
+during a test; software cannot guarantee continuity. NUT issue #2168 concerns
+stale CAL in upsmon after calibration; package/backport verification belongs to
+Ansible-HOME issue #145.
+
 ## UPS / NUT setup guide
 
 For first-time UPS/NUT commissioning, driver selection, PRIMARY setup, Agent credentials, safe validation and final shutdown activation, see [UPS / NUT shutdown setup](UPS_SHUTDOWN_SETUP.md).

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.10-dev.8
+
+- Preserve the existing confirmed-mains CAL exception for software Trigger A/B even at LB; do not stop deep tests on battery charge or runtime thresholds. Native NUT shutdown and hardware protection remain unchanged.
+- Observe manual, scheduled and external (Vendor) tests in the existing history, distinguish observed versus actual times, avoid duplicate or stale terminal results, and record host boot interruption. Use existing start safety gate for manual and scheduled tests. No new polling, MQTT identities or model-specific logic.
+
 ## 0.7.10-dev.7
 
 - Automatically authorize supported battery tests and beeper commands on local NUT using the existing matching PRIMARY MONITOR account and command ACL. Explicit credentials retain priority; no automatic remote credential lookup, no NUT changes or credential persistence/publication. Reuse existing capability refresh and command execution paths; no new polling.

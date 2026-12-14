@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.6
+# DH-View-Version: 1.0.7
 # DH-View-Date: 2026-12-14
 
 title: Power
@@ -1532,60 +1532,47 @@ sections:
       - type: custom:mushroom-template-card
         entity: sensor.dh_pve_agent_ups_test_state
         primary: >-
-          {% set s = states(entity) %} {% if s in ['unknown', 'unavailable',
-          'none', ''] %}
-            Test status unavailable
-          {% elif s == 'Running' %}
+          {% set s = states(entity) %} {% if s == 'Running' %}
             Battery test running
+          {% elif s == 'Started' %}
+            Awaiting test result
           {% elif s == 'Idle' %}
-            No battery test running
+            No active test reported
           {% else %}
-            Test status: {{ s }}
+            Test status unavailable
           {% endif %}
         secondary: >-
-          {% set s = states(entity) %} {% set r =
-          states('sensor.dh_pve_agent_ups_test_result') %} {% set rl = r | lower
-          %} {% if s in ['unknown', 'unavailable', 'none', ''] %}
+          {% set s = states(entity) %} {% set source = state_attr(entity, 'source') %}
+          {% set r = states('sensor.dh_pve_agent_ups_test_result') %}
+          {% if s in ['Running', 'Started'] and source %}
+            Source: {{ source }}
+          {% elif s != 'Idle' %}
             No data
-          {% elif s == 'Running' %}
-            Test running
-          {% elif r in ['unknown', 'unavailable', 'none', ''] %}
-            Last result unavailable
-          {% elif 'pass' in rl or 'success' in rl %}
-            Last result: passed
-          {% elif 'fail' in rl or 'error' in rl %}
-            Last result: failed
-          {% elif 'abort' in rl or 'stop' in rl or 'cancel' in rl %}
-            Last result: stopped
           {% else %}
-            Last result: {{ r }}
+            Last NUT result: {{ r }}
           {% endif %}
         icon: >-
-          {% set s = states(entity) %} {% set r =
-          states('sensor.dh_pve_agent_ups_test_result') | lower %} {% if s in
-          ['unknown', 'unavailable', 'none', ''] %}
-            mdi:battery-unknown
-          {% elif s == 'Running' %}
+          {% set s = states(entity) %} {% set r = state_attr(entity, 'reported_result') %}
+          {% if s in ['Running', 'Started'] %}
             mdi:battery-sync
-          {% elif 'fail' in r or 'error' in r %}
+          {% elif s != 'Idle' or r in [none, 'Unknown'] %}
+            mdi:battery-unknown
+          {% elif r in ['Failed', 'Warning'] %}
             mdi:battery-alert
-          {% elif 'abort' in r or 'stop' in r or 'cancel' in r %}
+          {% elif r == 'Stopped' %}
             mdi:battery-minus
           {% else %}
             mdi:battery-check-outline
           {% endif %}
         icon_color: >-
-          {% set s = states(entity) %} {% set r =
-          states('sensor.dh_pve_agent_ups_test_result') | lower %} {% if s in
-          ['unknown', 'unavailable', 'none', ''] %}
+          {% set s = states(entity) %} {% set r = state_attr(entity, 'reported_result') %}
+          {% if s in ['Running', 'Started'] or r in ['Warning', 'Stopped'] %}
+            orange
+          {% elif s != 'Idle' or r in [none, 'Unknown'] %}
             grey
-          {% elif s == 'Running' %}
-            orange
-          {% elif 'fail' in r or 'error' in r %}
+          {% elif r == 'Failed' %}
             red
-          {% elif 'abort' in r or 'stop' in r or 'cancel' in r %}
-            orange
-          {% elif 'pass' in r or 'success' in r %}
+          {% elif r == 'Passed' %}
             green
           {% else %}
             blue
@@ -1604,7 +1591,7 @@ sections:
             conditions:
               - condition: state
                 entity: sensor.dh_pve_agent_ups_test_state
-                state: Idle
+                state: [Idle, Started]
               - condition: state
                 entity: binary_sensor.dh_pve_agent_ups_standard_test_supported
                 state: 'on'
@@ -1628,7 +1615,7 @@ sections:
             conditions:
               - condition: state
                 entity: sensor.dh_pve_agent_ups_test_state
-                state: Idle
+                state: [Idle, Started]
               - condition: state
                 entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
                 state: 'on'
@@ -1650,7 +1637,7 @@ sections:
             conditions:
               - condition: state
                 entity: sensor.dh_pve_agent_ups_test_state
-                state: Idle
+                state: [Idle, Started]
               - condition: state
                 entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
                 state: 'on'
@@ -1677,7 +1664,7 @@ sections:
         conditions:
           - condition: state
             entity: sensor.dh_pve_agent_ups_test_state
-            state: Running
+            state: [Running, Started]
           - condition: state
             entity: binary_sensor.dh_pve_agent_ups_stop_test_supported
             state: 'on'
@@ -1811,6 +1798,10 @@ sections:
               {%- set test_type = 'Quick' -%}
             {%- elif r.type == 'Deep' -%}
               {%- set test_type = 'Deep' -%}
+            {%- elif r.type == 'Calibration' -%}
+              {%- set test_type = 'Calibration' -%}
+            {%- elif r.type == 'Unknown' -%}
+              {%- set test_type = 'Unknown' -%}
             {%- else -%}
               {%- set test_type = r.type | default('—', true) -%}
             {%- endif -%}
@@ -1819,6 +1810,8 @@ sections:
               {%- set source_text = 'Manual' -%}
             {%- elif r.source == 'Scheduled' -%}
               {%- set source_text = 'Scheduled' -%}
+            {%- elif r.source == 'Vendor' -%}
+              {%- set source_text = 'Vendor' -%}
             {%- else -%}
               {%- set source_text = r.source | default('—', true) -%}
             {%- endif -%}
@@ -1833,6 +1826,12 @@ sections:
               {%- set result_text = '⏳ Running' -%}
             {%- elif r.result == 'Started' -%}
               {%- set result_text = '⏳ Awaiting result' -%}
+            {%- elif r.result == 'Interrupted' -%}
+              {%- set result_text = '⚠️ Host interrupted' -%}
+            {%- elif r.result == 'Warning' -%}
+              {%- set result_text = '⚠️ Warning' -%}
+            {%- elif r.result == 'Unknown' -%}
+              {%- set result_text = 'Result unknown' -%}
             {%- else -%}
               {%- set result_text = r.result | default('—', true) -%}
             {%- endif -%}
@@ -1859,10 +1858,14 @@ sections:
               {%- set battery = '—' -%}
             {%- endif -%}
 
+            {%- set observed = r.started_at or r.finished_at -%}
             {%- set started =
-              as_datetime(r.started_at).strftime('%d.%m %H:%M')
-              if r.started_at is not none else '—'
+              as_datetime(observed).strftime('%d.%m %H:%M')
+              if observed else '—'
             -%}
+            {%- if r.observed_start_only | default(false) and observed -%}
+              {%- set started = '~' ~ started -%}
+            {%- endif -%}
 
             {%- set ns.rows = ns.rows + [
               '| ' ~ started ~
@@ -1885,6 +1888,8 @@ sections:
           {{ '| Date | Test | Source | Result | Duration | Battery
           |\n|:---|:---|:---|:---|---:|:---:|\n' ~ (ns.rows | join('\n')) }}
 
+
+          ~ — observation time, not the actual test start.
 
           **Total records: {{ history | count }}**
 
