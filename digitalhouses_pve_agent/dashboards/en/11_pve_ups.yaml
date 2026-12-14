@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.4
+# DH-View-Version: 1.0.5
 # DH-View-Date: 2026-12-14
 
 title: Power
@@ -106,9 +106,26 @@ sections:
         icon: mdi:shield-check
       - type: tile
         entity: sensor.dh_pve_agent_ups_setup
-        name: NUT diagnostics
+        name: Native Shutdown readiness
         tap_action:
           action: more-info
+        grid_options:
+          columns: 12
+      - type: markdown
+        content: |-
+          {% set e = 'sensor.dh_pve_agent_ups_setup' %}
+          {% set n = state_attr(e, 'native_ready') %}
+          {% set a = state_attr(e, 'agent_commands_configured') %}
+          {% set t = state_attr(e, 'trigger_policy_ready') %}
+          **Native Shutdown:** {{ 'Not configured' if is_state(e, 'not_configured') else ('Ready' if n == true else ('Blocked' if n == false else 'Unknown')) }}
+
+          **NUT command credentials:** {{ 'Configured' if a == true else ('Not configured' if a == false else 'Unknown') }}
+
+          **Trigger Policy (FSD path):** {{ 'Ready' if t == true else ('Blocked' if t == false else 'Unknown') }}
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
         grid_options:
           columns: 12
       - type: markdown

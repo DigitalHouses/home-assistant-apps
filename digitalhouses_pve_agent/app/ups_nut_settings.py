@@ -7,8 +7,7 @@ from pathlib import Path
 
 from .ups_shutdown_policy import _directive_map
 
-# Only integer seconds with bounded operator tuning; fixed topology and
-# arbitrary NUT command/path/credential values are not remotely writable.
+# Allowlisted fields for read-only diagnostics.
 DRIVER_FIELDS = {"offdelay": (1, 3600), "ondelay": (2, 7200)}
 MONITOR_FIELDS = {"hostsync": (0, 120), "finaldelay": (0, 5),
                   "pollfreq": (2, 30), "pollfreqalert": (2, 30),
@@ -55,6 +54,8 @@ def driver_values(text: str, name: str) -> dict[str, str]:
         if not match:
             continue
         key = match.group(1).lower()
+        if key not in {"driver", "port", "vendorid", "productid", "serial", *DRIVER_FIELDS}:
+            continue
         if key in result:
             raise NutSettingsError("Duplicate NUT driver directive")
         parts = shlex.split(match.group(2), comments=True, posix=True)

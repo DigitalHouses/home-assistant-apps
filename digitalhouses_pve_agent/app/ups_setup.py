@@ -5,7 +5,6 @@ No udev writes, service restarts or USB polling loops are performed here.
 """
 from __future__ import annotations
 
-import os
 import math
 import re
 import shutil
@@ -15,10 +14,8 @@ from typing import Callable
 
 from .config import AppConfig, UpsConfig
 from .state_store import StateStore
-from .ups_nut import read_ups
+from .ups_nut import NutReadError, read_ups
 from .ups_policy_preflight import read_policy_preflight
-from .ups_policy_host import read_passive_policy_facts
-from .ups_shutdown_policy import _directive_map
 from .ups_nut_settings import configured_values, read_files, sections
 
 USB_VENDOR_IDS = frozenset({"0764", "051d", "0463", "09ae", "0d9f", "0665", "06da"})
@@ -27,9 +24,6 @@ USB_HINT = re.compile(
     r"powerwalker|powercom|tripp.lite|riello|voltronic|ippon",
     re.IGNORECASE,
 )
-DRIVER_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
-USB_IDENTITY_DRIVERS = frozenset({"usbhid-ups", "nutdrv_qx", "blazer_usb"})
-POWERDOWN_FLAG = Path("/etc/killpower")
 
 
 def usb_ups_devices(root: Path = Path("/sys/bus/usb/devices")) -> list[dict[str, str]]:
@@ -95,8 +89,10 @@ def _managed_source(config: AppConfig, nut_dir: Path) -> bool:
 
 def _configured_name(config: AppConfig, state_dir: Path, nut_dir: Path) -> str:
     selected = StateStore(state_dir / "ups_selection.json").load().get("selected_name")
-    if isinstance(selected, str) and DRIVER_PATTERN.fullmatch(selected):
+    if isinstance(selected, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", selected):
         return selected
+    if config.ups.enabled or config.ups.host not in {"127.0.0.1", "localhost", "::1"}:
+        return config.ups.name
     try:
         text = (nut_dir / "ups.conf").read_text(encoding="utf-8")
     except OSError:
@@ -105,8 +101,8 @@ def _configured_name(config: AppConfig, state_dir: Path, nut_dir: Path) -> str:
     return names[0] if len(names) == 1 else config.ups.name
 
 
-def _passive_preflight(config: UpsConfig):
-    return read_policy_preflight(config, facts_reader=read_passive_policy_facts)
+def _passive_preflight(config: UpsConfig, *, ups_reader=read_ups):
+    return read_policy_preflight(config, ups_reader=ups_reader, require_guest_budget=False)
 
 
 def setup_snapshot(
@@ -123,11 +119,12 @@ def setup_snapshot(
     usb = usb_ups_devices(sysfs_root)
     name = _configured_name(config, state_dir, nut_dir)
     installed = _has_nut(which=which)
+    client_available = bool(which("upsc"))
     can_manage = _managed_source(config, nut_dir)
     driver_reported = ""
     ups_online = False
     observed = None
-    if installed:
+    if client_available:
         try:
             observed = ups_reader(UpsConfig(
                 enabled=True, name=name, host=config.ups.host, port=config.ups.port,
@@ -143,13 +140,18 @@ def setup_snapshot(
     unit_monitor = service_status("nut-monitor.service", runner=runner) if installed else "missing"
     checks: dict[str, bool] = {}
     issues: list[str] = []
-    if installed:
+    report = None
+    if client_available:
+        def observed_reader(_config):
+            if observed is None:
+                raise NutReadError("UPS telemetry unavailable")
+            return observed
         try:
             report = preflight(UpsConfig(
                 enabled=True, name=name, host=config.ups.host, port=config.ups.port,
                 command_username=config.ups.command_username,
                 command_password=config.ups.command_password,
-            ))
+            ), ups_reader=observed_reader)
             checks = {c.key: c.ok for c in report.checks}
             issues = [c.detail for c in report.checks if not c.ok]
         except Exception:
@@ -158,7 +160,7 @@ def setup_snapshot(
     if config.ups.host in {"127.0.0.1", "localhost"}:
         try:
             files = read_files(nut_dir)
-            if sections(files["ups.conf"]) == [name]:
+            if sections(files["ups.conf"]).count(name) == 1:
                 configured = configured_values(files, name)
         except (OSError, ValueError):
             issues.append("Конфигурация NUT не читается однозначно.")
@@ -172,26 +174,24 @@ def setup_snapshot(
         raw = getattr(observed, "raw", {})
         for key in ("vendorid", "productid", "port"):
             actual[key] = raw.get("ups." + key) or raw.get("driver.parameter." + key)
-    if (can_manage and len(usb) == 1 and driver_reported in USB_IDENTITY_DRIVERS
-            and checks.get("shutdown_enabled", False)):
-        try:
-            flag = _directive_map((nut_dir / "upsmon.conf").read_text(encoding="utf-8")).get("POWERDOWNFLAG", [])
-            flag_ok = flag == [[str(POWERDOWN_FLAG)]] and not os.path.lexists(POWERDOWN_FLAG)
-        except (OSError, ValueError):
-            flag_ok = False
-        checks["powerdownflag_configured"] = flag_ok
-        if not flag_ok:
-            issues.append("POWERDOWNFLAG не подтверждён в upsmon.conf; действующая конфигурация требует ручного аудита.")
-    role_ok = (checks.get("primary_role", False)
-               and checks.get("nut_primary_role", False)
-               and checks.get("credentials_consistent", False))
+    local_nut = config.ups.host.strip().casefold() in {"127.0.0.1", "localhost", "::1"}
+    role_ok = checks.get("primary_role", False) and (
+        not local_nut or all(checks.get(key, False) for key in
+                            ("nut_primary_role", "monitor_identity", "credentials_consistent")))
     monitor_ok = checks.get("monitor_active", False)
-    shutdown_ok = checks.get("shutdown_enabled", False) and checks.get("helper_secure", False) and checks.get("powerdownflag_configured", True)
-    # No USB requirement for existing external UPS.
-    ready = installed and ups_online and all(checks.values()) and bool(checks)
+    shutdown_ok = all(checks.get(key, False) for key in
+                      ("shutdown_enabled", "powerdownflag_valid", "killpower_absent"))
+    native_ready = bool(report and report.native_ready)
+    trigger_ready = bool(report and report.ready)
+    ready = native_ready
     selected = StateStore(state_dir / "ups_selection.json").load().get("selected_name")
-    unconfigured = not selected and not config.ups.enabled and not configured and observed is None
+    unconfigured = not selected and not config.ups.enabled and observed is None
     status = {
+        "telemetry_available": observed is not None,
+        "native_ready": native_ready,
+        "agent_commands_configured": bool(config.ups.command_username and config.ups.command_password),
+        "trigger_policy_ready": trigger_ready,
+        "native_issues": [check.detail for check in report.native_checks if not check.ok] if report else [],
         "ready": bool(ready), "state": "ready" if ready else ("not_configured" if unconfigured else "blocked"),
         "transport": "usb" if can_manage else "external",
         "usb": {"detected": len(usb) == 1, "count": len(usb), "devices": usb,

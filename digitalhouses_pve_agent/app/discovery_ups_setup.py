@@ -19,6 +19,11 @@ def components(topics) -> dict[str, dict[str, object]]:
             "json_attributes_topic": f"{topic}/state",
             "json_attributes_template": (
                 "{{ {'ready':value_json.ready | default(false), "
+                "'telemetry_available':value_json.telemetry_available | default(none), "
+                "'native_ready':value_json.native_ready | default(none), "
+                "'agent_commands_configured':value_json.agent_commands_configured | default(none), "
+                "'trigger_policy_ready':value_json.trigger_policy_ready | default(none), "
+                "'native_issues':value_json.native_issues | default([]), "
                 "'usb':value_json.usb | default({}), "
                 "'driver':value_json.driver | default({}), "
                 "'nut':value_json.nut | default({}), "

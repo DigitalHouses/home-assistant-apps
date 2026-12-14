@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.4
+# DH-View-Version: 1.0.5
 # DH-View-Date: 2026-12-14
 
 title: Электропитание
@@ -106,9 +106,26 @@ sections:
         icon: mdi:shield-check
       - type: tile
         entity: sensor.dh_pve_agent_ups_setup
-        name: Диагностика NUT
+        name: Готовность Native Shutdown
         tap_action:
           action: more-info
+        grid_options:
+          columns: 12
+      - type: markdown
+        content: |-
+          {% set e = 'sensor.dh_pve_agent_ups_setup' %}
+          {% set n = state_attr(e, 'native_ready') %}
+          {% set a = state_attr(e, 'agent_commands_configured') %}
+          {% set t = state_attr(e, 'trigger_policy_ready') %}
+          **Native Shutdown:** {{ 'Не настроен' if is_state(e, 'not_configured') else ('Готов' if n == true else ('Не готов' if n == false else 'Нет данных')) }}
+
+          **Команды NUT:** {{ 'Настроены' if a == true else ('Не настроены' if a == false else 'Нет данных') }}
+
+          **Trigger Policy (готовность FSD):** {{ 'Готов' if t == true else ('Не готов' if t == false else 'Нет данных') }}
+        visibility:
+          - condition: state
+            entity: binary_sensor.dh_pve_agent_ups_configured
+            state: 'on'
         grid_options:
           columns: 12
       - type: markdown

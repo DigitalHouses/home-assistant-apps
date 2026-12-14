@@ -12,7 +12,7 @@ In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Conf
 
 ## Optional UPS UI contract
 
-UPS monitoring is optional. The always-present PVE device exposes `binary_sensor.dh_pve_agent_ups_configured` from the persistent UPS selection state:
+UPS monitoring is optional. On startup and while no UPS has been selected, the Agent uses its existing NUT discovery against the configured endpoint (local loopback by default). No [ups] section is needed for one local UPS. A configured explicit UPS name takes precedence; ambiguous discovery never picks an arbitrary UPS. Native PRIMARY readiness validates the actual NUT MONITOR account and local shutdown path independently of Agent command credentials. Battery tests and beeper require their existing optional NUT command credentials. Local FSD requires its own existing preflight and fixed helper; Trigger B also requires the complete active guest budget. The always-present PVE device exposes `binary_sensor.dh_pve_agent_ups_configured` from the persistent UPS selection state:
 
 - `off` — no UPS has been provisioned for this PVE host; the UPS dashboard should show a neutral “UPS not configured” card, read-only NUT diagnostics and UPS discovery;
 - `on` + `binary_sensor.dh_pve_agent_ups_available = off` — a UPS is provisioned but NUT cannot currently read it; this is a real availability problem and must remain visible;

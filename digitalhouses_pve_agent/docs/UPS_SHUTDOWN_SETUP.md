@@ -159,23 +159,13 @@ Replace `ups` with the selected UPS name.
 
 This section is only for hosts where DigitalHouses PVE Agent is installed. If the Agent is not installed, skip this section; NUT and Proxmox shutdown configuration work independently.
 
-Merge the values from `digitalhouses_pve_agent-ups.ini` into:
+Only if an explicit endpoint or optional instant commands are needed, merge the relevant values from `digitalhouses_pve_agent-ups.ini` into:
 
 ```text
 /etc/digitalhouses_pve_agent/digitalhouses_pve_agent.conf
 ```
 
-The important relationship is:
-
-```text
-upsd.users [dh_primary_user] password
-        =
-upsmon.conf MONITOR password
-        =
-DigitalHouses PVE Agent [ups] command_password
-```
-
-The username is `dh_primary_user`.
+With a single local UPS, the Agent discovers the existing NUT server automatically, even without an `[ups]` section. Native PRIMARY requires matching `upsd.users` and `upsmon.conf` credentials, not an Agent password. Optional Agent credentials authorize NUT instant commands (battery tests, beeper); use the actual authorized account, not a mandatory username. No credentials are copied from NUT automatically. The local FSD helper is independently checked before a software trigger.
 
 Restart only the Agent after editing its own configuration:
 
@@ -291,7 +281,7 @@ The Agent keeps machine-readable reason codes for diagnostics. The Home Assistan
 | `shutdown_policy_unavailable` | NUT shutdown policy could not be read | NUT files, permissions, selected UPS and Agent preflight |
 | `nut_unavailable` | Selected UPS cannot currently be read through NUT | Driver, cable/network path, `upsd`, UPS name |
 | `shutdown_policy_not_enabled` | Observed NUT shutdown path is not active | Complete commissioning; do not bypass preflight |
-| `nut_role_not_primary` | This PVE host is not configured as NUT PRIMARY | Local MONITOR entry and `dh_primary_user` |
+| `nut_role_not_primary` | This PVE host is not configured as NUT PRIMARY | Local MONITOR entry and its actual NUT account |
 | `nut_monitor_not_active` | `nut-monitor` is not active | Final production activation and service state |
 | `shutdown_disabled` | NUT cannot execute the real host shutdown command | Review `SHUTDOWNCMD`; commissioning `/bin/true` is intentionally disabled |
 | `power_restore_delay_unreadable` | Agent cannot read the selected UPS restore delay | Live NUT `ups.delay.start` and, when supported, driver `ondelay` |

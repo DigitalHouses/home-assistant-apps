@@ -7,6 +7,7 @@ import logging
 import signal
 import threading
 import time
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from dataclasses import replace
@@ -479,6 +480,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     agent_cpu.observe()  # Seed the process CPU clock before the first interval.
     next_agent_cpu_sample = time.monotonic() + FAST_SECONDS
     ups_startup_attempted = False
+    next_auto_ups_scan = 0.0
     restart_requested = False
     debug_last_published: bool | None = None
 
@@ -516,7 +518,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
 
     try:
         while not stop_event.is_set():
-            ups_diagnostics.tick()
+            ups_diagnostics.tick(ups_runtime)
             if bridge.reconnect_requested.is_set():
                 agent_cpu_presentation.request_refresh()
             process_now = time.monotonic()
@@ -777,29 +779,37 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                         backup_event_flush_at = backup_now + BACKUP_POLL_SECONDS
                         backup_history.flush_events(bridge.publish_backup_event)
 
-                if bridge.ups_scan_requested.is_set():
+                # Reuse the existing scan and runtime activation path. No new service.
+                manual_ups_scan = bridge.ups_scan_requested.is_set()
+                auto_ups_scan = (ups_runtime is None and time.monotonic() >= next_auto_ups_scan)
+                if auto_ups_scan:
+                    next_auto_ups_scan = time.monotonic() + 120.0
+                    auto_ups_scan = shutil.which("upsc") is not None
+                if manual_ups_scan or auto_ups_scan:
                     bridge.ups_scan_requested.clear()
                     scan_started_at = _now_iso()
                     scan_started_monotonic = time.monotonic()
                     bridge.ups_scan_in_progress.set()
-                    bridge.publish_ups_scan_operation(
-                        operation_payload("updating", started_at=scan_started_at)
-                    )
+                    if manual_ups_scan:
+                        bridge.publish_ups_scan_operation(
+                            operation_payload("updating", started_at=scan_started_at)
+                        )
                     try:
                         outcome = scanner.scan()
-                        bridge.publish_ups_scan_state(outcome.payload())
-                        bridge.publish_ups_scan_operation(
-                            operation_payload(
-                                "error" if outcome.error else "idle",
-                                started_at=scan_started_at,
-                                finished_at=_now_iso(),
-                                duration_seconds=(
-                                    time.monotonic() - scan_started_monotonic
-                                ),
-                                error=outcome.error,
+                        if manual_ups_scan or outcome.count:
+                            bridge.publish_ups_scan_state(outcome.payload())
+                        if manual_ups_scan:
+                            bridge.publish_ups_scan_operation(
+                                operation_payload(
+                                    "error" if outcome.error else "idle",
+                                    started_at=scan_started_at,
+                                    finished_at=_now_iso(),
+                                    duration_seconds=time.monotonic() - scan_started_monotonic,
+                                    error=outcome.error,
+                                )
                             )
-                        )
-                        log.info("Сканирование UPS: %s", outcome.result)
+                        if manual_ups_scan or outcome.count:
+                            log.info("Сканирование UPS: %s", outcome.result)
 
                         if outcome.selected_name is not None:
                             ups_debug.set_config(replace(
@@ -817,7 +827,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                                     ups_debug=ups_debug,
                                 )
                                 ups_startup_attempted = False
-                            elif outcome.count == 1:
+                            elif outcome.selected_name in outcome.names:
                                 ups_runtime.manual_refresh()
                     except Exception as exc:
                         bridge.publish_ups_scan_operation(

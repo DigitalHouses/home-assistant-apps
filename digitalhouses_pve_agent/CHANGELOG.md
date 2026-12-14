@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.10-dev.6
+
+- #998: discover externally configured NUT automatically using the existing UPS scan/runtime activation path; no required Agent UPS section for a single local UPS.
+- Separate native PRIMARY readiness, telemetry, optional NUT command credentials and fixed local FSD readiness. Validate the actual MONITOR account without requiring Agent credentials or a fixed username. Preserve existing FSD safety checks and independent runtime-budget guard.
+- Ignore unrelated driver directives in read-only NUT configuration projection (including unquoted multiword descriptions). No NUT writes or service restarts.
+
 ## 0.7.10-dev.5
 
 - Remove Home Assistant guided NUT commissioning and NUT configuration writes, including the agent installer listener reconciliation. NUT provisioning belongs outside the agent (Ansible on DigitalHouses sites).
