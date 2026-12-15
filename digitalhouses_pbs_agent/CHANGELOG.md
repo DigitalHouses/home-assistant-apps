@@ -1,5 +1,9 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.6
+
+- Bundle exact DH Lib Storage 0.7.2 (library issue #41). Existing ZFS health publication now carries per-pool effective root dataset capacity, independent of PBS datastores. One native capacity command for all pools in the existing ZFS cycle; no new consumer collector, topic or timer.
+
 ## 0.1.27-dev.5
 
 - Include verified local filesystem volumes outside PBS datastores in the existing 900-second capacity observation and health.filesystems payload. Reuse the library's per-device deduplication; keep remote, stale and unverified volumes excluded from the additional scope.

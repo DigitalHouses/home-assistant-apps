@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.27-dev.5
+# DigitalHouses PBS Agent v0.1.27-dev.6
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -27,10 +27,12 @@ child processes. First CPU sample or unreadable cgroup is unavailable; no new
 worker, command or SMART poll. Existing MQTT minute publication carries both
 numeric sensors. HA Recorder filter applies after the normal HA restart.
 
-## Physical storage monitoring (0.1.27-dev.5)
+## Physical storage monitoring (0.1.27-dev.6)
 
-[DH Lib Storage 0.7.1](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.7.1/dh_lib_storage/STANDARD.md)
+[DH Lib Storage 0.7.2](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.7.2/dh_lib_storage/STANDARD.md)
 is bundled byte-for-byte from its published release. The library exposes only verified physical-disk → filesystem / LVM-thin / ZFS-pool `backs` edges. The PBS Agent joins configured local datastore paths to existing mount facts and the matching logical node; only a confirmed physical backing is shown in the tree. S3 and remote filesystems remain separate, while stale, ambiguous or missing relationships remain unverified. Partial topology preserves individually verified edges; the overall coverage remains partial. Existing mount facts for local filesystem nodes are included in disk diagnostics for labeling non-datastore filesystems.
+
+Pool-level effective capacity (root dataset used + available, in bytes) is now carried by the existing zfs_health().pools summary. It is distinct from PBS datastore capacity and may vary with ZFS accounting; unavailable capacity remains unknown.
 
 The canonical Storage view renders physical disk → logical object → PBS datastore.
 Datastore paths are joined through the existing `local_filesystems()` capacity
@@ -51,7 +53,7 @@ and refreshes native PBS data/capacity, not a forced SMART/ZFS acquisition.
 A cache-only result does not trigger publication. New resource measurements
 share the existing disk MQTT topic; native-only polls do not republish it.
 Storage coverage and last kernel gap are exposed separately from disk Health.
-Storage 0.7.1 detects physical inventory changes on its existing minute cycle.
+Storage 0.7.2 detects physical inventory changes on its existing minute cycle.
 The existing MQTT discovery reconciliation retires removed disk entities after
 confirmed inventory, including a confirmed empty inventory; unknown scans
 retain existing discovery entities.
@@ -151,7 +153,7 @@ CHANGED ON
 UNCHANGED ON
 ```
 
-Development builds (for example, `0.1.27-dev.5`) are not compared with
+Development builds (for example, `0.1.27-dev.6`) are not compared with
 stable releases. `check-update` reports `NON_STABLE_BUILD`; `update` refuses
 to replace a development source with a stable release. Install another DEV
 candidate only by explicitly pinning its source ref.
