@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.3
+
+- Bundle exact published DH Lib Storage 0.7.1 (library issue #40): reconcile physical inventory and generation changes in the existing minute cycle without new probes or agent scheduling.
+- Retire obsolete disk discovery entities on a confirmed empty supported-local-disk inventory; preserve entities when SMART inventory is unknown. Keep existing IDs, SMART history, events and dashboard layout.
+
 ## 0.1.27-dev.2
 
 - Prevent DEV/prerelease versions from crashing the update controller; stable update checks compare stable versions only, and CLI reports or refuses stable updates for non-stable builds.

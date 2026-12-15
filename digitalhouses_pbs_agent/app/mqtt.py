@@ -624,7 +624,7 @@ class Publisher:
         if sample.get("status") == "UNAVAILABLE":
             jobs.extend({"type": kind, "id": name} for kind, name in self._known_jobs
                         if kind != "disk" and (kind, name) not in known_jobs)
-        if sample.get("disk_scan_status") != "AVAILABLE":
+        if sample.get("disk_scan_status") not in ("AVAILABLE", "NOT_APPLICABLE"):
             disks.extend({"id": name} for kind, name in self._known_jobs
                          if kind == "disk" and name not in known_disks)
         return {**sample, "maintenance_jobs": jobs, "disks": disks}

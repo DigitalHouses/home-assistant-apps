@@ -39,6 +39,8 @@ def isolated(method):
             self.target_due, self.cached = old_targets, old_cache
             self.last_error = type(exc).__name__
             if method.__name__ == "_tick":
+                if str(exc) in ("smart_scan_failed", "physical_inventory_unavailable", "physical_inventory_generation_unavailable"):
+                    self.last_error = str(exc)
                 self.collection_error = self.last_error
                 self.next_due = self.clock() + min(30, self.interval)
                 return self._unavailable_snapshot()
@@ -457,6 +459,8 @@ class StorageMonitor:
         """Consumer calls its existing normal loop. Cache hit does no I/O."""
         now = self.clock()
         snapshot = source.collect(cursor=self.state.data["cursor"], boot=self.state.data["boot"], **collect_options)
+        if snapshot.get("smart_scan_failed"):
+            raise RuntimeError("smart_scan_failed")
         at = time.time()
         snapshot["collected_at"] = at
         self.ingest_kernel(snapshot.get("kernel", []), owned_locators=snapshot.get("journal_locators", snapshot.get("owned_locators", {})),
@@ -468,17 +472,26 @@ class StorageMonitor:
             previous = {tuple(f.get("entry") or ()): f for f in self.cached.get("smart_facts", []) if f.get("entry")}
             failed = {tuple(row["entry"]): row for row in snapshot.get("smart_inventory", []) if row["status"] != "ok"}
             fresh = {tuple(f.get("entry") or ()) for f in snapshot["smart_facts"] if f.get("status") == "ok"}
-            if snapshot.get("smart_scan_failed"):
-                snapshot["smart_facts"] = [{**facts, "stale": True,
-                                            "health": {"state": "UNKNOWN", "reasons": ("smart_scan_failed",)}}
-                                           for facts in self.cached.get("smart_facts", [])]
+            # A successful scan may omit an accessible disk. Retain only
+            # a verified same-generation identity, never a recycled name.
+            if collect_options.get("smart_reports") is None:
+                generations = dict(source._physical_inventory or {})
+                generations.update((c["locator"], (c["locator"], c["id"]))
+                                   for c in snapshot.get("nvme_controllers", []))
             else:
-                for entry, row in failed.items():
-                    old = previous.get(entry)
-                    if old and entry not in fresh and row.get("generation") is not None and old.get("generation") == row["generation"]:
-                        snapshot["smart_facts"] = [f for f in snapshot["smart_facts"] if tuple(f.get("entry") or ()) != entry]
-                        snapshot["smart_facts"].append({**old, "stale": True,
-                                                       "health": {"state": "UNKNOWN", "reasons": ("smart_unavailable",)}})
+                generations = None
+            for entry, old in previous.items():
+                if entry in fresh:
+                    continue
+                row = failed.get(entry)
+                generation = (generations.get(entry[0].rsplit("/", 1)[-1])
+                              if generations is not None else row.get("generation") if row else None)
+                if generation is not None and generation == old.get("generation"):
+                    snapshot["smart_facts"] = [f for f in snapshot["smart_facts"] if tuple(f.get("entry") or ()) != entry]
+                    snapshot["smart_facts"].append({**old, "stale": True,
+                                                   "health": {"state": "UNKNOWN", "reasons": ("smart_unavailable",)}})
+                    if row is None and not any(r["entry"][0] == entry[0] for r in snapshot["smart_inventory"]):
+                        snapshot["smart_inventory"].append({"entry": entry, "generation": generation, "status": "unknown"})
         if collect_options.get("zfs") is False and self.cached is not None:
             snapshot["zfs"] = self.cached.get("zfs", [])
             if "zfs" in self.cached.get("capabilities", {}):
@@ -553,6 +566,19 @@ class StorageMonitor:
                 self._next_zfs = now + 900
             self._next_kernel = now + 60
             return result
+        if temperature:
+            changed = self.source.physical_inventory_changed()
+            if changed is None:
+                # Keep last confirmed inventory, not a false empty scan.
+                self.collection_error = "physical_inventory_unavailable"
+                self._next_temperature = now + 60
+                self.next_due = min(self.next_due, now + 60)
+                return self._unavailable_snapshot()
+            if changed:
+                if not self.on_topology_change(self.source):
+                    return self._unavailable_snapshot()
+                self._next_zfs = 0
+                return self.cached
         if journal:
             self._next_kernel = now + 60
             if self.refresh_kernel(self.source) is False:
@@ -562,7 +588,7 @@ class StorageMonitor:
                 self.cached = {**cached, "capabilities": {**cached.get("capabilities", {}), "kernel": "unknown"},
                                "capability_details": {**cached.get("capability_details", {}),
                                                       "kernel": {"reason": self.last_error or "kernel_update_failed"}}}
-                return self.cached
+                return self._unavailable_snapshot() if self.collection_error else self.cached
             if self.next_due == 0:
                 # Topology changed; rebuild on the next existing caller cycle,
                 # never sample temperatures against an invalidated mapping.
@@ -611,6 +637,7 @@ class StorageMonitor:
             source.invalidate_topology()
             self.target_due.clear()
             self.next_due = 0
+            self._next_zfs = 0
             updated["owned_locators"] = {}
             if updated.get("topology"):
                 updated["topology"] = {**updated["topology"], "status": "unknown", "stale": True}
@@ -744,8 +771,15 @@ class StorageMonitor:
         source.invalidate_topology()
         self.target_due.clear()
         self.next_due = 0
-        if self.cached and self.cached.get("topology"):
-            self.cached = {**self.cached, "topology": {**self.cached["topology"], "status": "unknown", "stale": True}}
+        if self.cached is not None:
+            cached = self.cached
+            self.cached = {**cached, "owned_locators": {},
+                           "topology": {**cached.get("topology", {}), "status": "unknown", "stale": True},
+                           "smart_facts": [{**f, "stale": True,
+                                            "projection": {**f["projection"], "temperature_c": None} if f.get("projection") else f.get("projection"),
+                                            "temperature_source": "unavailable",
+                                            "health": {"state": "UNKNOWN", "reasons": ["topology_changed"]}}
+                                           for f in cached.get("smart_facts", [])]}
             self._published_snapshot = self.cached
         return True
 
@@ -775,4 +809,15 @@ class StorageMonitor:
             self.state.save()
             self.dirty = False
     def active_events(self):
-        return [] if self.state.load_status == "unknown" else deepcopy([x["event"] for x in self.state.data["active"].values() if x["signature"][2] != "recovered"])
+        if self.state.load_status == "unknown":
+            return []
+        events = [x["event"] for x in self.state.data["active"].values()
+                  if x["signature"][2] != "recovered"]
+        cached = self.cached or {}
+        if (self.source is not None and cached.get("status") == "ok" and not self.collection_error
+                and not cached.get("smart_scan_failed") and not cached.get("topology", {}).get("stale")):
+            local = set(cached.get("owned_locators", {}).values())
+            local.update(f["id"] for f in cached.get("smart_facts", []) if f.get("id"))
+            events = [e for e in events if not e["object_id"].startswith(("disk:", "nvme-controller:"))
+                      or e["object_id"] in local]
+        return deepcopy(events)

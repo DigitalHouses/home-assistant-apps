@@ -23,7 +23,7 @@ def _as_mapping(value):
 def project_pbs_storage_topology(
     snapshot, datastore_config, datastore_names, *, config_available, paths_available,
 ):
-    """Join PBS datastore paths to verified Storage 0.7.0 logical objects.
+    """Join PBS datastore paths to verified Storage logical objects.
 
     Pure product projection over the existing PBS config and library snapshot.
     It performs no filesystem reads, commands, collection or cache updates.
