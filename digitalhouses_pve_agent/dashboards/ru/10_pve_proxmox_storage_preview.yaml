@@ -1,0 +1,1452 @@
+# Preview only: PVE Storage card based on PBS test13 / dev.8
+# DH-View-Version: 1.0.8
+# DH-View-Date: 2026-12-15
+# PVE Dashboard DEV 0.7.10-dev.8
+# Requires PVE Agent DEV 0.7.10-dev.3 and DH Lib Storage 0.7.0; pool capacity needs dev.8 / 0.7.2.
+
+title: Proxmox · Test
+path: dh_pve_agent_storage_test
+icon: mdi:server
+type: sections
+max_columns: 4
+sections:
+- type: grid
+  cards:
+  - type: heading
+    heading: Состояние Proxmox
+    icon: mdi:server
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"problems"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        problems:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      problems: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const active=Array.isArray(a.active)?a.active:null;
+
+        const available=ok(entity)&&active!==null&&Number(entity.state)===active.length;
+
+        const color=!available?''#888888'':active.length?''#ef4444'':''#22c55e'';
+
+        const labels={cpu_temperature:''Высокая температура CPU'',cpu_throttling:''CPU Throttling'',agent_cpu_overload:''Высокая
+        загрузка CPU агента''};
+
+        const label=id=>labels[id]||(id.endsWith(''_percent_used'')?''Заполнение хранилища'':id.endsWith(''_temperature'')?''Высокая
+        температура'':id.endsWith(''_smart'')?''Ошибка SMART'':id.endsWith(''_control_restore'')?''Не восстановлено управление
+        вентилятором'':id||''Неизвестная проблема'');
+
+        return html`${header(!available?''mdi:help-circle-outline'':active.length?''mdi:alert-circle'':''mdi:check-circle'',!available?''Нет
+        актуальных данных'':active.length?`Обнаружено проблем: ${active.length}`:''Проблем не обнаружено'',color,available&&!active.length?''Нет
+        активных проблем по данным агента'':'''')}${available?active.map(p=>{const id=String(p.problem_id||'''');const unit=id.endsWith(''_temperature'')?''°C'':id.endsWith(''_percent_used'')?''%'':'''';return
+        html`<div style="border-top:1px solid var(--divider-color);padding-top:7px;margin-top:7px"><b>${p.object_name||''PVE
+        Agent''}</b><div>${label(id)}</div>${typeof p.average===''number''&&typeof p.threshold===''number''?html`<small>${p.average.toFixed(1)}
+        ${unit} · порог ${p.threshold} ${unit}</small>`:''''}</div>`;}):''''}`;
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_problems
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"agent"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        agent:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      agent: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const installed=states[''sensor.dh_pve_agent_version''];
+
+        const latest=states[''sensor.dh_pve_agent_latest_version''];
+
+        const update=states[''binary_sensor.dh_pve_agent_update_available'']?.state;
+
+        const ops={refresh:''Обновление данных'',check:''Проверка версии'',install:''Установка версии'',restart:''Перезапуск
+        агента''};
+
+        const results={refresh:''Данные обновлены'',check:update===''on''?''Доступна новая версия'':update===''off''?''Версия
+        актуальна'':''Проверка завершена'',install:''Версия установлена'',restart:''Агент перезапущен''};
+
+        const state=entity?.state;
+
+        const color=!ok(entity)?''#888888'':state===''error''?''#ef4444'':state===''running''?''#5799db'':update===''on''?''#f59e0b'':''#22c55e'';
+
+        const title=''PVE Agent''+(ok(installed)?'' · v''+installed.state:'''')+(update===''on''&&ok(latest)&&latest.state!==installed?.state?''
+        → v''+latest.state:'''');
+
+        let label=!ok(entity)?''Нет связи с агентом'':state===''running''?(ops[a.operation]||''Операция'')+''…'':state===''error''?''Ошибка:
+        ''+(a.error||''Операция не выполнена''):state===''success''?(results[a.operation]||''Готово'')+(typeof a.duration_seconds===''number''?''
+        · ''+a.duration_seconds.toFixed(1)+'' сек'':''''):update===''on''?''Доступна новая версия'':a.last_collection_at?''Данные
+        обновлены · ''+date(a.last_collection_at):''Ожидание данных'';
+
+        return header(!ok(entity)?''mdi:robot-off'':state===''running''?''mdi:progress-clock'':state===''error''?''mdi:alert-circle'':state===''success''?''mdi:check-circle'':update===''on''?''mdi:package-up'':''mdi:robot-outline'',title,color,label);
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_card
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:mushroom-chips-card
+    alignment: center
+    chips:
+    - type: template
+      icon: mdi:refresh
+      content: Обновить
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.dh_pve_agent_refresh
+    - type: template
+      icon: mdi:cloud-search
+      content: Версия
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.dh_pve_agent_check_updates
+    - type: conditional
+      conditions:
+      - entity: binary_sensor.dh_pve_agent_update_available
+        state: 'on'
+      chip:
+        type: template
+        icon: mdi:package-down
+        content: Новая версия
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.dh_pve_agent_update
+          confirmation:
+            text: Установить новую версию PVE Agent? Мониторинг и логика UPS временно прервутся.
+    - type: template
+      icon: mdi:restart
+      content: Перезапуск
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.dh_pve_agent_restart_agent
+        confirmation:
+          text: Перезапустить PVE Agent? Мониторинг и логика UPS временно прервутся. Proxmox и гости не перезапускаются.
+    - type: entity
+      entity: switch.dh_pve_agent_auto_update
+      icon: mdi:autorenew
+      icon_color: state
+      content_info: name
+      name: Автообновление
+      tap_action:
+        action: toggle
+      hold_action:
+        action: more-info
+    grid_options:
+      columns: full
+      rows: auto
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_cpu_usage
+      name: CPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:cpu-64-bit
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_memory_usage
+      name: RAM
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:memory
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_swap_usage
+      name: Swap
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:harddisk
+      icon_color: blue
+    grid_options:
+      columns: full
+      rows: auto
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_cpu_temperature
+      name: Температура
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:thermometer
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_cpu_frequency
+      name: Частота
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:sine-wave
+      icon_color: blue
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.dh_pve_agent_cpu_package_power
+        state_not: unavailable
+      - condition: state
+        entity: sensor.dh_pve_agent_cpu_package_power
+        state_not: unknown
+      card:
+        type: custom:mushroom-entity-card
+        entity: sensor.dh_pve_agent_cpu_package_power
+        name: Мощность
+        layout: horizontal
+        tap_action:
+          action: more-info
+        icon: mdi:flash
+        icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: binary_sensor.dh_pve_agent_cpu_throttling_problem
+      name: Throttling
+      layout: horizontal
+      tap_action:
+        action: more-info
+    - type: custom:mushroom-entity-card
+      entity: sensor.dh_pve_agent_process_cpu_usage
+      name: Agent CPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:cpu-64-bit
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: binary_sensor.dh_pve_agent_cpu_overload
+      name: Перегрузка агента
+      layout: horizontal
+      tap_action:
+        action: more-info
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Аппаратная конфигурация
+    icon: mdi:chip
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"hardware"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        hardware:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      hardware: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px
+        0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}
+        @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div
+        style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+
+        const kpi=(label,value,color=''var(--primary-text-color)'')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b
+        style="font-size:15px;color:${color}">${value}</b></div>`;
+
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
+
+        if(!ok(entity))return ''Нет данных от Proxmox'';
+
+        const join=(...v)=>v.filter(has).join('' · '');
+
+        const cpu=String(a.cpu_model||'''').replace(/\(R\)|\(TM\)/g,'''').replace(/\s+/g,'' '').trim();
+
+        const ram=join(has(a.memory_installed_gib)?`${a.memory_installed_gib} GiB`:null,a.memory_type,a.memory_form_factor,has(a.memory_speed_mt_s)?`${a.memory_speed_mt_s}
+        MT/s`:null,has(a.memory_slots_populated)&&has(a.memory_slots_total)?`${a.memory_slots_populated}/${a.memory_slots_total}
+        slots`:null);
+
+        const pve=String(a.proxmox_version||'''');const collector=states[''binary_sensor.dh_pve_agent_host_collector'']?.state;
+
+        const rows=[[''Manufacturer'',a.manufacturer],[''Model'',a.model],[''CPU'',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)],[''RAM'',ram],[''Motherboard'',join(a.board_vendor,a.board_model)],[''Proxmox'',pve.split(''/'')[1]||pve],[''Kernel'',a.kernel_version],[''IP'',a.primary_ip]];
+
+        return html`${header(''mdi:server'',join(a.manufacturer,a.model)||''Proxmox'',collector===''on''?''#22c55e'':collector===''off''?''#ef4444'':''#888888'',join(a.primary_ip,pve.split(''/'')[1]||pve))}${kpis([kpi(''CPU'',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)||''—''),kpi(''RAM'',has(a.memory_installed_gib)?`${a.memory_installed_gib}
+        GiB`:''—'')])}${branch(html`<b>Конфигурация оборудования</b>`,rows.filter(r=>has(r[1])).map(r=>row(...r)))}`;
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_system
+    grid_options:
+      columns: full
+      rows: auto
+    hold_action:
+      action: more-info
+  - type: heading
+    heading: Пороги уведомлений
+    icon: mdi:tune-variant
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_storage_percent_used_threshold
+      name: Storage
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:database
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_cpu_temperature_threshold
+      name: CPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:cpu-64-bit
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_hdd_temperature_threshold
+      name: HDD
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:harddisk
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_ssd_temperature_threshold
+      name: SSD
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:chip
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_nvme_temperature_threshold
+      name: NVMe
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:expansion-card-variant
+      icon_color: blue
+    - type: custom:mushroom-entity-card
+      entity: number.dh_pve_agent_gpu_temperature_threshold
+      name: GPU
+      layout: horizontal
+      tap_action:
+        action: more-info
+      icon: mdi:expansion-card
+      icon_color: blue
+    grid_options:
+      columns: full
+      rows: auto
+- type: grid
+  cards:
+  - type: heading
+    heading: VM / LXC / Passthrough
+    icon: mdi:server-network
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      tree: "[[[\nconst a = entity?.attributes || {};\nconst ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);\n\
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));\nconst fmt = (s, digits=1, unit='') => numeric(s)\
+        \ ? Number(s.state).toLocaleString('ru-RU',{maximumFractionDigits:digits})+unit : '—';\nconst has = v => v !== null\
+        \ && v !== undefined && v !== '';\nconst row = (label,value) => html`<div style=\"display:grid;grid-template-columns:minmax(80px,auto)\
+        \ minmax(0,1fr);gap:8px;padding:3px 0\"><span style=\"color:var(--secondary-text-color)\">${label}</span><span style=\"\
+        text-align:right;overflow-wrap:anywhere\">${value}</span></div>`;\nconst header = (icon,title,color='#5799db',subtitle='')\
+        \ => html`<div style=\"display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px\"\
+        ><ha-icon icon=${icon} style=\"color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0\"></ha-icon><div><b>${title}</b>${subtitle?html`<div\
+        \ style=\"font-size:12px;color:var(--secondary-text-color)\">${subtitle}</div>`:''}</div></div>`;\nconst bar = (v,color)\
+        \ => html`<div style=\"height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0\"\
+        ><div style=\"height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px\"></div></div>`;\n\
+        const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';\
+        \ };\n\nconst registry=hass.entities||{};\nconst device=registry['sensor.dh_pve_agent_version']?.device_id;\nif(!device)return\
+        \ 'DH PVE: устройство не найдено';\nconst groups={vm:[],lxc:[]}; const assignments=new Map();const hostUsb=[];const\
+        \ orphans=[];\nfor(const entry of Object.values(registry)){\n if(entry.device_id!==device)continue;\n const id=entry.entity_id;\n\
+        \ if(/^sensor\\.dh_pve_agent_(vm|lxc)_.*_status$/.test(id)){\n  const s=states[id];if(!s)continue;const x=s.attributes;\n\
+        \  if(!groups[x.guest_kind])continue;\n  groups[x.guest_kind].push({id:x.guest_id,name:x.proxmox_display_name,state:s.state});\n\
+        \ }else if(id.startsWith('sensor.dh_pve_agent_passthrough_')){\n  const s=states[id];if(!s)continue;const x=s.attributes;\n\
+        \  const key=`${x.owner_kind}:${x.owner_id}`;\n  if(!assignments.has(key))assignments.set(key,[]);\n  assignments.get(key).push({type:x.connection==='passthrough_usb'?'USB':x.pci_address?'PCI':'Device',address:x.pci_address||x.usb_id||x.usb_host||x.physical_port||'',name:x.model||x.class_name||x.proxmox_display_name||'',unavailable:!ok(s)});\n\
+        \ }else if(id.startsWith('sensor.dh_pve_agent_host_usb_')){\n  const s=states[id];if(!s)continue;const x=s.attributes;hostUsb.push({type:'USB',address:x.usb_id||x.physical_port||'',name:x.model||x.proxmox_display_name||'',unavailable:!ok(s)});\n\
+        \ }\n}\nconst branch=(label,body,open=false)=>html`<details ?open=${open} style=\"border-bottom:1px solid var(--divider-color);padding:7px\
+        \ 0\"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}\
+        \ @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style=\"\
+        cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4\">${label}</summary><div style=\"padding:5px\
+        \ 0 1px 7px;min-width:0\">${body}</div></details>`;\nconst muted=v=>html`<div style=\"font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere\"\
+        >${v}</div>`;\nconst dot=color=>html`<span style=\"color:${color}\">●</span>`;\nconst kpi=(label,value,color='var(--primary-text-color)')=>html`<div\
+        \ style=\"padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0\">${muted(label)}<b\
+        \ style=\"font-size:15px;color:${color}\">${value}</b></div>`;\nconst kpis=items=>html`<div style=\"display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px\"\
+        >${items}</div>`;\nconst colors={running:'#22c55e',stopped:'#888888',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};\n\
+        const child=p=>html`<div style=\"padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere\"\
+        >${dot(p.unavailable?'#888888':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+(p.unavailable?' · unavailable':''))}</div>`;\n\
+        const guestRow=(kind,x)=>{const key=`${kind}:${x.id}`;const children=assignments.get(key)||[];assignments.delete(key);const\
+        \ statusColor=colors[x.state]||'#888888';const status=html`<span style=\"color:${statusColor};font-size:11px;font-weight:600\"\
+        >${x.state}</span>`;const label=html`${dot(statusColor)} <b>${x.id} · ${x.name||'—'}</b> ${status}${children.length?muted('Passthrough:\
+        \ '+children.length):''}`;return children.length?branch(label,children.map(child)):html`<div style=\"display:grid;grid-template-columns:minmax(0,1fr)\
+        \ auto;gap:6px;padding:6px 0;border-bottom:1px solid var(--divider-color);align-items:center\"><span style=\"overflow-wrap:anywhere\"\
+        >${dot(statusColor)} ${x.id} · ${x.name||'—'}</span>${status}</div>`;};\nconst all=[...groups.vm,...groups.lxc];const\
+        \ count=state=>all.filter(x=>x.state===state).length;\nconst render=kind=>{const list=groups[kind].sort((a,b)=>Number(a.id)-Number(b.id));const\
+        \ live=list.filter(x=>x.state==='running').length;return branch(html`<b>${kind==='vm'?'VM':'LXC'} · ${live}/${list.length}</b>`,list.length?list.map(x=>guestRow(kind,x)):muted('Нет\
+        \ гостей'),true);};\nconst vm=render('vm'),lxc=render('lxc');\nreturn html`${!ok(entity)?muted('Агент недоступен ·\
+        \ последние данные могут быть неполными'):''}${kpis([kpi('Гости',all.length),kpi('Running',count('running'),'#22c55e'),kpi('Stopped',count('stopped'),'#888888'),kpi('Другие',all.length-count('running')-count('stopped'))])}${vm}${lxc}${hostUsb.length?branch(html`<b>USB\
+        \ · PVE · ${hostUsb.length}</b>`,hostUsb.map(child)):''}${assignments.size?branch(html`${dot('#f59e0b')} <b>Passthrough\
+        \ · владелец не найден</b>`,Array.from(assignments.values()).flat().map(child),true):''}`;\n]]]\n"
+    entity: sensor.dh_pve_agent_version
+    grid_options:
+      columns: full
+      rows: auto
+    hold_action:
+      action: more-info
+  - type: heading
+    heading: События памяти
+    icon: mdi:memory
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"memory"'
+      - grid-template-columns: 1fr
+      custom_fields:
+        memory:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      memory: '[[[
+
+        const a = entity?.attributes || {};
+
+        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
+        : ''—'';
+
+        const has = v => v !== null && v !== undefined && v !== '''';
+
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+        };
+
+
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px
+        0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}
+        @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div
+        style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+
+        const kpi=(label,value,color=''var(--primary-text-color)'')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b
+        style="font-size:15px;color:${color}">${value}</b></div>`;
+
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
+
+        const events=Array.isArray(a.events)?a.events:[];const complete=ok(entity)&&a.journal_status===''ok''&&a.pressure_status===''ok'';
+
+        const color=e=>e.level===''red''?''#ef4444'':e.level===''orange''?''#f59e0b'':''#eab308'';
+
+        return html`${!complete?html`<div style="color:#f59e0b">Диагностика неполная · Journal: ${a.journal_status||''?''}
+        · PSI: ${a.pressure_status||''?''}</div>`:''''}${!events.length?(complete?''Подозрительных событий нет.'':''Нет подтверждённых
+        данных.''):html`${kpis([kpi(''Событий'',events.length),kpi(''Красные'',events.filter(e=>e.level===''red'').length,''#ef4444''),kpi(''Оранжевые'',events.filter(e=>e.level===''orange'').length,''#f59e0b'')])}${branch(html`<b>История
+        событий · ${events.length}</b>`,events.map(e=>html`<div style="padding:5px 0;border-bottom:1px solid var(--divider-color)">${dot(color(e))}
+        <b>${date(e.at)} · ${e.guest||''PVE''}</b>${muted(e.description||''—'')}</div>`),events.some(e=>e.level===''red''))}`}${a.truncated?muted(`Показано
+        ${events.length} из ${entity.state}`):''''}`;
+
+        ]]]
+
+        '
+    entity: sensor.dh_pve_agent_memory_history
+    grid_options:
+      columns: full
+      rows: auto
+    hold_action:
+      action: more-info
+- type: grid
+  cards:
+  - type: heading
+    heading: Хранилища
+    icon: mdi:harddisk
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_storage_diagnostics
+    triggers_update:
+      - sensor.dh_pve_agent_storage_diagnostics
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: minmax(0,1fr)
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      tree: |
+        [[[
+        const registry = hass.entities || {};
+        const device = registry['sensor.dh_pve_agent_version']?.device_id;
+        const diag = states['sensor.dh_pve_agent_storage_diagnostics'];
+        const ok = s => !!s && !['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+        const hasNumber = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+        const fmt = (v,d=1) => hasNumber(v) ? Number(v).toLocaleString('ru-RU',{maximumFractionDigits:d}) : '—';
+        const muted = v => html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+        const colors = {OK:'var(--success-color,#32954e)',WARNING:'#F59E0B',CRITICAL:'var(--error-color,#e53935)',UNKNOWN:'var(--secondary-text-color)'};
+        const row = (label,value,color) => html`<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--divider-color)"><span style="color:var(--secondary-text-color)">${label}</span><span style="color:${color||'var(--primary-text-color)'};text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums">${value}</span></div>`;
+        const branch = (label,body,open=false) => html`<details ?open=${open} style="padding:7px 0 0 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+        const separate = rows => rows.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);margin-top:7px;padding-top:6px':''}">${item}</div>`);
+        const bar = (value,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,value))}%;background:${color};border-radius:4px"></div></div>`;
+        const rootLabel = (icon,title,detail,color,type='') => html`<div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:center"><ha-icon icon=${icon} style="color:${color};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><div><b>${title}</b>${type?html` <span style="color:var(--secondary-text-color);font-size:12px">· ${type}</span>`:''}${detail?muted(detail):''}</div></div>`;
+        const volume = (used,total,pct,color,unknown='Данные заполнения недоступны') => {
+          const valid=hasNumber(used)&&hasNumber(total)&&Number(used)>=0&&Number(total)>0&&Number(used)<=Number(total);
+          const percent=hasNumber(pct)&&Number(pct)>=0&&Number(pct)<=100?Number(pct):null;
+          return html`<div style="padding:5px 0 6px"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span style="font-size:11px;color:var(--secondary-text-color)">${valid?fmt(used,2)+' / '+fmt(total,2)+' GB':unknown}</span>${percent!==null?html`<b>${fmt(percent,1)}%</b>`:''}</div>${percent!==null?bar(percent,color):''}</div>`;
+        };
+        if (!device) return 'DH PVE: устройство не найдено';
+        const diagnostics=diag?.attributes||{};
+        const projection=diagnostics.pve_storages||{};
+        const topology=diagnostics.topology||{};
+        const nodes=topology.nodes||{};
+        const links=Array.isArray(topology.links)?topology.links:[];
+        const storageItems=projection.items||{};
+        const smart=diagnostics.smart||{};
+        const pools=Array.isArray(diagnostics.zfs)?diagnostics.zfs:[];
+        const topologyUsable=ok(diag)&&!projection.stale&&!topology.stale&&['ok','partial'].includes(projection.status)&&['ok','partial'].includes(topology.status);
+        const entries=Object.values(registry).filter(e=>e.device_id===device);
+        const metrics=new Map();
+        for(const entry of entries){
+          const s=states[entry.entity_id],a=s?.attributes||{};
+          if(a.proxmox_integration!=='digitalhouses_pve_agent'||!a.proxmox_object_id) continue;
+          const k=[a.proxmox_section,a.proxmox_object_id,a.proxmox_metric].join(':');
+          metrics.set(k,{id:entry.entity_id,s});
+        }
+        const metric=(section,id,name)=>metrics.get([section,id,name].join(':'));
+        const openInfo=(e,id)=>{e.stopPropagation();if(!id)return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:id};e.currentTarget.dispatchEvent(event);};
+        const thresholdValue=Number(states['number.dh_pve_agent_storage_percent_used_threshold']?.state);
+        const threshold=Number.isFinite(thresholdValue)?thresholdValue:80;
+        const storageRow=(name,item,node,child=false)=>{
+          const found=metric('storage',name,'usage')||metric('storage',name,'percent_used');
+          const usage=found?.s,a=usage?.attributes||{};
+          const total=ok(usage)&&hasNumber(a.total_gib)?Number(a.total_gib)*1.073741824:null;
+          const used=ok(usage)&&hasNumber(a.used_gib)?Number(a.used_gib)*1.073741824:null;
+          const percent=numeric(usage)?Number(usage.state):null;
+          const problemId=found?.id?.replace('sensor.','binary_sensor.').replace('_percent_used','_percent_used_problem').replace('_usage','_usage_problem');
+          const color=percent===null?'#888888':states[problemId]?.state==='on'||percent>=threshold?colors.CRITICAL:colors.OK;
+          const type=node.kind==='filesystem'?(item.filesystem_type||'Filesystem').toUpperCase():node.kind==='lvm_thin_pool'?'LVM-thin':node.kind==='zfs_pool'?'ZFS':item.storage_type||'Storage';
+          const icon=child?'mdi:archive-outline':node.kind==='filesystem'?'mdi:folder':node.kind==='lvm_thin_pool'?'mdi:database-cog':'mdi:database';
+          return html`<div @click=${e=>openInfo(e,found?.id)} style="padding:3px 0;cursor:${found?.id?'pointer':'default'}">${rootLabel(icon,name,'',child?'var(--info-color,#5799db)':color,child?'':type)}${volume(used,total,percent,color)}</div>`;
+        };
+        const poolRow=(pool,name,verified)=>{
+          const state=String(pool?.health||'UNKNOWN').toUpperCase();
+          const color=state==='ONLINE'?colors.OK:state==='DEGRADED'?colors.WARNING:['FAULTED','UNAVAIL','OFFLINE','SUSPENDED','REMOVED'].includes(state)?colors.CRITICAL:colors.UNKNOWN;
+          const c=pool?.capacity;
+          const valid=ok(diag)&&!topology.stale&&!projection.stale&&c?.status==='ok'&&c.basis==='root_dataset_used_available'&&hasNumber(c.used_bytes)&&hasNumber(c.total_bytes)&&Number(c.total_bytes)>0&&Number(c.used_bytes)>=0&&Number(c.used_bytes)<=Number(c.total_bytes);
+          return html`${rootLabel('mdi:database',name,state+(verified?'':' · Физическая связь не подтверждена'),color,'ZFS')}${volume(valid?Number(c.used_bytes)/1e9:null,valid?Number(c.total_bytes)/1e9:null,valid?c.used_percent:null,colors.OK,'Ёмкость пула недоступна')}`;
+        };
+        const disks=[];
+        const seenDisks=new Set();
+        for(const entry of entries){
+          const id=entry.entity_id,s=states[id],a=s?.attributes||{};
+          if(a.proxmox_integration!=='digitalhouses_pve_agent'||a.proxmox_section!=='disk'||a.proxmox_subject!=='disk'||a.proxmox_metric!=='health'||!a.proxmox_object_id) continue;
+          const diskId=a.proxmox_object_id;
+          if(seenDisks.has(diskId)) continue;
+          seenDisks.add(diskId);
+          const fact=smart[diskId]||{};
+          const diagnosticId=fact.storage_object_id;
+          const physicalIds=Object.entries(nodes).filter(([_,n])=>n?.kind==='physical'&&diagnosticId&&(n.diagnostic_ids||[]).includes(diagnosticId)).map(([n])=>n);
+          const temp=metric('disk',diskId,'temperature'),wear=metric('disk',diskId,'wear')?.s;
+          const smartProblem=metric('disk',diskId,'smart_problem')?.s?.state;
+          const tempProblem=metric('disk',diskId,'temperature_problem')?.s?.state;
+          const fresh=ok(s)&&a.telemetry_available!==false&&!fact.stale;
+          const health=String(s?.state||'UNKNOWN').toUpperCase();
+          const diskStatus=!fresh?'UNKNOWN':smartProblem==='on'||health==='CRITICAL'?'CRITICAL':health==='WARNING'||tempProblem==='on'?'WARNING':health==='HEALTHY'&&smartProblem==='off'?'OK':'UNKNOWN';
+          const color=colors[diskStatus];
+          const type=String(a.disk_type||'UNKNOWN').toUpperCase(),bytes=Number(a.capacity_bytes);
+          const icon=type==='NVME'?'mdi:expansion-card':type==='SSD'?'mdi:chip':'mdi:harddisk';
+          const capacity=bytes>=1e12?fmt(bytes/1e12,2)+' TB':bytes>0?fmt(bytes/1e9,1)+' GB':'';
+          const name=a.model||a.proxmox_display_name||diskId;
+          const parts=[a.device_path,type,capacity,numeric(temp?.s)?temp.s.state+' °C':'Температура —',numeric(wear)?'Wear '+wear.state+'%':null,smartProblem==='on'?'SMART ERROR':smartProblem==='off'&&fresh?'SMART OK':'SMART —'];
+          if(!fresh)parts.push('Телеметрия недоступна');
+          const label=html`<div role=${temp?.id?'button':'group'} tabindex=${temp?.id?'0':'-1'} title=${temp?.id?'История температуры':''} @click=${e=>openInfo(e,temp?.id)} @keydown=${e=>{if(temp?.id&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openInfo(e,temp.id);}}} style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:start;cursor:${temp?.id?'pointer':'default'}"><ha-icon icon=${icon} style="color:${color};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><div><b>${name}</b><div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${parts.filter(Boolean).join(' · ')}${diskStatus!=='OK'?html` · <b style="color:${color}">${diskStatus}</b>`:''}</div></div></div>`;
+          const details=[];
+          const counters=fact.counters||{},deltas=fact.deltas||{};
+          const add=(title,value,unit='',digits=0,key=null)=>{if(hasNumber(value))details.push(row(title,fmt(value,digits)+(unit?' '+unit:''),key&&deltas[key]?.status==='increase'?colors.WARNING:null));};
+          const mv=k=>{const x=metric('disk',diskId,k)?.s;return numeric(x)?Number(x.state):null;};
+          if(fresh){
+            add('Наработка',mv('power_on_hours'),'ч');
+            add('Циклы включения',counters['power.power_cycles']);
+            add('Аварийные отключения',counters['power.unsafe_shutdowns']??mv('unsafe_shutdowns'),'',0,'power.unsafe_shutdowns');
+            add('Записано',mv('data_written'),'TB',2);
+            add('Износ',numeric(wear)?Number(wear.state):fact.wear_used_percent,'%',0);
+            for(const [title,key] of [['Ошибки носителя','media.media_errors'],['Ошибки журнала','diagnostic.error_log_entries'],['CRC errors','interface.crc_errors'],['Переназначенные сектора','media.reallocated'],['Ожидающие сектора','media.pending'],['Неисправимые сектора','media.offline_uncorrectable'],['Reported uncorrectable','media.reported_uncorrectable'],['Program failures','media.program_failures'],['Erase failures','media.erase_failures'],['Runtime bad blocks','media.runtime_bad_blocks']])add(title,counters[key],'',0,key);
+            const reasons=a.health_reasons||fact.health?.reasons;
+            if(Array.isArray(reasons)&&reasons.length)details.push(row('Причины состояния',reasons.join(', ')));
+          }
+          disks.push({id:diskId,sort:a.device_path||name,physicalIds,diskStatus,card:html`<div style="padding:5px 0">${label}${details.length?html`<div style="padding-left:16px">${branch(html`<b>Показатели диска</b> · ${details.length}`,details,false)}</div>`:''}</div>`});
+        }
+        disks.sort((a,b)=>a.sort.localeCompare(b.sort));
+        const diskGroup=(title,members)=>{
+          const counts={WARNING:0,CRITICAL:0,UNKNOWN:0};
+          for(const d of members)if(d.diskStatus!=='OK')counts[d.diskStatus]++;
+          const summary=html`<span style="display:inline-flex;vertical-align:top;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;width:calc(100% - 18px);box-sizing:border-box"><b>${title} · ${members.length}</b><span style="display:inline-flex;gap:8px;flex-wrap:wrap;font-size:11px;margin-left:auto;justify-content:flex-end;text-align:right">${Object.keys(counts).filter(k=>counts[k]>0).map(k=>html`<b style="color:${colors[k]}">${counts[k]} ${k}</b>`)}</span></span>`;
+          return branch(summary,separate(members.map(d=>d.card)),false);
+        };
+        const result=[],attached=new Set(),shownPools=new Set(),groups=new Map();
+        const logicalNodes=Object.entries(nodes).filter(([_,n])=>['filesystem','lvm_thin_pool','zfs_pool'].includes(n?.kind)).sort(([a],[b])=>a.localeCompare(b));
+        if(topologyUsable)for(const [targetId,node] of logicalNodes){
+          const owners=[...new Set(links.filter(l=>l?.relation==='backs'&&l.to===targetId&&nodes[l.from]?.kind==='physical').map(l=>l.from))].sort();
+          const members=disks.filter(d=>d.physicalIds.some(n=>owners.includes(n)));
+          const stores=Object.entries(storageItems).filter(([_,item])=>item?.status==='mapped'&&item.target_id===targetId).sort(([a],[b])=>a.localeCompare(b));
+          const rows=stores.map(([name,item])=>storageRow(name,item,node,node.kind==='zfs_pool'));
+          if(node.kind==='zfs_pool'){
+            const identity=(node.diagnostic_ids||[]).find(x=>typeof x==='string'&&x.startsWith('zpool:'));
+            const pool=pools.find(p=>'zpool:'+p.name===identity);
+            if(identity)shownPools.add(identity);
+            const content=[poolRow(pool,pool?.name||identity?.slice(6)||targetId,members.length>0),...rows.map(x=>html`<div style="padding-left:16px">${x}</div>`)];
+            if(members.length)content.push(html`<div style="padding-left:16px">${diskGroup('Физические диски',members)}</div>`);
+            result.push(html`<div>${content}</div>`);
+          }else{
+            if(!rows.length)continue;
+            const key=owners.length?JSON.stringify(owners):targetId;
+            if(!groups.has(key))groups.set(key,{rows:[],members});
+            groups.get(key).rows.push(...rows);
+          }
+          for(const d of members)attached.add(d.id);
+        }
+        for(const g of groups.values()){
+          const content=[...g.rows];
+          if(g.members.length)content.push(html`<div style="padding-left:16px">${diskGroup('Физические диски',g.members)}</div>`);
+          else content.push(muted('Физическая связь не подтверждена'));
+          result.push(html`<div>${content}</div>`);
+        }
+        if(ok(diag))for(const pool of pools)if(pool?.name&&!shownPools.has('zpool:'+pool.name))result.push(poolRow(pool,pool.name,false));
+        const unattached=disks.filter(d=>!attached.has(d.id));
+        if(unattached.length)result.push(diskGroup(topologyUsable?'Непривязанные физические диски':'Физические диски · связи не подтверждены',unattached));
+        if(!topologyUsable)result.unshift(muted('Топология недоступна или устарела · связи не подтверждены'));
+        else if(topology.status==='partial')result.push(html`<div style="font-size:11px;color:#F59E0B">Диагностика: часть данных недоступна</div>`);
+        return result.length?separate(result):muted('Физические диски и хранилища не обнаружены');
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    unique: true
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    filter:
+      template: |-
+        {% set diag = 'sensor.dh_pve_agent_storage_diagnostics' %}
+        {% set projection = state_attr(diag, 'pve_storages') or {} %}
+        {% set storage_items = projection.get('items') or {} %}
+        {% set topology = state_attr(diag, 'topology') or {} %}
+        {% set topology_nodes = topology.get('nodes') or {} %}
+        {% set topology_links = topology.get('links') or [] %}
+        {% set ns = namespace(items=[]) %}
+        {% set remote = namespace(items=[]) %}
+        {% for storage_id, item in storage_items | dictsort %}
+          {% if item.get('status') == 'remote' %}
+            {% set usage = namespace(entity=none, fallback=none) %}
+            {% for candidate in states.sensor %}
+              {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                    and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                    and state_attr(candidate.entity_id, 'proxmox_subject') == 'storage'
+                    and state_attr(candidate.entity_id, 'proxmox_object_id') == storage_id %}
+                {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+                {% if metric == 'usage' and usage.entity is none %}
+                  {% set usage.entity = candidate.entity_id %}
+                {% elif (metric == 'percent_used' or candidate.entity_id.endswith('_percent_used'))
+                      and usage.fallback is none %}
+                  {% set usage.fallback = candidate.entity_id %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {% if usage.entity is none %}
+              {% set usage.entity = usage.fallback %}
+            {% endif %}
+            {% set storage_type = item.get('storage_type') or 'remote' %}
+            {% if usage.entity and states(usage.entity) | is_number %}
+              {% set percent = states(usage.entity) | float(0) %}
+              {% set total = state_attr(usage.entity, 'total_gib') | float(0) %}
+              {% set used = state_attr(usage.entity, 'used_gib') | float(-1) %}
+              {% if used < 0 and total > 0 %}
+                {% set used = total * percent / 100 %}
+              {% endif %}
+              {% if total > 0 and used >= 0 %}
+                {% set secondary = 'Занято ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB' %}
+              {% else %}
+                {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '%' %}
+              {% endif %}
+              {% set remote_threshold = states('number.dh_pve_agent_storage_percent_used_threshold') | float(80) %}
+              {% set remote_color = 'red' if percent >= remote_threshold else 'blue' %}
+              {% set remote.items = remote.items + [{
+                'type': 'custom:entity-progress-card-template',
+                'entity': usage.entity,
+                'name': storage_id ~ ' · ' ~ storage_type,
+                'secondary': secondary,
+                'percent': '%.2f' | format(percent),
+                'icon': 'mdi:database-arrow-right',
+                'color': remote_color,
+                'bar_color': remote_color,
+                'bar_size': 'medium',
+                'tap_action': {'action': 'more-info'}
+              }] %}
+            {% else %}
+              {% set remote.items = remote.items + [{
+                'type': 'custom:mushroom-template-card',
+                'entity': diag,
+                'primary': storage_id ~ ' · ' ~ storage_type,
+                'secondary': 'Данные заполнения недоступны',
+                'icon': 'mdi:database-arrow-right',
+                'icon_color': 'blue',
+                'multiline_secondary': true,
+                'tap_action': {'action': 'more-info'}
+              }] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {% if remote.items %}
+          {% set remote_cards = namespace(items=[{
+            'type': 'heading',
+            'heading': 'Удалённые хранилища',
+            'heading_style': 'subtitle',
+            'icon': 'mdi:database-arrow-right'
+          }]) %}
+          {% set remote_cards.items = remote_cards.items + remote.items %}
+          {% set ns.items = ns.items + [{
+            'type': 'vertical-stack',
+            'cards': remote_cards.items
+          }] %}
+        {% endif %}
+
+        {% set unresolved = namespace(items=[]) %}
+        {% set reason_labels = {
+              'physical_backing_not_verified': 'Физическая принадлежность не подтверждена',
+              'mount_not_observed': 'Точка монтирования не обнаружена',
+              'filesystem_device_identity_unavailable': 'Идентификатор файловой системы недоступен',
+              'filesystem_not_backed_by_verified_physical_disk': 'Нет подтверждённой связи с физическим диском',
+              'storage_path_unavailable': 'Путь хранилища недоступен',
+              'lvm_thinpool_config_incomplete': 'Неполная конфигурация LVM-thin',
+              'lvm_thinpool_not_observed': 'LVM-thin pool не обнаружен',
+              'lvm_thinpool_not_in_compact_topology': 'LVM-thin pool отсутствует в топологии',
+              'lvm_volume_group_not_exposed_in_compact_topology': 'Группа LVM не представлена в компактной топологии',
+              'zfs_pool_config_incomplete': 'Неполная конфигурация ZFS pool',
+              'zfs_pool_not_observed': 'ZFS pool не обнаружен',
+              'storage_type_or_backing_not_supported': 'Тип хранилища или связь не поддерживается',
+              'mount_mapping_ambiguous': 'Неоднозначная связь с mount',
+              'lvm_thinpool_mapping_ambiguous': 'Неоднозначная связь с LVM-thin pool',
+              'zfs_pool_mapping_ambiguous': 'Неоднозначная связь с ZFS pool',
+              'topology_stale_or_unavailable': 'Данные топологии устарели или недоступны',
+              'topology_partial': 'Топология собрана не полностью'
+            } %}
+        {% for storage_id, item in storage_items | dictsort %}
+          {% if item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
+            {% set reason = item.get('reason') or item.get('status') %}
+            {% set unresolved.items = unresolved.items + [{
+              'type': 'custom:mushroom-template-card',
+              'entity': diag,
+              'primary': storage_id ~ ' · ' ~ (item.get('storage_type') or 'storage'),
+              'secondary': reason_labels.get(reason, reason),
+              'icon': 'mdi:database-alert',
+              'icon_color': 'orange',
+              'multiline_secondary': true,
+              'tap_action': {'action': 'more-info'}
+            }] %}
+          {% endif %}
+        {% endfor %}
+        {% if unresolved.items %}
+          {% set unresolved_cards = namespace(items=[{
+            'type': 'heading',
+            'heading': 'Связь не подтверждена',
+            'heading_style': 'subtitle',
+            'icon': 'mdi:database-alert'
+          }]) %}
+          {% set unresolved_cards.items = unresolved_cards.items + unresolved.items %}
+          {% set ns.items = ns.items + [{
+            'type': 'vertical-stack',
+            'cards': unresolved_cards.items
+          }] %}
+        {% endif %}
+
+        {% set legacy = namespace(items=[], seen=[]) %}
+        {% if not projection.get('inventory_available') %}
+          {% for candidate in states.sensor | sort(attribute='entity_id') %}
+            {% set metric = state_attr(candidate.entity_id, 'proxmox_metric') %}
+            {% if state_attr(candidate.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                  and state_attr(candidate.entity_id, 'proxmox_section') == 'storage'
+                  and state_attr(candidate.entity_id, 'proxmox_subject') in ['storage', none]
+                  and (metric in ['usage', 'percent_used'] or candidate.entity_id.endswith('_percent_used'))
+                  and candidate.state | is_number %}
+              {% set storage_key = state_attr(candidate.entity_id, 'proxmox_object_id')
+                    or state_attr(candidate.entity_id, 'proxmox_display_name')
+                    or candidate.entity_id %}
+              {% if storage_key not in legacy.seen %}
+                {% set legacy.seen = legacy.seen + [storage_key] %}
+                {% set percent = candidate.state | float(0) %}
+                {% set total = state_attr(candidate.entity_id, 'total_gib') | float(0) %}
+                {% set used = state_attr(candidate.entity_id, 'used_gib') | float(-1) %}
+                {% if used < 0 and total > 0 %}
+                  {% set used = total * percent / 100 %}
+                {% endif %}
+                {% if total > 0 and used >= 0 %}
+                  {% set secondary = 'Занято ' ~ ('%.2f' | format(used)) ~ ' / ' ~ ('%.2f' | format(total)) ~ ' GiB · Физическая принадлежность не опубликована' %}
+                {% else %}
+                  {% set secondary = 'Занято ' ~ ('%.1f' | format(percent)) ~ '% · Физическая принадлежность не опубликована' %}
+                {% endif %}
+                {% set problem_entity = candidate.entity_id | replace('sensor.', 'binary_sensor.') | replace('_percent_used', '_percent_used_problem') | replace('_usage', '_usage_problem') %}
+                {% if is_state(problem_entity, 'on') or percent >= (states('number.dh_pve_agent_storage_percent_used_threshold') | float(80)) %}
+                  {% set bar_color = 'red' %}
+                {% else %}
+                  {% set bar_color = 'green' %}
+                {% endif %}
+                {% set legacy.items = legacy.items + [{
+                  'type': 'custom:entity-progress-card-template',
+                  'entity': candidate.entity_id,
+                  'name': state_attr(candidate.entity_id, 'proxmox_display_name') or candidate.name,
+                  'secondary': secondary,
+                  'percent': '%.2f' | format(percent),
+                  'icon': 'mdi:database-alert',
+                  'color': bar_color,
+                  'bar_color': bar_color,
+                  'bar_size': 'medium',
+                  'tap_action': {'action': 'more-info'}
+                }] %}
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {% if legacy.items %}
+          {% set legacy_cards = namespace(items=[{
+            'type': 'heading',
+            'heading': 'Связь не подтверждена',
+            'heading_style': 'subtitle',
+            'icon': 'mdi:database-alert'
+          }]) %}
+          {% set legacy_cards.items = legacy_cards.items + legacy.items %}
+          {% set ns.items = ns.items + [{
+            'type': 'vertical-stack',
+            'cards': legacy_cards.items
+          }] %}
+        {% endif %}
+
+        {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
+        {% for storage_id, item in storage_items.items() %}
+          {% if item.get('status') == 'mapped' %}
+            {% set target_id = item.get('target_id') %}
+            {% for link in topology_links %}
+              {% if link.get('relation') == 'backs'
+                    and link.get('to') == target_id
+                    and topology_nodes.get(link.get('from'), {}).get('kind') == 'physical' %}
+                {% set counts.mapped = counts.mapped + 1 %}
+              {% endif %}
+            {% endfor %}
+          {% elif item.get('status') == 'remote' %}
+            {% set counts.remote = counts.remote + 1 %}
+          {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
+            {% set counts.unresolved = counts.unresolved + 1 %}
+          {% endif %}
+        {% endfor %}
+        {% set capabilities = state_attr(diag, 'capabilities') or {} %}
+        {% set active = state_attr(diag, 'active') %}
+        {% if projection.get('inventory_available') %}
+          {% set summary = 'Хранилищ: ' ~ (storage_items | count)
+              ~ ' · локальных связей: ' ~ counts.mapped
+              ~ ' · удалённых: ' ~ counts.remote
+              ~ ' · не подтверждено: ' ~ counts.unresolved
+              ~ ' · покрытие: ' ~ (capabilities | count) %}
+        {% elif legacy.items %}
+          {% set summary = 'Хранилищ: ' ~ (legacy.items | count)
+              ~ ' · физические связи не опубликованы · покрытие: ' ~ (capabilities | count) %}
+        {% else %}
+          {% set summary = 'Хранилищ: ' ~ (storage_items | count)
+              ~ ' · покрытие: ' ~ (capabilities | count) %}
+        {% endif %}
+        {% if active is not none %}
+          {% set summary = summary ~ ' · активных инцидентов: ' ~ (active | count) %}
+        {% endif %}
+        {% if projection.get('status') and projection.get('status') not in ['ok', 'unknown'] %}
+          {% set summary = summary ~ ' · состояние: ' ~ projection.get('status') %}
+        {% endif %}
+        {% set ns.items = ns.items + [{
+          'type': 'custom:mushroom-template-card',
+          'entity': diag,
+          'primary': 'Диагностика Storage',
+          'secondary': summary,
+          'icon': 'mdi:clipboard-check-outline',
+          'icon_color': 'green' if projection.get('status') == 'ok' and counts.unresolved == 0 else 'orange',
+          'multiline_secondary': true,
+          'tap_action': {'action': 'more-info'}
+        }] %}
+
+        {{- ns.items -}}
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Охлаждение
+    icon: mdi:fan
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_fan_*_speed
+        device: DH PVE
+        options:
+          type: custom:button-card
+          show_icon: false
+          show_name: false
+          show_state: false
+          tap_action:
+            action: more-info
+            entity: "[[[\n  const base = entity.entity_id.replace(/_speed$/, '');\n  return states[base + '_rpm_percent']\
+              \ ? base + '_rpm_percent' : states[base + '_rpm'] ? base + '_rpm' : entity.entity_id;\n]]]\n"
+          styles:
+            card:
+            - padding: 12px
+            grid:
+            - grid-template-areas: '"fan"'
+            - grid-template-columns: 1fr
+            custom_fields:
+              fan:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+          custom_fields:
+            fan: '[[[
+
+              const a = entity?.attributes || {};
+
+              const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+              const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+              const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
+              : ''—'';
+
+              const has = v => v !== null && v !== undefined && v !== '''';
+
+              const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+              0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+              const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+              minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+              style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+              const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+              0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+              const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+              };
+
+
+              const base = entity.entity_id.replace(/_speed$/, '''');
+
+              const rpm = states[base + ''_rpm''];
+
+              const max = states[base.replace(/^sensor\./, ''number.'') + ''_max_rpm''];
+
+              const recorded = states[base + ''_rpm_percent''];
+
+              const source = recorded || entity;
+
+              const calibrated = numeric(max) && Number(max.state) > 0;
+
+              const speed = calibrated && numeric(source) ? Number(source.state) : null;
+
+              const color = speed === null ? ''#888888'' : ''#5799db'';
+
+              return html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center"><ha-icon
+              icon="mdi:fan" style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><b>${a.proxmox_display_name||a.label||''Fan''}</b><b
+              style="font-size:18px;color:${color}">${speed === null ? ''—'' : speed.toLocaleString(''ru-RU'',{maximumFractionDigits:1})+''%''}</b></div>${bar(speed??0,color)}<div
+              style="display:flex;justify-content:space-between;font-size:12px;color:var(--secondary-text-color)"><span>${fmt(rpm,0,''
+              RPM'')}</span><span>Max: ${calibrated?fmt(max,0,'' RPM''):''не задан''}</span></div>`;
+
+              ]]]
+
+              '
+          hold_action:
+            action: more-info
+            entity: "[[[\n  const id = entity.entity_id.replace(/_speed$/, '_rpm');\n  return states[id] ? id : entity.entity_id;\n\
+              ]]]\n"
+    card_param: cards
+    sort:
+      method: attribute
+      attribute: proxmox_sort_key
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 2
+      square: false
+    filter:
+      include:
+      - entity_id: number.dh_pve_agent_fan_*_max_rpm
+        device: DH PVE
+        options:
+          type: custom:button-card
+          icon: mdi:speedometer
+          show_icon: true
+          show_name: true
+          show_state: false
+          name: "[[[\n  const a = entity.attributes || {};\n  const label = String(a.proxmox_display_name || a.label || a.friendly_name\
+            \ || 'Fan').replace(/^DH PVE\\s+/, '').replace(/\\s+100% RPM$/i, '');\n  const rpm = Number(entity.state);\n \
+            \ const value = entity.state !== '' && Number.isFinite(rpm) && rpm > 0 ? rpm.toLocaleString('ru-RU') + ' RPM'\
+            \ : '—';\n  return html`${label} Max · ${value}`;\n]]]\n"
+          tap_action:
+            action: more-info
+          styles:
+            card:
+            - padding: 3px 8px
+            - height: 32px
+            - border-radius: 20px
+            grid:
+            - grid-template-areas: '"i n"'
+            - grid-template-columns: 20px minmax(0, 1fr)
+            - grid-template-rows: 24px
+            - column-gap: 4px
+            img_cell:
+            - width: 16px
+            - height: 16px
+            icon:
+            - width: 16px
+            - color: var(--primary-color)
+            name:
+            - justify-self: start
+            - font-size: 11px
+            - font-weight: 500
+    grid_options:
+      columns: full
+      rows: auto
+    card_param: cards
+    sort:
+      method: entity_id
+  - type: heading
+    heading: Графика
+    icon: mdi:expansion-card
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_gpu_*_owner
+        device: DH PVE
+        options:
+          type: custom:button-card
+          show_icon: false
+          show_name: false
+          show_state: false
+          tap_action:
+            action: more-info
+          styles:
+            card:
+            - padding: 12px
+            grid:
+            - grid-template-areas: '"gpu"'
+            - grid-template-columns: 1fr
+            custom_fields:
+              gpu:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+          custom_fields:
+            gpu: '[[[
+
+              const a = entity?.attributes || {};
+
+              const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
+
+              const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+
+              const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
+              : ''—'';
+
+              const has = v => v !== null && v !== undefined && v !== '''';
+
+              const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
+              0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+
+              const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
+              minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
+              style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
+
+              const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
+              0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+
+              const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
+              };
+
+
+              const base=entity.entity_id.replace(/_owner$/,'''');const temp=states[base+''_temperature''];const problem=states[base.replace(/^sensor\./,''binary_sensor.'')+''_temperature_problem'']?.state;
+
+              const color=problem===''on''?''#ef4444'':ok(entity)?''#5799db'':''#888888'';
+
+              return html`${header(''mdi:expansion-card'',a.proxmox_display_name||a.model||''GPU'',color,a.pci_address||'''')}${row(''Владелец'',ok(entity)?entity.state:''Нет
+              данных'')}${temp?row(''Температура'',fmt(temp,1,'' °C'')):''''}`;
+
+              ]]]
+
+              '
+    card_param: cards
+    sort:
+      method: attribute
+      attribute: proxmox_sort_key
+    grid_options:
+      columns: full
+      rows: auto
+- type: grid
+  cards:
+  - type: heading
+    heading: История
+    heading_style: subtitle
+    icon: mdi:chart-line
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: statistics-graph
+      title: CPU / RAM / Swap / Fans · 24h
+      chart_type: line
+      days_to_show: 1
+      period: 5minute
+      stat_types:
+      - mean
+      hide_legend: false
+      min_y_axis: 0
+      max_y_axis: 100
+      fit_y_data: false
+    card_param: entities
+    entities:
+    - entity: sensor.dh_pve_agent_cpu_usage
+      name: CPU
+    - entity: sensor.dh_pve_agent_memory_usage
+      name: RAM
+    - entity: sensor.dh_pve_agent_swap_usage
+      name: Swap
+    filter:
+      include:
+      - device: DH PVE
+        entity_id: sensor.dh_pve_agent_fan_*_rpm_percent
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: statistics-graph
+      title: Температуры · 24 часа
+      chart_type: line
+      days_to_show: 1
+      period: 5minute
+      stat_types:
+      - mean
+      hide_legend: false
+    card_param: entities
+    entities:
+    - entity: sensor.dh_pve_agent_cpu_temperature
+      name: CPU
+    filter:
+      include:
+      - device: DH PVE
+        entity_id: sensor.dh_pve_agent_disk_*_temperature
+        attributes:
+          proxmox_metric: temperature
+      - device: DH PVE
+        entity_id: sensor.dh_pve_agent_gpu_*_temperature
+    grid_options:
+      columns: full
+      rows: auto
+  - type: statistics-graph
+    title: Детализация CPU · 24 часа
+    chart_type: line
+    days_to_show: 1
+    period: 5minute
+    stat_types:
+    - mean
+    hide_legend: false
+    entities:
+    - entity: sensor.dh_pve_agent_cpu_user
+      name: User
+    - entity: sensor.dh_pve_agent_cpu_system
+      name: System
+    - entity: sensor.dh_pve_agent_cpu_guest
+      name: Guest (KVM)
+    - entity: sensor.dh_pve_agent_cpu_iowait
+      name: IOWait
+    - entity: sensor.dh_pve_agent_cpu_irq
+      name: IRQ + SoftIRQ
+    - entity: sensor.dh_pve_agent_process_cpu_usage
+      name: Agent
+    min_y_axis: 0
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Использование хранилищ · 7 дней
+    heading_style: subtitle
+    icon: mdi:database-clock
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    filter:
+      template: >-
+        {% set ns = namespace(entities=[]) %} {% for e in states.sensor |
+        sort(attribute='entity_id') %}
+          {% if state_attr(e.entity_id, 'proxmox_integration') == 'digitalhouses_pve_agent'
+                and state_attr(e.entity_id, 'proxmox_section') == 'storage'
+                and state_attr(e.entity_id, 'proxmox_subject') == 'storage'
+                and state_attr(e.entity_id, 'proxmox_metric') in ['usage', 'percent_used']
+                and e.state not in ['unknown', 'unavailable'] %}
+            {% set label = state_attr(e.entity_id, 'proxmox_display_name') or e.name %}
+            {% set ns.entities = ns.entities + [{'entity': e.entity_id, 'name': label}] %}
+          {% endif %}
+        {% endfor %} {% if ns.entities | count > 0 %}
+          {{ [{
+            'type': 'custom:mini-graph-card',
+            'name': 'Хранилища',
+            'icon': 'mdi:database',
+            'entities': ns.entities,
+            'hours_to_show': 168,
+            'points_per_hour': 0.25,
+            'line_width': 2,
+            'height': 120,
+            'decimals': 1,
+            'show': {
+              'name': true,
+              'icon': true,
+              'state': false,
+              'graph': 'line',
+              'fill': false,
+              'points': false,
+              'labels': false,
+              'legend': true,
+              'extrema': false
+            }
+          }] }}
+        {% else %}
+          {{ [] }}
+        {% endif %}
+    grid_options:
+      columns: full
+      rows: auto
+cards: []
+badges: []
