@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.10-dev.7
+
+- Issue #1000: resolve each PVE storage from its own verified mount, LVM or ZFS evidence even when overall Storage topology is partial. Preserve partial coverage, explicit unresolved reasons, remote separation and stale/unknown guards.
+- RU/EN Proxmox View 1.0.7 displays confirmed mapped links for fresh OK/PARTIAL topology; unchanged layout, entity IDs, metrics and history. No new collectors or library changes.
+
 ## 0.7.10-dev.6
 
 - Adopt exact released DH Lib Storage 0.7.1 (DigitalHouses/dh-app-libraries#40): reconcile local physical inventory and topology on a confirmed change in the existing minute cycle, including PCI controller handoff without a recognized kernel event.

@@ -1,7 +1,7 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.6
-# DH-View-Date: 2026-12-12
-# PVE Dashboard DEV 0.7.10-dev.3
+# DH-View-Version: 1.0.7
+# DH-View-Date: 2026-12-15
+# PVE Dashboard DEV 0.7.10-dev.7
 # Requires PVE Agent DEV 0.7.10-dev.3 and DH Lib Storage 0.7.0.
 
 title: Proxmox
@@ -681,6 +681,8 @@ sections:
         const projection = diagnostics.pve_storages || {};
         const storageItems = projection.items || {};
         const topology = diagnostics.topology || {};
+        const topologyUsable = !projection.stale && !topology.stale
+          && ['ok','partial'].includes(projection.status) && ['ok','partial'].includes(topology.status);
         const nodes = topology.nodes || {};
         const links = Array.isArray(topology.links) ? topology.links : [];
         const smart = diagnostics.smart || {};
@@ -750,7 +752,7 @@ sections:
             &&diagnosticId&&(node.diagnostic_ids||[]).includes(diagnosticId)).map(([nodeId])=>nodeId);
           const targetIds=[...new Set(links.filter(link=>link?.relation==='backs'&&physicalIds.includes(link.from)).map(link=>link.to))];
           const logicalRows=[];
-          if(projection.status==='ok'&&topology.status==='ok'&&diagnosticId){
+          if(topologyUsable&&diagnosticId){
             for(const targetId of targetIds){
               const node=nodes[targetId]||{};
               if(!['filesystem','lvm_thin_pool','zfs_pool'].includes(node.kind)) continue;

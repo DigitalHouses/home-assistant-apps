@@ -199,8 +199,6 @@ def project_pve_storage_topology(snapshot, storages):
             )
         elif stale:
             item.update(status="stale", reason="topology_stale_or_unavailable")
-        elif partial:
-            item.update(status="partial", reason="topology_partial")
         elif storage_type == "dir":
             if snapshot.get("mount_status") != "ok":
                 item["reason"] = "mount_inventory_unavailable"
