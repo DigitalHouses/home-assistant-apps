@@ -1,6 +1,7 @@
 """Native PBS capacity and MQTT projection of read-only Storage snapshots."""
 from __future__ import annotations
 
+import os
 import posixpath
 import time
 from collections.abc import Mapping
@@ -266,10 +267,10 @@ class StoragePoll:
             return False
         self.next_capacity = now + CAPACITY_SECONDS
         mounts = snapshot.get("mounts") if fresh_mounts and snapshot.get("mount_status") == "ok" else None
-        self._capacity(config, pbs, mounts)
+        self._capacity(config, pbs, mounts, snapshot)
         return True
 
-    def _capacity(self, config, pbs, mounts):
+    def _capacity(self, config, pbs, mounts, snapshot):
         from .collector import SourceError, _datastore_backend, _store_status
         self.datastore_paths_available = False
         for row in self.datastore_config.values():
@@ -288,7 +289,44 @@ class StoragePoll:
                 mounts = mountinfo(Path("/proc/self/mountinfo").read_text())
             except OSError:
                 mounts = []
-        by_path = local_filesystems(paths, mounts=mounts) or {}
+        # Include confirmed local filesystem volumes even without a PBS datastore.
+        # Reuse this capacity cycle, its mount inventory and the library's
+        # per-device deduplication; never query remote or unverified volumes.
+        topology = _as_mapping(snapshot.get("topology"))
+        nodes = _as_mapping(topology.get("nodes"))
+        verified_filesystems = {
+            link.get("to") for link in topology.get("links", [])
+            if isinstance(link, Mapping) and link.get("relation") == "backs"
+            and _as_mapping(nodes.get(link.get("from"))).get("kind") == "physical"
+            and _as_mapping(nodes.get(link.get("to"))).get("kind") == "filesystem"
+        } if (snapshot.get("status") == "ok" and snapshot.get("mount_status") == "ok"
+              and topology.get("status") in {"ok", "partial"} and not topology.get("stale")) else set()
+        filesystem_ids = {
+            nodes[target].get("major_minor") for target in verified_filesystems
+            if nodes[target].get("major_minor")
+        }
+        observed_mounts = {
+            (m.get("mountpoint"), m.get("major_minor"), m.get("type"), m.get("source"))
+            for m in (snapshot.get("mounts") or [])
+            if isinstance(m, Mapping) and m.get("major_minor") in filesystem_ids
+        }
+        extra_paths = {}
+        for mount in mounts:
+            path = mount.get("mountpoint")
+            mm = mount.get("major_minor")
+            identity = (path, mm, mount.get("type"), mount.get("source"))
+            if (identity in observed_mounts and mount.get("type") in {"ext4", "xfs", "btrfs", "f2fs"}
+                    and isinstance(path, str) and path.startswith("/") and not path.startswith("//")
+                    and path not in paths):
+                extra_paths[path] = mm
+        by_path = local_filesystems(paths + list(extra_paths), mounts=mounts) or {}
+        # A mount may have changed between topology collection and statvfs.
+        # Validate the actual device returned by the existing library call.
+        for path, mm in extra_paths.items():
+            facts = by_path.get(path)
+            if facts and (facts.get("mountpoint") != path
+                          or f"{os.major(facts['device'])}:{os.minor(facts['device'])}" != mm):
+                by_path[path] = None
         mounts_by_point = {}
         for mount in mounts:
             mountpoint = mount.get("mountpoint")
@@ -305,7 +343,12 @@ class StoragePoll:
                 facts.update(fstype=mount.get("type"), source=mount.get("source"),
                              read_only=mount.get("read_only"), major_minor=mount.get("major_minor"))
         self.root_fs = by_path.get("/") or {"mountpoint": "/", "status": "UNAVAILABLE"}
-        self.filesystems = list({f["device"]: f for f in by_path.values() if f}.values())
+        by_device = {f["device"]: f for path, f in by_path.items() if f and path not in extra_paths}
+        for path in extra_paths:
+            facts = by_path.get(path)
+            if facts and facts.get("major_minor") == extra_paths[path]:
+                by_device.setdefault(facts["device"], facts)
+        self.filesystems = list(by_device.values())
         for name in config.datastores:
             row = self.datastore_config.get(name, {})
             path = row.get("path")

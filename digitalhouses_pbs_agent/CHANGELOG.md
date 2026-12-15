@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.5
+
+- Include verified local filesystem volumes outside PBS datastores in the existing 900-second capacity observation and health.filesystems payload. Reuse the library's per-device deduplication; keep remote, stale and unverified volumes excluded from the additional scope.
+- Preserve existing PBS datastore capacity, sensor IDs, history and library version.
+
 ## 0.1.27-dev.4
 
 - Preserve verified local datastore mappings and dashboard edges when overall topology coverage is partial. Continue rejecting stale or unavailable topology and missing or ambiguous backing.
