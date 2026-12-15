@@ -42,7 +42,7 @@ def project_pbs_storage_topology(
         not snapshot_available
         or observation_status != "ok"
         or bool(topology.get("stale"))
-        or graph_status in {"unknown", "stale"}
+        or graph_status not in {"ok", "partial"}
     )
     partial = not stale and graph_status != "ok"
     inventory_available = bool(config_available and isinstance(datastore_config, Mapping))
@@ -206,8 +206,6 @@ def project_pbs_storage_topology(
             item.update(status="remote", reason="s3_backend_no_local_physical_owner")
         elif stale:
             item.update(status="stale", reason="topology_stale_or_unavailable")
-        elif partial:
-            item.update(status="partial", reason="topology_partial")
         elif not paths_available:
             item.update(status="unknown", reason="datastore_path_inventory_unavailable")
         else:
@@ -364,6 +362,19 @@ class StoragePoll:
                         "zfs_collected_at", "collected_at", "lvm", "ext4",
                         "kernel_collected_at", "last_kernel_gap", "unattributed_kernel_count")}
         diagnostics["topology"] = snapshot.get("topology")
+        # Reuse verified filesystem identities and already collected mount facts.
+        # Include non-datastore filesystems without a new probe or capacity scan.
+        topology = _as_mapping(snapshot.get("topology"))
+        filesystem_ids = {
+            node.get("major_minor") for node in _as_mapping(topology.get("nodes")).values()
+            if isinstance(node, Mapping) and node.get("kind") == "filesystem" and node.get("major_minor")
+        }
+        diagnostics["filesystem_mounts"] = [
+            {key: mount.get(key) for key in ("major_minor", "type", "source", "mountpoint", "read_only")}
+            for mount in (snapshot.get("mounts") or [])
+            if isinstance(mount, Mapping) and mount.get("major_minor") in filesystem_ids
+        ] if (snapshot.get("status") == "ok" and snapshot.get("mount_status") == "ok"
+              and topology.get("status") in {"ok", "partial"} and not topology.get("stale")) else []
         diagnostics["pbs_storage"] = project_pbs_storage_topology(
             snapshot, datastore_config, datastore_names,
             config_available=datastore_config_available,

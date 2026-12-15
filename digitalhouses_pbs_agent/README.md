@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.27-dev.3
+# DigitalHouses PBS Agent v0.1.27-dev.4
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -27,10 +27,10 @@ child processes. First CPU sample or unreadable cgroup is unavailable; no new
 worker, command or SMART poll. Existing MQTT minute publication carries both
 numeric sensors. HA Recorder filter applies after the normal HA restart.
 
-## Physical storage monitoring (0.1.27-dev.3)
+## Physical storage monitoring (0.1.27-dev.4)
 
 [DH Lib Storage 0.7.1](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.7.1/dh_lib_storage/STANDARD.md)
-is bundled byte-for-byte from its published release. The library exposes only verified physical-disk → filesystem / LVM-thin / ZFS-pool `backs` edges. The PBS Agent joins configured local datastore paths to existing mount facts and the matching logical node; only a confirmed physical backing is shown in the tree. S3 and remote filesystems remain separate, while partial, stale, ambiguous or missing relationships remain unverified.
+is bundled byte-for-byte from its published release. The library exposes only verified physical-disk → filesystem / LVM-thin / ZFS-pool `backs` edges. The PBS Agent joins configured local datastore paths to existing mount facts and the matching logical node; only a confirmed physical backing is shown in the tree. S3 and remote filesystems remain separate, while stale, ambiguous or missing relationships remain unverified. Partial topology preserves individually verified edges; the overall coverage remains partial. Existing mount facts for local filesystem nodes are included in disk diagnostics for labeling non-datastore filesystems.
 
 The canonical Storage view renders physical disk → logical object → PBS datastore.
 Datastore paths are joined through the existing `local_filesystems()` capacity
@@ -153,7 +153,7 @@ CHANGED ON
 UNCHANGED ON
 ```
 
-Development builds (for example, `0.1.27-dev.3`) are not compared with
+Development builds (for example, `0.1.27-dev.4`) are not compared with
 stable releases. `check-update` reports `NON_STABLE_BUILD`; `update` refuses
 to replace a development source with a stable release. Install another DEV
 candidate only by explicitly pinning its source ref.

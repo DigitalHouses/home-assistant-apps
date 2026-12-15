@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.4
+
+- Preserve verified local datastore mappings and dashboard edges when overall topology coverage is partial. Continue rejecting stale or unavailable topology and missing or ambiguous backing.
+- Expose already collected mount type, source, mountpoint and read-only flag for filesystem nodes in existing disk diagnostics. No new probes, entities, topics or schedules.
+
 ## 0.1.27-dev.3
 
 - Bundle exact published DH Lib Storage 0.7.1 (library issue #40): reconcile physical inventory and generation changes in the existing minute cycle without new probes or agent scheduling.

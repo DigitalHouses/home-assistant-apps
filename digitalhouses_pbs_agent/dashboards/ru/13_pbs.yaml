@@ -1,5 +1,5 @@
-# DH-View-Version: 0.1.27-dev.2
-# DH-View-Date: 2026-12-13
+# DH-View-Version: 0.1.27-dev.4
+# DH-View-Date: 2026-12-15
 title: PBS
 path: dh_pbs_agent
 icon: mdi:backup-restore
@@ -337,7 +337,10 @@ sections:
             </details>`;
             const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 18px"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
 
-            const topologyOk = diagnostics.status === 'ok' && topology.status === 'ok' && !topology.stale;
+            const topologyOk = diagnostics.status === 'ok' && ['ok','partial'].includes(topology.status) && !topology.stale;
+            const filesystemMounts = Array.isArray(diagnostics.filesystem_mounts) ? diagnostics.filesystem_mounts : [];
+            const renderedTargets = new Set();
+            const renderedStores = new Set();
             const usageByName = new Map();
             for (const [id,s] of Object.entries(states)) {
               const a = s?.attributes || {};
@@ -425,13 +428,16 @@ sections:
             const logicalInfo = (targetId,node) => {
               if (node.kind === 'filesystem') {
                 const fs = filesystems.find(x => x.major_minor === node.major_minor);
-                const type = String(fs?.fstype || 'Filesystem').toUpperCase();
-                const mode = fs?.read_only === true ? 'RO' : fs?.read_only === false ? 'RW' : '—';
+                const observed = topologyOk ? filesystemMounts.filter(x => x.major_minor === node.major_minor) : [];
+                const mount = observed.find(x => x.mountpoint === fs?.mountpoint) || observed[0];
+                const type = String(mount?.type || fs?.fstype || 'Filesystem').toUpperCase();
+                const ro = mount?.read_only ?? fs?.read_only;
+                const mode = ro === true ? 'RO' : ro === false ? 'RW' : '—';
                 const capacity = fs && hasNumber(fs.used_bytes) && hasNumber(fs.total_bytes)
                   ? 'Занято ' + fmt(Number(fs.used_bytes)/1073741824,2) + ' / '
                     + fmt(Number(fs.total_bytes)/1073741824,2) + ' GiB'
                   : 'Объём файловой системы недоступен';
-                return html`<b>Файловая система · ${type}</b>${muted(mode + ' · ' + capacity)}`;
+                return html`<b>Файловая система · ${type} · ${mount?.mountpoint || fs?.mountpoint || node.major_minor}</b>${muted(mode + ' · ' + capacity)}`;
               }
               if (node.kind === 'zfs_pool') {
                 const pool = (zfs.pools || []).find(x => 'zpool:' + x.pool === targetId);
@@ -487,6 +493,8 @@ sections:
                       : !projection.paths_available
                         ? 'Данные путей PBS datastore недоступны'
                         : 'PBS datastore не привязан к этому объекту');
+                  renderedTargets.add(targetId);
+                  for (const [name] of stores) renderedStores.add(name);
                   logicalRows.push({id:targetId,row:branch(logicalInfo(targetId,node),children)});
                 }
               }
@@ -536,7 +544,7 @@ sections:
             const unresolvedRows = [];
             for (const [name,item] of Object.entries(storageItems).sort(([a],[b]) => a.localeCompare(b))) {
               if (item?.status === 'remote') remoteRows.push(datastoreRow(name,item,'remote'));
-              else if (item?.status !== 'mapped') unresolvedRows.push(datastoreRow(name,item,'unresolved'));
+              else if (!renderedStores.has(name)) unresolvedRows.push(datastoreRow(name,item,'unresolved'));
             }
 
             const linkedFs = new Set();
@@ -544,7 +552,7 @@ sections:
             const linkedLvm = new Set();
             if (topologyOk) {
               for (const link of links) {
-                if (link?.relation !== 'backs') continue;
+                if (link?.relation !== 'backs' || !renderedTargets.has(link.to)) continue;
                 const node = nodes[link.to] || {};
                 if (node.kind === 'filesystem' && node.major_minor) linkedFs.add(node.major_minor);
                 if (node.kind === 'zfs_pool') linkedZfs.add(link.to);
@@ -595,6 +603,11 @@ sections:
             if (unverifiedLogicalRows.length) result.push(branch(html`<b>Логические объекты без подтверждённого физического диска</b>`,unverifiedLogicalRows));
             if (!result.length) return muted('Физические диски и логические объекты не обнаружены');
             if (!topologyOk) result.unshift(muted('Топология: ' + (topology.status || 'UNKNOWN') + ' · связи не считаются подтверждёнными'));
+            else if (topology.status === 'partial') {
+              const gaps = Array.isArray(topology.gaps) ? topology.gaps : [];
+              const detail = gaps.includes('lvm_inventory_unavailable') ? 'LVM недоступен' + (gaps.length > 1 ? ' · другие неполные данные' : '') : 'Часть данных недоступна';
+              result.push(html`<div style="font-size:11px;color:#F59E0B">Диагностика: ${detail} · подтверждённые связи показаны</div>`);
+            }
             return result;
             ]]]
         grid_options:
