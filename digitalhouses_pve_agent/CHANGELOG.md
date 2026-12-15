@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.10-dev.6
+
+- Adopt exact released DH Lib Storage 0.7.1 (DigitalHouses/dh-app-libraries#40): reconcile local physical inventory and topology on a confirmed change in the existing minute cycle, including PCI controller handoff without a recognized kernel event.
+- Preserve the existing Storage snapshot, MQTT Discovery and dashboard contracts, durable SMART history, and ordinary collection deadlines. No PVE-specific filtering, extra periodic probes or dashboard changes.
+- CORE field acceptance and CPU/I/O comparison pending. This independent candidate excludes the pending UPS provisioning changes in #997.
+
 ## 0.7.10-dev.4
 
 - Gate App-initiated UPS FSD on a fresh Native Shutdown preflight; commissioning, non-PRIMARY, invalid shutdown command/POWERDOWNFLAG and ambiguous NUT policy cannot be reported as ready.
