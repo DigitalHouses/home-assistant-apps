@@ -1,4 +1,4 @@
-# Preview 2: PVE Storage card based on PBS test13 / dev.8
+# Preview 3: PVE Storage card based on PBS test13 / dev.8
 # DH-View-Version: 1.0.8
 # DH-View-Date: 2026-12-15
 # PVE Dashboard DEV 0.7.10-dev.8
@@ -764,7 +764,17 @@ sections:
           const add=(title,value,unit='',digits=0,key=null)=>{if(hasNumber(value))details.push(row(title,fmt(value,digits)+(unit?' '+unit:''),key&&deltas[key]?.status==='increase'?colors.WARNING:null));};
           const mv=k=>{const x=metric('disk',diskId,k)?.s;return numeric(x)?Number(x.state):null;};
           if(fresh){
-            add('Наработка',mv('power_on_hours'),'ч');
+            const hours=mv('power_on_hours');
+            if(hours!==null&&hours>=0){
+              let remaining=Math.floor(hours);
+              const parts=[];
+              for(const [unit,size] of [['y',8760],['m',720],['d',24],['h',1]]){
+                const value=Math.floor(remaining/size);
+                remaining%=size;
+                if(value)parts.push(value+unit);
+              }
+              details.push(row('Наработка',parts.join(' ')||'0h'));
+            }
             add('Циклы включения',counters['power.power_cycles']);
             add('Аварийные отключения',counters['power.unsafe_shutdowns']??mv('unsafe_shutdowns'),'',0,'power.unsafe_shutdowns');
             add('Записано',mv('data_written'),'TB',2);
