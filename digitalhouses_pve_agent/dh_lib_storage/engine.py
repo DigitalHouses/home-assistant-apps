@@ -335,12 +335,14 @@ class StorageMonitor:
                 self._recover(obj, "device", "nvme_critical_warning", {"bitmask": 0}, "smart", at)
         for pool in snapshot.get("zfs", []):
             obj = "zpool:" + pool["name"]
+            # Capacity is telemetry, not evidence of a health transition.
+            pool_facts = {key: value for key, value in pool.items() if key != "capacity"}
             health = pool.get("health")
             if health in ("DEGRADED", "FAULTED", "UNAVAIL", "SUSPENDED", "OFFLINE", "REMOVED"):
                 self._event(obj, "pool", "zfs_degraded", "critical", "high", "pool_availability_risk",
-                            "inspect_pool_and_verify_backup", pool, "zpool", at)
+                            "inspect_pool_and_verify_backup", pool_facts, "zpool", at)
             elif health == "ONLINE":
-                self._recover(obj, "pool", "zfs_degraded", pool, "zpool", at)
+                self._recover(obj, "pool", "zfs_degraded", pool_facts, "zpool", at)
             # The link and the pool are separate lifecycle domains. Correlation
             # requires explicit verified membership supplied by the collector.
             for member in pool.get("member_ids", []):
@@ -358,11 +360,12 @@ class StorageMonitor:
                 prior_count = (old or {}).get("event", {}).get("facts", {}).get("data_error_count")
                 growth = type(count) is int and type(prior_count) is int and count > prior_count
                 pool["data_error_state"], pool["data_error_count"] = error_state, count
+                pool_facts.update(data_error_state=error_state, data_error_count=count)
                 self._event(obj, "pool", "zfs_data_errors", "critical", "high", "data_integrity_loss",
-                            "verify_backup_and_investigate", pool, "zpool", at, occurrence=growth,
+                            "verify_backup_and_investigate", pool_facts, "zpool", at, occurrence=growth,
                             condition="recorded_data_errors")
             elif error_state == "clear":
-                self._recover(obj, "pool", "zfs_data_errors", pool, "zpool", at)
+                self._recover(obj, "pool", "zfs_data_errors", pool_facts, "zpool", at)
         for lv in snapshot.get("lvm", []):
             if not lv.get("id"):
                 continue

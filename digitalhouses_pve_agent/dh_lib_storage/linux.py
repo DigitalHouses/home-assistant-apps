@@ -480,12 +480,50 @@ class LinuxSource:
                         except OSError:
                             pass
                     pool["member_ids"] = sorted(ids)
+                if result["zfs"]:
+                    self._collect_zfs_capacity(result["zfs"])
             else:
                 details["zfs"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
         else:
             cap["zfs"] = "not_applicable"
             details["zfs"] = {"reason": "zfs_not_active"}
         return result
+
+    def _collect_zfs_capacity(self, pools):
+        """One read for the imported pools' root datasets; no mount required."""
+        names = list(dict.fromkeys(pool["name"] for pool in pools))
+        rc, text = self.command(["zfs", "list", "-Hp", "-t", "filesystem",
+                                 "-o", "name,used,available", *names])
+        at = time.time()
+        rows = {}
+        for line in text.splitlines() if rc == 0 else ():
+            fields = line.split("\t")
+            if len(fields) != 3 or fields[0] not in names:
+                continue
+            name, used, available = fields
+            # Duplicate or nonnumeric rows cannot be treated as fresh capacity.
+            if name in rows or not used.isascii() or not used.isdecimal() or not available.isascii() or not available.isdecimal():
+                rows[name] = None
+                continue
+            used, available = int(used), int(available)
+            total = used + available
+            rows[name] = {"used_bytes": used, "available_bytes": available,
+                          "total_bytes": total,
+                          "used_percent": 100 * used / total if total else None}
+        for pool in pools:
+            row = rows.get(pool["name"])
+            capacity = {"basis": "root_dataset_used_available",
+                        "status": "ok" if row is not None else "unknown",
+                        "collected_at": at if row is not None else None}
+            if row is not None:
+                capacity.update(row)
+            else:
+                capacity.update(used_bytes=None, available_bytes=None,
+                                total_bytes=None, used_percent=None,
+                                reason="command_unavailable_or_failed" if rc != 0 else "missing_or_invalid_root_dataset")
+                if rc != 0:
+                    capacity["exit_status"] = rc
+            pool["capacity"] = capacity
 
     def collect(self, *, cursor=None, boot=None, smart_reports=None, capacity=True, logical=True, journal=True, zfs=True):
         """smart_reports: fresh observe_smart records keyed by block name; {} means no SMART reads.
@@ -1095,8 +1133,9 @@ def zfs_health(snapshot):
     status = snapshot.get("capabilities", {}).get("zfs")
     if status == "not_applicable":
         return {"status": "NOT_APPLICABLE", "pools": []}
-    pools = [{"pool": p["name"], "health": p["health"]} for p in snapshot.get("zfs", [])
-             if p.get("name") and p.get("health")]
+    pools = [{"pool": p["name"], "health": p["health"],
+              **({"capacity": p["capacity"]} if "capacity" in p else {})}
+             for p in snapshot.get("zfs", []) if p.get("name") and p.get("health")]
     if status != "ok" or not pools:
         return {"status": "UNKNOWN", "pools": pools}
     return {"status": "HEALTHY" if all(p["health"] == "ONLINE" for p in pools) else "DEGRADED",

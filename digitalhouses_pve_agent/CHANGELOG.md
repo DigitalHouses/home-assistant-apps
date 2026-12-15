@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.10-dev.8
+
+- Adopt exact DH Lib Storage 0.7.2 (DigitalHouses/dh-app-libraries#41) and publish its per-pool effective capacity in the existing Storage Diagnostics ZFS records.
+- RU/EN Proxmox View 1.0.8 renders confirmed ZFS pool capacity separately from native PVE storage usage, with expandable mapped storage children. Unknown pool capacity is not zero; older payloads retain the existing storage rows.
+- Preserve verified PARTIAL topology handling, remote separation, SMART history and all MQTT identities. No additional agent collectors or cadence. Field acceptance pending.
+
 ## 0.7.10-dev.7
 
 - Issue #1000: resolve each PVE storage from its own verified mount, LVM or ZFS evidence even when overall Storage topology is partial. Preserve partial coverage, explicit unresolved reasons, remote separation and stale/unknown guards.

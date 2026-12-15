@@ -1,8 +1,8 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.7
+# DH-View-Version: 1.0.8
 # DH-View-Date: 2026-12-15
-# PVE Dashboard DEV 0.7.10-dev.7
-# Requires PVE Agent DEV 0.7.10-dev.3 and DH Lib Storage 0.7.0.
+# PVE Dashboard DEV 0.7.10-dev.8
+# Requires PVE Agent DEV 0.7.10-dev.3 and DH Lib Storage 0.7.0; pool capacity needs dev.8 / 0.7.2.
 
 title: Proxmox
 path: dh_pve_agent
@@ -686,6 +686,7 @@ sections:
         const nodes = topology.nodes || {};
         const links = Array.isArray(topology.links) ? topology.links : [];
         const smart = diagnostics.smart || {};
+        const pools = Array.isArray(diagnostics.zfs) ? diagnostics.zfs : [];
         const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
         const numeric = s => ok(s) && Number.isFinite(Number(s.state));
         const hasNumber = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
@@ -758,8 +759,21 @@ sections:
               if(!['filesystem','lvm_thin_pool','zfs_pool'].includes(node.kind)) continue;
               const storages=Object.entries(storageItems).filter(([sid,item])=>item?.status==='mapped'&&item?.target_id===targetId)
                 .sort(([left],[right])=>left.localeCompare(right));
-              for(const [storageId,item] of storages){
-                logicalRows.push({id:storageId,row:storageRow(storageId,item,node)});
+              const pool=node.kind==='zfs_pool'?pools.find(p=>p?.name&&
+                (node.diagnostic_ids||[]).includes('zpool:'+p.name)):null;
+              if(pool?.capacity){
+                const c=pool.capacity;
+                const valid=c.status==='ok'&&hasNumber(c.used_bytes)&&hasNumber(c.total_bytes);
+                const percent=valid&&hasNumber(c.used_percent)?Number(c.used_percent):null;
+                const label=html`<ha-icon icon="mdi:database" style="width:18px;height:18px;vertical-align:middle"></ha-icon> <b>${pool.name}</b> · ZFS pool
+                  ${muted(valid?'Занято '+fmt(Number(c.used_bytes)/1073741824,2)+' / '+fmt(Number(c.total_bytes)/1073741824,2)+' GiB':'Ёмкость пула недоступна')}
+                  ${percent!==null?bar(percent,'var(--primary-color)'):''}`;
+                const rows=storages.map(([storageId,item])=>storageRow(storageId,item,node));
+                logicalRows.push({id:targetId,row:rows.length?branch(label,rows,true):label});
+              }else{
+                for(const [storageId,item] of storages){
+                  logicalRows.push({id:storageId,row:storageRow(storageId,item,node)});
+                }
               }
             }
           }

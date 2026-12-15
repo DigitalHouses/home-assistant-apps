@@ -470,7 +470,7 @@ class StorageDiagnostics:
             "smart": {f["disk_id"]: self._smart_summary(f)
                       for f in snap.get("smart_facts", []) if f.get("disk_id")},
             "zfs": [{k: p.get(k) for k in ("name", "health", "redundancy", "data_error_state",
-                     "data_error_count", "scrub_clean", "vdevs")} for p in snap.get("zfs", [])],
+                     "data_error_count", "scrub_clean", "vdevs", "capacity")} for p in snap.get("zfs", [])],
             "lvm": [{k: p.get(k) for k in ("vg", "name", "data_percent", "metadata_percent", "health")}
                     for p in snap.get("lvm", [])],
             "ext4": [{k: p.get(k) for k in ("device", "errors_count", "last_error", "delta")}
