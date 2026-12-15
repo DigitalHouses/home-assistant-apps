@@ -1,4 +1,4 @@
-# Preview only: PVE Storage card based on PBS test13 / dev.8
+# Preview 2: PVE Storage card based on PBS test13 / dev.8
 # DH-View-Version: 1.0.8
 # DH-View-Date: 2026-12-15
 # PVE Dashboard DEV 0.7.10-dev.8
@@ -750,13 +750,13 @@ sections:
           const tempProblem=metric('disk',diskId,'temperature_problem')?.s?.state;
           const fresh=ok(s)&&a.telemetry_available!==false&&!fact.stale;
           const health=String(s?.state||'UNKNOWN').toUpperCase();
-          const diskStatus=!fresh?'UNKNOWN':smartProblem==='on'||health==='CRITICAL'?'CRITICAL':health==='WARNING'||tempProblem==='on'?'WARNING':health==='HEALTHY'&&smartProblem==='off'?'OK':'UNKNOWN';
+          const diskStatus=!fresh?'UNKNOWN':smartProblem==='on'||health==='CRITICAL'?'CRITICAL':health==='WARNING'||tempProblem==='on'?'WARNING':health==='HEALTHY'?'OK':'UNKNOWN';
           const color=colors[diskStatus];
           const type=String(a.disk_type||'UNKNOWN').toUpperCase(),bytes=Number(a.capacity_bytes);
           const icon=type==='NVME'?'mdi:expansion-card':type==='SSD'?'mdi:chip':'mdi:harddisk';
           const capacity=bytes>=1e12?fmt(bytes/1e12,2)+' TB':bytes>0?fmt(bytes/1e9,1)+' GB':'';
           const name=a.model||a.proxmox_display_name||diskId;
-          const parts=[a.device_path,type,capacity,numeric(temp?.s)?temp.s.state+' °C':'Температура —',numeric(wear)?'Wear '+wear.state+'%':null,smartProblem==='on'?'SMART ERROR':smartProblem==='off'&&fresh?'SMART OK':'SMART —'];
+          const parts=[a.device_path,type,capacity,numeric(temp?.s)?temp.s.state+' °C':'Температура —',numeric(wear)?'Wear '+wear.state+'%':null,smartProblem==='on'?'SMART ERROR':fresh&&(smartProblem==='off'||health==='HEALTHY')?'SMART OK':'SMART —'];
           if(!fresh)parts.push('Телеметрия недоступна');
           const label=html`<div role=${temp?.id?'button':'group'} tabindex=${temp?.id?'0':'-1'} title=${temp?.id?'История температуры':''} @click=${e=>openInfo(e,temp?.id)} @keydown=${e=>{if(temp?.id&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openInfo(e,temp.id);}}} style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:start;cursor:${temp?.id?'pointer':'default'}"><ha-icon icon=${icon} style="color:${color};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><div><b>${name}</b><div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${parts.filter(Boolean).join(' · ')}${diskStatus!=='OK'?html` · <b style="color:${color}">${diskStatus}</b>`:''}</div></div></div>`;
           const details=[];
