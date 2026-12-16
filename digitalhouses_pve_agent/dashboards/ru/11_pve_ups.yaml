@@ -183,68 +183,133 @@ sections:
         - font-size: 13px
         - pointer-events: auto
     custom_fields:
-      body: "[[[\nconst setup=entity?.state && !['unknown','unavailable','none'].includes(entity.state)?entity.attributes||{}:{};\nconst get=id=>states[id];\nconst\
-        \ s=k=>get('sensor.dh_pve_agent_ups_'+k);\nconst valid=e=>!!e&&!['unknown','unavailable','none',''].includes(String(e.state).toLowerCase());\nconst val=e=>valid(e)?e.state:null;\n\
-        const txt=v=>v===null||v===undefined||v===''?'—':String(v);\nconst fmt=(v,u)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('ru-RU',{maximumFractionDigits:1})+u;\n\
-        const pve=states['sensor.dh_pve_agent_ups_shutdown_readiness'];\nconst checks=setup.checks&&typeof setup.checks==='object'&&!Array.isArray(setup.checks)?setup.checks:{};\n\
-        const green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';\nconst stop=e=>e.stopPropagation();\nconst state=v=>v===true?'OK':v===false?'Blocked':'Unknown';\n\
-        const color=s=>['OK','Ready','Automatic','Configured'].includes(s)?green:['Blocked','Not configured'].includes(s)?red:s==='Warning'?amber:gray;\nconst labels={OK:'OK',Ready:'Готов',Blocked:'Не\
-        \ готов',Unknown:'Нет данных',Warning:'Внимание',Automatic:'Автоматически',Configured:'Настроен','Not configured':'Не настроен'};\nconst mark=s=>html`<span\
-        \ style=\"color:${color(s)};font-weight:600\">${labels[s]||s}</span>`;\nconst indicator=s=>html`<ha-icon icon=${['OK','Ready'].includes(s)?'mdi:check-circle-outline':s==='Blocked'?'mdi:close-circle-outline':s==='Warning'?'mdi:alert-circle-outline':'mdi:help-circle-outline'}\
-        \ title=${labels[s]||s} style=\"color:${color(s)};width:17px;height:17px;min-width:17px;max-width:17px;flex:0 0 17px;--mdc-icon-size:17px\"></ha-icon>`;\n\
-        const branch=(label,body,status=null)=>html`<details class=\"dh-ready-group\"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop}\
-        \ @keydown=${stop}><span>${label}</span>${status?indicator(status):''}</summary><div class=\"dh-ready-detail\">${body}</div></details>`;\nconst dataRow=(label,v)=>html`<div\
-        \ class=\"dh-ready-row\"><span>${label}</span><span style=\"text-align:right;overflow-wrap:anywhere\">${v}</span></div>`;\n\nconst row=(l,s)=>html`<div class=\"\
-        dh-ready-row\"><span>${l}</span>${mark(s)}</div>`;\nconst names={ups_available:'UPS доступен',nut_driver_active:'NUT Driver',nut_server_active:'NUT Server',nut_remote_source:'Удалённый\
-        \ NUT',monitor_identity:'Подключение MONITOR',nut_primary_user:'Учётная запись NUT',nut_primary_role:'Роль пользователя',credentials_consistent:'Соответствие\
-        \ учётных данных',shutdown_policy_readable:'Чтение настроек отключения',primary_role:'Роль службы мониторинга',monitor_active:'Служба мониторинга',shutdown_enabled:'Команда\
-        \ выключения сервера',nut_policy_unambiguous:'Конфигурация NUT',powerdownflag_valid:'Флаг выключения UPS',killpower_absent:'Отсутствие аварийного флага',hardware_lb_native:'Защита\
-        \ при низком заряде',helper_secure:'Механизм аварийного отключения',legacy_upssched_retired:'Старый таймер отключён',shutdown_budget_readable:'Расчёт времени\
-        \ отключения'};\nconst assigned=new Set();\nconst group=(label,keys,summary=null,extra='')=>{\n const present=keys.filter(k=>Object.prototype.hasOwnProperty.call(checks,k));present.forEach(k=>assigned.add(k));\n\
-        \ const values=present.map(k=>checks[k]);\n const status=values.some(v=>v===false)?'Blocked':summary??(values.length&&values.every(v=>v===true)?'OK':'Unknown');\n\
-        \ \n return branch(label,html`${present.length?present.map(k=>row(names[k]||k,state(checks[k]))):(!extra?row('Проверки не опубликованы','Unknown'):'')}${extra}`,status);\n\
-        };\nconst pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);\nconst pveStatus=pveValid?(pve.state==='ok'?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';\n\
-        const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];\nconst auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not\
-        \ configured':'Unknown';\nconst configured=val(get('binary_sensor.dh_pve_agent_ups_configured')),online=val(get('binary_sensor.dh_pve_agent_ups_available'));\n\
-        const overall=configured==='off'||online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';\n\
-        const title=configured==='off'?'UPS не настроен':online==='off'?'UPS недоступен':online==='on'?'Конфигурация UPS':'UPS · нет данных';\n\nconst groups=[\n\
-        \ group('Связь с UPS',['ups_available','nut_driver_active','nut_server_active','nut_remote_source'],online==='off'?'Blocked':null),\n group('Конфигурация\
-        \ NUT',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','nut_policy_unambiguous'],auth==='Not\
-        \ configured'?'Warning':auth==='Unknown'?'Unknown':null,row('Доступ к командам UPS',auth)),\n group('Аварийное отключение',['shutdown_enabled','powerdownflag_valid','killpower_absent','hardware_lb_native'],state(setup.native_ready)),\n\
-        \ group('Политика отключения',['helper_secure','legacy_upssched_retired','shutdown_budget_readable'],state(setup.trigger_policy_ready)),\n group('Завершение\
-        \ работы PVE',[],pveStatus,html`${pveValid?row('История отключений доступна',pve.attributes?.history_available===true?'OK':'Unknown'):row('Состояние PVE','Unknown')}${pveIssues.map(x=>html`<div\
-        \ class=\"dh-ready-issue\">${x}</div>`)}`)\n];\nconst remaining=Object.keys(checks).filter(k=>!assigned.has(k));\nif(remaining.length)groups.push(group('Дополнительные\
-        \ проверки',remaining));\nconst issues=Array.isArray(setup.issues)?setup.issues:[];\nconst role=[val(s('nut_role')),val(s('nut_driver'))].filter(Boolean).join('\
-        \ · ');\nconst fields=[[\"MODE\", \"sensor.dh_pve_agent_ups_nut_mode\"], [\"Role\", \"sensor.dh_pve_agent_ups_nut_role\"], [\"MONITOR\", \"sensor.dh_pve_agent_ups_nut_monitor_ups\"\
-        ], [\"Driver\", \"sensor.dh_pve_agent_ups_nut_driver\"], [\"Port\", \"sensor.dh_pve_agent_ups_nut_port\"], [\"Vendor ID\", \"sensor.dh_pve_agent_ups_nut_vendorid\"\
-        ], [\"Product ID\", \"sensor.dh_pve_agent_ups_nut_productid\"], [\"Serial\", \"sensor.dh_pve_agent_ups_nut_serial\"], [\"Off delay\", \"sensor.dh_pve_agent_ups_nut_offdelay\"\
-        ], [\"On delay\", \"sensor.dh_pve_agent_ups_nut_ondelay\"], [\"MINSUPPLIES\", \"sensor.dh_pve_agent_ups_nut_minsupplies\"], [\"HOSTSYNC\", \"sensor.dh_pve_agent_ups_nut_hostsync\"\
-        ], [\"FINALDELAY\", \"sensor.dh_pve_agent_ups_nut_finaldelay\"], [\"POLLFREQ\", \"sensor.dh_pve_agent_ups_nut_pollfreq\"], [\"POLLFREQALERT\", \"sensor.dh_pve_agent_ups_nut_pollfreqalert\"\
-        ], [\"DEADTIME\", \"sensor.dh_pve_agent_ups_nut_deadtime\"], [\"POWERDOWNFLAG\", \"sensor.dh_pve_agent_ups_nut_powerdownflag\"]];\nconst hardware=[['Напряжение\
-        \ батареи','battery_voltage',' V'],['Номинальная мощность','nominal_real_power',' W'],['Частота входа','input_frequency',' Hz']];\n\nconst hw=html`${hardware.map(([l,k,u])=>dataRow(l,fmt(val(s(k)),u)))}${dataRow('Vendor\
-        \ ID',txt(val(s('nut_vendorid'))))}${dataRow('Product ID',txt(val(s('nut_productid'))))}${dataRow('Serial',txt(val(s('nut_serial'))))}${dataRow('Профиль',txt(val(s('app_profile'))))}`;\n\
-        const controls=[['button.dh_pve_agent_ups_refresh','Телеметрия','Обновить','mdi:refresh','Обновить данные UPS?'],['button.dh_pve_agent_scan_ups','Устройство','Поиск','mdi:magnify-scan','Выполнить\
-        \ поиск подключённых UPS?']];\nconst can=id=>!!get(id)&&(id.startsWith('button.')?get(id).state!=='unavailable':['on','off'].includes(val(get(id))));\nconst\
-        \ invoke=(e,id,confirmation)=>{\n e.preventDefault();e.stopPropagation();if(!can(id))return;\n const action=id.startsWith('switch.')?{action:'toggle'}:{action:'perform-action',perform_action:'button.press',target:{entity_id:id},confirmation:{text:confirmation}};\n\
-        \ // Native HA action event preserves the confirmation dialog.\n e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:id,tap_action:action},action:'tap'}}));\n\
-        };\nconst buttons=html`<div class=\"dh-ups-actions\">${controls.map(([id,caption,label,icon,confirmation])=>html`<button type=\"button\" ?disabled=${!can(id)}\
-        \ @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><small>${caption}</small><div><ha-icon icon=${icon} style=\"\
-        color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px\"></ha-icon><b>${label}</b></div></button>`)}</div>`;\n\
-        const checklist=html`${groups}${issues.length?branch('Технические подробности',issues.map(x=>html`<div class=\"dh-ready-issue\">${x}</div>`)):''}`;\nreturn\
-        \ html`<style>\n.dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}\n.dh-ready *{box-sizing:border-box}\n.dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px;min-width:0}\n\
-        .dh-ready-head>span:first-of-type{flex:1}\n.dh-ready-group>summary{display:flex;gap:6px;align-items:center;cursor:pointer;list-style:none;min-width:0;padding:4px\
-        \ 0}\n.dh-ready-group>summary::-webkit-details-marker{display:none}\n.dh-ready-group>summary:before{content:'';border-top:4px solid transparent;border-bottom:4px\
-        \ solid transparent;border-left:5px solid currentColor}\n.dh-ready-group[open]>summary:before{transform:rotate(90deg)}\n.dh-ready-group>summary>span:first-child{flex:1}\n\
-        .dh-ready-detail{padding:2px 0 2px 12px}\n.dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px}\n\
-        .dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}\n.dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px\
-        \ 0}\n.dh-ups-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:2px 0 4px}\n.dh-ups-actions button{display:grid;gap:3px;text-align:left;min-width:0;border:0;border-radius:7px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;padding:7px\
-        \ 8px;cursor:pointer}\n.dh-ups-actions button>small{font-size:11px;color:var(--secondary-text-color)}\n.dh-ups-actions button>div{display:flex;align-items:center;justify-content:flex-start;gap:5px;color:#5799db;font-size:13px}\n\
-        .dh-ups-actions button:disabled{opacity:.45;cursor:default}\n.dh-ready-head{display:grid;grid-template-columns:24px minmax(0,1fr) auto}\n.dh-ready-head>div{min-width:0}\n\
-        .dh-ready-head>span{justify-self:end;white-space:nowrap}\n.dh-ready-sub{font-size:11px;font-weight:400;color:var(--secondary-text-color);overflow-wrap:anywhere}\n\
-        </style><div class=\"dh-ready\"><div class=\"dh-ready-head\"><ha-icon icon=${overall==='Blocked'?'mdi:shield-alert':'mdi:shield-check'} style=\"color:${color(overall)};width:24px;height:24px;min-width:24px;max-width:24px;flex:0\
-        \ 0 24px;--mdc-icon-size:24px\"></ha-icon><div><b>${title}</b><div class=\"dh-ready-sub\">${role}</div></div>${mark(overall)}</div>\n${buttons}\n${overall==='Ready'?branch('Готовность\
-        \ к отключению',checklist,overall):checklist}\n${branch('Оборудование',hw)}\n${branch('Параметры NUT · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}\n\
-        </div>`;\n]]]"
+      body: |-
+        [[[
+        const setup=entity?.state && !['unknown','unavailable','none'].includes(entity.state)?entity.attributes||{}:{};
+        const get=id=>states[id];
+        const s=k=>get('sensor.dh_pve_agent_ups_'+k);
+        const valid=e=>!!e&&!['unknown','unavailable','none',''].includes(String(e.state).toLowerCase());
+        const val=e=>valid(e)?e.state:null;
+        const txt=v=>v===null||v===undefined||v===''?'—':String(v);
+        const fmt=(v,u)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('ru-RU',{maximumFractionDigits:1})+u;
+        const pve=states['sensor.dh_pve_agent_ups_shutdown_readiness'];
+        const checks=setup.checks&&typeof setup.checks==='object'&&!Array.isArray(setup.checks)?setup.checks:{};
+        const green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';
+        const stop=e=>e.stopPropagation();
+        const state=v=>v===true?'OK':v===false?'Blocked':'Unknown';
+        const color=s=>['OK','Ready','Automatic','Configured'].includes(s)?green:['Blocked','Not configured'].includes(s)?red:s==='Warning'?amber:gray;
+        const labels={OK:'OK',Ready:'Готов',Blocked:'Не готов',Unknown:'Нет данных',Warning:'Внимание',Automatic:'Автоматически',Configured:'Настроен','Not configured':'Не настроен'};
+        const mark=s=>html`<span style="color:${color(s)};font-weight:600">${labels[s]||s}</span>`;
+        const indicator=s=>html`<ha-icon icon=${['OK','Ready'].includes(s)?'mdi:check-circle-outline':s==='Blocked'?'mdi:close-circle-outline':s==='Warning'?'mdi:alert-circle-outline':'mdi:help-circle-outline'} title=${labels[s]||s} style="color:${color(s)};width:17px;height:17px;min-width:17px;max-width:17px;flex:0 0 17px;--mdc-icon-size:17px"></ha-icon>`;
+        const branch=(label,body,status=null)=>html`<details class="dh-ready-group"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><span>${label}</span>${status?indicator(status):''}</summary><div class="dh-ready-detail">${body}</div></details>`;
+        const dataRow=(label,v)=>html`<div class="dh-ready-row"><span>${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
+
+        const row=(l,s)=>html`<div class="dh-ready-row"><span>${l}</span>${mark(s)}</div>`;
+        const names={ups_available:'UPS доступен',nut_driver_active:'NUT Driver',nut_server_active:'NUT Server',nut_remote_source:'Удалённый NUT',monitor_identity:'Подключение MONITOR',nut_primary_user:'Учётная запись NUT',nut_primary_role:'Роль пользователя',credentials_consistent:'Соответствие учётных данных',shutdown_policy_readable:'Чтение настроек отключения',primary_role:'Роль службы мониторинга',monitor_active:'Служба мониторинга',shutdown_enabled:'Команда выключения сервера',nut_policy_unambiguous:'Конфигурация NUT',powerdownflag_valid:'Флаг выключения UPS',killpower_absent:'Отсутствие аварийного флага',hardware_lb_native:'Защита при низком заряде',helper_secure:'Механизм аварийного отключения',legacy_upssched_retired:'Старый таймер отключён',shutdown_budget_readable:'Расчёт времени отключения'};
+        const assigned=new Set();
+        const group=(label,keys,extra=[])=>{
+         const present=keys.filter(k=>Object.prototype.hasOwnProperty.call(checks,k));present.forEach(k=>assigned.add(k));
+         const items=[...present.map(k=>[names[k]||k,state(checks[k])]),...extra];
+         const statuses=items.map(([,v])=>v);
+         const status=statuses.includes('Blocked')?'Blocked':statuses.some(v=>['Warning','Not configured'].includes(v))?'Warning':statuses.includes('Unknown')||!statuses.length?'Unknown':'OK';
+         return branch(label,items.length?items.map(([l,v])=>row(l,v)):row('Проверки не опубликованы','Unknown'),status);
+        };
+        const pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);
+        const pveStatus=pveValid?(pve.state==='ok'?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';
+        const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];
+        const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not configured':'Unknown';
+        const configured=val(get('binary_sensor.dh_pve_agent_ups_configured')),online=val(get('binary_sensor.dh_pve_agent_ups_available'));
+        const overall=configured==='off'||online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';
+        const title=configured==='off'?'UPS не настроен':online==='off'?'UPS недоступен':online==='on'?'Конфигурация UPS':'UPS · нет данных';
+        const extra={connection:[],nut:[['Доступ к командам UPS',auth]],shutdown:[],policy:[]};
+        const technical=[];
+        const knownIssues={
+         nut_unavailable:['connection','ups_available','Связь с UPS','Blocked'],
+         shutdown_policy_unavailable:['nut','shutdown_policy_readable','Настройки отключения NUT недоступны','Blocked'],
+         shutdown_policy_not_enabled:['shutdown','shutdown_enabled','Автоматическое выключение PVE','Blocked'],
+         nut_role_not_primary:['nut','primary_role','Главный сервер NUT','Blocked'],
+         nut_monitor_not_active:['nut','monitor_active','Служба мониторинга NUT','Blocked'],
+         shutdown_disabled:['shutdown','shutdown_enabled','Команда выключения сервера','Blocked'],
+         power_restore_delay_unreadable:['shutdown',null,'Задержка включения UPS не определена','Warning'],
+         shutdown_budget_unavailable:['policy','shutdown_budget_readable','Расчёт времени отключения','Warning'],
+         previous_host_shutdown_unclean:['shutdown',null,'Предыдущее выключение PVE было нештатным','Warning'],
+         previous_host_shutdown_unknown:['shutdown',null,'Результат предыдущего выключения PVE неизвестен','Warning']
+        };
+        for(const code of new Set(pveIssues)){
+         if(code==='shutdown_policy_not_enabled'&&pveIssues.includes('shutdown_disabled'))continue;
+         const info=knownIssues[code];
+         if(info){
+          const [section,check,label,status]=info;
+          if(check&&checks[check]===false)continue;
+          extra[section].push([label,status]);continue;
+         }
+         const guest=String(code).match(/^(vm|lxc):([^:]+):([^:]+)$/);
+         if(guest){
+          const result={timeout:'превышено время отключения',forced:'принудительная остановка',near_timeout:'малый запас времени'}[guest[3]];
+          if(result){extra.shutdown.push([guest[1].toUpperCase()+' '+guest[2]+' · '+result,'Warning']);continue;}
+         }
+         technical.push(String(code));
+        }
+        if(technical.length)extra.shutdown.push(['Дополнительные предупреждения PVE','Warning']);
+        if(!pveValid)extra.shutdown.push(['Проверка готовности PVE','Unknown']);
+        else if(pveStatus==='Warning'&&!pveIssues.length)extra.shutdown.push(['Проверка готовности PVE','Warning']);
+        if(!Object.prototype.hasOwnProperty.call(checks,'ups_available')&&['on','off'].includes(online))extra.connection.push(['UPS доступен',state(online==='on')]);
+        else if(online==='off'&&checks.ups_available!==false)extra.connection.push(['Текущая связь с UPS','Blocked']);
+
+        const groups=[
+         group('Связь с UPS',['ups_available','nut_driver_active','nut_server_active','nut_remote_source'],extra.connection),
+         group('Конфигурация NUT',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','nut_policy_unambiguous'],extra.nut),
+         group('Готовность к отключению',['shutdown_enabled','powerdownflag_valid','killpower_absent','hardware_lb_native'],extra.shutdown),
+         group('Настройки Trigger Policy',['helper_secure','legacy_upssched_retired','shutdown_budget_readable'],extra.policy)
+        ];
+        const remaining=Object.keys(checks).filter(k=>!assigned.has(k));
+        if(remaining.length)groups.push(group('Дополнительные проверки',remaining));
+        const issues=[...new Set([...(Array.isArray(setup.issues)?setup.issues:[]),...technical])];
+        const role=[val(s('nut_role')),val(s('nut_driver'))].filter(Boolean).join(' · ');
+        const fields=[["MODE", "sensor.dh_pve_agent_ups_nut_mode"], ["Role", "sensor.dh_pve_agent_ups_nut_role"], ["MONITOR", "sensor.dh_pve_agent_ups_nut_monitor_ups"], ["Driver", "sensor.dh_pve_agent_ups_nut_driver"], ["Port", "sensor.dh_pve_agent_ups_nut_port"], ["Vendor ID", "sensor.dh_pve_agent_ups_nut_vendorid"], ["Product ID", "sensor.dh_pve_agent_ups_nut_productid"], ["Serial", "sensor.dh_pve_agent_ups_nut_serial"], ["Off delay", "sensor.dh_pve_agent_ups_nut_offdelay"], ["On delay", "sensor.dh_pve_agent_ups_nut_ondelay"], ["MINSUPPLIES", "sensor.dh_pve_agent_ups_nut_minsupplies"], ["HOSTSYNC", "sensor.dh_pve_agent_ups_nut_hostsync"], ["FINALDELAY", "sensor.dh_pve_agent_ups_nut_finaldelay"], ["POLLFREQ", "sensor.dh_pve_agent_ups_nut_pollfreq"], ["POLLFREQALERT", "sensor.dh_pve_agent_ups_nut_pollfreqalert"], ["DEADTIME", "sensor.dh_pve_agent_ups_nut_deadtime"], ["POWERDOWNFLAG", "sensor.dh_pve_agent_ups_nut_powerdownflag"]];
+        const hardware=[['Напряжение батареи','battery_voltage',' V'],['Номинальная мощность','nominal_real_power',' W'],['Частота входа','input_frequency',' Hz']];
+
+        const hw=html`${hardware.map(([l,k,u])=>dataRow(l,fmt(val(s(k)),u)))}${dataRow('Профиль',txt(val(s('app_profile'))))}`;
+        const controls=[['button.dh_pve_agent_ups_refresh','Обновить данные UPS','mdi:refresh','Обновить данные UPS?'],['button.dh_pve_agent_scan_ups','Найти UPS','mdi:magnify-scan','Выполнить поиск подключённых UPS?']];
+        const can=id=>!!get(id)&&(id.startsWith('button.')?get(id).state!=='unavailable':['on','off'].includes(val(get(id))));
+        const invoke=(e,id,confirmation)=>{
+         e.preventDefault();e.stopPropagation();if(!can(id))return;
+         const action=id.startsWith('switch.')?{action:'toggle'}:{action:'perform-action',perform_action:'button.press',target:{entity_id:id},confirmation:{text:confirmation}};
+         // Native HA action event preserves the confirmation dialog.
+         e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:id,tap_action:action},action:'tap'}}));
+        };
+        const buttons=html`<div class="dh-ups-actions">${controls.map(([id,label,icon,confirmation])=>html`<button type="button" ?disabled=${!can(id)} @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><ha-icon icon=${icon} style="color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px"></ha-icon><b>${label}</b></button>`)}</div>`;
+        const checklist=groups;
+        return html`<style>
+        .dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}
+        .dh-ready *{box-sizing:border-box}
+        .dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px;min-width:0}
+        .dh-ready-head>span:first-of-type{flex:1}
+        .dh-ready-group>summary{display:flex;gap:6px;align-items:center;cursor:pointer;list-style:none;min-width:0;padding:4px 0}
+        .dh-ready-group>summary::-webkit-details-marker{display:none}
+        .dh-ready-group>summary:before{content:'';border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid currentColor}
+        .dh-ready-group[open]>summary:before{transform:rotate(90deg)}
+        .dh-ready-group>summary>span:first-child{flex:1}
+        .dh-ready-detail{padding:2px 0 2px 12px}
+        .dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px}
+        .dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}
+        .dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px 0}
+        .dh-ups-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:2px 0 4px}
+        .dh-ups-actions button{display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;min-width:0;min-height:46px;border:0;border-radius:7px;background:var(--secondary-background-color);color:#5799db;font:inherit;padding:8px 6px;cursor:pointer}
+        .dh-ups-actions button>b{min-width:0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+        .dh-ups-actions button:disabled{opacity:.45;cursor:default}
+        .dh-ready-head{display:grid;grid-template-columns:24px minmax(0,1fr) auto}
+        .dh-ready-head>div{min-width:0}
+        .dh-ready-head>span{justify-self:end;white-space:nowrap}
+        .dh-ready-sub{font-size:11px;font-weight:400;color:var(--secondary-text-color);overflow-wrap:anywhere}
+        </style><div class="dh-ready"><div class="dh-ready-head"><ha-icon icon=${overall==='Blocked'?'mdi:shield-alert':'mdi:shield-check'} style="color:${color(overall)};width:24px;height:24px;min-width:24px;max-width:24px;flex:0 0 24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b><div class="dh-ready-sub">${role}</div></div>${mark(overall)}</div>
+        ${buttons}
+        ${overall==='Ready'?branch('Проверки готовности',checklist,overall):checklist}
+        ${branch('Оборудование',hw)}
+        ${branch('Параметры NUT · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}
+        ${issues.length?branch('Технические подробности',issues.map(x=>html`<div class="dh-ready-issue">${x}</div>`)):''}
+        </div>`;
+        ]]]
     grid_options:
       columns: full
       rows: auto
@@ -343,6 +408,7 @@ sections:
     hold_action:
       action: more-info
     triggers_update:
+    - binary_sensor.dh_pve_agent_ups_available
     - number.dh_pve_agent_ups_shutdown_battery_charge_threshold
     - number.dh_pve_agent_ups_shutdown_runtime_reserve
     - sensor.dh_pve_agent_ups_battery_runtime
@@ -408,15 +474,24 @@ sections:
         const reserve=num(p.active_runtime_reserve_seconds),charge=num(p.active_charge_threshold_percent),required=budget!==null&&reserve!==null?budget+reserve:null;
         const rt=n(s('battery_runtime_minutes')),available=n(s('battery_runtime'))??(rt===null?null:rt*60);
         const ready=value(s('shutdown_readiness')),status=value(entity),issues=arr(at(s('shutdown_readiness')).issues);
-        const color=status==='Active'?(setup.trigger_policy_ready===true?green:setup.trigger_policy_ready===false?yellow:grey):status==='Pending changes'?yellow:ok(entity)?red:grey;
-        const label=status==='Active'?'Политика применена':status==='Pending changes'?'Есть изменения':txt(status);
+        const online=value(b('available'));
+        const settingsLabels={'Active':'Применены','Pending changes':'Есть изменения','Legacy policy':'Устаревшие настройки','Commissioning':'Не настроены','Validation failed':'Ошибка проверки','Apply failed':'Ошибка применения'};
+        const settingsColor=status==='Active'?green:status==='Pending changes'||status==='Legacy policy'?yellow:ok(entity)?red:grey;
+        const settingsStatus=mark(settingsLabels[status]||'Нет данных',settingsColor);
+        const blocked=online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false||status==='Commissioning'||status==='Legacy policy';
+        const protectionKnown=online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true;
+        const protectionOK=protectionKnown&&ready==='ok'&&['Active','Pending changes'].includes(status);
+        const protectionWarning=protectionKnown&&(ready==='warning'||['Validation failed','Apply failed'].includes(status));
+        const protectionColor=blocked?red:protectionOK?green:protectionWarning?yellow:grey;
+        const protectionText=blocked?'Не готова':protectionOK?'Готова':protectionWarning?'Требует внимания':'Нет данных';
+        const protection=mark(protectionText,protectionColor);
         const ratio=required!==null&&available!==null&&available>0?100*required/available:null;
         const stop=e=>e.stopPropagation();
         const more=(e,id)=>{e.preventDefault();e.stopPropagation();const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:id};e.currentTarget.dispatchEvent(event);};
         const tile=(label,id,display)=>html`<button type="button" ?disabled=${!ok(get(id))} @click=${e=>more(e,id)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} style="border:0;border-radius:7px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;text-align:left;padding:7px 8px;min-width:0;cursor:pointer">${muted(label)}<b style="color:${blue};font-size:15px">${display}</b></button>`;
         const chargeId='number.dh_pve_agent_ups_shutdown_battery_charge_threshold',reserveId='number.dh_pve_agent_ups_shutdown_runtime_reserve';
         const settings=html`<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-top:7px">${tile('Порог заряда',chargeId,fmt(n(get(chargeId)),'%'))}${tile('Резерв',reserveId,sec(n(get(reserveId))))}</div>`;
-        return html`${header('mdi:shield-check','Trigger Policy · '+label,color)}${kpis([kpi('Заряд',charge===null?'—':'≤ '+fmt(charge,'%')),kpi('Runtime',required===null?'—':'≤ '+sec(required))])}${row('VM / LXC',sec(guests))}${row('PVE',budget!==null&&guests!==null?sec(budget-guests):'—')}${row('Shutdown Budget',sec(budget))}${row('Резерв',sec(reserve))}${row('Требуется / доступно',sec(required)+' / '+sec(available))}${bar(ratio,ratio===null?grey:ratio>=100?red:blue)}${settings}${branch(html`<b>Подробности политики</b>`,html`${row('Версия',txt(p.policy_revision))}${row('Применена',date(p.last_applied))}${row('Результат',txt(p.apply_result))}${row('Черновик · заряд',fmt(p.draft_charge_threshold_percent,'%'))}${row('Черновик · резерв',sec(p.draft_runtime_reserve_seconds))}`)}`;
+        return html`${header(protectionOK?'mdi:shield-check':'mdi:shield-alert','Trigger Policy',protectionColor)}${row('Настройки политики',settingsStatus)}${row('Готовность защиты',protection)}${kpis([kpi('Заряд',charge===null?'—':'≤ '+fmt(charge,'%')),kpi('Runtime',required===null?'—':'≤ '+sec(required))])}${row('VM / LXC',sec(guests))}${row('PVE',budget!==null&&guests!==null?sec(budget-guests):'—')}${row('Shutdown Budget',sec(budget))}${row('Резерв',sec(reserve))}${row('Требуется / доступно',sec(required)+' / '+sec(available))}${bar(ratio,ratio===null?grey:ratio>=100?red:blue)}${settings}${branch(html`<b>Подробности политики</b>`,html`${row('Применена',date(p.last_applied))}${row('Результат',txt(p.apply_result))}${row('Черновик · заряд',fmt(p.draft_charge_threshold_percent,'%'))}${row('Черновик · резерв',sec(p.draft_runtime_reserve_seconds))}`)}`;
 
         ]]]
     grid_options:
@@ -471,7 +546,7 @@ sections:
       columns: full
       rows: auto
   - type: heading
-    heading: Качество питания
+    heading: Статистика отключений
     icon: mdi:power-plug-battery
     heading_style: subtitle
     grid_options:
@@ -541,8 +616,8 @@ sections:
         const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
         const arr=v=>Array.isArray(v)?v:[];
         const a=at(entity),events=arr(a.events).slice().reverse();const names={outage:'Нет сети',boost:'Boost',trim:'Trim',bypass:'Bypass',overload:'Перегрузка'};
-        if(!ok(entity))return header('mdi:transmission-tower','Качество питания',grey,'Нет данных');
-        return html`${header('mdi:transmission-tower','Качество питания',blue,txt(a.month))}${kpis([kpi('Отключения',txt(value(entity))),kpi('Без питания',sec(n(s('line_power_offline_month'))))])}${events.length?events.map(r=>branch(html`${dot(r.event==='outage'||r.event==='overload'?red:yellow)} ${names[r.event||'outage']||txt(r.event)} · ${r.estimated?'≈ ':''}${sec(r.duration_seconds)}${muted(date(r.from))}`,html`${row('Начало',date(r.from))}${row('Окончание',r.to?date(r.to):'Продолжается')}${row('Длительность',(r.estimated?'≈ ':'')+sec(r.duration_seconds))}`)):muted('Событий пока нет')}${num(a.events_omitted_count)>0?muted('Других событий на PVE: '+a.events_omitted_count):''}`;
+        if(!ok(entity))return header('mdi:transmission-tower','Статистика отключений',grey,'Нет данных');
+        return html`${header('mdi:transmission-tower','Статистика отключений',blue,txt(a.month))}${kpis([kpi('Отключения',txt(value(entity))),kpi('Без питания',sec(n(s('line_power_offline_month'))))])}${events.length?events.map(r=>branch(html`${dot(r.event==='outage'||r.event==='overload'?red:yellow)} ${names[r.event||'outage']||txt(r.event)} · ${r.estimated?'≈ ':''}${sec(r.duration_seconds)}${muted(date(r.from))}`,html`${row('Начало',date(r.from))}${row('Окончание',r.to?date(r.to):'Продолжается')}${row('Длительность',(r.estimated?'≈ ':'')+sec(r.duration_seconds))}`)):muted('Событий пока нет')}${num(a.events_omitted_count)>0?muted('Других событий на PVE: '+a.events_omitted_count):''}`;
 
         ]]]
     grid_options:
@@ -666,8 +741,8 @@ sections:
          const intervalText=intervalValue===0?'Выключен':intervalValue===null?'—':fmt(intervalValue,' дн.');
          const nextText=intervalValue===0?'Выключен':date(val(next));
          const sub=(title,body)=>html`<details class="dh-test-sub"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><b>${title}</b></summary><div class="dh-test-detail">${body}</div></details>`;
-         const control=html`${launch(k,'Запустить тест')}${busy?html`<div class="dh-test-muted">${current?'Ожидается завершение теста':'Другой тест уже выполняется'}</div>`:!canPress(k)?html`<div class="dh-test-muted">Запуск недоступен</div>`:''}
-         ${current&&supported('stop')?launch('stop','Остановить тест'):''}
+         const control=html`${launch(k,'Запустить тест')}${busy?html`<div class="dh-test-muted">${current?(st==='Started'?'Ожидается подтверждение результата от UPS':'Тест выполняется'):'Другой тест уже запущен'}</div>`:!canPress(k)?html`<div class="dh-test-muted">Запуск недоступен</div>`:''}
+         ${current?(supported('stop')?launch('stop','Остановить тест'):html`<div class="dh-test-muted">Команда остановки недоступна для UPS</div>`):''}
          ${k!=='standard'?html`${row('Следующий тест',nextText)}<div class="dh-test-tiles">${tile('Интервал',interval,intervalText)}${tile('Время',time,val(time)?val(time).slice(0,5):'—')}</div>`:''}
          ${beeperTile()}`;
          return html`<details class="dh-test-type"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><ha-icon icon=${ico} style="color:${blue};width:20px;height:20px;min-width:20px;max-width:20px;flex:0 0 20px;--mdc-icon-size:20px"></ha-icon><b>${label} Test</b>${mark(result)}</summary>
