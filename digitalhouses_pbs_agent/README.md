@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.27-dev.9
+# DigitalHouses PBS Agent v0.1.27
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -15,7 +15,7 @@ Standalone Linux/systemd monitoring agent (read-only collection, explicit ZFS ma
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
 
-## Explicit ZFS maintenance (0.1.27-dev.9)
+## Explicit ZFS maintenance (0.1.27)
 
 The admin Backup view shows the conditional ZFS diagnostic/maintenance block
 immediately after the pool capacity bar, before its datastore/disk children.

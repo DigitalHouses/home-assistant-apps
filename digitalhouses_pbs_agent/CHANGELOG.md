@@ -1,5 +1,14 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27
+
+- Bundle exact DH Lib Storage 0.9.0, including verified physical/logical topology, inventory reconciliation, effective ZFS capacity, and session-baseline cumulative SMART/ZFS counter diagnostics.
+- Preserve historical raw counters without warning solely for a nonzero baseline; expose growth, previous/current/delta and distinct durable events. Preserve native health, current defects, kernel incidents, and existing sensor identities.
+- Combined four-column Backup view with independent PVE/PBS sections, verified storage relationships, local filesystem capacity, and retained history. Remove the four obsolete pre-rendered tree sensors and retire their MQTT discovery components/topics.
+- Explicit, individually confirmed local ZFS Clear/Scrub/Stop through the library on the existing worker. Controls follow the pool capacity bar and appear only for relevant ZFS problems or active scrub; native scan progress and results remain distinct from command acceptance. No automatic maintenance or retries.
+- Stable updater comparison handles DEV/prerelease versions without crashing or silently replacing them. Keep stable release resolution, native collection, existing Recorder history and durable events.
+- No new periodic consumer collectors, workers or sensors. Field acceptance of ZFS controls and full performance comparison remains pending.
+
 ## 0.1.27-dev.9
 
 - Explicit per-pool ZFS Clear/Scrub/Stop through Storage 0.9.0 on the existing agent worker. Admin Backup view confirms each command, sends non-retained QoS 0 request, and renders native scan/result after pool capacity.
