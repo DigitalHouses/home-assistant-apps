@@ -95,7 +95,7 @@ sections:
           };
           const disabled = (domain,name) => {
             const s=get(domain,name);
-            return busy || !valid(entity) || !valid(s);
+            return busy || !valid(entity) || !s || s.state==='unavailable' || (domain==='switch' && !valid(s));
           };
           const invoke = (e,domain,name) => {
             e.preventDefault(); e.stopPropagation();
