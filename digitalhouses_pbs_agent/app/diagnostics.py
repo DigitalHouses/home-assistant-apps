@@ -157,8 +157,8 @@ def project(native: dict, sample: dict, config) -> dict:
         # Library/Storage already decides pool problems; no threshold logic here.
         # A running scrub alone is not a problem.
         if pool.get("problem") and not any(
-                str(p["facts"].get("object_id", "")).startswith(("zpool:", "zfs-vdev:"))
-                and (p["facts"].get("facts") or {}).get("pool") == name
+                (p["facts"].get("facts") or {}).get("pool") == name
+                or p["facts"].get("pool") == name
                 for p in items["zfs"].values()):
             add("zfs", "pool:" + str(name), "zfs_pool_problem", {
                 "pool": name, "health": pool.get("health"),
