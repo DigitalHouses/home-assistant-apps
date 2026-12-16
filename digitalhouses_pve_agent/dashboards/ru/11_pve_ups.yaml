@@ -520,7 +520,7 @@ sections:
          const present=keys.filter(k=>Object.prototype.hasOwnProperty.call(checks,k));present.forEach(k=>assigned.add(k));
          const values=present.map(k=>checks[k]);
          const status=values.some(v=>v===false)?'Blocked':summary??(values.length&&values.every(v=>v===true)?'OK':'Unknown');
-         const open=['Blocked','Warning','Not configured'].includes(status);
+         const open=false;
          return html`<details class="dh-ready-group" ?open=${open}><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><span>${label}</span>${mark(status)}</summary><div class="dh-ready-detail">${present.length?present.map(k=>row(names[k]||k,state(checks[k]))):(!extra?row('Проверки не опубликованы','Unknown'):'')}${extra}</div></details>`;
         };
         const pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);
@@ -539,9 +539,9 @@ sections:
         if(remaining.length)groups.push(group('Дополнительные проверки',remaining));
         const issues=Array.isArray(setup.issues)?setup.issues:[];
         return html`<style>
-        .dh-ready{min-width:0;text-align:left;display:grid;gap:8px;font-size:13px}
+        .dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}
         .dh-ready *{box-sizing:border-box}
-        .dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600}
+        .dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px;min-width:0}
         .dh-ready-head>span:first-of-type{flex:1}
         .dh-ready-group>summary{display:flex;gap:6px;align-items:center;cursor:pointer;list-style:none;min-width:0;padding:4px 0}
         .dh-ready-group>summary::-webkit-details-marker{display:none}
@@ -552,7 +552,7 @@ sections:
         .dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px}
         .dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}
         .dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px 0}
-        </style><div class="dh-ready"><div class="dh-ready-head"><ha-icon icon="mdi:shield-check" style="color:${color(overall)}"></ha-icon><span>Shutdown Readiness</span>${mark(overall)}</div>${groups}${issues.length?html`<details class="dh-ready-group"><summary @click=${stop} @mousedown=${stop}><span>Причины блокировки</span>${mark('Blocked')}</summary><div class="dh-ready-detail">${issues.map(x=>html`<div class="dh-ready-issue">${x}</div>`)}</div></details>`:''}</div>`;
+        </style><div class="dh-ready"><div class="dh-ready-head"><ha-icon icon="mdi:shield-check" style="color:${color(overall)};width:24px;height:24px;min-width:24px;max-width:24px;flex:0 0 24px;--mdc-icon-size:24px"></ha-icon><span>Shutdown Readiness</span>${mark(overall)}</div>${groups}${issues.length?html`<details class="dh-ready-group"><summary @click=${stop} @mousedown=${stop}><span>Причины блокировки</span>${mark('Blocked')}</summary><div class="dh-ready-detail">${issues.map(x=>html`<div class="dh-ready-issue">${x}</div>`)}</div></details>`:''}</div>`;
         ]]]
     grid_options:
       columns: full
@@ -912,7 +912,9 @@ sections:
         const st=val(entity),a=valid(entity)?entity.attributes||{}:{},busy=st==='Running'||st==='Started',activeType=String(a.type||'').toLowerCase();
         const h=s('test_history'),history=valid(h)&&Array.isArray(h.attributes?.history)?h.attributes.history.slice().reverse():null;
         const types=[['quick','Quick','mdi:lightning-bolt'],['deep','Deep','mdi:battery-heart-variant'],['standard','Standard','mdi:battery-check']];
-        const available=types.filter(([k])=>val(b(k+'_test_supported'))==='on');
+        const online=val(b('available'))==='on';
+        const supported=k=>val(b(k+'_test_supported'))==='on';
+        const available=types.filter(([k])=>supported(k)||history?.some(r=>String(r.type||'').toLowerCase()===k));
         const known=new Set(types.map(x=>x[0]));
         const stop=e=>e.stopPropagation();
         const more=(e,x)=>{e.preventDefault();e.stopPropagation();if(!x)return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:x.entity_id};e.currentTarget.dispatchEvent(event);};
@@ -932,6 +934,7 @@ sections:
          const list=records(k),last=k==='standard'?null:s('last_'+k+'_test'),next=k==='standard'?null:s('next_'+k+'_test'),interval=k==='standard'?null:get('number',k+'_test_interval_days'),time=k==='standard'?null:get('time',k+'_test_time');
          const lastRecord=list?.[0],lastResult=val(last)||lastRecord?.result,lastDate=(valid(last)?last.attributes?.last_time:null)||lastRecord?.finished_at||lastRecord?.started_at;
          const current=busy&&activeType===k;
+         const historyOnly=!supported(k)||!online;
          const result=current?st:lastResult;
          const intervalValue=num(val(interval));
          const intervalText=intervalValue===0?'Выключен':intervalValue===null?'—':fmt(intervalValue,' дн.');
@@ -939,23 +942,24 @@ sections:
          return html`<details class="dh-test-type" ?open=${current}><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><ha-icon icon=${ico} style="color:${blue};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><b>${label} Test</b>${mark(result)}</summary>
          <div class="dh-test-panel" @click=${stop} @mousedown=${stop}>
           <div class="dh-test-tabs">
-           <input class="dh-tab-control" type="radio" id=${'dh-ups-'+k+'-control'} name=${'dh-ups-'+k+'-tabs'} checked><label for=${'dh-ups-'+k+'-control'}>Управление</label>
-           <input class="dh-tab-history" type="radio" id=${'dh-ups-'+k+'-history'} name=${'dh-ups-'+k+'-tabs'}><label for=${'dh-ups-'+k+'-history'}>История</label>
+           <input class="dh-tab-control" type="radio" id=${'dh-ups-'+k+'-control'} name=${'dh-ups-'+k+'-tabs'} ?checked=${!historyOnly}><label for=${'dh-ups-'+k+'-control'}>Управление</label>
+           <input class="dh-tab-history" type="radio" id=${'dh-ups-'+k+'-history'} name=${'dh-ups-'+k+'-tabs'} ?checked=${historyOnly}><label for=${'dh-ups-'+k+'-history'}>История</label>
            <div class="dh-tab-body dh-tab-body-control">
+            ${historyOnly?html`<div class="dh-test-muted">${!online?'UPS недоступен':'Тест не поддерживается'}</div>`:''}
             ${row('Последний тест',date(lastDate))}
-            ${k!=='standard'?html`${row('Следующий тест',nextText)}<div class="dh-test-tiles">${tile('Интервал',interval,intervalText)}${tile('Время',time,val(time)?val(time).slice(0,5):'—')}</div>`:''}
-            ${current?html`${row('Состояние',mark(st))}${row('Источник',text(a.source))}`:launch(k,'Запустить '+label+' Test')}
+            ${k!=='standard'&&!historyOnly?html`${row('Следующий тест',nextText)}<div class="dh-test-tiles">${tile('Интервал',interval,intervalText)}${tile('Время',time,val(time)?val(time).slice(0,5):'—')}</div>`:''}
+            ${current?html`${row('Состояние',mark(st))}${row('Источник',text(a.source))}`:historyOnly?'':launch(k,'Запустить '+label+' Test')}
            </div>
            <div class="dh-tab-body dh-tab-body-history">${renderHistory(k)}</div>
           </div>
          </div></details>`;
         };
         const unknown=records('unknown');
-        const historicalOnly=types.filter(([k])=>!available.some(x=>x[0]===k)&&(records(k)?.length||0)>0);
+
         return html`<style>
         .dh-tests{display:grid;gap:8px;text-align:left;width:100%;min-width:0;font-size:13px}
         .dh-tests *{box-sizing:border-box}
-        .dh-test-head{display:flex;align-items:center;gap:8px}
+        .dh-test-head{display:flex;align-items:center;gap:8px;min-width:0}
         .dh-test-head>b{flex:1}
         .dh-tests summary{cursor:pointer;list-style:none;display:flex;gap:7px;align-items:center;padding:5px 0}
         .dh-tests summary::-webkit-details-marker{display:none}
@@ -984,11 +988,11 @@ sections:
         .dh-test-record-label small{font-size:11px}
         .dh-test-detail{padding:2px 0 2px 11px}
         .dh-test-muted{font-size:12px}
-        </style><div class="dh-tests"><div class="dh-test-head"><ha-icon icon="mdi:battery-sync" style="color:${busy?blue:gray}"></ha-icon><b>Battery Tests</b>${mark(st)}</div>
+        </style><div class="dh-tests"><div class="dh-test-head"><ha-icon icon="mdi:battery-sync" style="color:${busy?blue:gray};width:24px;height:24px;min-width:24px;max-width:24px;flex:0 0 24px;--mdc-icon-size:24px"></ha-icon><b>Battery Tests</b>${mark(st||(online?'Unknown':'Unavailable'))}</div>
          ${busy?html`${row('Текущий тест',text(a.type))}${row('Источник',text(a.source))}${val(b('stop_test_supported'))==='on'?launch('stop','Stop Test'):''}`:''}
          ${available.length?available.map(renderType):html`<div class="dh-test-muted">${valid(entity)?'Поддерживаемые тесты не обнаружены':'Нет данных о тестах'}</div>`}
-         ${a.last_decision?html`<div class="dh-test-muted">${a.last_decision}</div>`:''}
-         ${(unknown?.length||historicalOnly.length)?html`<details><summary @click=${stop} @mousedown=${stop}><b>Прочая история</b></summary><div class="dh-test-panel">${historicalOnly.map(([k,l])=>html`<div class="dh-test-muted">${l}</div>${renderHistory(k)}`)}${unknown?.length?html`<div class="dh-test-muted">Тип не определён</div>${renderHistory('unknown')}`:''}</div></details>`:''}
+         ${a.last_decision&&/blocked|deferred/i.test(a.last_decision)&&online?html`<div class="dh-test-muted">${a.last_decision}</div>`:''}
+         ${unknown?.length?html`<details><summary @click=${stop} @mousedown=${stop}><b>Тесты неизвестного типа</b></summary><div class="dh-test-panel">${renderHistory('unknown')}</div></details>`:''}
          </div>`;
         ]]]
     grid_options:
