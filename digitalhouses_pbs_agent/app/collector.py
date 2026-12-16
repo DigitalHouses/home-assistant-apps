@@ -30,18 +30,13 @@ def last_run(row: dict) -> dict:
     raw = row.get("last-run-state")
     if raw is None:
         status = "UNKNOWN" if row.get("last-run-upid") else "NEVER_RUN"
-    elif isinstance(raw, str):
-        lowered = raw.lower()
-        status = "OK" if lowered == "ok" else (
-            "FAILED" if lowered.startswith(("error", "failed")) else "UNKNOWN"
-        )
-    elif isinstance(raw, dict):
-        kind = raw.get("status") or raw.get("state")
-        status = "OK" if isinstance(kind, str) and kind.lower() == "ok" else (
-            "FAILED" if isinstance(kind, str) and kind.lower().startswith(("error", "failed")) else "UNKNOWN"
-        )
     else:
-        status = "UNKNOWN"
+        kind = (raw.get("status") or raw.get("state")) if isinstance(raw, dict) else raw
+        lowered = kind.lower().strip() if isinstance(kind, str) else ""
+        status = ("OK" if lowered == "ok" else
+                  "FAILED" if lowered.startswith(("error", "failed", "task error")) else
+                  "RUNNING" if lowered == "running" else
+                  "WARNING" if lowered.startswith("warning") else "UNKNOWN")
     when = row.get("last-run-endtime")
     try:
         timestamp = int(when) if when is not None else None
@@ -629,7 +624,9 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                 if identity in seen_backups:
                     continue
                 seen_backups.add(identity)
-            if isinstance(status_text, str) and status_text.strip() and status_text.upper() != "OK":
+            if (isinstance(status_text, str) and status_text.strip()
+                    and status_text.strip().upper() != "OK"
+                    and not status_text.strip().upper().startswith("WARNING")):
                 facts = {"task_id": upid, "worker_type": worker_type,
                          "result": "FAILED", "error": status_text,
                          "finished_at": utc(endtime)}
