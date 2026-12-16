@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.28-dev.1
+
+- Treat known `NEVER_RUN` job history as a valid observation, not a collection failure; preserve the actual job status and configured freshness policies.
+- Report concrete manual Refresh failure sources (PBS API, job state, Storage Snapshot, SMART, ZFS, datastore, MQTT) instead of a generic message; preserve genuine collection failures.
+
 ## 0.1.27
 
 - Bundle exact DH Lib Storage 0.9.0, including verified physical/logical topology, inventory reconciliation, effective ZFS capacity, and session-baseline cumulative SMART/ZFS counter diagnostics.
