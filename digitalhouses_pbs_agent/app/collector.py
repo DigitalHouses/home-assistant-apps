@@ -48,7 +48,7 @@ def last_run(row: dict) -> dict:
     except (TypeError, ValueError):
         timestamp = None
     return {
-        "status": status,
+        "status": "DISABLED" if row.get("disable") is True or row.get("disable") == 1 else status,
         "last_run_at": utc(timestamp) if timestamp is not None else None,
         "last_run_timestamp": timestamp,
         "upid": row.get("last-run-upid"),
@@ -603,7 +603,12 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         result["task_history_status"] = "AVAILABLE"
         active = 0
         failed_tasks = []
-        for task in task_rows:
+        # Only the latest completed run of an identified backup may open
+        # an incident; a later successful retry supersedes earlier failures.
+        seen_backups = set()
+        for task in sorted(task_rows, key=lambda row: (
+                row.get("endtime") if isinstance(row.get("endtime"), (int, float)) else 0),
+                reverse=True):
             worker_type = str(task.get("worker_type") or task.get("worker-type") or "")
             if not worker_type.startswith("backup"):
                 continue
@@ -619,7 +624,17 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
             # Only recent completed tasks can start a live incident.
             if not isinstance(endtime, (int, float)) or endtime < now - 86400 or endtime > now + 300:
                 continue
+            identity = _backup_worker_identity(task)
+            if identity is not None:
+                if identity in seen_backups:
+                    continue
+                seen_backups.add(identity)
             if isinstance(status_text, str) and status_text.strip() and status_text.upper() != "OK":
+                facts = {"task_id": upid, "worker_type": worker_type,
+                         "result": "FAILED", "error": status_text,
+                         "finished_at": utc(endtime)}
+                if identity is not None:
+                    facts.update(datastore=identity[0], guest=identity[1])
                 failed_tasks.append({
                     "task_id": upid, "worker_type": worker_type, "result": "FAILED",
                 })
@@ -627,7 +642,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                     problems.append({
                         "key": f"backup_failed:{upid}", "type": "backup_failed",
                         "category": "backup", "severity": "DEGRADED",
-                        "facts": {"task_id": upid, "worker_type": worker_type, "result": "FAILED"},
+                        "facts": facts,
                     })
         result["backup_sessions"] = {
             "active": active, "failed_tasks": failed_tasks[:15],
@@ -691,21 +706,12 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         if item is None:
             result["sync_jobs"].append({"id": rule.job_id, "status": "NOT_CONFIGURED",
                                         "max_age_hours": rule.max_age_hours})
-            statuses.append("CRITICAL")
-            problems.append({
-                "key": f"sync_overdue:{rule.job_id}", "type": "sync_overdue",
-                "category": "sync", "severity": "CRITICAL",
-                "facts": {
-                    "job_id": rule.job_id, "age_hours": None,
-                    "threshold_hours": rule.max_age_hours, "reason_code": "not_configured",
-                },
-            })
             continue
         item["max_age_hours"] = rule.max_age_hours
         ts = item.get("last_run_timestamp") if item["status"] == "OK" else None
         age = age_hours(now, ts)
         item["last_success_age_hours"] = age
-        if age is None or age > rule.max_age_hours:
+        if age is not None and age > rule.max_age_hours:
             statuses.append("CRITICAL")
             problems.append({
                 "key": f"sync_overdue:{rule.job_id}",
@@ -721,8 +727,13 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
             if not isinstance(gc, dict):
                 raise SourceError("PBS GC response is invalid")
             run = last_run(gc)
+            run["upid"] = run["upid"] or gc.get("upid")
+            if run["status"] == "NEVER_RUN" and run["upid"]:
+                run["status"] = "UNKNOWN"
             run["schedule"] = datastore_config.get(store, {}).get("gc-schedule") or run["schedule"]
             result["gc"].append({"datastore": store, "status": run})
+            if run["status"] == "FAILED":
+                statuses.append("DEGRADED")
         except SourceError as exc:
             result["gc"].append({"datastore": store, "status": "UNAVAILABLE"})
             result["errors"].append(f"GC {store}: {exc}")
