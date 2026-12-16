@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.10-dev.10
+
+- Adopt exact DH Lib Storage 0.9.0 (#42/#43), including session-scoped cumulative SMART/ZFS counter warnings, independent event IDs, and native scrub observations.
+- Pass through structured counter warnings and scan details in existing Storage Diagnostics; preserve existing event outbox and MQTT identities. No maintenance commands exposed, no new agent collectors or cadence.
+- CORE/HOME owner acceptance pending. Canonical Views unchanged.
+
 ## 0.7.10-dev.9
 
 - Consolidate the independently developed Storage and UPS candidates (PRs #999 and #997) on dev.4, with no additional runtime features.

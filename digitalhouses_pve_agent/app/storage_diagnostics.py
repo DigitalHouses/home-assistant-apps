@@ -268,11 +268,14 @@ def project_pve_storage_topology(snapshot, storages):
     }
 
 def _event_summary(event):
-    return {k: event[k] for k in (
+    result = {k: event[k] for k in (
         "event_id", "object_id", "layer", "code", "severity", "confidence",
         "impact", "action", "condition", "lifecycle", "sources",
         "timestamp", "last_seen", "last_occurrence", "related_event_ids",
     ) if k in event}
+    if event.get("code") in ("smart_counter_growth", "zfs_counter_growth"):
+        result["facts"] = event.get("facts", {})
+    return result
 
 
 def _local_history(persisted):
@@ -416,7 +419,7 @@ class StorageDiagnostics:
     def _smart_summary(fact):
         result = {k: fact[k] for k in (
             "status", "counters", "deltas", "wear_used_percent", "wear_source",
-            "health", "stale",
+            "health", "stale", "counter_warnings",
         ) if k in fact}
         if fact.get("id") is not None:
             result["storage_object_id"] = fact["id"]
@@ -470,7 +473,7 @@ class StorageDiagnostics:
             "smart": {f["disk_id"]: self._smart_summary(f)
                       for f in snap.get("smart_facts", []) if f.get("disk_id")},
             "zfs": [{k: p.get(k) for k in ("name", "health", "redundancy", "data_error_state",
-                     "data_error_count", "scrub_clean", "vdevs", "capacity")} for p in snap.get("zfs", [])],
+                     "data_error_count", "scrub_clean", "vdevs", "capacity", "counter_warnings", "scan_details")} for p in snap.get("zfs", [])],
             "lvm": [{k: p.get(k) for k in ("vg", "name", "data_percent", "metadata_percent", "health")}
                     for p in snap.get("lvm", [])],
             "ext4": [{k: p.get(k) for k in ("device", "errors_count", "last_error", "delta")}
