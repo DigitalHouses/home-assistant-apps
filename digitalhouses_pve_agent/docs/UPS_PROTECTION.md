@@ -131,7 +131,13 @@ the actual type, start time or duration may be unknown. A changed terminal
 result or changed reported test date is evidence of a new result, not proof
 of the initiator. The first inactive sample is a baseline, not invented history.
 An unresolved request can be retried deliberately; an observed active test
-blocks another start. A host boot change during an open test is recorded as
+blocks another start. If the UPS reports no active test and there is no fresh
+terminal result for ten minutes from the request (or from the first observed
+end of an active test), the Agent closes the history record as Unknown. This
+deadline uses existing successful NUT samples only, survives Agent restarts,
+does not stop a physical test, and never expires an observed active test.
+For this timeout, no duration, terminal battery readings or stale result are
+attributed to the unconfirmed test. A host boot change during an open test is recorded as
 Interrupted, separately from the last reported NUT result. The observation
 timestamp is not the physical completion time.
 
