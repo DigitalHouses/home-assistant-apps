@@ -658,8 +658,10 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                     result["pull_sync_jobs"].append(record)
                     if run["status"] == "FAILED":
                         statuses.append("DEGRADED")
-                    elif run["status"] in ("UNKNOWN", "NEVER_RUN"):
+                    elif run["status"] == "UNKNOWN":
                         statuses.append("UNKNOWN")
+                        result["errors"].append(f"Pull Sync {record['id']}: last-run-state UNKNOWN")
+                    # NEVER_RUN is an authoritative absence of execution history.
                 rows = [row for row in rows if str(row.get("sync-direction") or row.get("direction") or "pull") == "push"]
             for source in rows:
                 run = last_run(source)
@@ -676,8 +678,10 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                             "facts": {"job_id": record["id"], "task_id": run["upid"],
                                       "result": "FAILED"},
                         })
-                elif run["status"] in ("UNKNOWN", "NEVER_RUN"):
+                elif run["status"] == "UNKNOWN":
                     statuses.append("UNKNOWN")
+                    result["errors"].append(f"{kind} {record['id']}: last-run-state UNKNOWN")
+                # NEVER_RUN is not a collection failure; preserve the job status.
         except SourceError as exc:
             result["errors"].append(f"{kind}: {exc}")
             statuses.append("UNAVAILABLE")
