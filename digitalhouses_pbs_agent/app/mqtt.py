@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import Config, PRODUCT_ID, REPO
+from .diagnostics import CATEGORIES
 from .state import StateStore, ViewLimits, VIEW_LIMIT_RANGES
 from .view import validate_timezone
 
@@ -254,17 +255,31 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
             "availability": availability, "entity_category": "config",
             "icon": "mdi:format-list-numbered",
         }
-    components["problem"] = {
-        "platform": "binary_sensor", "name": "Проблема PBS",
-        "unique_id": f"{device_id}_problem",
-        "default_entity_id": "binary_sensor.dh_pbs_agent_problem",
-        "device_class": "problem", "state_topic": base + "/state",
-        "value_template": "{{ 'ON' if value_json.status in ['CRITICAL', 'DEGRADED', 'UNAVAILABLE', 'UNKNOWN'] else 'OFF' }}",
-        "payload_on": "ON", "payload_off": "OFF", "availability": availability,
-        "entity_category": "diagnostic",
-        "json_attributes_topic": base + "/state",
-        "json_attributes_template": "{{ {'pbs_product': 'digitalhouses_pbs_agent', 'pbs_section': 'system', 'pbs_metric': 'problem', 'pbs_instance': " + json.dumps(ident) + "} | tojson }}",
-    }
+    # Eight independently actionable diagnostics. Existing aggregate identity
+    # is retained for automations but marked separately from the tree.
+    for category, title in {**CATEGORIES, "aggregate": "Проблема PBS"}.items():
+        key = "problem" if category == "aggregate" else category + "_problem"
+        entry = "(value_json.problem_diagnostics | default({})).get(" + json.dumps(category) + ", {})"
+        marker = {"pbs_product": PRODUCT_ID, "pbs_section": "system" if category == "aggregate" else "problems",
+                  "pbs_metric": key, "pbs_instance": ident, "pbs_problem_category": category}
+        fields = ", ".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}"
+                           for k, v in marker.items())
+        components[key] = {
+            "platform": "binary_sensor", "name": title,
+            "unique_id": f"{device_id}_{key}",
+            "default_entity_id": f"binary_sensor.dh_pbs_agent_{key}",
+            "device_class": "problem", "state_topic": base + "/state",
+            "value_template": "{{ " + entry + ".get('state', 'UNKNOWN') }}",
+            "payload_on": "ON", "payload_off": "OFF",
+            "availability": availability + [{
+                "topic": base + "/state",
+                "value_template": "{{ 'online' if " + entry + ".get('state') in ['ON', 'OFF'] else 'offline' }}",
+                "payload_available": "online", "payload_not_available": "offline",
+            }],
+            "availability_mode": "all", "entity_category": "diagnostic",
+            "json_attributes_topic": base + "/state",
+            "json_attributes_template": "{{ {" + fields + ", 'problems': " + entry + ".get('problems', [])} | tojson }}",
+        }
     for store in config.datastores:
         suffix = store.lower().replace("-", "_")
         # Each datastore has its own stable metric key, no overwrites.
