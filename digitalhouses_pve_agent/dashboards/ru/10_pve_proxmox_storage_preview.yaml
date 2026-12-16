@@ -1,4 +1,4 @@
-# Preview 3: PVE Storage card based on PBS test13 / dev.8
+# Preview 4: PVE Storage card based on PBS test13 / dev.8
 # DH-View-Version: 1.0.8
 # DH-View-Date: 2026-12-15
 # PVE Dashboard DEV 0.7.10-dev.8
@@ -345,67 +345,31 @@ sections:
         - overflow: visible
         - font-size: 13px
     custom_fields:
-      hardware: '[[[
-
+      hardware: |
+        [[[
         const a = entity?.attributes || {};
-
-        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
-
+        const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
         const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+        const fmt = (s, digits=1, unit='') => numeric(s) ? Number(s.state).toLocaleString('ru-RU',{maximumFractionDigits:digits})+unit : '—';
+        const has = v => v !== null && v !== undefined && v !== '';
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+        const header = (icon,title,color='#5799db',subtitle='') => html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''}</div></div>`;
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+        const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'; };
 
-        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
-        : ''—'';
-
-        const has = v => v !== null && v !== undefined && v !== '''';
-
-        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
-        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
-
-        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
-        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
-        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
-
-        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
-        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
-
-        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
-        };
-
-
-        const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px
-        0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}
-        @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div
-        style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
-
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
         const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
-
         const dot=color=>html`<span style="color:${color}">●</span>`;
-
-        const kpi=(label,value,color=''var(--primary-text-color)'')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b
-        style="font-size:15px;color:${color}">${value}</b></div>`;
-
+        const kpi=(label,value,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color}">${value}</b></div>`;
         const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
-
-        if(!ok(entity))return ''Нет данных от Proxmox'';
-
-        const join=(...v)=>v.filter(has).join('' · '');
-
-        const cpu=String(a.cpu_model||'''').replace(/\(R\)|\(TM\)/g,'''').replace(/\s+/g,'' '').trim();
-
-        const ram=join(has(a.memory_installed_gib)?`${a.memory_installed_gib} GiB`:null,a.memory_type,a.memory_form_factor,has(a.memory_speed_mt_s)?`${a.memory_speed_mt_s}
-        MT/s`:null,has(a.memory_slots_populated)&&has(a.memory_slots_total)?`${a.memory_slots_populated}/${a.memory_slots_total}
-        slots`:null);
-
-        const pve=String(a.proxmox_version||'''');const collector=states[''binary_sensor.dh_pve_agent_host_collector'']?.state;
-
-        const rows=[[''Manufacturer'',a.manufacturer],[''Model'',a.model],[''CPU'',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)],[''RAM'',ram],[''Motherboard'',join(a.board_vendor,a.board_model)],[''Proxmox'',pve.split(''/'')[1]||pve],[''Kernel'',a.kernel_version],[''IP'',a.primary_ip]];
-
-        return html`${header(''mdi:server'',join(a.manufacturer,a.model)||''Proxmox'',collector===''on''?''#22c55e'':collector===''off''?''#ef4444'':''#888888'',join(a.primary_ip,pve.split(''/'')[1]||pve))}${kpis([kpi(''CPU'',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)||''—''),kpi(''RAM'',has(a.memory_installed_gib)?`${a.memory_installed_gib}
-        GiB`:''—'')])}${branch(html`<b>Конфигурация оборудования</b>`,rows.filter(r=>has(r[1])).map(r=>row(...r)))}`;
-
+        if(!ok(entity))return 'Нет данных от Proxmox';
+        const join=(...v)=>v.filter(has).join(' · ');
+        const cpu=String(a.cpu_model||'').replace(/\(R\)|\(TM\)/g,'').replace(/\s+/g,' ').trim();
+        const ram=join(has(a.memory_installed_gib)?`${a.memory_installed_gib} GiB`:null,a.memory_type,a.memory_form_factor,has(a.memory_speed_mt_s)?`${a.memory_speed_mt_s} MT/s`:null,has(a.memory_slots_populated)&&has(a.memory_slots_total)?`${a.memory_slots_populated}/${a.memory_slots_total} slots`:null);
+        const pve=String(a.proxmox_version||'');const collector=states['binary_sensor.dh_pve_agent_host_collector']?.state;
+        const rows=[['Manufacturer',a.manufacturer],['Model',a.model],['CPU',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)],['RAM',ram],['Motherboard',join(a.board_vendor,a.board_model)],['Proxmox',pve.split('/')[1]||pve],['Kernel',a.kernel_version],['IP',a.primary_ip]];
+        return html`${header('mdi:server',join(a.manufacturer,a.model)||'Proxmox',collector==='on'?'#22c55e':collector==='off'?'#ef4444':'#888888',join(a.primary_ip,pve.split('/')[1]||pve))}${kpis([kpi('CPU',join(cpu,has(a.cpu_cores)&&has(a.cpu_threads)?`${a.cpu_cores}C/${a.cpu_threads}T`:null)||'—'),kpi('RAM',has(a.memory_installed_gib)?`${a.memory_installed_gib} GiB`:'—')])}${branch(html`<b>Конфигурация оборудования</b>`,rows.filter(r=>has(r[1])).map(r=>row(...r)))}`;
         ]]]
-
-        '
     entity: sensor.dh_pve_agent_system
     grid_options:
       columns: full
@@ -502,49 +466,54 @@ sections:
         - overflow: visible
         - font-size: 13px
     custom_fields:
-      tree: "[[[\nconst a = entity?.attributes || {};\nconst ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);\n\
-        const numeric = s => ok(s) && Number.isFinite(Number(s.state));\nconst fmt = (s, digits=1, unit='') => numeric(s)\
-        \ ? Number(s.state).toLocaleString('ru-RU',{maximumFractionDigits:digits})+unit : '—';\nconst has = v => v !== null\
-        \ && v !== undefined && v !== '';\nconst row = (label,value) => html`<div style=\"display:grid;grid-template-columns:minmax(80px,auto)\
-        \ minmax(0,1fr);gap:8px;padding:3px 0\"><span style=\"color:var(--secondary-text-color)\">${label}</span><span style=\"\
-        text-align:right;overflow-wrap:anywhere\">${value}</span></div>`;\nconst header = (icon,title,color='#5799db',subtitle='')\
-        \ => html`<div style=\"display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px\"\
-        ><ha-icon icon=${icon} style=\"color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0\"></ha-icon><div><b>${title}</b>${subtitle?html`<div\
-        \ style=\"font-size:12px;color:var(--secondary-text-color)\">${subtitle}</div>`:''}</div></div>`;\nconst bar = (v,color)\
-        \ => html`<div style=\"height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0\"\
-        ><div style=\"height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px\"></div></div>`;\n\
-        const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';\
-        \ };\n\nconst registry=hass.entities||{};\nconst device=registry['sensor.dh_pve_agent_version']?.device_id;\nif(!device)return\
-        \ 'DH PVE: устройство не найдено';\nconst groups={vm:[],lxc:[]}; const assignments=new Map();const hostUsb=[];const\
-        \ orphans=[];\nfor(const entry of Object.values(registry)){\n if(entry.device_id!==device)continue;\n const id=entry.entity_id;\n\
-        \ if(/^sensor\\.dh_pve_agent_(vm|lxc)_.*_status$/.test(id)){\n  const s=states[id];if(!s)continue;const x=s.attributes;\n\
-        \  if(!groups[x.guest_kind])continue;\n  groups[x.guest_kind].push({id:x.guest_id,name:x.proxmox_display_name,state:s.state});\n\
-        \ }else if(id.startsWith('sensor.dh_pve_agent_passthrough_')){\n  const s=states[id];if(!s)continue;const x=s.attributes;\n\
-        \  const key=`${x.owner_kind}:${x.owner_id}`;\n  if(!assignments.has(key))assignments.set(key,[]);\n  assignments.get(key).push({type:x.connection==='passthrough_usb'?'USB':x.pci_address?'PCI':'Device',address:x.pci_address||x.usb_id||x.usb_host||x.physical_port||'',name:x.model||x.class_name||x.proxmox_display_name||'',unavailable:!ok(s)});\n\
-        \ }else if(id.startsWith('sensor.dh_pve_agent_host_usb_')){\n  const s=states[id];if(!s)continue;const x=s.attributes;hostUsb.push({type:'USB',address:x.usb_id||x.physical_port||'',name:x.model||x.proxmox_display_name||'',unavailable:!ok(s)});\n\
-        \ }\n}\nconst branch=(label,body,open=false)=>html`<details ?open=${open} style=\"border-bottom:1px solid var(--divider-color);padding:7px\
-        \ 0\"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}\
-        \ @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style=\"\
-        cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4\">${label}</summary><div style=\"padding:5px\
-        \ 0 1px 7px;min-width:0\">${body}</div></details>`;\nconst muted=v=>html`<div style=\"font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere\"\
-        >${v}</div>`;\nconst dot=color=>html`<span style=\"color:${color}\">●</span>`;\nconst kpi=(label,value,color='var(--primary-text-color)')=>html`<div\
-        \ style=\"padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0\">${muted(label)}<b\
-        \ style=\"font-size:15px;color:${color}\">${value}</b></div>`;\nconst kpis=items=>html`<div style=\"display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px\"\
-        >${items}</div>`;\nconst colors={running:'#22c55e',stopped:'#888888',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};\n\
-        const child=p=>html`<div style=\"padding:5px 0 5px 10px;border-bottom:1px solid var(--divider-color);overflow-wrap:anywhere\"\
-        >${dot(p.unavailable?'#888888':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+(p.unavailable?' · unavailable':''))}</div>`;\n\
-        const guestRow=(kind,x)=>{const key=`${kind}:${x.id}`;const children=assignments.get(key)||[];assignments.delete(key);const\
-        \ statusColor=colors[x.state]||'#888888';const status=html`<span style=\"color:${statusColor};font-size:11px;font-weight:600\"\
-        >${x.state}</span>`;const label=html`${dot(statusColor)} <b>${x.id} · ${x.name||'—'}</b> ${status}${children.length?muted('Passthrough:\
-        \ '+children.length):''}`;return children.length?branch(label,children.map(child)):html`<div style=\"display:grid;grid-template-columns:minmax(0,1fr)\
-        \ auto;gap:6px;padding:6px 0;border-bottom:1px solid var(--divider-color);align-items:center\"><span style=\"overflow-wrap:anywhere\"\
-        >${dot(statusColor)} ${x.id} · ${x.name||'—'}</span>${status}</div>`;};\nconst all=[...groups.vm,...groups.lxc];const\
-        \ count=state=>all.filter(x=>x.state===state).length;\nconst render=kind=>{const list=groups[kind].sort((a,b)=>Number(a.id)-Number(b.id));const\
-        \ live=list.filter(x=>x.state==='running').length;return branch(html`<b>${kind==='vm'?'VM':'LXC'} · ${live}/${list.length}</b>`,list.length?list.map(x=>guestRow(kind,x)):muted('Нет\
-        \ гостей'),true);};\nconst vm=render('vm'),lxc=render('lxc');\nreturn html`${!ok(entity)?muted('Агент недоступен ·\
-        \ последние данные могут быть неполными'):''}${kpis([kpi('Гости',all.length),kpi('Running',count('running'),'#22c55e'),kpi('Stopped',count('stopped'),'#888888'),kpi('Другие',all.length-count('running')-count('stopped'))])}${vm}${lxc}${hostUsb.length?branch(html`<b>USB\
-        \ · PVE · ${hostUsb.length}</b>`,hostUsb.map(child)):''}${assignments.size?branch(html`${dot('#f59e0b')} <b>Passthrough\
-        \ · владелец не найден</b>`,Array.from(assignments.values()).flat().map(child),true):''}`;\n]]]\n"
+      tree: |
+        [[[
+        const a = entity?.attributes || {};
+        const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
+        const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+        const fmt = (s, digits=1, unit='') => numeric(s) ? Number(s.state).toLocaleString('ru-RU',{maximumFractionDigits:digits})+unit : '—';
+        const has = v => v !== null && v !== undefined && v !== '';
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+        const header = (icon,title,color='#5799db',subtitle='') => html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''}</div></div>`;
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+        const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'; };
+
+        const registry=hass.entities||{};
+        const device=registry['sensor.dh_pve_agent_version']?.device_id;
+        if(!device)return 'DH PVE: устройство не найдено';
+        const groups={vm:[],lxc:[]}; const assignments=new Map();const hostUsb=[];const orphans=[];
+        for(const entry of Object.values(registry)){
+         if(entry.device_id!==device)continue;
+         const id=entry.entity_id;
+         if(/^sensor\.dh_pve_agent_(vm|lxc)_.*_status$/.test(id)){
+          const s=states[id];if(!s)continue;const x=s.attributes;
+          if(!groups[x.guest_kind])continue;
+          groups[x.guest_kind].push({id:x.guest_id,name:x.proxmox_display_name,state:s.state});
+         }else if(id.startsWith('sensor.dh_pve_agent_passthrough_')){
+          const s=states[id];if(!s)continue;const x=s.attributes;
+          const key=`${x.owner_kind}:${x.owner_id}`;
+          if(!assignments.has(key))assignments.set(key,[]);
+          assignments.get(key).push({type:x.connection==='passthrough_usb'?'USB':x.pci_address?'PCI':'Device',address:x.pci_address||x.usb_id||x.usb_host||x.physical_port||'',name:x.model||x.class_name||x.proxmox_display_name||'',unavailable:!ok(s)});
+         }else if(id.startsWith('sensor.dh_pve_agent_host_usb_')){
+          const s=states[id];if(!s)continue;const x=s.attributes||{};const address=x.usb_id||x.physical_port||'',name=x.model||x.proxmox_display_name||'';if(!address&&!name)continue;hostUsb.push({type:'USB',address,name,unavailable:!ok(s)});
+         }
+        }
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+        const kpi=(label,value,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color}">${value}</b></div>`;
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
+        const colors={running:'#22c55e',stopped:'#888888',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};
+        const child=p=>html`<div style="padding:5px 0 5px 10px;overflow-wrap:anywhere">${dot(p.unavailable?'#888888':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+(p.unavailable?' · unavailable':''))}</div>`;
+        const guestRow=(kind,x)=>{const key=`${kind}:${x.id}`;const children=assignments.get(key)||[];assignments.delete(key);const statusColor=colors[x.state]||'#888888';const status=html`<span style="color:${statusColor};font-size:11px;font-weight:600">${x.state}</span>`;const label=html`<span style="display:inline-grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start;width:calc(100% - 18px);vertical-align:top"><span style="overflow-wrap:anywhere">${dot(statusColor)} <b>${x.id} · ${x.name||'—'}</b>${muted('Passthrough: '+children.length)}</span>${status}</span>`;return children.length?branch(label,children.map(child)):html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:6px 0;align-items:center"><span style="overflow-wrap:anywhere">${dot(statusColor)} ${x.id} · ${x.name||'—'}</span>${status}</div>`;};
+        const all=[...groups.vm,...groups.lxc];const count=state=>all.filter(x=>x.state===state).length;
+        const render=kind=>{const list=groups[kind].sort((a,b)=>Number(a.id)-Number(b.id));const live=list.filter(x=>x.state==='running').length;return branch(html`<b>${kind==='vm'?'VM':'LXC'} · ${live}/${list.length}</b>`,list.length?list.map(x=>guestRow(kind,x)):muted('Нет гостей'),true);};
+        const vm=render('vm'),lxc=render('lxc');
+        const sections=[vm,lxc];
+        if(hostUsb.length)sections.push(branch(html`<b>USB · PVE · ${hostUsb.length}</b>`,hostUsb.map(child)));
+        if(assignments.size)sections.push(branch(html`${dot('#f59e0b')} <b>Passthrough · владелец не найден</b>`,Array.from(assignments.values()).flat().map(child),true));
+        return html`${!ok(entity)?muted('Агент недоступен · последние данные могут быть неполными'):''}${kpis([kpi('Гости',all.length),kpi('Running',count('running'),'#22c55e'),kpi('Stopped',count('stopped'),'#888888'),kpi('Другие',all.length-count('running')-count('stopped'))])}${sections.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color)':''}">${item}</div>`)}`;
+        ]]]
     entity: sensor.dh_pve_agent_version
     grid_options:
       columns: full
@@ -577,61 +546,27 @@ sections:
         - overflow: visible
         - font-size: 13px
     custom_fields:
-      memory: '[[[
-
+      memory: |
+        [[[
         const a = entity?.attributes || {};
-
-        const ok = s => !!s && ![''unknown'',''unavailable'',''none'',''''].includes(s.state);
-
+        const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
         const numeric = s => ok(s) && Number.isFinite(Number(s.state));
+        const fmt = (s, digits=1, unit='') => numeric(s) ? Number(s.state).toLocaleString('ru-RU',{maximumFractionDigits:digits})+unit : '—';
+        const has = v => v !== null && v !== undefined && v !== '';
+        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+        const header = (icon,title,color='#5799db',subtitle='') => html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''}</div></div>`;
+        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
+        const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'; };
 
-        const fmt = (s, digits=1, unit='''') => numeric(s) ? Number(s.state).toLocaleString(''ru-RU'',{maximumFractionDigits:digits})+unit
-        : ''—'';
-
-        const has = v => v !== null && v !== undefined && v !== '''';
-
-        const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px
-        0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
-
-        const header = (icon,title,color=''#5799db'',subtitle='''') => html`<div style="display:grid;grid-template-columns:28px
-        minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div
-        style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''''}</div></div>`;
-
-        const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px
-        0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
-
-        const date = v => { const t=Date.parse(v||''''); return Number.isFinite(t)?new Date(t).toLocaleString(''ru-RU'',{day:''2-digit'',month:''2-digit'',hour:''2-digit'',minute:''2-digit''}):''—'';
-        };
-
-
-        const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px
-        0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()}
-        @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div
-        style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
-
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
         const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
-
         const dot=color=>html`<span style="color:${color}">●</span>`;
-
-        const kpi=(label,value,color=''var(--primary-text-color)'')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b
-        style="font-size:15px;color:${color}">${value}</b></div>`;
-
+        const kpi=(label,value,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color}">${value}</b></div>`;
         const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
-
-        const events=Array.isArray(a.events)?a.events:[];const complete=ok(entity)&&a.journal_status===''ok''&&a.pressure_status===''ok'';
-
-        const color=e=>e.level===''red''?''#ef4444'':e.level===''orange''?''#f59e0b'':''#eab308'';
-
-        return html`${!complete?html`<div style="color:#f59e0b">Диагностика неполная · Journal: ${a.journal_status||''?''}
-        · PSI: ${a.pressure_status||''?''}</div>`:''''}${!events.length?(complete?''Подозрительных событий нет.'':''Нет подтверждённых
-        данных.''):html`${kpis([kpi(''Событий'',events.length),kpi(''Красные'',events.filter(e=>e.level===''red'').length,''#ef4444''),kpi(''Оранжевые'',events.filter(e=>e.level===''orange'').length,''#f59e0b'')])}${branch(html`<b>История
-        событий · ${events.length}</b>`,events.map(e=>html`<div style="padding:5px 0;border-bottom:1px solid var(--divider-color)">${dot(color(e))}
-        <b>${date(e.at)} · ${e.guest||''PVE''}</b>${muted(e.description||''—'')}</div>`),events.some(e=>e.level===''red''))}`}${a.truncated?muted(`Показано
-        ${events.length} из ${entity.state}`):''''}`;
-
+        const events=Array.isArray(a.events)?a.events:[];const complete=ok(entity)&&a.journal_status==='ok'&&a.pressure_status==='ok';
+        const color=e=>e.level==='red'?'#ef4444':e.level==='orange'?'#f59e0b':'#eab308';
+        return html`${!complete?html`<div style="color:#f59e0b">Диагностика неполная · Journal: ${a.journal_status||'?'} · PSI: ${a.pressure_status||'?'}</div>`:''}${!events.length?(complete?'Подозрительных событий нет.':'Нет подтверждённых данных.'):html`${kpis([kpi('Событий',events.length),kpi('Красные',events.filter(e=>e.level==='red').length,'#ef4444'),kpi('Оранжевые',events.filter(e=>e.level==='orange').length,'#f59e0b')])}${branch(html`<b>История событий · ${events.length}</b>`,events.map((e,i)=>html`<div style="padding:5px 0;${i?'border-top:1px solid var(--divider-color)':''}">${dot(color(e))} <b>${date(e.at)} · ${e.guest||'PVE'}</b>${muted(e.description||'—')}</div>`),events.some(e=>e.level==='red'))}`}${a.truncated?muted(`Показано ${events.length} из ${entity.state}`):''}`;
         ]]]
-
-        '
     entity: sensor.dh_pve_agent_memory_history
     grid_options:
       columns: full
@@ -683,7 +618,7 @@ sections:
         const fmt = (v,d=1) => hasNumber(v) ? Number(v).toLocaleString('ru-RU',{maximumFractionDigits:d}) : '—';
         const muted = v => html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
         const colors = {OK:'var(--success-color,#32954e)',WARNING:'#F59E0B',CRITICAL:'var(--error-color,#e53935)',UNKNOWN:'var(--secondary-text-color)'};
-        const row = (label,value,color) => html`<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--divider-color)"><span style="color:var(--secondary-text-color)">${label}</span><span style="color:${color||'var(--primary-text-color)'};text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums">${value}</span></div>`;
+        const row = (label,value,color) => html`<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="color:${color||'var(--primary-text-color)'};text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums">${value}</span></div>`;
         const branch = (label,body,open=false) => html`<details ?open=${open} style="padding:7px 0 0 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
         const separate = rows => rows.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);margin-top:7px;padding-top:6px':''}">${item}</div>`);
         const bar = (value,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,value))}%;background:${color};border-radius:4px"></div></div>`;
@@ -783,7 +718,7 @@ sections:
             const reasons=a.health_reasons||fact.health?.reasons;
             if(Array.isArray(reasons)&&reasons.length)details.push(row('Причины состояния',reasons.join(', ')));
           }
-          disks.push({id:diskId,sort:a.device_path||name,physicalIds,diskStatus,card:html`<div style="padding:5px 0">${label}${details.length?html`<div style="padding-left:16px">${branch(html`<b>Показатели диска</b> · ${details.length}`,details,false)}</div>`:''}</div>`});
+          disks.push({id:diskId,sort:a.device_path||name,physicalIds,diskStatus,card:html`<div style="padding:5px 0">${label}${details.length?html`<div style="padding-left:16px">${branch(html`<b>Показатели диска</b> · ${details.length}`,details.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color)':''}">${item}</div>`),false)}</div>`:''}</div>`});
         }
         disks.sort((a,b)=>a.sort.localeCompare(b.sort));
         const diskGroup=(title,members)=>{
