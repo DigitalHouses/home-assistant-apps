@@ -2,6 +2,9 @@
 
 ## 0.1.28-dev.1
 
+- Add eight MQTT diagnostic binary sensors (`device_class: problem`): backup, sync, maintenance, capacity, datastore, disk, ZFS and monitoring, with concrete existing problem facts. Keep the existing aggregate entity as a compatibility alias. An unavailable observation is not a green result.
+- Do not alert solely on NEVER_RUN, disabled jobs, unconfigured sync, running maintenance or historical raw counters. Use the existing native observations and Storage active incidents without new polls or workers.
+
 - Treat known `NEVER_RUN` job history as a valid observation, not a collection failure; preserve the actual job status and configured freshness policies.
 - Report concrete manual Refresh failure sources (PBS API, job state, Storage Snapshot, SMART, ZFS, datastore, MQTT) instead of a generic message; preserve genuine collection failures.
 
