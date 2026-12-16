@@ -6,6 +6,7 @@ import logging
 import queue
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 
 from .config import MqttConfig, UpsConfig
 from .discovery_ups import beeper_switch_discoverable, build_ups_discovery_payload
@@ -34,7 +35,10 @@ from .ups_policy import (
     validate_policy,
 )
 from .ups_shutdown_policy import UpsShutdownPolicy, read_shutdown_policy
-from .ups_test_history import append_test_history, normalize_test_result
+from .ups_test_history import (
+    append_test_history, new_test_result, normalize_test_result,
+    test_active, test_observation,
+)
 from .ups_test_schedule import TestSchedule, is_test_eligible_now, next_scheduled_test
 
 
@@ -213,6 +217,13 @@ class UpsRuntime:
         else:
             self.test_history = []
 
+        observation = persisted.get("test_observation")
+        self.test_observation = dict(observation) if isinstance(observation, dict) else None
+        try:
+            self.test_boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        except OSError:
+            self.test_boot_id = None
+
         self.last_snapshot: UpsSnapshot | None = None
         self.nut_available = False
         self.capabilities: UpsCapabilities | None = None
@@ -288,6 +299,7 @@ class UpsRuntime:
                 "policy_hash": self.policy_hash,
                 "test_schedule": self._persisted_test_schedule(),
                 "test_history": list(self.test_history),
+                "test_observation": self.test_observation,
             }
         )
 
@@ -420,16 +432,25 @@ class UpsRuntime:
                 "last_result": last_result,
                 "last_time": last_time,
             }
-        running = normalize_test_result(
-            self.last_snapshot.test_result if self.last_snapshot is not None else None
-        )
-        result["current_state"] = "Running" if running == "Running" else "Idle"
+        snapshot = self.last_snapshot
+        if not self.nut_available or snapshot is None:
+            result["current_state"] = "Unknown"
+        elif test_active(snapshot):
+            result["current_state"] = "Running"
+        elif self._open_test_record() is not None:
+            result["current_state"] = "Started"
+        else:
+            result["current_state"] = "Idle"
+        open_record = self._open_test_record()
+        result["current_source"] = open_record.get("source") if open_record else None
+        result["current_type"] = open_record.get("type") if open_record else None
+        result["reported_result"] = normalize_test_result(snapshot.test_result) if self.nut_available and snapshot else "Unknown"
         result["last_decision"] = self.test_schedule_last_decision
         return result
 
     def _auxiliary_fields(self) -> dict[str, object]:
         public_history = [
-            {key: value for key, value in record.items() if key != "nut_result_before"}
+            {key: value for key, value in record.items() if key not in {"nut_result_before", "nut_date_before", "boot_id", "observed_active", "observed_active_end"}}
             for record in self.test_history
         ]
         return {
@@ -554,46 +575,112 @@ class UpsRuntime:
             self._persist()
         return ok
 
-    def _update_open_test_history(self, snapshot: UpsSnapshot) -> bool:
-        if not self.test_history:
-            return False
-        record = self.test_history[-1]
-        if record.get("finished_at") is not None:
-            return False
-        if record.get("result") not in {"Started", "Running"}:
-            return False
-        raw_result = snapshot.test_result
-        normalized = normalize_test_result(raw_result)
-        if normalized == "Unknown":
-            return False
-        if (
-            record.get("result") == "Started"
-            and raw_result == record.get("nut_result_before")
-        ):
-            return False
+    def _open_test_record(self) -> dict[str, object] | None:
+        if self.test_history:
+            record = self.test_history[-1]
+            if record.get("finished_at") is None and record.get("result") in {"Started", "Running"}:
+                return record
+        return None
 
+    def _finish_test_record(self, record, snapshot, result, *, duration_known=True):
         updated = dict(record)
-        updated["nut_result"] = raw_result
-        if normalized == "Running":
-            updated["result"] = "Running"
-            self.test_history[-1] = updated
-            self._persist()
-            return True
-
-        updated["result"] = normalized
         finished = self._local_now()
-        updated["finished_at"] = finished.isoformat()
         started = _aware_datetime(updated.get("started_at"))
-        updated["duration_seconds"] = (
-            max(0, int((finished - started).total_seconds()))
-            if started is not None
-            else None
+        updated.update(
+            result=result, finished_at=finished.isoformat(),
+            nut_result=snapshot.test_result,
+            nut_test_date=snapshot.raw.get("ups.test.date") or None,
+            duration_seconds=(
+                max(0, int((finished - started).total_seconds()))
+                if duration_known and started is not None else None
+            ),
+            battery_charge_after=snapshot.battery_charge_percent,
+            runtime_after_seconds=snapshot.runtime_seconds,
         )
-        updated["battery_charge_after"] = snapshot.battery_charge_percent
-        updated["runtime_after_seconds"] = snapshot.runtime_seconds
         self.test_history[-1] = updated
-        self._persist()
-        return True
+
+    def _update_open_test_history(self, snapshot: UpsSnapshot) -> bool:
+        """Observe agent and externally started tests on the existing NUT sample.
+
+        Device dates and results are opaque. Never label an old unchanged result
+        as a new success, and never assume a CAL flag identifies a Deep Test.
+        """
+        current = test_observation(snapshot)
+        previous = self.test_observation
+        changed = current != previous
+        self.test_observation = current
+        record = self._open_test_record()
+        active = bool(current["active"])
+        if record is not None and active and record.get("observed_active_end"):
+            self._finish_test_record(record, snapshot, "Unknown", duration_known=False)
+            record = None
+            changed = True
+        if record is not None:
+            updated = dict(record)
+            old_boot = record.get("boot_id")
+            rebooted = bool(old_boot and self.test_boot_id and old_boot != self.test_boot_id)
+            if rebooted:
+                if not updated.get("observed_active_end"):
+                    updated["host_interrupted"] = True
+                updated["boot_id"] = self.test_boot_id
+            if active:
+                updated["result"] = "Running"
+                updated["observed_active"] = True
+                updated.pop("observed_active_end", None)
+                updated["nut_result"] = snapshot.test_result
+                if updated != record:
+                    self.test_history[-1] = updated
+                    changed = True
+            else:
+                baseline = {
+                    "result": updated.get("nut_result_before"),
+                    "date": updated.get("nut_date_before"),
+                }
+                fresh = new_test_result(baseline, current) or (
+                    previous is not None and new_test_result(previous, current)
+                )
+                if updated.get("host_interrupted"):
+                    self._finish_test_record(updated, snapshot, "Interrupted", duration_known=False)
+                    changed = True
+                elif fresh or (
+                    updated.get("observed_active")
+                    and updated.get("nut_result_before") is None
+                    and normalize_test_result(snapshot.test_result) in {"Passed", "Failed", "Stopped", "Warning"}
+                ):
+                    self._finish_test_record(updated, snapshot, normalize_test_result(snapshot.test_result),
+                                             duration_known=not (updated.get("observed_start_only") or updated.get("observed_active_end")))
+                    changed = True
+                elif updated.get("observed_active") or updated.get("result") == "Running":
+                    # CAL can clear before the result register changes. Keep
+                    # one awaiting-result record until evidence or a new request.
+                    updated["result"] = "Started"
+                    updated["observed_active_end"] = True
+                    if updated != record:
+                        self.test_history[-1] = updated
+                        changed = True
+        elif active:
+            entry = self._test_history_record(
+                "calibration" if "CAL" in snapshot.status_tokens else "unknown",
+                "Vendor", self._local_now(), None,
+            )
+            entry.update(
+                result="Running", observed_active=True, observed_start_only=True,
+                nut_result_before=snapshot.test_result,
+                nut_date_before=current["date"], nut_result=snapshot.test_result,
+            )
+            self.test_history = append_test_history(self.test_history, entry)
+            changed = True
+        elif previous is not None and new_test_result(previous, current):
+            # A test completed between samples. The actual start/duration is unknown.
+            entry = self._test_history_record("unknown", "Vendor", self._local_now(), None)
+            entry.update(started_at=None, observed_start_only=True)
+            self.test_history = append_test_history(self.test_history, entry)
+            self._finish_test_record(entry, snapshot, normalize_test_result(snapshot.test_result),
+                                     duration_known=False)
+            changed = True
+        if changed:
+            self._persist()
+        return changed
 
     def _evaluate_local_sample(self, *, manual_refresh: bool = False) -> None:
         """Run local decisions on the fresh NUT sample before publication."""
@@ -655,7 +742,7 @@ class UpsRuntime:
             return False
         if "FSD" in snapshot.status_tokens:
             return False
-        return normalize_test_result(snapshot.test_result) != "Running"
+        return not test_active(snapshot)
 
     def _process_scheduled_tests(self) -> bool:
         now = self._local_now()
@@ -769,6 +856,9 @@ class UpsRuntime:
             "result": "Started",
             "nut_result": None,
             "nut_result_before": before.test_result if before is not None else None,
+            "nut_date_before": before.raw.get("ups.test.date") if before is not None else None,
+            "boot_id": self.test_boot_id,
+            "observed_active": False,
             "duration_seconds": None,
             "battery_charge_before": (
                 before.battery_charge_percent if before is not None else None
@@ -795,46 +885,39 @@ class UpsRuntime:
             self.manual_refresh()
             return True
 
+        if not self._scheduled_test_safe():
+            self.log.warning("UPS battery test blocked by existing safety gate: %s", action)
+            return False
+
         started = self._local_now()
         before = self.last_snapshot
+        old_record = self._open_test_record()
+        if old_record is not None:
+            # No device evidence of an ongoing test: retain the unresolved
+            # prior request, rather than attributing the next result to it.
+            self._finish_test_record(old_record, before, "Unknown", duration_known=False)
         record = self._test_history_record(action, source, started, before)
+        # Persist intent before the command: a host reset must not erase it.
+        self.test_history = append_test_history(self.test_history, record)
+        self._persist()
         try:
             self.command_executor(self.config, action)
         except Exception as exc:
             finished = self._local_now()
-            record["finished_at"] = finished.isoformat()
-            record["duration_seconds"] = max(
-                0, int((finished - started).total_seconds())
+            record.update(
+                finished_at=finished.isoformat(),
+                duration_seconds=max(0, int((finished - started).total_seconds())),
+                result="Failed", failure_reason=str(exc),
             )
-            record["result"] = "Failed"
-            record["failure_reason"] = str(exc)
-            self.test_history = append_test_history(self.test_history, record)
+            self.test_history[-1] = record
             self._persist()
             self.log.warning("Не удалось выполнить тест UPS %s: %s", action, exc)
             self.manual_refresh()
             return False
 
         self.log.info("Команда теста UPS выполнена: %s", action)
+        # Existing refresh observes the already-persisted record. No extra poll.
         self.manual_refresh()
-        after = self.last_snapshot
-        raw_result = after.test_result if after is not None else None
-        before_result = before.test_result if before is not None else None
-        normalized = normalize_test_result(raw_result)
-        if raw_result is not None and raw_result != before_result:
-            record["nut_result"] = raw_result
-            if normalized == "Running":
-                record["result"] = "Running"
-            elif normalized != "Unknown":
-                finished = self._local_now()
-                record["result"] = normalized
-                record["finished_at"] = finished.isoformat()
-                record["duration_seconds"] = max(
-                    0, int((finished - started).total_seconds())
-                )
-                record["battery_charge_after"] = after.battery_charge_percent
-                record["runtime_after_seconds"] = after.runtime_seconds
-        self.test_history = append_test_history(self.test_history, record)
-        self._persist()
         self._collect(force=True)
         return True
 

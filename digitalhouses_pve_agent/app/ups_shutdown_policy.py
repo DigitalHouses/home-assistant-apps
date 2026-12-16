@@ -197,8 +197,10 @@ def parse_shutdown_policy(
     ]
     if len(monitor_entries) == 1:
         candidate = monitor_entries[0][-1].lower()
-        if candidate in {"primary", "secondary"}:
-            role = candidate
+        if candidate in {"primary", "master"}:
+            role = "primary"
+        elif candidate in {"secondary", "slave"}:
+            role = "secondary"
     elif len(monitor_entries) > 1:
         configuration_issues.append("duplicate_monitor")
 

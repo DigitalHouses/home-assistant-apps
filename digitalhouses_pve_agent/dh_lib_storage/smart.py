@@ -366,6 +366,12 @@ MEDIA_FIELDS = {
     "erase_failures": "erase_failures", "runtime_bad_blocks": "runtime_bad_blocks",
 }
 
+# Current sector defects are gauges, not lifetime error counters.
+CURRENT_MEDIA = {"media.pending", "media.offline_uncorrectable"}
+SESSION_ERRORS = {"interface.crc_errors"} | {
+    "media."+key for key in MEDIA_FIELDS
+} - CURRENT_MEDIA
+
 def legacy_baseline(facts, checkpoints):
     """Migrate only the existing stable local identity and equivalent sources."""
     projection = facts.get("projection") or {}
@@ -409,10 +415,20 @@ def smart_conditions(facts, deltas):
     if wear is not None and wear >= 70:
         conditions["wearout"] = "critical" if wear >= 90 else "warning"
     for code, field in MEDIA_FIELDS.items():
-        value = (facts.get("counters") or {}).get("media."+code)
-        if value is not None and value > 0:
-            growing = deltas.get("media."+code, {}).get("status") == "increase"
+        key = "media."+code
+        value = (facts.get("counters") or {}).get(key)
+        if key in CURRENT_MEDIA and value is not None and value > 0:
+            growing = deltas.get(key, {}).get("status") == "increase"
             conditions[field + ("_growth" if growing else "")] = "critical" if growing else "warning"
+    warnings = facts.get("counter_warnings")
+    growing_keys = ({row["counter"] for row in warnings} if warnings is not None
+                    else {key for key, row in deltas.items()
+                          if key in SESSION_ERRORS and row.get("status") == "increase"})
+    for key in growing_keys:
+        if key == "interface.crc_errors":
+            conditions["crc_errors_growth"] = "warning"
+        elif key.startswith("media.") and key[6:] in MEDIA_FIELDS:
+            conditions[MEDIA_FIELDS[key[6:]]+"_growth"] = "warning"
     if deltas.get("power.unsafe_shutdowns", {}).get("status") == "increase":
         conditions["unsafe_shutdown_growth"] = "warning"
     return conditions

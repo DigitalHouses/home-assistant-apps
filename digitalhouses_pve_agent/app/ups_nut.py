@@ -79,10 +79,11 @@ def calibration_with_healthy_input(snapshot: UpsSnapshot) -> bool:
 
     Use reported nominal voltage or the measured regulated output as a reference.
     Require normal input frequency and respect reported transfer limits. Raw NUT
-    status and native shutdown handling remain untouched.
+    status and native shutdown handling remain untouched. LB is expected
+    during deep calibration and does not invalidate confirmed mains power.
     """
     tokens = set(snapshot.status_tokens)
-    if not {"OB", "CAL"}.issubset(tokens) or tokens & {"FSD", "OFF", "ALARM", "OVER", "LB"}:
+    if not {"OB", "CAL"}.issubset(tokens) or tokens & {"FSD", "OFF", "ALARM", "OVER"}:
         return False
     voltage = snapshot.input_voltage_v
     frequency = snapshot.input_frequency_hz

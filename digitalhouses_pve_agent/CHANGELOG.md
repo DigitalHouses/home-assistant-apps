@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.10
+
+- Consolidate the accepted dev.10 runtime: exact DH Lib Storage 0.9.0, dynamic local disk inventory, verified partial topology, effective ZFS capacity, session-scoped SMART/ZFS counter warnings, and structured scrub observations.
+- Remove agent-owned NUT provisioning and discover externally configured local NUT automatically. Preserve native shutdown, Trigger Policy, battery tests, beeper, read-only diagnostics, and durable event delivery.
+- Preserve existing MQTT identities and normal collection cadence. No ZFS maintenance commands exposed.
+- Preliminary field acceptance on HOME and CORE: both dev.10 agents running, MQTT connected, one local physical disk each, SMART healthy, zero PVE problems, no restarts. HOME UPS online. CORE UPS USB/driver connection remains unavailable from before this update. Physical battery/shutdown tests and controlled performance comparison not performed.
+- Canonical Views are intentionally unchanged in this release; their separate update follows. Legacy HA NUT setup controls are no longer supported by the agent.
+
+
+## 0.7.10-dev.10
+
+- Adopt exact DH Lib Storage 0.9.0 (#42/#43), including session-scoped cumulative SMART/ZFS counter warnings, independent event IDs, and native scrub observations.
+- Pass through structured counter warnings and scan details in existing Storage Diagnostics; preserve existing event outbox and MQTT identities. No maintenance commands exposed, no new agent collectors or cadence.
+- CORE/HOME owner acceptance pending. Canonical Views unchanged.
+
+## 0.7.10-dev.9
+
+- Consolidate the independently developed Storage and UPS candidates (PRs #999 and #997) on dev.4, with no additional runtime features.
+- Adopt DH Lib Storage 0.7.2: reconcile physical inventory after topology changes (#40), retain verified PARTIAL mappings (#1000), and publish ZFS effective pool capacity in existing diagnostics (#41).
+- Remove HA NUT provisioning/configuration writes and installer listener reconciliation (#942); retain read-only diagnostics, native NUT shutdown, battery tests, beeper and Trigger Policy.
+- Discover externally configured local NUT automatically (#998); distinguish native PRIMARY readiness, telemetry, command authorization and FSD readiness. Use the matching local PRIMARY MONITOR account for supported commands where authorized; explicit credentials take priority. Do not change NUT configuration.
+- Preserve existing confirmed-mains CAL exception for software Trigger A/B, including LB; observe manual, scheduled and vendor battery tests, preserve actual versus observed timestamps and avoid duplicate terminal results. Native NUT/hardware protection remains unchanged.
+- Canonical Views intentionally remain at the dev.4 baseline until separate owner acceptance and View integration. The independent View candidates and both source PRs remain available.
+- CORE/HOME acceptance of the combined agent pending.
+
+
 ## 0.7.10-dev.4
 
 - Gate App-initiated UPS FSD on a fresh Native Shutdown preflight; commissioning, non-PRIMARY, invalid shutdown command/POWERDOWNFLAG and ambiguous NUT policy cannot be reported as ready.

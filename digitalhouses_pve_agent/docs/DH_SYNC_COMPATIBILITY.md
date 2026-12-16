@@ -46,7 +46,7 @@ Agent's distributed Package. Do not install duplicate automations.
 
 Each canonical View is a self-contained Lovelace View with a stable `path`.
 View metadata comments are informational; GitHub commit history tracks changes.
-View/Package updates do not require a Linux Agent release. UPS View 1.0.3 retains the existing guided setup; the NUT settings card appears only when the Agent publishes the settings-available entity. Unknown or unavailable setup data never authorizes an action. Older Agents remain compatible with the View.
+View/Package updates do not require a Linux Agent release. NUT provisioning is external in Agent 0.7.10. The existing canonical UPS View predates this change; its obsolete setup controls are not supported by the updated agent. The revised UPS View is integrated separately after owner acceptance. Existing diagnostic sensors remain read-only.
 
 ## English dashboard alternatives
 

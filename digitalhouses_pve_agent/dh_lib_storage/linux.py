@@ -35,6 +35,7 @@ class LinuxSource:
         self._ownership_boot = None
         self._journal_ownership = {}
         self._journal_boot = None
+        self._physical_inventory = None
     @staticmethod
     def _run(argv, *, timeout=15, include_stderr=False):
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
@@ -75,6 +76,47 @@ class LinuxSource:
                 if self.owned_devices is None or p.name in self.owned_devices:
                     self._excluded_devices.append(p.name)
         return devices
+
+    def physical_inventory_changed(self):
+        """Compare local physical composition; None means inventory unavailable.
+
+        No SMART, subprocess or virtual/partition probing. Reuse eligibility
+        for unchanged generations from the last successful full collection.
+        """
+        if self.container:
+            return False
+        try:
+            entries = list(Path("/sys/class/block").iterdir())
+        except OSError:
+            return None
+        previous = self._physical_inventory
+        if previous is None:
+            return True
+        candidates = {}
+        for entry in entries:
+            name = entry.name
+            if not re.fullmatch(r"sd[a-z]+|nvme\d+n\d+", name):
+                continue
+            if self.owned_devices is not None and name not in self.owned_devices:
+                continue
+            generation = self.fingerprint(name)
+            if generation is None:
+                if previous.get(name) is not None:
+                    return None
+                if self.physical_entry(("/dev/"+name,)):
+                    candidates[name] = None
+                elif name in previous:
+                    return None
+                continue
+            if name in previous and generation == previous[name]:
+                candidates[name] = generation
+            elif self.physical_entry(("/dev/"+name,)):
+                candidates[name] = generation
+            elif name in previous:
+                # Still visible, but no longer verifiably accessible.
+                # Do not infer removal from an unavailable device node.
+                return None
+        return candidates != previous
 
     def fingerprint(self, name):
         # Disk sequence detects same-name replacement (even same serial/path).
@@ -218,7 +260,8 @@ class LinuxSource:
             facts = parse_smart(raw, device_path=entry[0]) if raw is not None else None
         except (TypeError, AttributeError, ValueError, KeyError):
             facts = None
-        return {"report": raw, "facts": facts, "generation": generation, "boot": boot, "source": "local_smartctl", "observed_at": time.time()}
+        return {"report": raw, "facts": facts, "generation": generation, "boot": boot, "source": "local_smartctl", "observed_at": time.time(),
+                "generation_changed": bool(before and before != after)}
 
     def refresh_key(self, locator):
         """Coalesce ATA/block aliases and NVMe namespaces before a targeted read."""
@@ -437,12 +480,50 @@ class LinuxSource:
                         except OSError:
                             pass
                     pool["member_ids"] = sorted(ids)
+                if result["zfs"]:
+                    self._collect_zfs_capacity(result["zfs"])
             else:
                 details["zfs"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
         else:
             cap["zfs"] = "not_applicable"
             details["zfs"] = {"reason": "zfs_not_active"}
         return result
+
+    def _collect_zfs_capacity(self, pools):
+        """One read for the imported pools' root datasets; no mount required."""
+        names = list(dict.fromkeys(pool["name"] for pool in pools))
+        rc, text = self.command(["zfs", "list", "-Hp", "-t", "filesystem",
+                                 "-o", "name,used,available", *names])
+        at = time.time()
+        rows = {}
+        for line in text.splitlines() if rc == 0 else ():
+            fields = line.split("\t")
+            if len(fields) != 3 or fields[0] not in names:
+                continue
+            name, used, available = fields
+            # Duplicate or nonnumeric rows cannot be treated as fresh capacity.
+            if name in rows or not used.isascii() or not used.isdecimal() or not available.isascii() or not available.isdecimal():
+                rows[name] = None
+                continue
+            used, available = int(used), int(available)
+            total = used + available
+            rows[name] = {"used_bytes": used, "available_bytes": available,
+                          "total_bytes": total,
+                          "used_percent": 100 * used / total if total else None}
+        for pool in pools:
+            row = rows.get(pool["name"])
+            capacity = {"basis": "root_dataset_used_available",
+                        "status": "ok" if row is not None else "unknown",
+                        "collected_at": at if row is not None else None}
+            if row is not None:
+                capacity.update(row)
+            else:
+                capacity.update(used_bytes=None, available_bytes=None,
+                                total_bytes=None, used_percent=None,
+                                reason="command_unavailable_or_failed" if rc != 0 else "missing_or_invalid_root_dataset")
+                if rc != 0:
+                    capacity["exit_status"] = rc
+            pool["capacity"] = capacity
 
     def collect(self, *, cursor=None, boot=None, smart_reports=None, capacity=True, logical=True, journal=True, zfs=True):
         """smart_reports: fresh observe_smart records keyed by block name; {} means no SMART reads.
@@ -507,6 +588,12 @@ class LinuxSource:
         except OSError:
             entries, block_inventory_ok = [], False
         devices = self.devices(entries)
+        previous_inventory = self._physical_inventory or {}
+        visible_names = {entry.name for entry in entries}
+        physical_names = {name for name, _ in devices}
+        if not self.container and (not block_inventory_ok or
+                any(name in visible_names and name not in physical_names for name in previous_inventory)):
+            raise RuntimeError("physical_inventory_unavailable")
         previous_map = self._device_map
         previous_fingerprints = self._fingerprints
         previous_ids = self._owned_ids if actual_boot and actual_boot == self._ownership_boot else {}
@@ -532,6 +619,10 @@ class LinuxSource:
                 controllers.setdefault(controller, []).append(name)
             if ata and ports[ata] == 1:
                 self._device_map[ata] = name
+        physical_inventory = {name: self._fingerprints[name] for name, _ in devices}
+        if any(physical_inventory[name] is None and previous_inventory.get(name) is not None
+               for name in physical_inventory):
+            raise RuntimeError("physical_inventory_generation_unavailable")
         # Controller ownership does not depend on SMART being readable.
         # Ambiguous aliases fail closed; never map nvme0 to nvme0n1's disk ID.
         controller_counts = Counter(locator for locator, _ in controllers)
@@ -554,14 +645,27 @@ class LinuxSource:
                     continue
                 if not own_scan and not self.physical_entry(key if isinstance(key, tuple) else ("/dev/"+name,)):
                     continue
+                if own_scan and name not in physical_names and name not in controller_counts:
+                    # Device removed between scan and the block inventory.
+                    continue
                 raw_report = observation.get("report")
+                current_generation = physical_inventory.get(name)
+                if name in controller_counts:
+                    current_generation = next((c for c in controllers if c[0] == name), None)
+                generation = observation.get("generation")
+                changed = (own_scan and (observation.get("generation_changed")
+                           or (current_generation is not None and generation is not None
+                               and generation != current_generation)))
+                if changed:
+                    raw_report = None
+                    smart_reasons[name] = "generation_changed_during_collection"
                 if isinstance(key, tuple):
-                    result["smart_inventory"].append({"entry": key, "generation": observation.get("generation"),
-                                                       "status": "ok" if observation.get("facts") and observation["facts"].get("status") == "ok" and observation["facts"].get("id") else "unknown"})
+                    result["smart_inventory"].append({"entry": key, "generation": current_generation if changed else generation,
+                                                       "status": "ok" if not changed and observation.get("facts") and observation["facts"].get("status") == "ok" and observation["facts"].get("id") else "unknown"})
                 if observation.get("source") != "local_smartctl":
                     smart_reasons[name] = "unverified_source"
                 elif not isinstance(raw_report, dict) or (raw_report.get("smartctl", {}).get("exit_status") or 0) & 7:
-                    smart_reasons[name] = "missing_or_unusable_report"
+                    smart_reasons.setdefault(name, "missing_or_unusable_report")
                 else:
                     if names[name] == 1:
                         local_reports[name] = raw_report
@@ -608,10 +712,16 @@ class LinuxSource:
                 for name in names:
                     result["owned_locators"].pop(name, None)
         if own_scan and not scan_failed:
-            for name, _ in devices:
+            inventory_names = {Path(row["entry"][0]).name for row in result["smart_inventory"]}
+            for name, ata in devices:
                 controller = device_controllers[name]
                 if name not in by_name and (not controller or controller[0] not in by_name):
-                    smart_reasons[name] = "missing_scan_entry"
+                    locator = controller[0] if controller else name
+                    smart_reasons[locator] = "missing_scan_entry"
+                    if locator not in inventory_names:
+                        entry = ("/dev/"+locator, "-d", "nvme") if controller else ("/dev/"+name, "-d", "sat") if ata else ("/dev/"+name,)
+                        result["smart_inventory"].append({"entry": entry, "generation": controller or physical_inventory[name], "status": "unknown"})
+                        inventory_names.add(locator)
         if result["smart"] and not smart_reasons:
             cap["smart"] = "ok"
         if scan_failed:
@@ -695,6 +805,8 @@ class LinuxSource:
             result["topology"] = self.collect_topology(result, entries, block_inventory_ok, lvm_rows, devices)
         self._owned_ids = dict(result["owned_locators"])
         self._ownership_boot = actual_boot
+        if own_scan and not scan_failed:
+            self._physical_inventory = physical_inventory
         if parsed:
             result["_parsed_smart"] = [parsed.get(id(raw)) for raw in result["smart"]]
         result["subprocesses"] = self.commands
@@ -1021,8 +1133,11 @@ def zfs_health(snapshot):
     status = snapshot.get("capabilities", {}).get("zfs")
     if status == "not_applicable":
         return {"status": "NOT_APPLICABLE", "pools": []}
-    pools = [{"pool": p["name"], "health": p["health"]} for p in snapshot.get("zfs", [])
-             if p.get("name") and p.get("health")]
+    pools = [{"pool": p["name"], "health": p["health"],
+              **({"capacity": p["capacity"]} if "capacity" in p else {}),
+              "counter_warnings": p.get("counter_warnings", []),
+              "scan_details": p.get("scan_details")}
+             for p in snapshot.get("zfs", []) if p.get("name") and p.get("health")]
     if status != "ok" or not pools:
         return {"status": "UNKNOWN", "pools": pools}
     return {"status": "HEALTHY" if all(p["health"] == "ONLINE" for p in pools) else "DEGRADED",
