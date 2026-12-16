@@ -1,2825 +1,1041 @@
-# DH-View: dh_pve_agent
-# DH-View-Version: 1.0.3
-# DH-View-Date: 2026-12-07
-
-title: Электропитание
-path: dh_pve_agent_ups
+# UPS Preview · based on owner YAML 2026-12-16
+# Preview path only; canonical promotion requires visual acceptance.
+title: UPS
+path: dh_pve_agent_ups_preview
 icon: mdi:power-plug-battery
-show_icon_and_title: false
 type: sections
 max_columns: 4
-badges: []
+dense_section_placement: false
 sections:
-  - type: grid
-    cards:
-      - type: heading
-        heading: Состояние ИБП
-        heading_style: title
-        icon: mdi:power-plug-battery
-      - type: custom:mushroom-template-card
-        entity: binary_sensor.dh_pve_agent_ups_configured
-        primary: ИБП не настроен
-        secondary: >-
-          Мониторинг UPS на этом сервере не настроен. Основной мониторинг
-          Proxmox продолжает работать.
-        icon: mdi:power-plug-off-outline
-        icon_color: grey
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'off'
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_ups_problems
-        primary: |-
-          {% set available =
-            is_state('binary_sensor.dh_pve_agent_ups_available', 'on')
-          %} {% set problems = states(entity) %}
-          {% if not available %}
-            ИБП недоступен
-          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
-            Состояние ИБП неизвестно
-          {% elif problems | is_number and problems | int(0) == 0 %}
-            ИБП работает нормально
-          {% else %}
-            ИБП требует внимания
-          {% endif %}
-        secondary: >-
-          {% set available =
-            states('binary_sensor.dh_pve_agent_ups_available')
-          %} {% set status = states('sensor.dh_pve_agent_ups_status') %} {% set
-          problems = states(entity) %}
+- type: grid
+  cards:
+  - type: heading
+    heading: UPS
+    icon: mdi:power-plug-battery
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_status
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - binary_sensor.dh_pve_agent_ups_available
+    - binary_sensor.dh_pve_agent_ups_bypass_problem
+    - binary_sensor.dh_pve_agent_ups_configured
+    - binary_sensor.dh_pve_agent_ups_low_battery_problem
+    - binary_sensor.dh_pve_agent_ups_nut_unavailable_problem
+    - binary_sensor.dh_pve_agent_ups_on_battery_problem
+    - binary_sensor.dh_pve_agent_ups_overload_problem
+    - binary_sensor.dh_pve_agent_ups_power_state_unknown_problem
+    - binary_sensor.dh_pve_agent_ups_replace_battery_problem
+    - sensor.dh_pve_agent_ups_battery_charge
+    - sensor.dh_pve_agent_ups_battery_charger_status
+    - sensor.dh_pve_agent_ups_battery_runtime_minutes
+    - sensor.dh_pve_agent_ups_input_voltage
+    - sensor.dh_pve_agent_ups_load
+    - sensor.dh_pve_agent_ups_output_voltage
+    - sensor.dh_pve_agent_ups_problems
+    - sensor.dh_pve_agent_ups_status
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      body: |-
+        [[[
+        const get = id => states[id];
+        const s = k => get('sensor.dh_pve_agent_ups_'+k);
+        const b = k => get('binary_sensor.dh_pve_agent_ups_'+k);
+        const ok = e => !!e && !['unknown','unavailable','none',''].includes(e.state);
+        const value = e => ok(e) ? e.state : null;
+        const num = v => v!==null && v!==undefined && v!=='' && Number.isFinite(Number(v)) ? Number(v) : null;
+        const n = e => num(value(e));
+        const at = e => ok(e) ? (e.attributes||{}) : {};
+        const has = v => v!==null && v!==undefined && v!=='' && v!=='unknown' && v!=='unavailable';
+        const txt = v => has(v)? String(v):'—';
+        const fmt = (v,u='',digits=1) => num(v)===null?'—':num(v).toLocaleString('ru-RU',{maximumFractionDigits:digits})+u;
+        const sec = v => {const x=num(v);if(x===null||x<0)return '—';const t=Math.round(x);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+        const date = v => {const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:hass.config?.time_zone||'UTC'}):'—';};
+        const green='#22c55e', yellow='#f59e0b', red='#ef4444', blue='#5799db', grey='#888888';
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const row=(label,v)=>html`<div style="display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
+        const header=(icon,title,color=blue,sub='')=>html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b>${sub?muted(sub):''}</div></div>`;
+        const bar=(v,color)=>num(v)===null?'':html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 9px"><div style="height:100%;width:${Math.max(0,Math.min(100,num(v)))}%;background:${color};border-radius:4px"></div></div>`;
+        const branch=(label,body)=>html`<details style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 9px;min-width:0">${body}</div></details>`;
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+        const kpi=(label,v,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color};overflow-wrap:anywhere">${v}</b></div>`;
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:7px">${items}</div>`;
+        const statusColor=v=>({Passed:green,Failed:red,Interrupted:red,Warning:yellow,Stopped:yellow,Running:blue,Started:yellow,correct:green,incorrect:red,ok:green,warning:yellow,critical:red}[v]||grey);
+        const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
+        const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
+        const arr=v=>Array.isArray(v)?v:[];
+        const configured=value(b('configured'));
+        const available=value(b('available'))==='on';
+        const status=value(entity);const problems=n(s('problems'));
+        const statusNames={online:'Online',on_battery:'On battery',low_battery:'Low battery',replace_battery:'Replace battery',calibration:'Calibration',bypass:'Bypass',overload:'Overload',output_off:'Output off',forced_shutdown:'FSD',alarm:'Alarm',trim:'AVR Trim',boost:'AVR Boost',high_battery:'High battery'};
+        if(configured==='off')return header('mdi:power-plug-off-outline','UPS не настроен',grey,'Выполните поиск устройства в NUT');
+        if(!available||!ok(entity))return header('mdi:power-plug-off','UPS недоступен',grey,'Нет достоверной телеметрии NUT');
+        const sev=at(s('problems')).severity;
+        const col=problems===null?grey:problems>0?(sev==='critical'?red:yellow):status==='online'?green:status==='calibration'?blue:yellow;
+        const charge=n(s('battery_charge')),load=n(s('load'));
+        const batteryColor=charge===null?grey:value(b('low_battery_problem'))==='on'||value(b('replace_battery_problem'))==='on'?red:value(s('battery_charger_status'))==='discharging'?yellow:green;
+        const diag=[['NUT','nut_unavailable_problem'],['Работа от батареи','on_battery_problem'],['Низкий заряд','low_battery_problem'],['Перегрузка','overload_problem'],['Замена батареи','replace_battery_problem'],['Bypass','bypass_problem'],['Неизвестное питание','power_state_unknown_problem']];
+        return html`${header('mdi:power-plug-battery',statusNames[status]||txt(status),col,problems===null?'Диагностика недоступна':problems?`Проблем: ${problems}`:'Активных проблем нет')}${row('Батарея',fmt(charge,'%'))}${bar(charge,batteryColor)}${row('Нагрузка',fmt(load,'%'))}${bar(load,blue)}${kpis([kpi('Runtime',fmt(n(s('battery_runtime_minutes')),' мин')),kpi('Вход',fmt(n(s('input_voltage')),' V')),kpi('Выход',fmt(n(s('output_voltage')),' V'))])}${row('Батарея',txt(value(s('battery_charger_status'))))}${branch(html`<b>Диагностика</b> · ${problems===null?'—':problems}`,diag.map(([l,k])=>{const v=value(b(k));return row(l,v==='on'?mark('Active',red):v==='off'?mark('OK',green):mark('—',grey));}))}`;
 
-          {% if available != 'on' %}
-            NUT не получает достоверные данные от UPS
-          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
-            Статус: {{ status }} · диагностика недоступна
-          {% elif problems | is_number and problems | int(0) == 0 %}
-            Статус: {{ status }}
-          {% else %}
-            Статус: {{ status }} · Проблемы: {{ problems }}
-          {% endif %}
-        icon: |-
-          {% set available =
-            states('binary_sensor.dh_pve_agent_ups_available')
-          %} {% set problems = states(entity) %}
-          {% if available != 'on' %}
-            mdi:power-plug-off
-          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
-            mdi:shield-question
-          {% elif problems | is_number and problems | int(0) == 0 %}
-            mdi:shield-check
-          {% else %}
-            mdi:shield-alert
-          {% endif %}
-        icon_color: |-
-          {% set available =
-            states('binary_sensor.dh_pve_agent_ups_available')
-          %} {% set problems = states(entity) %}
-          {% if available != 'on' %}
-            red
-          {% elif problems in ['unknown', 'unavailable', 'none', ''] %}
-            grey
-          {% elif problems | is_number and problems | int(0) == 0 %}
-            green
-          {% else %}
-            orange
-          {% endif %}
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-        grid_options:
-          columns: 12
-          rows: auto
-      # BEGIN UPS GUIDED SETUP
-      - type: heading
-        heading: Защита PVE (UPS)
-        heading_style: title
-        icon: mdi:shield-check
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_ups_setup
-        primary: '{{ ''Защита PVE · OK'' if states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' else (''Защита PVE · Problem'' if states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' else ''Состояние защиты недоступно'') }}'
-        secondary: '{% set o = state_attr(''sensor.dh_pve_agent_ups_setup'', ''operation'') or {} %}{% if o.get(''state'') == ''running'' %}Выполняется {{ o.get(''stage'', '''') }}{% elif o.get(''state'') == ''error'' %}Ошибка · {{ o.get(''stage'', '''') }} · {{ o.get(''message'', '''') }}{% elif o.get(''state'') == ''success'' %}Завершено · {{ o.get(''stage'', '''') }}{% elif states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' %}Preflight пройден; ИБП в сети{% elif states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' %}Проверьте этапы ниже. Внешний UPS — только диагностика.{% else %}Нет данных мастера; обновите агент или проверьте MQTT.{% endif %}'
-        icon: '{{ ''mdi:shield-check'' if states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' else (''mdi:shield-alert'' if states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' else ''mdi:shield-question'') }}'
-        icon_color: '{{ ''green'' if states(''sensor.dh_pve_agent_ups_setup'') == ''ready'' else (''orange'' if states(''sensor.dh_pve_agent_ups_setup'') == ''blocked'' else ''grey'') }}'
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: conditional
-        conditions:
-          - condition: state
-            entity: sensor.dh_pve_agent_ups_setup
-            state: blocked
-        card:
-          type: vertical-stack
-          cards:
-            - type: custom:mushroom-template-card
-              entity: sensor.dh_pve_agent_ups_setup
-              primary: USB UPS
-              secondary: '{% set u = state_attr(''sensor.dh_pve_agent_ups_setup'', ''usb'') or {} %}{% set x = u.get(''selected'') or {} %}{% if state_attr(''sensor.dh_pve_agent_ups_setup'', ''transport'') == ''external'' %}Внешний/SNMP — USB не требуется; только диагностика{% elif state_attr(''sensor.dh_pve_agent_ups_setup'', ''transport'') != ''usb'' %}Тип подключения неизвестен{% elif u.get(''detected'') %}{{ x.get(''vendor'', '''') }} {{ x.get(''model'', '''') }} · Bus {{ x.get(''bus'', ''?'') }} / Device {{ x.get(''device'', ''?'') }} · {{ x.get(''vid'', ''?'') }}:{{ x.get(''pid'', ''?'') }}{% elif u.get(''count'', 0) | int(0) > 1 %}Несколько USB ИБП; требуется ручная проверка{% else %}Не обнаружен — проверьте USB-кабель{% endif %}'
-              icon: mdi:usb
-              icon_color: '{{ ''grey'' if state_attr(''sensor.dh_pve_agent_ups_setup'', ''transport'') != ''usb'' else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''usb'') or {}).get(''detected'') else ''orange'') }}'
-              multiline_secondary: true
-              tap_action:
-                action: more-info
-            - type: horizontal-stack
-              cards:
-                - type: custom:mushroom-template-card
-                  entity: sensor.dh_pve_agent_ups_setup
-                  primary: NUT
-                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') is none else (''Установлен'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''Не установлен'') }}'
-                  icon: mdi:package-variant-closed-check
-                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''orange'') }}'
-                  multiline_secondary: true
-                  tap_action:
-                    action: more-info
-                - type: vertical-stack
-                  cards:
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_install
-                          state: 'on'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: mdi:wrench
-                            content: Установить
-                            icon_color: orange
-                            tap_action:
-                              action: perform-action
-                              perform_action: button.press
-                              target:
-                                entity_id: button.dh_pve_agent_ups_setup_install
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_install
-                          state: 'off'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''mdi:lock-outline'' }}'
-                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''Недоступно'' }}'
-                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''installed'') == True else ''grey'' }}'
-                            tap_action:
-                              action: none
-            - type: conditional
-              conditions:
-                - condition: state
-                  entity: binary_sensor.dh_pve_agent_ups_setup_can_driver
-                  state: 'on'
-              card:
-                type: entities
-                show_header_toggle: false
-                entities:
-                  - entity: select.dh_pve_agent_ups_driver
-                    name: Выбрать драйвер NUT
-            - type: horizontal-stack
-              cards:
-                - type: custom:mushroom-template-card
-                  entity: sensor.dh_pve_agent_ups_setup
-                  primary: Драйвер NUT
-                  secondary: '{% set d = state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {} %}{{ d.get(''reported'') or (''Не отвечает'' if ''responding'' in d else ''Неизвестно'') }} · {{ d.get(''service'', ''?'') }}'
-                  icon: mdi:usb
-                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''orange'') }}'
-                  multiline_secondary: true
-                  tap_action:
-                    action: more-info
-                - type: vertical-stack
-                  cards:
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_driver
-                          state: 'on'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: mdi:wrench
-                            content: Настроить
-                            icon_color: orange
-                            tap_action:
-                              action: perform-action
-                              perform_action: button.press
-                              target:
-                                entity_id: button.dh_pve_agent_ups_setup_driver
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_driver
-                          state: 'off'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''mdi:lock-outline'' }}'
-                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''Недоступно'' }}'
-                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''driver'') or {}).get(''responding'') == True else ''grey'' }}'
-                            tap_action:
-                              action: none
-            - type: horizontal-stack
-              cards:
-                - type: custom:mushroom-template-card
-                  entity: sensor.dh_pve_agent_ups_setup
-                  primary: NUT Server
-                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') is none else (''Работает'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''Не работает'') }} · {{ (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'', ''?'') }}'
-                  icon: mdi:server
-                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''orange'') }}'
-                  multiline_secondary: true
-                  tap_action:
-                    action: more-info
-                - type: vertical-stack
-                  cards:
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_server
-                          state: 'on'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: mdi:wrench
-                            content: Исправить
-                            icon_color: orange
-                            tap_action:
-                              action: perform-action
-                              perform_action: button.press
-                              target:
-                                entity_id: button.dh_pve_agent_ups_setup_server
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_server
-                          state: 'off'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''mdi:lock-outline'' }}'
-                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''Недоступно'' }}'
-                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''nut'') or {}).get(''server'') == ''active'' else ''grey'' }}'
-                            tap_action:
-                              action: none
-            - type: horizontal-stack
-              cards:
-                - type: custom:mushroom-template-card
-                  entity: sensor.dh_pve_agent_ups_setup
-                  primary: NUT PRIMARY
-                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') is none else (''Настроен'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''Не готов'') }}'
-                  icon: mdi:server-security
-                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''orange'') }}'
-                  multiline_secondary: true
-                  tap_action:
-                    action: more-info
-                - type: vertical-stack
-                  cards:
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_primary
-                          state: 'on'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: mdi:wrench
-                            content: Исправить
-                            icon_color: orange
-                            tap_action:
-                              action: perform-action
-                              perform_action: button.press
-                              target:
-                                entity_id: button.dh_pve_agent_ups_setup_primary
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_primary
-                          state: 'off'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''mdi:lock-outline'' }}'
-                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''Недоступно'' }}'
-                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''primary'') or {}).get(''ready'') == True else ''grey'' }}'
-                            tap_action:
-                              action: none
-            - type: horizontal-stack
-              cards:
-                - type: custom:mushroom-template-card
-                  entity: sensor.dh_pve_agent_ups_setup
-                  primary: NUT Monitor
-                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') is none else (''Работает'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''Не готов'') }} · {{ (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''service'', ''?'') }}'
-                  icon: mdi:shield-sync
-                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''orange'') }}'
-                  multiline_secondary: true
-                  tap_action:
-                    action: more-info
-                - type: vertical-stack
-                  cards:
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_monitor
-                          state: 'on'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: mdi:wrench
-                            content: Исправить
-                            icon_color: orange
-                            tap_action:
-                              action: perform-action
-                              perform_action: button.press
-                              target:
-                                entity_id: button.dh_pve_agent_ups_setup_monitor
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_monitor
-                          state: 'off'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''mdi:lock-outline'' }}'
-                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''Недоступно'' }}'
-                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''monitor'') or {}).get(''ready'') == True else ''grey'' }}'
-                            tap_action:
-                              action: none
-            - type: horizontal-stack
-              cards:
-                - type: custom:mushroom-template-card
-                  entity: sensor.dh_pve_agent_ups_setup
-                  primary: Shutdown PVE
-                  secondary: '{{ ''Неизвестно'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') is none else (''Активирован'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''Не активирован'') }}'
-                  icon: mdi:power
-                  icon_color: '{{ ''grey'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') is none else (''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''orange'') }}'
-                  multiline_secondary: true
-                  tap_action:
-                    action: more-info
-                - type: vertical-stack
-                  cards:
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_activate
-                          state: 'on'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: mdi:power
-                            content: Активировать
-                            icon_color: orange
-                            tap_action:
-                              action: perform-action
-                              perform_action: button.press
-                              target:
-                                entity_id: button.dh_pve_agent_ups_setup_activate
-                              confirmation:
-                                text: Активировать автоматическое выключение PVE после проверок?
-                    - type: conditional
-                      conditions:
-                        - condition: state
-                          entity: binary_sensor.dh_pve_agent_ups_setup_can_activate
-                          state: 'off'
-                      card:
-                        type: custom:mushroom-chips-card
-                        alignment: end
-                        chips:
-                          - type: template
-                            icon: '{{ ''mdi:check-circle-outline'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''mdi:lock-outline'' }}'
-                            content: '{{ ''Готово'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''Недоступно'' }}'
-                            icon_color: '{{ ''green'' if (state_attr(''sensor.dh_pve_agent_ups_setup'', ''shutdown'') or {}).get(''ready'') == True else ''grey'' }}'
-                            tap_action:
-                              action: none
-            - type: markdown
-              content: |-
-                <details>
-                <summary>Подробная диагностика ({{ (state_attr('sensor.dh_pve_agent_ups_setup', 'issues') or []) | count }})</summary>
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_setup
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - sensor.dh_pve_agent_ups_app_profile
+    - sensor.dh_pve_agent_ups_battery_voltage
+    - sensor.dh_pve_agent_ups_input_frequency
+    - sensor.dh_pve_agent_ups_nominal_real_power
+    - sensor.dh_pve_agent_ups_nut_deadtime
+    - sensor.dh_pve_agent_ups_nut_driver
+    - sensor.dh_pve_agent_ups_nut_finaldelay
+    - sensor.dh_pve_agent_ups_nut_hostsync
+    - sensor.dh_pve_agent_ups_nut_minsupplies
+    - sensor.dh_pve_agent_ups_nut_mode
+    - sensor.dh_pve_agent_ups_nut_monitor_ups
+    - sensor.dh_pve_agent_ups_nut_offdelay
+    - sensor.dh_pve_agent_ups_nut_ondelay
+    - sensor.dh_pve_agent_ups_nut_pollfreq
+    - sensor.dh_pve_agent_ups_nut_pollfreqalert
+    - sensor.dh_pve_agent_ups_nut_port
+    - sensor.dh_pve_agent_ups_nut_powerdownflag
+    - sensor.dh_pve_agent_ups_nut_productid
+    - sensor.dh_pve_agent_ups_nut_role
+    - sensor.dh_pve_agent_ups_nut_serial
+    - sensor.dh_pve_agent_ups_nut_vendorid
+    - sensor.dh_pve_agent_ups_setup
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      body: |-
+        [[[
+        const get = id => states[id];
+        const s = k => get('sensor.dh_pve_agent_ups_'+k);
+        const b = k => get('binary_sensor.dh_pve_agent_ups_'+k);
+        const ok = e => !!e && !['unknown','unavailable','none',''].includes(e.state);
+        const value = e => ok(e) ? e.state : null;
+        const num = v => v!==null && v!==undefined && v!=='' && Number.isFinite(Number(v)) ? Number(v) : null;
+        const n = e => num(value(e));
+        const at = e => ok(e) ? (e.attributes||{}) : {};
+        const has = v => v!==null && v!==undefined && v!=='' && v!=='unknown' && v!=='unavailable';
+        const txt = v => has(v)? String(v):'—';
+        const fmt = (v,u='',digits=1) => num(v)===null?'—':num(v).toLocaleString('ru-RU',{maximumFractionDigits:digits})+u;
+        const sec = v => {const x=num(v);if(x===null||x<0)return '—';const t=Math.round(x);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+        const date = v => {const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:hass.config?.time_zone||'UTC'}):'—';};
+        const green='#22c55e', yellow='#f59e0b', red='#ef4444', blue='#5799db', grey='#888888';
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const row=(label,v)=>html`<div style="display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
+        const header=(icon,title,color=blue,sub='')=>html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b>${sub?muted(sub):''}</div></div>`;
+        const bar=(v,color)=>num(v)===null?'':html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 9px"><div style="height:100%;width:${Math.max(0,Math.min(100,num(v)))}%;background:${color};border-radius:4px"></div></div>`;
+        const branch=(label,body)=>html`<details style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 9px;min-width:0">${body}</div></details>`;
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+        const kpi=(label,v,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color};overflow-wrap:anywhere">${v}</b></div>`;
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:7px">${items}</div>`;
+        const statusColor=v=>({Passed:green,Failed:red,Interrupted:red,Warning:yellow,Stopped:yellow,Running:blue,Started:yellow,correct:green,incorrect:red,ok:green,warning:yellow,critical:red}[v]||grey);
+        const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
+        const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
+        const arr=v=>Array.isArray(v)?v:[];
+        const setup=at(entity);const ready=setup.native_ready;const deviceId=hass?.entities?.[entity?.entity_id]?.device_id;const device=deviceId?hass?.devices?.[deviceId]:null;const deviceTitle=[device?.manufacturer,device?.model].filter(has).join(' ')||'Конфигурация UPS';const fields=[["MODE", "sensor.dh_pve_agent_ups_nut_mode"], ["Role", "sensor.dh_pve_agent_ups_nut_role"], ["MONITOR", "sensor.dh_pve_agent_ups_nut_monitor_ups"], ["Driver", "sensor.dh_pve_agent_ups_nut_driver"], ["Port", "sensor.dh_pve_agent_ups_nut_port"], ["Vendor ID", "sensor.dh_pve_agent_ups_nut_vendorid"], ["Product ID", "sensor.dh_pve_agent_ups_nut_productid"], ["Serial", "sensor.dh_pve_agent_ups_nut_serial"], ["Off delay", "sensor.dh_pve_agent_ups_nut_offdelay"], ["On delay", "sensor.dh_pve_agent_ups_nut_ondelay"], ["MINSUPPLIES", "sensor.dh_pve_agent_ups_nut_minsupplies"], ["HOSTSYNC", "sensor.dh_pve_agent_ups_nut_hostsync"], ["FINALDELAY", "sensor.dh_pve_agent_ups_nut_finaldelay"], ["POLLFREQ", "sensor.dh_pve_agent_ups_nut_pollfreq"], ["POLLFREQALERT", "sensor.dh_pve_agent_ups_nut_pollfreqalert"], ["DEADTIME", "sensor.dh_pve_agent_ups_nut_deadtime"], ["POWERDOWNFLAG", "sensor.dh_pve_agent_ups_nut_powerdownflag"]];
+        const auth=setup.agent_command_auth_source==='local_nut'?'Automatic':setup.agent_commands_configured===true?'Configured':setup.agent_commands_configured===false?'Not configured':'—';
+        const hardware=[['Напряжение батареи','battery_voltage',' V'],['Номинальная мощность','nominal_real_power',' W'],['Частота входа','input_frequency',' Hz']];
+        return html`${header('mdi:chip',deviceTitle,ready===true?green:ready===false?red:grey, [value(s('nut_role')),value(s('nut_driver'))].filter(has).join(' · '))}${branch(html`<b>Оборудование</b>`,html`${hardware.map(([l,k,u])=>row(l,fmt(n(s(k)),u)))}${row('Vendor ID',txt(value(s('nut_vendorid'))))}${row('Product ID',txt(value(s('nut_productid'))))}${row('Serial',txt(value(s('nut_serial'))))}${row('Профиль',txt(value(s('app_profile'))))}`)}${branch(html`<b>NUT</b> · ${txt(value(s('nut_mode')))}`,fields.map(([l,id])=>row(l,txt(value(get(id))))))}`;
 
-                {% set issues = state_attr('sensor.dh_pve_agent_ups_setup', 'issues') or [] %}
-                {% for issue in issues %}
-                - {{ issue }}
-                {% endfor %}
-                {% if not issues %}Нет дополнительных данных backend. Проверьте отсутствующие или заблокированные этапы выше.{% endif %}
-
-                </details>
-        grid_options:
-          columns: 12
-          rows: auto
-      # END UPS GUIDED SETUP
-      # BEGIN NUT CONFIGURATION
-      - type: conditional
-        conditions:
-        - condition: state
-          entity: binary_sensor.dh_pve_agent_ups_nut_settings_available
-          state: 'on'
-        card:
-          type: vertical-stack
-          cards:
-          - type: entities
-            title: Настройки NUT
-            show_header_toggle: false
-            entities:
-            - entity: sensor.dh_pve_agent_ups_nut_mode
-              name: Mode
-              icon: mdi:cog-outline
-            - entity: sensor.dh_pve_agent_ups_nut_role
-              name: Role
-              icon: mdi:shield-account-outline
-            - type: section
-              label: Driver · ups.conf
-            - entity: sensor.dh_pve_agent_ups_nut_driver
-              name: Driver
-              icon: mdi:usb
-            - entity: sensor.dh_pve_agent_ups_nut_port
-              name: Port
-              icon: mdi:connection
-            - entity: sensor.dh_pve_agent_ups_nut_vendorid
-              name: Vendor ID
-              icon: mdi:identifier
-            - entity: sensor.dh_pve_agent_ups_nut_productid
-              name: Product ID
-              icon: mdi:identifier
-            - entity: sensor.dh_pve_agent_ups_nut_serial
-              name: Serial
-              icon: mdi:barcode
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_offdelay
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_offdelay
-                name: Off Delay
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_offdelay
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_offdelay
-                name: Off Delay
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_ondelay
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_ondelay
-                name: On Delay
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_ondelay
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_ondelay
-                name: On Delay
-                icon: mdi:timer-outline
-            - type: section
-              label: Monitor · upsmon.conf
-            - entity: sensor.dh_pve_agent_ups_nut_monitor_ups
-              name: UPS
-              icon: mdi:power-plug-battery
-            - entity: sensor.dh_pve_agent_ups_nut_minsupplies
-              name: MINSUPPLIES
-              icon: mdi:counter
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_hostsync
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_hostsync
-                name: HOSTSYNC
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_hostsync
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_hostsync
-                name: HOSTSYNC
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_finaldelay
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_finaldelay
-                name: FINALDELAY
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_finaldelay
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_finaldelay
-                name: FINALDELAY
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_pollfreq
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_pollfreq
-                name: POLLFREQ
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_pollfreq
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_pollfreq
-                name: POLLFREQ
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_pollfreqalert
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_pollfreqalert
-                name: POLLFREQALERT
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_pollfreqalert
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_pollfreqalert
-                name: POLLFREQALERT
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_deadtime
-                state_not: unavailable
-              row:
-                entity: number.dh_pve_agent_ups_nut_deadtime
-                name: DEADTIME
-                icon: mdi:timer-outline
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: number.dh_pve_agent_ups_nut_deadtime
-                state: unavailable
-              row:
-                entity: sensor.dh_pve_agent_ups_nut_deadtime
-                name: DEADTIME
-                icon: mdi:timer-outline
-            - entity: sensor.dh_pve_agent_ups_nut_powerdownflag
-              name: POWERDOWNFLAG
-              icon: mdi:flag-outline
-            - type: divider
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_setup_can_configure
-                state: 'on'
-              row:
-                type: button
-                name: Применить изменения
-                icon: mdi:check
-                action_name: Apply
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pve_agent_ups_setup_configure
-                  confirmation:
-                    text: Записать настройки NUT и выполнить reload Monitor?
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_setup_can_configure_maintenance
-                state: 'on'
-              row:
-                type: button
-                name: Применить изменения
-                icon: mdi:check
-                action_name: Apply
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pve_agent_ups_setup_configure_maintenance
-                  confirmation:
-                    text: Только в окно обслуживания. Драйвер UPS может перезапуститься; Monitor остаётся включённым. Продолжить?
-            - type: conditional
-              conditions:
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_nut_settings_editable
-                state: 'on'
-              row:
-                type: button
-                name: Отменить черновик
-                icon: mdi:undo
-                action_name: Discard
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pve_agent_ups_nut_discard
-          - type: markdown
-            content: |-
-              {% set e = 'sensor.dh_pve_agent_ups_setup' %}
-              {% set c = state_attr(e, 'configured') or {} %}
-              {% set a = state_attr(e, 'actual') or {} %}
-              {% set p = state_attr(e, 'pending') or {} %}
-              {% set o = state_attr(e, 'operation') or {} %}
-              {% set labels = {'offdelay':'Off Delay','ondelay':'On Delay','hostsync':'HOSTSYNC','finaldelay':'FINALDELAY','pollfreq':'POLLFREQ','pollfreqalert':'POLLFREQALERT','deadtime':'DEADTIME'} %}
-              {% if p %}
-              **Неприменённые изменения**
-
-              {% for key, value in p.items() if key in labels and value != c.get(key) %}
-              - {{ labels[key] }}: {{ c.get(key) if c.get(key) is not none else 'не задано' }} → **{{ value }}** s
-              {% endfor %}
-              {% else %}
-              Нет неприменённых изменений.
-              {% endif %}
-              {% for key in ['offdelay', 'ondelay'] if a.get(key) is not none and a.get(key) != c.get(key) %}
-
-              - {{ labels[key] }} · факт NUT: {{ a[key] }} s
-              {% endfor %}
-              {% if o.get('stage') in ['configure', 'configure_maintenance'] and o.get('state') in ['running','success','error'] %}
-
-              **{{ {'running':'Применение…','success':'Завершено','error':'Ошибка'}.get(o.get('state')) }}**{% if o.get('message') %} · {{ o.message }}{% endif %}
-              {% endif %}
-        grid_options:
-          columns: 12
-          rows: auto
-      # END NUT CONFIGURATION
-      - type: heading
-        heading_style: title
-        icon: mdi:chart-timeline-variant
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-        heading: Текущий статус
-      - type: grid
-        columns: 2
-        square: false
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-        cards:
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_ups_status
-            primary: |-
-              {% set s = states('sensor.dh_pve_agent_ups_status') %}
-              {% set labels = {
-                'online': 'UPS в норме',
-                'on_battery': 'Работа от батареи',
-                'low_battery': 'Низкий заряд',
-                'high_battery': 'Высокий заряд',
-                'replace_battery': 'Требуется замена батареи',
-                'bypass': 'Bypass',
-                'calibration': 'Калибровка',
-                'output_off': 'Выход UPS выключен',
-                'overload': 'Перегрузка',
-                'trim': 'AVR Trim',
-                'boost': 'AVR Boost',
-                'forced_shutdown': 'Forced Shutdown',
-                'alarm': 'Авария UPS',
-                'unknown': 'Состояние неизвестно',
-                'unavailable': 'UPS недоступен'
-              } %}
-              {{ labels.get(s, s) }}
-            secondary: Статус UPS
-            icon: |-
-              {% set s = states('sensor.dh_pve_agent_ups_status') %}
-              {% set icons = {
-                'online': 'mdi:power-plug-battery',
-                'on_battery': 'mdi:battery-arrow-down',
-                'low_battery': 'mdi:battery-alert',
-                'high_battery': 'mdi:battery-high',
-                'replace_battery': 'mdi:battery-sync-outline',
-                'bypass': 'mdi:transit-connection-variant',
-                'calibration': 'mdi:battery-sync',
-                'output_off': 'mdi:power-plug-off',
-                'overload': 'mdi:alert-octagon',
-                'trim': 'mdi:arrow-down-bold',
-                'boost': 'mdi:arrow-up-bold',
-                'forced_shutdown': 'mdi:power',
-                'alarm': 'mdi:alarm-light',
-                'unknown': 'mdi:help-circle-outline',
-                'unavailable': 'mdi:connection'
-              } %}
-              {{ icons.get(s, 'mdi:power-plug-battery') }}
-            icon_color: |-
-              {% set s = states('sensor.dh_pve_agent_ups_status') %}
-              {% set colors = {
-                'online': 'green',
-                'on_battery': 'orange',
-                'low_battery': 'red',
-                'high_battery': 'green',
-                'replace_battery': 'red',
-                'bypass': 'orange',
-                'calibration': 'blue',
-                'output_off': 'red',
-                'overload': 'red',
-                'trim': 'orange',
-                'boost': 'orange',
-                'forced_shutdown': 'red',
-                'alarm': 'red',
-                'unknown': 'grey',
-                'unavailable': 'grey'
-              } %}
-              {{ colors.get(s, 'grey') }}
-            tap_action:
-              action: more-info
-            fill_container: true
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_ups_battery_charger_status
-            primary: |-
-              {% set replace =
-                is_state(
-                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
-                  'on'
-                )
-              %}
-              {% set charge =
-                states('sensor.dh_pve_agent_ups_battery_charge')
-              %}
-
-              {% if replace %}
-                Требуется замена батареи
-              {% elif charge | is_number %}
-                Батарея {{ charge | float | round(0) | int }} %
-              {% else %}
-                Батарея
-              {% endif %}
-            secondary: |-
-              {% set replace =
-                is_state(
-                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
-                  'on'
-                )
-              %}
-              {% set s =
-                states('sensor.dh_pve_agent_ups_battery_charger_status')
-              %}
-              {% set labels = {
-                'charging': 'Заряжается',
-                'floating': 'Поддержание заряда',
-                'resting': 'Заряжена',
-                'idle': 'Ожидание',
-                'discharging': 'Разряжается',
-                'unknown': 'Состояние неизвестно',
-                'unavailable': 'Данные недоступны'
-              } %}
-
-              {% if replace %}
-                ⚠️ NUT сообщает Replace Battery
-              {% else %}
-                {{ labels.get(s, s) }}
-              {% endif %}
-            icon: |-
-              {% set replace =
-                is_state(
-                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
-                  'on'
-                )
-              %}
-              {% set s =
-                states('sensor.dh_pve_agent_ups_battery_charger_status')
-              %}
-
-              {% if replace %}
-                mdi:battery-alert
-              {% else %}
-                {% set icons = {
-                  'charging': 'mdi:battery-charging',
-                  'floating': 'mdi:battery-sync',
-                  'resting': 'mdi:battery-check',
-                  'idle': 'mdi:battery-clock-outline',
-                  'discharging': 'mdi:battery-arrow-down',
-                  'unknown': 'mdi:battery-unknown',
-                  'unavailable': 'mdi:battery-off-outline'
-                } %}
-                {{ icons.get(s, 'mdi:battery-unknown') }}
-              {% endif %}
-            icon_color: |-
-              {% set replace =
-                is_state(
-                  'binary_sensor.dh_pve_agent_ups_replace_battery_problem',
-                  'on'
-                )
-              %}
-              {% set s =
-                states('sensor.dh_pve_agent_ups_battery_charger_status')
-              %}
-
-              {% if replace %}
-                red
-              {% else %}
-                {% set colors = {
-                  'charging': 'green',
-                  'floating': 'green',
-                  'resting': 'green',
-                  'idle': 'blue',
-                  'discharging': 'orange',
-                  'unknown': 'grey',
-                  'unavailable': 'grey'
-                } %}
-                {{ colors.get(s, 'grey') }}
-              {% endif %}
-            tap_action:
-              action: more-info
-            fill_container: true
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: История и диагностика
-        heading_style: title
-        icon: mdi:chart-timeline-variant
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-      - type: vertical-stack
-        cards:
-          - square: false
-            type: grid
-            columns: 2
-            cards:
-              - type: tile
-                entity: sensor.dh_pve_agent_ups_input_voltage
-                vertical: false
-                features:
-                  - type: trend-graph
-                    hours_to_show: 24
-                    detail: true
-                features_position: bottom
-                name: Вход
-              - type: tile
-                entity: sensor.dh_pve_agent_ups_output_voltage
-                vertical: false
-                features:
-                  - type: trend-graph
-                    hours_to_show: 24
-                    detail: true
-                features_position: bottom
-                name: Выход
-              - type: tile
-                entity: sensor.dh_pve_agent_ups_battery_charge
-                name: Батарея
-                vertical: false
-                features:
-                  - type: trend-graph
-                    hours_to_show: 24
-                    detail: true
-                features_position: bottom
-              - type: tile
-                entity: sensor.dh_pve_agent_ups_battery_runtime_minutes
-                name: Прогноз работы
-                show_entity_picture: false
-                vertical: false
-                features:
-                  - type: trend-graph
-                    hours_to_show: 24
-                    detail: true
-                features_position: bottom
-          - type: tile
-            entity: sensor.dh_pve_agent_ups_load
-            vertical: false
-            features:
-              - type: trend-graph
-                hours_to_show: 24
-                detail: true
-            features_position: bottom
-            name: Нагрузка
-        grid_options:
-          rows: auto
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-      - type: heading
-        heading: Управление
-        heading_style: subtitle
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+    visibility:
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_configured
+      state: 'on'
+  - type: custom:button-card
+    entity: button.dh_pve_agent_scan_ups
+    name: Поиск UPS
+    icon: mdi:information-outline
+    show_state: false
+    show_icon: true
+    show_name: true
+    layout: icon_name_state2nd
+    tap_action:
+      action: call-service
+      service: button.press
+      service_data:
+        entity_id: button.dh_pve_agent_scan_ups
+    hold_action:
+      action: more-info
+    styles:
+      card:
+      - padding: 9px 7px
+      - min-height: 48px
+      grid:
+      - grid-template-areas: '"i n"'
+      - grid-template-rows: 1fr
+      - align-items: center
+      icon:
+      - width: 20px
+      - color: var(--primary-color)
+      name:
+      - align-self: center
+      - font-size: 12px
+      - white-space: normal
+      - text-align: left
+      - justify-self: start
+      state:
+      - font-size: 12px
+      - color: var(--secondary-text-color)
+      - justify-self: start
+      - text-align: left
+    visibility:
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_configured
+      state: 'off'
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_scan_state
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - sensor.dh_pve_agent_ups_scan_result
+    - sensor.dh_pve_agent_ups_scan_state
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      body: |-
+        [[[
+        const get = id => states[id];
+        const s = k => get('sensor.dh_pve_agent_ups_'+k);
+        const b = k => get('binary_sensor.dh_pve_agent_ups_'+k);
+        const ok = e => !!e && !['unknown','unavailable','none',''].includes(e.state);
+        const value = e => ok(e) ? e.state : null;
+        const num = v => v!==null && v!==undefined && v!=='' && Number.isFinite(Number(v)) ? Number(v) : null;
+        const n = e => num(value(e));
+        const at = e => ok(e) ? (e.attributes||{}) : {};
+        const has = v => v!==null && v!==undefined && v!=='' && v!=='unknown' && v!=='unavailable';
+        const txt = v => has(v)? String(v):'—';
+        const fmt = (v,u='',digits=1) => num(v)===null?'—':num(v).toLocaleString('ru-RU',{maximumFractionDigits:digits})+u;
+        const sec = v => {const x=num(v);if(x===null||x<0)return '—';const t=Math.round(x);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+        const date = v => {const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:hass.config?.time_zone||'UTC'}):'—';};
+        const green='#22c55e', yellow='#f59e0b', red='#ef4444', blue='#5799db', grey='#888888';
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const row=(label,v)=>html`<div style="display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
+        const header=(icon,title,color=blue,sub='')=>html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b>${sub?muted(sub):''}</div></div>`;
+        const bar=(v,color)=>num(v)===null?'':html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 9px"><div style="height:100%;width:${Math.max(0,Math.min(100,num(v)))}%;background:${color};border-radius:4px"></div></div>`;
+        const branch=(label,body)=>html`<details style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 9px;min-width:0">${body}</div></details>`;
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+        const kpi=(label,v,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color};overflow-wrap:anywhere">${v}</b></div>`;
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:7px">${items}</div>`;
+        const statusColor=v=>({Passed:green,Failed:red,Interrupted:red,Warning:yellow,Stopped:yellow,Running:blue,Started:yellow,correct:green,incorrect:red,ok:green,warning:yellow,critical:red}[v]||grey);
+        const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
+        const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
+        const arr=v=>Array.isArray(v)?v:[];
+        return html`${header('mdi:magnify-scan','Поиск UPS',blue,txt(value(entity)))}${row('Результат',txt(value(s('scan_result'))))}`;
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+    visibility:
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_configured
+      state: 'off'
+  - type: conditional
+    conditions:
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_configured
+      state: 'on'
+    card:
+      type: grid
+      columns: 3
+      square: false
+      cards:
+      - type: custom:button-card
+        entity: button.dh_pve_agent_ups_refresh
+        name: Обновить
         icon: mdi:refresh
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-      - type: grid
-        columns: 2
-        square: false
-        cards:
-          - type: tile
-            entity: button.dh_pve_agent_ups_refresh
-            name: Обновить UPS
-            icon: mdi:refresh
-            color: purple
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.dh_pve_agent_ups_refresh
-              confirmation:
-                text: Обновить данные UPS?
-          - type: tile
-            entity: button.dh_pve_agent_scan_ups
-            name: Сканировать UPS
-            icon: mdi:magnify-scan
-            color: purple
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.dh_pve_agent_scan_ups
-              confirmation:
-                text: Выполнить поиск подключённых UPS?
-        grid_options:
-          columns: 12
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-      - type: heading
-        heading: События месяца
-        heading_style: subtitle
-        icon: mdi:transmission-tower-export
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-      - type: markdown
-        content: >-
-          {%- set entity = 'sensor.dh_pve_agent_ups_line_power_outages_month'
-          -%}
-
-          {%- set events = state_attr(entity, 'events') or [] -%}
-
-          {%- set month = state_attr(entity, 'month') or '' -%}
-
-          {%- set since = state_attr(entity, 'history_since') -%}
-
-          {%- set quality_since = state_attr(entity, 'quality_history_since')
-          -%}
-
-          {%- set omitted = state_attr(entity, 'events_omitted_count') | int(0)
-          -%}
-
-          {%- set names = {
-            'outage':'🔴 Нет сети', 'boost':'🔼 Boost',
-            'trim':'🔽 Trim', 'bypass':'🔀 Bypass',
-            'overload':'⚠️ Перегрузка'
-          } -%}
-
-          {%- set months = {
-            '01':'январь', '02':'февраль', '03':'март', '04':'апрель',
-            '05':'май', '06':'июнь', '07':'июль', '08':'август',
-            '09':'сентябрь', '10':'октябрь', '11':'ноябрь', '12':'декабрь'
-          } -%}
-
-          {%- set ns = namespace(rows=[]) -%}
-
-          {%- for r in events | reverse -%}
-            {%- set kind = r['event'] | default('outage', true) -%}
-            {%- set started = as_local(as_datetime(r['from'])).strftime('%d.%m %H:%M:%S') if r['from'] else '—' -%}
-            {%- set ended = as_local(as_datetime(r['to'])).strftime('%d.%m %H:%M:%S') if r['to'] else 'сейчас' -%}
-            {%- set seconds = r['duration_seconds'] | int(0) -%}
-            {%- set duration = ('%02d:%02d:%02d' | format(seconds // 3600, (seconds % 3600) // 60, seconds % 60)) if seconds >= 3600 else ('%02d:%02d' | format(seconds // 60, seconds % 60)) -%}
-            {%- set duration = ('≈ ' if r['estimated'] else '') ~ duration -%}
-            {%- set ns.rows = ns.rows + [
-              '| ' ~ loop.index ~ ' | ' ~ names.get(kind, kind) ~
-              ' | ' ~ started ~ ' | ' ~ ended ~ ' | **' ~ duration ~ '** |'
-            ] -%}
-          {%- endfor -%}
-
-          {%- set count = states(entity) -%}
-
-          {%- set secs =
-          states('sensor.dh_pve_agent_ups_line_power_offline_month') | int(0)
-          -%}
-
-          {%- set total_time = '%02d:%02d:%02d' | format(secs // 3600, (secs %
-          3600) // 60, secs % 60) -%}
-
-          {%- set caption = '## События питания — ' ~ months.get(month[5:7],
-          'текущий месяц') -%}
-
-          {%- set header = '| № | Событие | С | До | Длительность
-          |\n|:---:|:---|:---|:---|---:|\n' -%}
-
-          {%- if events | count > 0 -%}
-            {{ caption ~ '\n\n' ~ header ~ (ns.rows | join('\n')) }}
-          {%- else -%}
-            {{ caption ~ '\n\n' ~ 'Событий пока нет.' }}
-          {%- endif -%}
-
-          {{ '\n\n**Отключений:** ' ~ (count if count not in
-          ['unknown','unavailable','none',''] else '—') ~ ' · **Без питания:** '
-          ~ total_time }}
-
-          {%- if omitted > 0 -%}
-            {{ '\n\n_Показаны последние 10 событий, ещё ' ~ omitted ~ ' хранятся на PVE._' }}
-          {%- endif -%}
-
-          {%- if since -%}
-            {{ '\n\n_Отключения записываются с ' ~ as_local(as_datetime(since)).strftime('%d.%m.%Y %H:%M') ~ '._' }}
-          {%- endif -%}
-
-          {%- if quality_since -%}
-            {{ '\n_События качества питания записываются с ' ~ as_local(as_datetime(quality_since)).strftime('%d.%m.%Y %H:%M') ~ '._' }}
-          {%- endif -%}
-
-          {%- if events | selectattr('estimated') | list | count > 0 -%}
-            {{ '\n\n_≈ Время ориентировочное: начало до запуска наблюдения, перезапуск агента или перерыв связи с NUT._' }}
-          {%- endif -%}
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: heading
-        heading: Диагностика UPS
-        heading_style: subtitle
-        icon: mdi:stethoscope
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-      - type: grid
-        columns: 2
-        square: false
-        visibility:
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_configured
-            state: 'on'
-        cards:
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_nut_unavailable_problem
-            primary: NUT
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                Недоступен
-              {% elif is_state(entity, 'off') %}
-                OK
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:server-network
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                red
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_on_battery_problem
-            primary: Питание
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                От батареи
-              {% elif is_state(entity, 'off') %}
-                Сеть
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:power-plug-battery
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                orange
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_low_battery_problem
-            primary: Батарея
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                Низкий заряд
-              {% elif is_state(entity, 'off') %}
-                OK
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:battery-alert
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                red
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_overload_problem
-            primary: Нагрузка
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                Перегрузка
-              {% elif is_state(entity, 'off') %}
-                OK
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:gauge-full
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                red
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_replace_battery_problem
-            primary: Замена батареи
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                Требуется
-              {% elif is_state(entity, 'off') %}
-                Не требуется
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:battery-sync
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                red
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_bypass_problem
-            primary: Bypass
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                Активен
-              {% elif is_state(entity, 'off') %}
-                Нет
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:transit-connection-variant
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                orange
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: binary_sensor.dh_pve_agent_ups_power_state_unknown_problem
-            primary: Состояние питания
-            secondary: |-
-              {% if is_state(entity, 'on') %}
-                Неизвестно
-              {% elif is_state(entity, 'off') %}
-                OK
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:help-circle-outline
-            icon_color: |-
-              {% if is_state(entity, 'on') %}
-                red
-              {% elif is_state(entity, 'off') %}
-                green
-              {% else %}
-                grey
-              {% endif %}
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_ups_app_profile
-            primary: Профиль UPS
-            secondary: >-
-              {% set s = states(entity) %} {{ 'Нет данных' if s in ['unknown',
-              'unavailable', 'none', ''] else s }}
-            icon: mdi:tune-variant
-            icon_color: blue
-            tap_action:
-              action: more-info
-        grid_options:
-          columns: 12
-          rows: auto
+        show_state: false
+        show_icon: true
+        show_name: true
+        layout: icon_name_state2nd
+        tap_action:
+          action: call-service
+          service: button.press
+          service_data:
+            entity_id: button.dh_pve_agent_ups_refresh
+          confirmation:
+            text: Обновить данные UPS?
+        hold_action:
+          action: more-info
+        styles:
+          card:
+          - padding: 9px 7px
+          - min-height: 48px
+          grid:
+          - grid-template-areas: '"i n"'
+          - grid-template-rows: 1fr
+          - align-items: center
+          icon:
+          - width: 20px
+          - color: var(--primary-color)
+          name:
+          - align-self: center
+          - font-size: 12px
+          - white-space: normal
+          - text-align: left
+          - justify-self: start
+          state:
+          - font-size: 12px
+          - color: var(--secondary-text-color)
+          - justify-self: start
+          - text-align: left
+      - type: custom:button-card
+        entity: button.dh_pve_agent_scan_ups
+        name: Поиск
+        icon: mdi:magnify-scan
+        show_state: false
+        show_icon: true
+        show_name: true
+        layout: icon_name_state2nd
+        tap_action:
+          action: call-service
+          service: button.press
+          service_data:
+            entity_id: button.dh_pve_agent_scan_ups
+          confirmation:
+            text: Выполнить поиск подключённых UPS?
+        hold_action:
+          action: more-info
+        styles:
+          card:
+          - padding: 9px 7px
+          - min-height: 48px
+          grid:
+          - grid-template-areas: '"i n"'
+          - grid-template-rows: 1fr
+          - align-items: center
+          icon:
+          - width: 20px
+          - color: var(--primary-color)
+          name:
+          - align-self: center
+          - font-size: 12px
+          - white-space: normal
+          - text-align: left
+          - justify-self: start
+          state:
+          - font-size: 12px
+          - color: var(--secondary-text-color)
+          - justify-self: start
+          - text-align: left
       - type: conditional
         conditions:
+        - condition: or
+          conditions:
           - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_beeper_control_supported
+            entity: switch.dh_pve_agent_ups_beeper
             state: 'on'
+          - condition: state
+            entity: switch.dh_pve_agent_ups_beeper
+            state: 'off'
         card:
-          type: heading
-          heading: Звуковой сигнал UPS
-          heading_style: subtitle
-          icon: mdi:volume-high
-      - type: conditional
-        conditions:
-          - condition: or
-            conditions:
-              - condition: state
-                entity: switch.dh_pve_agent_ups_beeper
-                state: 'on'
-              - condition: state
-                entity: switch.dh_pve_agent_ups_beeper
-                state: 'off'
-        card:
-          type: tile
+          type: custom:button-card
           entity: switch.dh_pve_agent_ups_beeper
-          name: Управление зуммером
+          name: Зуммер
           icon: mdi:volume-high
-          hide_state: false
-          vertical: true
+          show_state: true
+          show_icon: true
+          show_name: true
+          layout: icon_name_state2nd
           tap_action:
+            action: toggle
+          hold_action:
             action: more-info
-          features:
-            - type: toggle
-          features_position: bottom
+          styles:
+            card:
+            - padding: 9px 7px
+            - min-height: 48px
+            icon:
+            - width: 20px
+            - color: var(--primary-color)
+            name:
+            - font-size: 12px
+            - white-space: normal
+            - text-align: left
+            - justify-self: start
+            state:
+            - font-size: 12px
+            - color: var(--secondary-text-color)
+            - justify-self: start
+            - text-align: left
         grid_options:
           columns: 12
           rows: auto
+      grid_options:
+        columns: full
+        rows: auto
+- type: grid
+  visibility:
+  - condition: state
+    entity: binary_sensor.dh_pve_agent_ups_configured
+    state: 'on'
+  cards:
+  - type: heading
+    heading: Shutdown
+    icon: mdi:shield-check
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_setup
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - sensor.dh_pve_agent_ups_setup
+    - sensor.dh_pve_agent_ups_shutdown_readiness
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      body: |-
+        [[[
+        const setup=entity?.state && !['unknown','unavailable','none'].includes(entity.state)?entity.attributes||{}:{};
+        const pve=states['sensor.dh_pve_agent_ups_shutdown_readiness'];
+        const checks=setup.checks&&typeof setup.checks==='object'&&!Array.isArray(setup.checks)?setup.checks:{};
+        const green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';
+        const stop=e=>e.stopPropagation();
+        const state=v=>v===true?'OK':v===false?'Blocked':'Unknown';
+        const color=s=>['OK','Ready','Automatic','Configured'].includes(s)?green:['Blocked','Not configured'].includes(s)?red:s==='Warning'?amber:gray;
+        const mark=s=>html`<span style="color:${color(s)};font-weight:600">${s}</span>`;
+        const row=(l,s)=>html`<div class="dh-ready-row"><span>${l}</span>${mark(s)}</div>`;
+        const names={ups_available:'UPS доступен',nut_driver_active:'NUT Driver',nut_server_active:'NUT Server',nut_remote_source:'Удалённый NUT',monitor_identity:'MONITOR identity',nut_primary_user:'Учётная запись MONITOR',nut_primary_role:'Роль пользователя',credentials_consistent:'Credentials',shutdown_policy_readable:'Политика upsmon',primary_role:'Роль upsmon',monitor_active:'NUT Monitor',shutdown_enabled:'SHUTDOWNCMD',nut_policy_unambiguous:'Конфигурация NUT',powerdownflag_valid:'POWERDOWNFLAG',killpower_absent:'Отсутствие killpower',hardware_lb_native:'Native Low Battery',helper_secure:'Policy Helper',legacy_upssched_retired:'Legacy ONBATT отключён',shutdown_budget_readable:'Shutdown Budget'};
+        const assigned=new Set();
+        const group=(label,keys,summary=null,extra='')=>{
+         const present=keys.filter(k=>Object.prototype.hasOwnProperty.call(checks,k));present.forEach(k=>assigned.add(k));
+         const values=present.map(k=>checks[k]);
+         const status=values.some(v=>v===false)?'Blocked':summary??(values.length&&values.every(v=>v===true)?'OK':'Unknown');
+         const open=['Blocked','Warning','Not configured'].includes(status);
+         return html`<details class="dh-ready-group" ?open=${open}><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><span>${label}</span>${mark(status)}</summary><div class="dh-ready-detail">${present.length?present.map(k=>row(names[k]||k,state(checks[k]))):(!extra?row('Проверки не опубликованы','Unknown'):'')}${extra}</div></details>`;
+        };
+        const pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);
+        const pveStatus=pveValid?(pve.state==='ok'?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';
+        const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];
+        const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not configured':'Unknown';
+        const overall=setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';
+        const groups=[
+         group('Связь с UPS',['ups_available','nut_driver_active','nut_server_active','nut_remote_source']),
+         group('Конфигурация NUT',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','nut_policy_unambiguous'],auth==='Not configured'?'Warning':auth==='Unknown'?'Unknown':null,row('Доступ к командам UPS',auth)),
+         group('Native Shutdown',['shutdown_enabled','powerdownflag_valid','killpower_absent','hardware_lb_native'],state(setup.native_ready)),
+         group('FSD / Trigger Policy',['helper_secure','legacy_upssched_retired','shutdown_budget_readable'],state(setup.trigger_policy_ready)),
+         group('Shutdown PVE',[],pveStatus,html`${pveValid?row('История отключений доступна',pve.attributes?.history_available===true?'OK':'Unknown'):row('Состояние PVE','Unknown')}${pveIssues.map(x=>html`<div class="dh-ready-issue">${x}</div>`)}`)
+        ];
+        const remaining=Object.keys(checks).filter(k=>!assigned.has(k));
+        if(remaining.length)groups.push(group('Дополнительные проверки',remaining));
+        const issues=Array.isArray(setup.issues)?setup.issues:[];
+        return html`<style>
+        .dh-ready{min-width:0;text-align:left;display:grid;gap:8px;font-size:13px}
+        .dh-ready *{box-sizing:border-box}
+        .dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600}
+        .dh-ready-head>span:first-of-type{flex:1}
+        .dh-ready-group>summary{display:flex;gap:6px;align-items:center;cursor:pointer;list-style:none;min-width:0;padding:4px 0}
+        .dh-ready-group>summary::-webkit-details-marker{display:none}
+        .dh-ready-group>summary:before{content:'';border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid currentColor}
+        .dh-ready-group[open]>summary:before{transform:rotate(90deg)}
+        .dh-ready-group>summary>span:first-child{flex:1}
+        .dh-ready-detail{padding:2px 0 2px 12px}
+        .dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px}
+        .dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}
+        .dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px 0}
+        </style><div class="dh-ready"><div class="dh-ready-head"><ha-icon icon="mdi:shield-check" style="color:${color(overall)}"></ha-icon><span>Shutdown Readiness</span>${mark(overall)}</div>${groups}${issues.length?html`<details class="dh-ready-group"><summary @click=${stop} @mousedown=${stop}><span>Причины блокировки</span>${mark('Blocked')}</summary><div class="dh-ready-detail">${issues.map(x=>html`<div class="dh-ready-issue">${x}</div>`)}</div></details>`:''}</div>`;
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_trigger_policy
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - sensor.dh_pve_agent_ups_battery_runtime
+    - sensor.dh_pve_agent_ups_battery_runtime_minutes
+    - sensor.dh_pve_agent_ups_guest_shutdown_budget
+    - sensor.dh_pve_agent_ups_setup
+    - sensor.dh_pve_agent_ups_shutdown_budget
+    - sensor.dh_pve_agent_ups_shutdown_readiness
+    - sensor.dh_pve_agent_ups_trigger_policy
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      body: |-
+        [[[
+        const get = id => states[id];
+        const s = k => get('sensor.dh_pve_agent_ups_'+k);
+        const b = k => get('binary_sensor.dh_pve_agent_ups_'+k);
+        const ok = e => !!e && !['unknown','unavailable','none',''].includes(e.state);
+        const value = e => ok(e) ? e.state : null;
+        const num = v => v!==null && v!==undefined && v!=='' && Number.isFinite(Number(v)) ? Number(v) : null;
+        const n = e => num(value(e));
+        const at = e => ok(e) ? (e.attributes||{}) : {};
+        const has = v => v!==null && v!==undefined && v!=='' && v!=='unknown' && v!=='unavailable';
+        const txt = v => has(v)? String(v):'—';
+        const fmt = (v,u='',digits=1) => num(v)===null?'—':num(v).toLocaleString('ru-RU',{maximumFractionDigits:digits})+u;
+        const sec = v => {const x=num(v);if(x===null||x<0)return '—';const t=Math.round(x);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+        const date = v => {const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:hass.config?.time_zone||'UTC'}):'—';};
+        const green='#22c55e', yellow='#f59e0b', red='#ef4444', blue='#5799db', grey='#888888';
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const row=(label,v)=>html`<div style="display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
+        const header=(icon,title,color=blue,sub='')=>html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b>${sub?muted(sub):''}</div></div>`;
+        const bar=(v,color)=>num(v)===null?'':html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 9px"><div style="height:100%;width:${Math.max(0,Math.min(100,num(v)))}%;background:${color};border-radius:4px"></div></div>`;
+        const branch=(label,body)=>html`<details style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 9px;min-width:0">${body}</div></details>`;
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+        const kpi=(label,v,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color};overflow-wrap:anywhere">${v}</b></div>`;
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:7px">${items}</div>`;
+        const statusColor=v=>({Passed:green,Failed:red,Interrupted:red,Warning:yellow,Stopped:yellow,Running:blue,Started:yellow,correct:green,incorrect:red,ok:green,warning:yellow,critical:red}[v]||grey);
+        const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
+        const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
+        const arr=v=>Array.isArray(v)?v:[];
+        const p=at(entity),setup=at(s('setup')),budget=n(s('shutdown_budget')),guests=n(s('guest_shutdown_budget'));
+        const reserve=num(p.active_runtime_reserve_seconds),charge=num(p.active_charge_threshold_percent),required=budget!==null&&reserve!==null?budget+reserve:null;
+        const rt=n(s('battery_runtime_minutes')),available=n(s('battery_runtime'))??(rt===null?null:rt*60);
+        const ready=value(s('shutdown_readiness')),status=value(entity),issues=arr(at(s('shutdown_readiness')).issues);
+        const color=status==='Active'?green:status==='Pending changes'?yellow:ok(entity)?red:grey;
+        const ratio=required!==null&&available!==null&&available>0?100*required/available:null;
+        return html`${header('mdi:shield-check','Trigger Policy · '+txt(status),color)}${kpis([kpi('Trigger A',charge===null?'—':'≤ '+fmt(charge,'%')),kpi('Trigger B',required===null?'—':'≤ '+sec(required))])}${row('VM / LXC',sec(guests))}${row('PVE',budget!==null&&guests!==null?sec(budget-guests):'—')}${row('Shutdown Budget',sec(budget))}${row('Резерв',sec(reserve))}${row('Требуется / доступно',sec(required)+' / '+sec(available))}${bar(ratio,ratio===null?grey:ratio>=100?red:yellow)}${branch(html`<b>Подробности политики</b>`,html`${row('Версия',txt(p.policy_revision))}${row('Применена',date(p.last_applied))}${row('Результат',txt(p.apply_result))}${row('Черновик · заряд',fmt(p.draft_charge_threshold_percent,'%'))}${row('Черновик · резерв',sec(p.draft_runtime_reserve_seconds))}${issues.length?issues.map(x=>row('Проблема',mark(txt(x),yellow))):muted('Нет опубликованных проблем')}`)}`;
+
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
   - type: grid
-    visibility:
-      - condition: state
-        entity: binary_sensor.dh_pve_agent_ups_configured
-        state: 'on'
+    columns: 2
+    square: false
     cards:
-      - type: heading
-        heading_style: subtitle
-        icon: mdi:timer-check-outline
-        heading: Параметры shutdown в PVE
-      - type: markdown
-        content: >-
-          {% set readiness = 'sensor.dh_pve_agent_ups_shutdown_readiness' %}
-
-          {% set guest = 'sensor.dh_pve_agent_ups_guest_shutdown_budget' %}
-
-          {% set shutdown = 'sensor.dh_pve_agent_ups_shutdown_budget' %}
-
-
-          {% set guest_budget = states(guest) | int(0) %}
-
-          {% set total_budget = states(shutdown) | int(0) %}
-
-
-          {% set pve_budget =
-              (state_attr(shutdown, 'hostsync_budget_seconds') | int(0)) +
-              (state_attr(shutdown, 'host_tail_budget_seconds') | int(0)) +
-              (state_attr(shutdown, 'finaldelay_seconds') | int(0))
-          %}
-
-
-          {% set running = state_attr(guest, 'running_guests') or [] %}
-
-          {% set sequence = state_attr(guest, 'shutdown_sequence') or [] %}
-
-
-          {% set state = states(readiness) %}
-
-          {% set issues = state_attr(readiness, 'issues') or [] %}
-
-
-          {% set ns = namespace(sequence_parts=[]) %}
-
-
-          {% for group in sequence %}
-            {% if group | count > 1 %}
-              {% set ns.sequence_parts =
-                ns.sequence_parts + ['[' ~ group | join(', ') ~ ']']
-              %}
-            {% elif group | count == 1 %}
-              {% set ns.sequence_parts = ns.sequence_parts + [group[0]] %}
-            {% endif %}
-          {% endfor %}
-
-
-          ### ⚙️ Конфигурация shutdown в PVE
-
-
-          ▶️ Гости ({{ running | count }}): {{ '%d:%02d' |
-
-          format(guest_budget // 60, guest_budget % 60) }}
-
-
-          🖥️ PVE: {{ '%d:%02d' |
-
-          format(pve_budget // 60, pve_budget % 60) }}
-
-
-          ⏱️ **ИТОГО: {{ '%d:%02d' |
-
-          format(total_budget // 60, total_budget % 60) }}**
-
-
-          ---
-
-
-          {% if state in ['ok', 'ready'] %}
-
-
-          🟢 **Готовность shutdown: Готово**
-
-
-          {% elif state in ['unknown', 'unavailable', 'skip'] %}
-
-
-          ⚪ **Готовность shutdown: Нет данных**
-
-
-          {% else %}
-
-
-          🟠 **Готовность shutdown: {{ issues | count }}**
-
-
-          {% for issue in issues %}
-            {% if issue == 'nut_unavailable' %}
-          {{ loop.index }}. 🔴 UPS · нет связи через NUT
-            {% elif issue == 'shutdown_policy_unavailable' %}
-          {{ loop.index }}. ⚠️ NUT · настройки автоматического выключения
-          недоступны
-            {% elif issue == 'shutdown_policy_not_enabled' %}
-          {{ loop.index }}. ⚠️ PVE · автоматическое выключение от UPS не готово
-            {% elif issue == 'nut_role_not_primary' %}
-          {{ loop.index }}. ⚠️ PVE · не назначен главным сервером UPS (NUT
-          PRIMARY)
-            {% elif issue == 'nut_monitor_not_active' %}
-          {{ loop.index }}. ⚠️ NUT · служба monitor не запущена
-            {% elif issue == 'shutdown_disabled' %}
-          {{ loop.index }}. ⚠️ PVE · команда выключения от UPS не активирована
-            {% elif issue == 'power_restore_delay_unreadable' %}
-          {{ loop.index }}. ⚠️ UPS · не удалось определить задержку включения
-          после возврата питания
-            {% elif issue == 'shutdown_budget_unavailable' %}
-          {{ loop.index }}. ⚠️ PVE · не удалось рассчитать время выключения
-          VM/LXC
-            {% elif issue == 'previous_host_shutdown_unclean' %}
-          {{ loop.index }}. 🔴 PVE · предыдущий shutdown завершился некорректно
-            {% elif issue == 'previous_host_shutdown_unknown' %}
-          {{ loop.index }}. ⚪ PVE · результат предыдущего shutdown не
-          подтверждён
-            {% elif issue.startswith('vm:') and issue.endswith(':near_timeout') %}
-          {{ loop.index }}. 🟠 VM {{ issue.split(':')[1] }} · shutdown близко к
-          timeout
-            {% elif issue.startswith('lxc:') and issue.endswith(':near_timeout') %}
-          {{ loop.index }}. 🟠 LXC {{ issue.split(':')[1] }} · shutdown близко к
-          timeout
-            {% elif issue.startswith('vm:') and issue.endswith(':timeout') %}
-          {{ loop.index }}. 🔴 VM {{ issue.split(':')[1] }} · превышен shutdown
-          timeout
-            {% elif issue.startswith('lxc:') and issue.endswith(':timeout') %}
-          {{ loop.index }}. 🔴 LXC {{ issue.split(':')[1] }} · превышен shutdown
-          timeout
-            {% elif issue.startswith('vm:') and issue.endswith(':forced') %}
-          {{ loop.index }}. 🔴 VM {{ issue.split(':')[1] }} · потребовалось
-          принудительное выключение
-            {% elif issue.startswith('lxc:') and issue.endswith(':forced') %}
-          {{ loop.index }}. 🔴 LXC {{ issue.split(':')[1] }} · потребовалось
-          принудительное выключение
-            {% elif issue.startswith('vm:') %}
-          {{ loop.index }}. ⚠️ VM {{ issue.split(':')[1] }} · требуется
-          проверить shutdown
-            {% elif issue.startswith('lxc:') %}
-          {{ loop.index }}. ⚠️ LXC {{ issue.split(':')[1] }} · требуется
-          проверить shutdown
-            {% else %}
-          {{ loop.index }}. ⚠️ Требуется дополнительная проверка shutdown
-            {% endif %}
-          {% endfor %}
-
-
-          {% endif %}
-
-
-          ---
-
-
-          🔌 **Цепочка выключения**
-
-
-          {{ ns.sequence_parts | join(' → ') }}
-
-
-
-
-          ---
-
-          📖 [Инструкция по настройке UPS/NUT и безопасного shutdown
-          PVE](https://github.com/DigitalHouses/home-assistant-apps/blob/main/digitalhouses_pve_agent/docs/UPS_SHUTDOWN_SETUP.md)
-      - type: heading
-        heading: VM / LXC
-        heading_style: subtitle
-        icon: mdi:server-network
-      - type: markdown
-        title: История остановок PVE
-        content: >-
-          {%- macro mmss(v) -%}
-            {%- if v is none -%}
-              —
-            {%- else -%}
-              {{ '%d:%02d' | format((v | int) // 60, (v | int) % 60) }}
-            {%- endif -%}
-          {%- endmacro -%}
-
-
-          {%- set history =
-            state_attr(
-              'sensor.dh_pve_agent_shutdown_history',
-              'history'
-            ) or []
-          -%}
-
-
-          {%- set ns = namespace(
-            lines=['PVE · факт / настроено']
-          ) -%}
-
-
-          {%- for h in history | reverse -%}
-
-            {%- set host_last = loop.last -%}
-
-            {%- set host_branch =
-              '└─' if host_last else '├─'
-            -%}
-
-            {%- set child_indent =
-              '   ' if host_last else '│  '
-            -%}
-
-
-            {%- set status =
-              h.get('shutdown_status', 'unknown')
-            -%}
-
-            {%- set shutdown_class =
-              h.get('shutdown_class', 'unknown')
-            -%}
-
-            {%- set shutdown_reason =
-              h.get('shutdown_reason', 'unknown')
-            -%}
-
-            {%- set ts =
-              h.get('shutdown_at')
-              or h.get('last_journal_at')
-            -%}
-
-            {%- set actual =
-              h.get('actual_shutdown_seconds')
-            -%}
-
-            {%- set planned =
-              h.get('planned_shutdown_seconds')
-            -%}
-
-
-            {%- set host_icon = {
-              'correct': '🟢',
-              'incorrect': '🔴',
-              'unknown': '⚪'
-            }.get(status, '⚪') -%}
-
-
-            {%- set reason = {
-              'ups_power': 'Отключение питания',
-              'normal': 'Штатная остановка',
-              'unclean': 'Некорректная остановка',
-              'unknown': 'Причина неизвестна'
-            }.get(shutdown_class, shutdown_class) -%}
-
-
-            {%- if ts -%}
-
-              {%- set dt =
-                as_datetime(ts) | as_local
-              -%}
-
-              {%- set when =
-                dt.strftime('%d.%m · %H:%M')
-              -%}
-
-            {%- else -%}
-
-              {%- set when = '—' -%}
-
-            {%- endif -%}
-
-
-            {%- if planned is none -%}
-
-              {%- set plan_text =
-                'план неизвестен'
-              -%}
-
-            {%- else -%}
-
-              {%- set plan_text =
-                mmss(planned)
-              -%}
-
-            {%- endif -%}
-
-
-            {%- if status == 'incorrect' -%}
-
-              {%- set host_text =
-                '⚠️ Завершение PVE не подтверждено'
-                ~ ' · '
-                ~ mmss(actual)
-                ~ ' / '
-                ~ plan_text
-              -%}
-
-            {%- else -%}
-
-              {%- set host_text =
-                reason
-                ~ ' · '
-                ~ mmss(actual)
-                ~ ' / '
-                ~ plan_text
-              -%}
-
-            {%- endif -%}
-
-
-            {%- set ns.lines = ns.lines + [
-              host_branch
-              ~ ' '
-              ~ host_icon
-              ~ ' '
-              ~ when
-              ~ ' · '
-              ~ host_text
-            ] -%}
-
-
-            {%- set guests =
-              h.get('guests') or {}
-            -%}
-
-            {%- set children =
-              namespace(items=[])
-            -%}
-
-
-            {%- for kind in ['vm', 'lxc'] -%}
-
-              {%- for gid, g
-                in (guests.get(kind) or {}).items()
-              -%}
-
-                {%- set children.items =
-                  children.items
-                  + [[gid | int, kind, gid, g]]
-                -%}
-
-              {%- endfor -%}
-
-            {%- endfor -%}
-
-
-            {# ---------- UPS ---------- #}
-
-            {%- if shutdown_class == 'ups_power' -%}
-
-              {%- set held =
-                h.get('outage_to_fsd_seconds')
-              -%}
-
-              {%- set charge =
-                h.get('battery_charge_at_fsd')
-              -%}
-
-              {%- set charge_threshold =
-                h.get('trigger_charge_threshold_percent')
-              -%}
-
-              {%- set runtime_threshold =
-                h.get('trigger_runtime_threshold_seconds')
-              -%}
-
-
-              {%- set ns.lines = ns.lines + [
-                child_indent
-                ~ '├─ 🔋 UPS удерживал: '
-                ~ mmss(held)
-              ] -%}
-
-
-              {%- if shutdown_reason == 'charge_guard' -%}
-
-                {%- if charge_threshold is number -%}
-
-                  {%- set trigger_text =
-                    'Причина: порог заряда '
-                    ~ (charge_threshold | round(0) | int)
-                    ~ '%'
-                  -%}
-
-                {%- else -%}
-
-                  {%- set trigger_text =
-                    'Причина: порог заряда ??%'
-                  -%}
-
-                {%- endif -%}
-
-
-              {%- elif shutdown_reason == 'runtime_guard' -%}
-
-                {%- if runtime_threshold is number -%}
-
-                  {%- set trigger_text =
-                    'Причина: порог остатка '
-                    ~ mmss(runtime_threshold)
-                  -%}
-
-                {%- else -%}
-
-                  {%- set trigger_text =
-                    'Причина: порог остатка ??:??'
-                  -%}
-
-                {%- endif -%}
-
-
-              {%- elif shutdown_reason in
-                ['low_battery_fsd', 'native_lb']
-              -%}
-
-                {%- if charge is number -%}
-
-                  {%- set trigger_text =
-                    'Причина: UPS Low Battery · заряд '
-                    ~ (charge | round(0) | int)
-                    ~ '%'
-                  -%}
-
-                {%- else -%}
-
-                  {%- set trigger_text =
-                    'Причина: UPS Low Battery'
-                  -%}
-
-                {%- endif -%}
-
-
-              {%- elif shutdown_reason == 'on_battery_fsd' -%}
-
-                {%- set trigger_text =
-                  'Причина: FSD при работе от батареи'
-                -%}
-
-
-              {%- else -%}
-
-                {%- set trigger_text =
-                  'Причина: '
-                  ~ shutdown_reason
-                -%}
-
-              {%- endif -%}
-
-
-              {%- set ns.lines = ns.lines + [
-                child_indent
-                ~ '│  └─ '
-                ~ trigger_text
-              ] -%}
-
-            {%- endif -%}
-
-
-            {# ---------- VM / LXC ---------- #}
-
-            {%- for item in children.items | sort(attribute=0) -%}
-
-              {%- set child_last =
-                loop.last
-              -%}
-
-              {%- set child_branch =
-                '└─' if child_last else '├─'
-              -%}
-
-              {%- set kind =
-                item[1]
-              -%}
-
-              {%- set gid =
-                item[2]
-              -%}
-
-              {%- set g =
-                item[3]
-              -%}
-
-
-              {%- set name =
-                g.get('name')
-              -%}
-
-
-              {%- if not name -%}
-
-                {%- set entity =
-                  'sensor.dh_pve_agent_'
-                  ~ kind
-                  ~ '_'
-                  ~ gid
-                  ~ '_status'
-                -%}
-
-                {%- set name =
-                  state_attr(
-                    entity,
-                    'proxmox_display_name'
-                  )
-                -%}
-
-              {%- endif -%}
-
-
-              {%- if not name -%}
-
-                {%- set name =
-                  ('VM ' if kind == 'vm' else 'LXC ')
-                  ~ gid
-                -%}
-
-              {%- endif -%}
-
-
-              {%- set assessment =
-                g.get(
-                  'assessment',
-                  'unknown'
-                )
-              -%}
-
-
-              {%- set guest_icon = {
-                'ok': '🟢',
-                'warning': '🟠',
-                'critical': '🔴',
-                'unknown': '⚪'
-              }.get(
-                assessment,
-                '⚪'
-              ) -%}
-
-
-              {%- set ns.lines = ns.lines + [
-                child_indent
-                ~ child_branch
-                ~ ' '
-                ~ guest_icon
-                ~ ' '
-                ~ gid
-                ~ '·'
-                ~ name
-                ~ ' · '
-                ~ mmss(
-                  g.get(
-                    'duration_seconds'
-                  )
-                )
-                ~ '/'
-                ~ mmss(
-                  g.get(
-                    'timeout_seconds'
-                  )
-                )
-              ] -%}
-
-            {%- endfor -%}
-
-          {%- endfor -%}
-
-
-          <pre style="margin:0; padding:0; line-height:1.05;
-          font-family:'Courier New',monospace; white-space:pre;">{{ ns.lines |
-          join('\n') }}</pre>
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: markdown
-        content: >-
-          {%- set guest_budget =
-          states('sensor.dh_pve_agent_ups_guest_shutdown_budget') | int(0) -%}
-
-          {%- set shutdown_budget =
-          states('sensor.dh_pve_agent_ups_shutdown_budget') | int(0) -%}
-
-          {%- set pve_budget = shutdown_budget - guest_budget -%}
-          {%- set last = 'sensor.dh_pve_agent_previous_shutdown' -%}
-          {%- set actual_guest = state_attr(last, 'actual_guest_shutdown_seconds') -%}
-          {%- set actual_pve = state_attr(last, 'all_guests_stopped_to_shutdown_seconds') -%}
-          {%- set actual_total = state_attr(last, 'actual_shutdown_seconds') -%}
-          {%- set actual_label = (
-              'Гости: ' ~ ('%d:%02d' | format(actual_guest // 60, actual_guest % 60))
-              ~ (' · PVE: ' ~ ('%d:%02d' | format(actual_pve // 60, actual_pve % 60)) if actual_pve is number else '')
-              ~ (' · ВСЕГО: ' ~ ('%d:%02d' | format(actual_total // 60, actual_total % 60)) if actual_total is number else '')
-            ) if actual_guest is number else 'Нет достоверных данных' -%}
-
-
-          {%- set ns = namespace(items=[], rows='') -%}
-
-
-          {%- for s in states.sensor -%}
-            {%- if (s.entity_id.startswith('sensor.dh_pve_agent_vm_')
-                    or s.entity_id.startswith('sensor.dh_pve_agent_lxc_'))
-                  and s.entity_id.endswith('_shutdown')
-                  and state_attr(s.entity_id, 'onboot') == true -%}
-
-              {%- set kind = state_attr(s.entity_id, 'guest_kind') | upper -%}
-              {%- set id = state_attr(s.entity_id, 'guest_id') -%}
-              {%- set name = state_attr(s.entity_id, 'proxmox_display_name') -%}
-
-              {%- set duration = state_attr(s.entity_id, 'last_shutdown_duration_seconds') -%}
-              {%- set last_timeout = state_attr(s.entity_id, 'last_shutdown_timeout_seconds') -%}
-              {%- set last_assessment = state_attr(s.entity_id, 'last_shutdown_assessment') -%}
-
-              {%- set configured_timeout = state_attr(s.entity_id, 'shutdown_timeout_seconds') -%}
-              {%- set next_timeout = state_attr(s.entity_id, 'next_shutdown_timeout_seconds') -%}
-              {%- set next_ratio = state_attr(s.entity_id, 'next_shutdown_timeout_ratio') -%}
-              {%- set next_assessment = state_attr(s.entity_id, 'next_shutdown_assessment') -%}
-
-              {%- set id_num = id | int(0) -%}
-
-              {%- if last_assessment == 'ok' -%}
-                {%- set last_icon = '🟢' -%}
-              {%- elif last_assessment == 'warning' -%}
-                {%- set last_icon = '🟠' -%}
-              {%- elif last_assessment == 'critical' -%}
-                {%- set last_icon = '🔴' -%}
-              {%- else -%}
-                {%- set last_icon = '⚪' -%}
-              {%- endif -%}
-
-              {%- if next_assessment == 'ok' -%}
-                {%- set next_icon = '🟢' -%}
-              {%- elif next_assessment == 'warning' -%}
-                {%- set next_icon = '🟠' -%}
-              {%- elif next_assessment == 'critical' -%}
-                {%- set next_icon = '🔴' -%}
-              {%- else -%}
-                {%- set next_icon = '⚪' -%}
-              {%- endif -%}
-
-              {%- if duration is not none -%}
-                {%- set last_text =
-                  last_icon ~ ' ' ~ duration ~ ' сек · лимит ' ~
-                  (last_timeout if last_timeout is not none else '?') ~ ' сек'
-                -%}
-              {%- else -%}
-                {%- set last_text = '⚪ нет данных' -%}
-              {%- endif -%}
-
-              {%- if duration is not none and next_timeout is not none -%}
-                {%- set next_text =
-                  next_icon ~ ' ' ~ duration ~ ' сек · лимит ' ~ next_timeout ~ ' сек'
-                -%}
-
-                {%- if next_ratio is not none -%}
-                  {%- set next_text =
-                    next_text ~ ' · ' ~
-                    ((next_ratio | float * 100) | round(0) | int) ~ '%'
-                  -%}
-                {%- endif -%}
-              {%- else -%}
-                {%- set next_text =
-                  '⚪ нет истории · лимит ' ~
-                  (configured_timeout if configured_timeout is not none else '?') ~ ' сек'
-                -%}
-              {%- endif -%}
-
-              {%- set ns.items = ns.items + [{
-                'id_num': id_num,
-                'guest': kind ~ ' ' ~ id ~ ' · ' ~ name,
-                'last': last_text,
-                'next': next_text
-              }] -%}
-            {%- endif -%}
-          {%- endfor -%}
-
-
-          {%- for item in ns.items | sort(attribute='id_num') -%}
-            {%- set ns.rows = ns.rows
-              ~ '\n| ' ~ item.guest
-              ~ ' | ' ~ item.last
-              ~ ' | ' ~ item.next
-              ~ ' |'
-            -%}
-          {%- endfor -%}
-
-
-          {{ '### ⚙️ Текущее состояние shutdown'
-             ~ '\n\n'
-             ~ '| Гость | Последний shutdown | При следующем shutdown |'
-             ~ '\n'
-             ~ '|:--|:--|:--|'
-             ~ ns.rows
-             ~ '\n'
-             ~ '| **ИТОГО** | **Факт · ' ~ actual_label
-             ~ '** | **План · Гости: '
-             ~ ('%d:%02d' | format(guest_budget // 60, guest_budget % 60))
-             ~ ' · PVE: '
-             ~ ('%d:%02d' | format(pve_budget // 60, pve_budget % 60))
-             ~ ' · ВСЕГО: '
-             ~ ('%d:%02d' | format(shutdown_budget // 60, shutdown_budget % 60))
-             ~ '** |'
-          }}
-
-          *В таблице показаны VM/LXC с включённым onboot; историческое дерево содержит гостей, реально участвовавших в выключении.*
-        grid_options:
-          columns: 12
-          rows: auto
-  - type: grid
-    visibility:
-      - condition: state
-        entity: binary_sensor.dh_pve_agent_ups_configured
-        state: 'on'
-    cards:
-      - type: heading
-        heading: Тесты батареи
-        heading_style: title
-        icon: mdi:battery-heart-variant
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_ups_test_state
-        primary: >-
-          {% set s = states(entity) %} {% if s in ['unknown', 'unavailable',
-          'none', ''] %}
-            Состояние тестов недоступно
-          {% elif s == 'Running' %}
-            Выполняется тест батареи
-          {% elif s == 'Idle' %}
-            Тест батареи не выполняется
-          {% else %}
-            Состояние теста: {{ s }}
-          {% endif %}
-        secondary: >-
-          {% set s = states(entity) %} {% set r =
-          states('sensor.dh_pve_agent_ups_test_result') %} {% set rl = r | lower
-          %} {% if s in ['unknown', 'unavailable', 'none', ''] %}
-            Нет данных
-          {% elif s == 'Running' %}
-            Тест выполняется
-          {% elif r in ['unknown', 'unavailable', 'none', ''] %}
-            Последний результат недоступен
-          {% elif 'pass' in rl or 'success' in rl %}
-            Последний результат: тест пройден
-          {% elif 'fail' in rl or 'error' in rl %}
-            Последний результат: ошибка теста
-          {% elif 'abort' in rl or 'stop' in rl or 'cancel' in rl %}
-            Последний результат: тест остановлен
-          {% else %}
-            Последний результат: {{ r }}
-          {% endif %}
-        icon: >-
-          {% set s = states(entity) %} {% set r =
-          states('sensor.dh_pve_agent_ups_test_result') | lower %} {% if s in
-          ['unknown', 'unavailable', 'none', ''] %}
-            mdi:battery-unknown
-          {% elif s == 'Running' %}
-            mdi:battery-sync
-          {% elif 'fail' in r or 'error' in r %}
-            mdi:battery-alert
-          {% elif 'abort' in r or 'stop' in r or 'cancel' in r %}
-            mdi:battery-minus
-          {% else %}
-            mdi:battery-check-outline
-          {% endif %}
-        icon_color: >-
-          {% set s = states(entity) %} {% set r =
-          states('sensor.dh_pve_agent_ups_test_result') | lower %} {% if s in
-          ['unknown', 'unavailable', 'none', ''] %}
-            grey
-          {% elif s == 'Running' %}
-            orange
-          {% elif 'fail' in r or 'error' in r %}
-            red
-          {% elif 'abort' in r or 'stop' in r or 'cancel' in r %}
-            orange
-          {% elif 'pass' in r or 'success' in r %}
-            green
-          {% else %}
-            blue
-          {% endif %}
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: grid
-        columns: 2
-        square: false
-        cards:
-          - type: conditional
-            conditions:
-              - condition: state
-                entity: sensor.dh_pve_agent_ups_test_state
-                state: Idle
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_standard_test_supported
-                state: 'on'
-            card:
-              type: custom:mushroom-template-card
-              entity: button.dh_pve_agent_ups_test_standard
-              primary: Стандартный тест
-              secondary: Запустить вручную
-              icon: mdi:battery-check
-              icon_color: blue
-              tap_action:
-                action: perform-action
-                perform_action: button.press
-                target:
-                  entity_id: button.dh_pve_agent_ups_test_standard
-                confirmation:
-                  text: >-
-                    Запустить стандартный тест батареи? Продолжительность и
-                    нагрузка теста определяются самим UPS.
-          - type: conditional
-            conditions:
-              - condition: state
-                entity: sensor.dh_pve_agent_ups_test_state
-                state: Idle
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
-                state: 'on'
-            card:
-              type: custom:mushroom-template-card
-              entity: button.dh_pve_agent_ups_test_quick
-              primary: Быстрый тест
-              secondary: Запустить
-              icon: mdi:battery-sync
-              icon_color: blue
-              tap_action:
-                action: perform-action
-                perform_action: button.press
-                target:
-                  entity_id: button.dh_pve_agent_ups_test_quick
-                confirmation:
-                  text: Запустить быстрый тест батареи?
-          - type: conditional
-            conditions:
-              - condition: state
-                entity: sensor.dh_pve_agent_ups_test_state
-                state: Idle
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
-                state: 'on'
-            card:
-              type: custom:mushroom-template-card
-              entity: button.dh_pve_agent_ups_test_deep
-              primary: Глубокий тест
-              secondary: Запустить
-              icon: mdi:battery-heart-variant
-              icon_color: purple
-              tap_action:
-                action: perform-action
-                perform_action: button.press
-                target:
-                  entity_id: button.dh_pve_agent_ups_test_deep
-                confirmation:
-                  text: >-
-                    Запустить глубокий тест батареи? Тест может заметно
-                    разрядить батарею.
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: conditional
-        conditions:
-          - condition: state
-            entity: sensor.dh_pve_agent_ups_test_state
-            state: Running
-          - condition: state
-            entity: binary_sensor.dh_pve_agent_ups_stop_test_supported
-            state: 'on'
+    - type: custom:button-card
+      entity: number.dh_pve_agent_ups_shutdown_battery_charge_threshold
+      name: Порог заряда
+      icon: mdi:battery-alert
+      show_state: true
+      show_icon: true
+      show_name: true
+      layout: icon_name_state2nd
+      tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      styles:
         card:
-          type: custom:mushroom-template-card
-          entity: button.dh_pve_agent_ups_test_stop
-          primary: Остановить тест батареи
-          secondary: Тест выполняется
-          icon: mdi:stop-circle-outline
-          icon_color: red
-          tap_action:
-            action: perform-action
-            perform_action: button.press
-            target:
-              entity_id: button.dh_pve_agent_ups_test_stop
-            confirmation:
-              text: Остановить текущий тест батареи?
-        grid_options:
-          columns: 12
-          rows: 1
-      - type: conditional
-        conditions:
-          - condition: or
-            conditions:
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
-                state: 'on'
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
-                state: 'on'
+        - padding: 9px 7px
+        - min-height: 48px
+        icon:
+        - width: 20px
+        - color: var(--primary-color)
+        name:
+        - font-size: 12px
+        - white-space: normal
+        - text-align: left
+        - justify-self: start
+        state:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - text-align: left
+    - type: custom:button-card
+      entity: number.dh_pve_agent_ups_shutdown_runtime_reserve
+      name: Резерв, сек
+      icon: mdi:timer-plus-outline
+      show_state: true
+      show_icon: true
+      show_name: true
+      layout: icon_name_state2nd
+      tap_action:
+        action: more-info
+      hold_action:
+        action: more-info
+      styles:
         card:
-          type: heading
-          heading: Расписание тестов UPS
-          heading_style: subtitle
-          icon: mdi:calendar-sync-outline
-      - type: conditional
-        conditions:
-          - condition: or
-            conditions:
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
-                state: 'on'
-              - condition: state
-                entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
-                state: 'on'
+        - padding: 9px 7px
+        - min-height: 48px
+        icon:
+        - width: 20px
+        - color: var(--primary-color)
+        name:
+        - font-size: 12px
+        - white-space: normal
+        - text-align: left
+        - justify-self: start
+        state:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - text-align: left
+    grid_options:
+      columns: full
+      rows: auto
+  - type: conditional
+    conditions:
+    - condition: state
+      entity: sensor.dh_pve_agent_ups_trigger_policy
+      state: Pending changes
+    card:
+      type: custom:button-card
+      entity: button.dh_pve_agent_ups_apply_trigger_policy
+      name: Применить политику
+      icon: mdi:check-decagram-outline
+      show_state: false
+      show_icon: true
+      show_name: true
+      layout: icon_name_state2nd
+      tap_action:
+        action: call-service
+        service: button.press
+        service_data:
+          entity_id: button.dh_pve_agent_ups_apply_trigger_policy
+        confirmation:
+          text: Применить новые параметры аварийного отключения?
+      hold_action:
+        action: more-info
+      styles:
         card:
-          type: horizontal-stack
-          cards:
-            - type: conditional
-              conditions:
-                - condition: state
-                  entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
-                  state: 'on'
-              card:
-                type: vertical-stack
-                cards:
-                  - type: custom:mushroom-title-card
-                    subtitle: Быстрый тест батареи
-                  - type: custom:mushroom-number-card
-                    entity: number.dh_pve_agent_ups_quick_test_interval_days
-                    name: Интервал
-                    icon: mdi:calendar-range
-                    display_mode: buttons
-                  - type: custom:mushroom-entity-card
-                    entity: time.dh_pve_agent_ups_quick_test_time
-                    name: Время
-                    icon: mdi:clock-outline
-                    fill_container: true
-                    tap_action:
-                      action: more-info
-                  - type: custom:mushroom-entity-card
-                    entity: sensor.dh_pve_agent_ups_next_quick_test
-                    name: Следующий тест
-                    icon: mdi:calendar-clock
-                    tap_action:
-                      action: more-info
-                  - type: custom:mushroom-entity-card
-                    entity: sensor.dh_pve_agent_ups_last_quick_test
-                    name: Последний результат
-                    icon: mdi:battery-check
-                    tap_action:
-                      action: more-info
-            - type: conditional
-              conditions:
-                - condition: state
-                  entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
-                  state: 'on'
-              card:
-                type: vertical-stack
-                cards:
-                  - type: custom:mushroom-title-card
-                    subtitle: Глубокий тест батареи
-                  - type: custom:mushroom-number-card
-                    entity: number.dh_pve_agent_ups_deep_test_interval_days
-                    name: Интервал
-                    icon: mdi:calendar-range
-                    display_mode: buttons
-                  - type: custom:mushroom-entity-card
-                    entity: time.dh_pve_agent_ups_deep_test_time
-                    name: Время
-                    icon: mdi:clock-outline
-                    fill_container: true
-                    tap_action:
-                      action: more-info
-                  - type: custom:mushroom-entity-card
-                    entity: sensor.dh_pve_agent_ups_next_deep_test
-                    name: Следующий тест
-                    icon: mdi:calendar-clock
-                    tap_action:
-                      action: more-info
-                  - type: custom:mushroom-entity-card
-                    entity: sensor.dh_pve_agent_ups_last_deep_test
-                    name: Последний результат
-                    icon: mdi:battery-check
-                    tap_action:
-                      action: more-info
-      - type: markdown
-        title: 🧪 История тестов батареи
-        content: >
-          {%- set history = state_attr('sensor.dh_pve_agent_ups_test_history',
-          'history') or [] -%}
-
-          {%- set ns = namespace(rows=[]) -%}
-
-
-          {%- for r in history | reverse -%}
-
-            {%- if r.type == 'Standard' -%}
-              {%- set test_type = 'Стандартный' -%}
-            {%- elif r.type == 'Quick' -%}
-              {%- set test_type = 'Быстрый' -%}
-            {%- elif r.type == 'Deep' -%}
-              {%- set test_type = 'Глубокий' -%}
-            {%- else -%}
-              {%- set test_type = r.type | default('—', true) -%}
-            {%- endif -%}
-
-            {%- if r.source == 'Manual' -%}
-              {%- set source_text = 'Вручную' -%}
-            {%- elif r.source == 'Scheduled' -%}
-              {%- set source_text = 'По расписанию' -%}
-            {%- else -%}
-              {%- set source_text = r.source | default('—', true) -%}
-            {%- endif -%}
-
-            {%- if r.result == 'Passed' -%}
-              {%- set result_text = '✅ Пройден' -%}
-            {%- elif r.result == 'Failed' -%}
-              {%- set result_text = '❌ Ошибка' -%}
-            {%- elif r.result == 'Stopped' -%}
-              {%- set result_text = '⏹️ Остановлен' -%}
-            {%- elif r.result == 'Running' -%}
-              {%- set result_text = '⏳ Выполняется' -%}
-            {%- elif r.result == 'Started' -%}
-              {%- set result_text = '⏳ Ожидается результат' -%}
-            {%- else -%}
-              {%- set result_text = r.result | default('—', true) -%}
-            {%- endif -%}
-
-            {%- if r.duration_seconds is not none -%}
-              {%- set duration = '%02d:%02d' | format(
-                (r.duration_seconds | int) // 60,
-                (r.duration_seconds | int) % 60
-              ) -%}
-            {%- else -%}
-              {%- set duration = '—' -%}
-            {%- endif -%}
-
-            {%- if r.battery_charge_before is not none -%}
-              {%- set battery =
-                (r.battery_charge_before | round(0) | int | string) ~ '%'
-              -%}
-              {%- if r.battery_charge_after is not none -%}
-                {%- set battery = battery ~ ' → ' ~
-                  (r.battery_charge_after | round(0) | int | string) ~ '%'
-                -%}
-              {%- endif -%}
-            {%- else -%}
-              {%- set battery = '—' -%}
-            {%- endif -%}
-
-            {%- set started =
-              as_datetime(r.started_at).strftime('%d.%m %H:%M')
-              if r.started_at is not none else '—'
-            -%}
-
-            {%- set ns.rows = ns.rows + [
-              '| ' ~ started ~
-              ' | ' ~ test_type ~
-              ' | ' ~ source_text ~
-              ' | ' ~ result_text ~
-              ' | ' ~ duration ~
-              ' | ' ~ battery ~ ' |'
-            ] -%}
-
-          {%- endfor -%}
-
-
-          {% if history | count == 0 -%}
-
-          История тестов пока пуста.
-
-          {%- else %}
-
-          {{ '| Дата | Тест | Запуск | Результат | Длительность | Батарея
-          |\n|:---|:---|:---|:---|---:|:---:|\n' ~ (ns.rows | join('\n')) }}
-
-
-          **Всего записей: {{ history | count }}**
-
-          {% endif %}
-        grid_options:
-          columns: 12
-          rows: auto
-  - type: grid
-    visibility:
-      - condition: state
-        entity: binary_sensor.dh_pve_agent_ups_configured
-        state: 'on'
-    cards:
-      - type: heading
-        heading: Параметры аварийного отключения
-        heading_style: title
-        icon: mdi:shield-power
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_pve_agent_ups_trigger_policy
-        primary: Действующая Trigger Policy
-        secondary: |-
-          {% set charge =
-            state_attr(entity, 'active_charge_threshold_percent')
-          %} {% set reserve =
-            state_attr(entity, 'active_runtime_reserve_seconds')
-          %} {% set budget =
-            states('sensor.dh_pve_agent_ups_shutdown_budget')
-          %}
-          {% if charge is number %}
-            Заряд ≤ {{ charge | round(0) | int }} %
-          {% else %}
-            Заряд: нет данных
-          {% endif %}
-          {% if reserve is number and budget | is_number %}
-            · остаток ≤ {{
-              ((budget | float + reserve | float) / 60) | round(1)
-            }} мин
-          {% endif %}
-        icon: mdi:shield-check
-        icon_color: |-
-          {% set s = states(entity) %} {% if s == 'Active' %}
-            green
-          {% elif s == 'Pending changes' %}
-            orange
-          {% elif s in ['unknown', 'unavailable', 'none', ''] %}
-            grey
-          {% else %}
-            red
-          {% endif %}
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: vertical-stack
-        cards:
-          - type: custom:mushroom-title-card
-            subtitle: Настройка · черновик
-          - type: grid
-            columns: 2
-            square: false
-            cards:
-              - type: custom:mushroom-number-card
-                entity: number.dh_pve_agent_ups_shutdown_battery_charge_threshold
-                name: Черновик · порог заряда
-                icon: mdi:battery-alert
-                display_mode: buttons
-                fill_container: true
-              - type: custom:mushroom-number-card
-                entity: number.dh_pve_agent_ups_shutdown_runtime_reserve
-                name: Черновик · резерв времени
-                icon: mdi:timer-plus-outline
-                display_mode: buttons
-                fill_container: true
-          - type: custom:mushroom-title-card
-            subtitle: Действующие условия shutdown
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_ups_trigger_policy
-            primary: Заряд батареи
-            secondary: |-
-              {% set value =
-                state_attr(entity, 'active_charge_threshold_percent')
-              %} {% if value is number %}
-                ≤ {{ value | round(0) | int }} %
-              {% else %}
-                Нет данных
-              {% endif %}
-            icon: mdi:battery-alert
-            icon_color: orange
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            entity: sensor.dh_pve_agent_ups_shutdown_budget
-            primary: Остаток времени
-            secondary: |-
-              {% set budget = states(entity) %} {% set reserve =
-                state_attr(
-                  'sensor.dh_pve_agent_ups_trigger_policy',
-                  'active_runtime_reserve_seconds'
-                )
-              %}
-              {% if budget | is_number and reserve is number %}
-                ≤ {{ ((budget | float + reserve | float) / 60) | round(1) }} мин
-                · shutdown {{ (budget | float / 60) | round(1) }} мин
-                + резерв {{ (reserve | float / 60) | round(1) }} мин
-              {% else %}
-                Расчёт сейчас недоступен
-              {% endif %}
-            icon: mdi:timer-alert-outline
-            icon_color: orange
-            multiline_secondary: true
-            tap_action:
-              action: more-info
-          - type: custom:mushroom-template-card
-            primary: Low Battery
-            secondary: Нативный аварийный сигнал UPS
-            icon: mdi:battery-alert-variant-outline
-            icon_color: red
-          - type: conditional
-            conditions:
-              - condition: state
-                entity: sensor.dh_pve_agent_ups_trigger_policy
-                state: Pending changes
-            card:
-              type: custom:mushroom-template-card
-              entity: button.dh_pve_agent_ups_apply_trigger_policy
-              primary: Применить изменения
-              secondary: >-
-                {% set policy = 'sensor.dh_pve_agent_ups_trigger_policy' %} {%
-                set charge =
-                  state_attr(policy, 'draft_charge_threshold_percent')
-                %} {% set reserve =
-                  state_attr(policy, 'draft_runtime_reserve_seconds')
-                %}
-
-                {% if charge is number and reserve is number %}
-                  Черновик: заряд {{ charge | round(0) | int }} %
-                  · резерв {{ (reserve | float / 60) | round(1) }} мин
-                {% else %}
-                  Есть изменения, ожидающие применения
-                {% endif %}
-              icon: mdi:check-decagram-outline
-              icon_color: orange
-              multiline_secondary: true
-              tap_action:
-                action: perform-action
-                perform_action: button.press
-                target:
-                  entity_id: button.dh_pve_agent_ups_apply_trigger_policy
-                confirmation:
-                  text: Применить новые параметры аварийного отключения?
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: heading
-        icon: mdi:shield-check
-        heading: Логика аварийного отключения
-        heading_style: title
-      - type: markdown
-        content: >
-          {% set policy_entity = 'sensor.dh_pve_agent_ups_trigger_policy' %}
-
-          {% set budget_entity = 'sensor.dh_pve_agent_ups_shutdown_budget' %}
-
-
-          {% set battery = states('sensor.dh_pve_agent_ups_battery_charge') %}
-
-          {% set load = states('sensor.dh_pve_agent_ups_load') %}
-
-          {% set runtime =
-          states('sensor.dh_pve_agent_ups_battery_runtime_minutes') %}
-
-
-          {% set charge_limit = state_attr(policy_entity,
-          'active_charge_threshold_percent') %}
-
-          {% set reserve = state_attr(policy_entity,
-          'active_runtime_reserve_seconds') %}
-
-
-          {% set budget = states(budget_entity) %}
-
-          {% set guest = states('sensor.dh_pve_agent_ups_guest_shutdown_budget')
-          %}
-
-
-          {% set hostsync = state_attr(budget_entity, 'hostsync_budget_seconds')
-          %}
-
-          {% set finaldelay = state_attr(budget_entity, 'finaldelay_seconds') %}
-
-          {% set host_tail = state_attr(budget_entity,
-          'host_tail_budget_seconds') %}
-
-
-          {% set shutdown_delay =
-          states('sensor.dh_pve_agent_ups_shutdown_delay') %}
-
-          {% set start_delay = states('sensor.dh_pve_agent_ups_start_delay') %}
-
-
-          {% set battery_ok = battery | is_number %}
-
-          {% set load_ok = load | is_number %}
-
-          {% set runtime_ok = runtime | is_number %}
-
-          {% set charge_limit_ok = charge_limit | is_number %}
-
-          {% set reserve_ok = reserve | is_number %}
-
-          {% set budget_ok = budget | is_number %}
-
-          {% set guest_ok = guest | is_number %}
-
-          {% set hostsync_ok = hostsync | is_number %}
-
-          {% set finaldelay_ok = finaldelay | is_number %}
-
-          {% set host_tail_ok = host_tail | is_number %}
-
-          {% set shutdown_delay_ok = shutdown_delay | is_number %}
-
-          {% set start_delay_ok = start_delay | is_number %}
-
-
-          {% if budget_ok and reserve_ok %}
-            {% set shutdown_threshold = budget | float + reserve | float %}
-            {% set shutdown_threshold_min = shutdown_threshold / 60 %}
-          {% else %}
-            {% set shutdown_threshold = none %}
-            {% set shutdown_threshold_min = none %}
-          {% endif %}
-
-
-          ## 🔋 Состояние UPS сейчас
-
-
-          | | |
-
-          |---|---:|
-
-          | Заряд батареи | {% if battery_ok %}**{{ battery | float | round(0) |
-          int }} %**{% else %}нет данных{% endif %} |
-
-          | Нагрузка | {% if load_ok %}**{{ load | float | round(1) }} %**{%
-          else %}нет данных{% endif %} |
-
-          | Оценка времени работы от батареи | {% if runtime_ok %}около **{{
-          runtime | float | round(1) }} мин**{% else %}нет данных{% endif %} |
-
-
-          Оценка времени работы показывает, сколько UPS сможет питать текущую
-          нагрузку, если внешнее питание пропадёт сейчас.
-
-
-          ---
-
-
-          ## ⚙️ Вы настроили
-
-
-          | Параметр | Текущее значение |
-
-          |---|---:|
-
-          | Порог заряда батареи | {% if charge_limit_ok %}**{{ charge_limit |
-          float | round(0) | int }} %**{% else %}нет данных{% endif %} |
-
-          | Дополнительный резерв времени | {% if reserve_ok %}**{{ (reserve |
-          float / 60) | round(1) }} мин**{% else %}нет данных{% endif %} |
-
-
-          Эти параметры **не являются фиксированными требованиями системы**. Это
-          текущие настройки вашей Trigger Policy.
-
-
-          ---
-
-
-          ## 🧮 Что рассчитала система
-
-
-          {% if budget_ok %}
-
-          Для корректного выключения текущей конфигурации Proxmox требуется до
-          **{{ (budget | float / 60) | round(1) }} мин**.
-
-          {% else %}
-
-          Время, необходимое на корректное выключение, сейчас определить нельзя.
-
-          {% endif %}
-
-
-          {% if guest_ok %}
-
-          Из них на остановку VM / LXC зарезервировано до **{{ (guest | float /
-          60) | round(1) }} мин**.
-
-          {% endif %}
-
-
-          {% if budget_ok and reserve_ok %}
-
-
-          При ваших текущих настройках:
-
-
-          **{{ (budget | float / 60) | round(1) }} мин на выключение  
-
-          + {{ (reserve | float / 60) | round(1) }} мин дополнительного
-          резерва  
-
-          = {{ shutdown_threshold_min | round(1) }} мин**
-
-
-          Поэтому система должна начать выключение, когда UPS прогнозирует около
-          **{{ shutdown_threshold_min | round(1) }} мин оставшейся работы**.
-
-
-          {% if runtime_ok %}
-            {% set runtime_left = runtime | float %}
-            {% if runtime_left > shutdown_threshold_min %}
-          Сейчас UPS прогнозирует **{{ runtime_left | round(1) }} мин**, то есть
-          примерно на **{{ (runtime_left - shutdown_threshold_min) | round(1) }}
-          мин больше текущего порога выключения**.
-            {% else %}
-          Сейчас UPS прогнозирует **{{ runtime_left | round(1) }} мин** — это
-          уже не больше текущего порога **{{ shutdown_threshold_min | round(1)
-          }} мин**.
-            {% endif %}
-          {% endif %}
-
-
-          {% endif %}
-
-
-          ---
-
-
-          ## ⚡ Когда начнётся аварийное выключение
-
-
-          Выключение начинается, если произошло **любое одно** из следующих
-          событий:
-
-
-          - 🚨 UPS сообщил **Low Battery**
-
-          {% if charge_limit_ok %}
-
-          - 🔋 заряд батареи снизился до **{{ charge_limit | float | round(0) |
-          int }} %**
-
-          {% else %}
-
-          - 🔋 порог заряда батареи сейчас недоступен
-
-          {% endif %}
-
-          {% if shutdown_threshold_min is not none %}
-
-          - ⏱️ прогноз оставшегося времени работы снизился до **{{
-          shutdown_threshold_min | round(1) }} мин**
-
-          {% else %}
-
-          - ⏱️ порог по оставшемуся времени сейчас недоступен
-
-          {% endif %}
-
-
-          Пока ни одно из этих условий не выполнено, Proxmox продолжает работать
-          от батареи.
-
-
-          ---
-
-
-          ## 🛑 Что происходит после сигнала выключения
-
-
-          После сигнала решение о shutdown уже принято. Возврат внешнего питания
-          **не отменяет** начатое выключение.
-
-
-          {% if hostsync_ok and finaldelay_ok and guest_ok and host_tail_ok %}
-
-            {% set prep = hostsync | float + finaldelay | float %}
-            {% set guests = guest | float %}
-            {% set tail = host_tail | float %}
-
-            {% set after_prep = prep %}
-            {% set after_guests = prep + guests %}
-            {% set after_host = prep + guests + tail %}
-
-          | Этап | Время этапа | Всего после сигнала |
-
-          |---|---:|---:|
-
-          | 🚨 Сигнал выключения | сразу | **0:00** |
-
-          | 🔗 Подготовка NUT | до **{{ prep | round(0) | int }} с** | **{{
-          (after_prep / 60) | round(1) }} мин** |
-
-          | 📦 Остановка VM / LXC | до **{{ guests | round(0) | int }} с · {{
-          (guests / 60) | round(1) }} мин** | **{{ (after_guests / 60) |
-          round(1) }} мин** |
-
-          | 🖥️ Завершение работы Proxmox | до **{{ tail | round(0) | int }} с**
-          | **{{ (after_host / 60) | round(1) }} мин** |
-
-          | ✅ Proxmox выключен |  | **до {{ (budget | float / 60) | round(1) }}
-          мин** |
-
-
-          {% else %}
-
-
-          Детальная разбивка этапов сейчас недоступна.
-
-
-          {% endif %}
-
-
-          ---
-
-
-          ## 🔄 После выключения Proxmox
-
-
-          | | |
-
-          |---|---:|
-
-          | Отключение выхода UPS | {% if shutdown_delay_ok %}через **{{
-          shutdown_delay | float | round(0) | int }} с**{% else %}нет данных{%
-          endif %} |
-
-          | Включение выхода после возврата сети | {% if start_delay_ok %}через
-          **{{ start_delay | float | round(0) | int }} с**{% else %}нет данных{%
-          endif %} |
-
-          | Запуск Proxmox | автоматически после восстановления питания |
-
-          | Запуск VM / LXC | согласно настройкам запуска Proxmox |
-
-
-          Время отключения и повторного включения выхода UPS **не входит** во
-          время, необходимое Proxmox для корректного shutdown.
-        grid_options:
-          columns: 12
-          rows: auto
-      - type: heading
-        heading: Диагностика
-        heading_style: subtitle
-        icon: mdi:stethoscope
+        - padding: 9px 7px
+        - min-height: 48px
+        grid:
+        - grid-template-areas: '"i n"'
+        - grid-template-rows: 1fr
+        - align-items: center
+        icon:
+        - width: 20px
+        - color: var(--primary-color)
+        name:
+        - align-self: center
+        - font-size: 12px
+        - white-space: normal
+        - text-align: left
+        - justify-self: start
+        state:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - text-align: left
+    grid_options:
+      columns: full
+      rows: auto
+  - type: heading
+    heading: Качество питания
+    icon: mdi:power-plug-battery
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_line_power_outages_month
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - sensor.dh_pve_agent_ups_line_power_offline_month
+    - sensor.dh_pve_agent_ups_line_power_outages_month
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+    custom_fields:
+      body: |-
+        [[[
+        const get = id => states[id];
+        const s = k => get('sensor.dh_pve_agent_ups_'+k);
+        const b = k => get('binary_sensor.dh_pve_agent_ups_'+k);
+        const ok = e => !!e && !['unknown','unavailable','none',''].includes(e.state);
+        const value = e => ok(e) ? e.state : null;
+        const num = v => v!==null && v!==undefined && v!=='' && Number.isFinite(Number(v)) ? Number(v) : null;
+        const n = e => num(value(e));
+        const at = e => ok(e) ? (e.attributes||{}) : {};
+        const has = v => v!==null && v!==undefined && v!=='' && v!=='unknown' && v!=='unavailable';
+        const txt = v => has(v)? String(v):'—';
+        const fmt = (v,u='',digits=1) => num(v)===null?'—':num(v).toLocaleString('ru-RU',{maximumFractionDigits:digits})+u;
+        const sec = v => {const x=num(v);if(x===null||x<0)return '—';const t=Math.round(x);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+        const date = v => {const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:hass.config?.time_zone||'UTC'}):'—';};
+        const green='#22c55e', yellow='#f59e0b', red='#ef4444', blue='#5799db', grey='#888888';
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">${v}</div>`;
+        const row=(label,v)=>html`<div style="display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
+        const header=(icon,title,color=blue,sub='')=>html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b>${sub?muted(sub):''}</div></div>`;
+        const bar=(v,color)=>num(v)===null?'':html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 9px"><div style="height:100%;width:${Math.max(0,Math.min(100,num(v)))}%;background:${color};border-radius:4px"></div></div>`;
+        const branch=(label,body)=>html`<details style="padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 9px;min-width:0">${body}</div></details>`;
+        const dot=color=>html`<span style="color:${color}">●</span>`;
+        const kpi=(label,v,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color};overflow-wrap:anywhere">${v}</b></div>`;
+        const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:7px">${items}</div>`;
+        const statusColor=v=>({Passed:green,Failed:red,Interrupted:red,Warning:yellow,Stopped:yellow,Running:blue,Started:yellow,correct:green,incorrect:red,ok:green,warning:yellow,critical:red}[v]||grey);
+        const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
+        const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
+        const arr=v=>Array.isArray(v)?v:[];
+        const a=at(entity),events=arr(a.events).slice().reverse();const names={outage:'Нет сети',boost:'Boost',trim:'Trim',bypass:'Bypass',overload:'Перегрузка'};
+        if(!ok(entity))return header('mdi:transmission-tower','Качество питания',grey,'Нет данных');
+        return html`${header('mdi:transmission-tower','Качество питания',blue,txt(a.month))}${kpis([kpi('Отключения',txt(value(entity))),kpi('Без питания',sec(n(s('line_power_offline_month'))))])}${events.length?events.map(r=>branch(html`${dot(r.event==='outage'||r.event==='overload'?red:yellow)} ${names[r.event||'outage']||txt(r.event)} · ${r.estimated?'≈ ':''}${sec(r.duration_seconds)}${muted(date(r.from))}`,html`${row('Начало',date(r.from))}${row('Окончание',r.to?date(r.to):'Продолжается')}${row('Длительность',(r.estimated?'≈ ':'')+sec(r.duration_seconds))}`)):muted('Событий пока нет')}${num(a.events_omitted_count)>0?muted('Других событий на PVE: '+a.events_omitted_count):''}`;
+
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+- type: grid
+  visibility:
+  - condition: state
+    entity: binary_sensor.dh_pve_agent_ups_configured
+    state: 'on'
+  cards:
+  - type: heading
+    heading: Battery Tests
+    icon: mdi:battery-heart-variant
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_ups_test_state
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+    triggers_update:
+    - binary_sensor.dh_pve_agent_ups_available
+    - binary_sensor.dh_pve_agent_ups_deep_test_supported
+    - binary_sensor.dh_pve_agent_ups_quick_test_supported
+    - binary_sensor.dh_pve_agent_ups_standard_test_supported
+    - binary_sensor.dh_pve_agent_ups_stop_test_supported
+    - button.dh_pve_agent_ups_test_deep
+    - button.dh_pve_agent_ups_test_quick
+    - button.dh_pve_agent_ups_test_standard
+    - button.dh_pve_agent_ups_test_stop
+    - number.dh_pve_agent_ups_deep_test_interval_days
+    - number.dh_pve_agent_ups_quick_test_interval_days
+    - sensor.dh_pve_agent_ups_last_deep_test
+    - sensor.dh_pve_agent_ups_last_quick_test
+    - sensor.dh_pve_agent_ups_next_deep_test
+    - sensor.dh_pve_agent_ups_next_quick_test
+    - sensor.dh_pve_agent_ups_test_history
+    - sensor.dh_pve_agent_ups_test_result
+    - sensor.dh_pve_agent_ups_test_state
+    - time.dh_pve_agent_ups_deep_test_time
+    - time.dh_pve_agent_ups_quick_test_time
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: minmax(0, 1fr)
+      - grid-template-rows: auto
+      - justify-items: stretch
+      - align-items: start
+      - width: 100%
+      custom_fields:
+        body:
+        - grid-area: body
+        - justify-self: stretch
+        - align-self: start
+        - width: 100%
+        - min-width: '0'
+        - box-sizing: border-box
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      body: |-
+        [[[
+        const get=(domain,key)=>states[domain+'.dh_pve_agent_ups_'+key];
+        const s=key=>get('sensor',key),b=key=>get('binary_sensor',key);
+        const valid=e=>!!e&&!['unknown','unavailable','none',''].includes(String(e.state).toLowerCase());
+        const val=e=>valid(e)?e.state:null;
+        const text=v=>v!==null&&v!==undefined&&v!==''?String(v):'—';
+        const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+        const fmt=(v,u='')=>num(v)===null?'—':num(v).toLocaleString('ru-RU',{maximumFractionDigits:1})+u;
+        const sec=v=>{const n=num(v);if(n===null||n<0)return '—';const t=Math.round(n);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+        const date=v=>Number.isFinite(Date.parse(v||''))?new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:hass.config?.time_zone||'UTC'}):'—';
+        const blue='#5799db',green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';
+        const resultColor=v=>({passed:green,failed:red,interrupted:red,warning:amber,stopped:amber,running:blue,started:amber}[String(v||'').toLowerCase()]||gray);
+        const mark=v=>html`<span style="font-weight:600;color:${resultColor(v)}">${text(v)}</span>`;
+        const st=val(entity),a=valid(entity)?entity.attributes||{}:{},busy=st==='Running'||st==='Started',activeType=String(a.type||'').toLowerCase();
+        const h=s('test_history'),history=valid(h)&&Array.isArray(h.attributes?.history)?h.attributes.history.slice().reverse():null;
+        const types=[['quick','Quick','mdi:lightning-bolt'],['deep','Deep','mdi:battery-heart-variant'],['standard','Standard','mdi:battery-check']];
+        const available=types.filter(([k])=>val(b(k+'_test_supported'))==='on');
+        const known=new Set(types.map(x=>x[0]));
+        const stop=e=>e.stopPropagation();
+        const more=(e,x)=>{e.preventDefault();e.stopPropagation();if(!x)return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:x.entity_id};e.currentTarget.dispatchEvent(event);};
+        const canPress=k=>{
+         const target=get('button','test_'+k);
+         return !!target&&target.state!=='unavailable'&&val(b('available'))==='on'&&val(b(k+'_test_supported'))==='on'&&(k==='stop'?busy:st==='Idle');
+        };
+        const confirmations={quick:'Запустить быстрый тест батареи?',deep:'Запустить глубокий тест батареи? Тест может заметно разрядить батарею.',standard:'Запустить стандартный тест батареи? Продолжительность и нагрузка определяются самим UPS.',stop:'Остановить текущий тест батареи?'};
+        const invoke=(e,k)=>{e.preventDefault();e.stopPropagation();if(!canPress(k))return;const target=get('button','test_'+k);const action={action:'perform-action',perform_action:'button.press',target:{entity_id:target.entity_id},confirmation:{text:confirmations[k]}};if(typeof helpers!=='undefined'&&typeof helpers.runAction==='function')helpers.runAction(action);else e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:target.entity_id,tap_action:action},action:'tap'}}));};
+        const row=(l,v)=>html`<div class="dh-test-row"><span>${l}</span><span>${v}</span></div>`;
+        const tile=(label,x,display)=>html`<button type="button" class="dh-test-tile" ?disabled=${!valid(x)} @click=${e=>more(e,x)} @mousedown=${stop}><span>${label}</span><b>${display}</b></button>`;
+        const launch=(k,label)=>html`<button type="button" class="dh-test-launch" ?disabled=${!canPress(k)} @click=${e=>invoke(e,k)} @touchstart=${stop} @touchend=${stop} @mousedown=${stop}><ha-icon icon=${k==='stop'?'mdi:stop-circle-outline':'mdi:play-circle-outline'} style="color:${k==='stop'?red:blue};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><b>${label}</b></button>`;
+        const records=k=>history===null?null:history.filter(r=>k==='unknown'?!known.has(String(r.type||'').toLowerCase()):String(r.type||'').toLowerCase()===k);
+        const record=r=>html`<details class="dh-test-record"><summary @click=${stop} @mousedown=${stop} @touchstart=${stop} @keydown=${stop}><div class="dh-test-record-label"><b>${r.observed_start_only?'~ ':''}${date(r.started_at||r.finished_at)}</b><small>${text(r.source)}${r.observed_start_only?' · время обнаружения':''}</small></div>${mark(r.result)}</summary><div class="dh-test-detail">${row('Длительность',sec(r.duration_seconds))}${row('Заряд',fmt(r.battery_charge_before,'%')+' → '+fmt(r.battery_charge_after,'%'))}${row('Runtime',sec(r.runtime_before_seconds)+' → '+sec(r.runtime_after_seconds))}${row('Нагрузка',fmt(r.load_percent_before??r.load_percent,'%'))}${row('Результат NUT',text(r.nut_result))}${r.host_interrupted?row('PVE','Host interrupted'):''}${r.failure_reason?row('Ошибка',text(r.failure_reason)):''}</div></details>`;
+        const renderHistory=k=>{const list=records(k);return list===null?html`<div class="dh-test-muted">История недоступна</div>`:list.length?list.map(record):html`<div class="dh-test-muted">История пока пуста</div>`;};
+        const renderType=([k,label,ico])=>{
+         const list=records(k),last=k==='standard'?null:s('last_'+k+'_test'),next=k==='standard'?null:s('next_'+k+'_test'),interval=k==='standard'?null:get('number',k+'_test_interval_days'),time=k==='standard'?null:get('time',k+'_test_time');
+         const lastRecord=list?.[0],lastResult=val(last)||lastRecord?.result,lastDate=(valid(last)?last.attributes?.last_time:null)||lastRecord?.finished_at||lastRecord?.started_at;
+         const current=busy&&activeType===k;
+         const result=current?st:lastResult;
+         const intervalValue=num(val(interval));
+         const intervalText=intervalValue===0?'Выключен':intervalValue===null?'—':fmt(intervalValue,' дн.');
+         const nextText=intervalValue===0?'Выключен':date(val(next));
+         return html`<details class="dh-test-type" ?open=${current}><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><ha-icon icon=${ico} style="color:${blue};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><b>${label} Test</b>${mark(result)}</summary>
+         <div class="dh-test-panel" @click=${stop} @mousedown=${stop}>
+          <div class="dh-test-tabs">
+           <input class="dh-tab-control" type="radio" id=${'dh-ups-'+k+'-control'} name=${'dh-ups-'+k+'-tabs'} checked><label for=${'dh-ups-'+k+'-control'}>Управление</label>
+           <input class="dh-tab-history" type="radio" id=${'dh-ups-'+k+'-history'} name=${'dh-ups-'+k+'-tabs'}><label for=${'dh-ups-'+k+'-history'}>История</label>
+           <div class="dh-tab-body dh-tab-body-control">
+            ${row('Последний тест',date(lastDate))}
+            ${k!=='standard'?html`${row('Следующий тест',nextText)}<div class="dh-test-tiles">${tile('Интервал',interval,intervalText)}${tile('Время',time,val(time)?val(time).slice(0,5):'—')}</div>`:''}
+            ${current?html`${row('Состояние',mark(st))}${row('Источник',text(a.source))}`:launch(k,'Запустить '+label+' Test')}
+           </div>
+           <div class="dh-tab-body dh-tab-body-history">${renderHistory(k)}</div>
+          </div>
+         </div></details>`;
+        };
+        const unknown=records('unknown');
+        const historicalOnly=types.filter(([k])=>!available.some(x=>x[0]===k)&&(records(k)?.length||0)>0);
+        return html`<style>
+        .dh-tests{display:grid;gap:8px;text-align:left;width:100%;min-width:0;font-size:13px}
+        .dh-tests *{box-sizing:border-box}
+        .dh-test-head{display:flex;align-items:center;gap:8px}
+        .dh-test-head>b{flex:1}
+        .dh-tests summary{cursor:pointer;list-style:none;display:flex;gap:7px;align-items:center;padding:5px 0}
+        .dh-tests summary::-webkit-details-marker{display:none}
+        .dh-tests summary:before{content:'';border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid currentColor;flex:0 0 auto}
+        .dh-tests details[open]>summary:before{transform:rotate(90deg)}
+        .dh-test-type>summary>b{flex:1}
+        .dh-test-panel{padding:5px 0 2px 10px;min-width:0}
+        .dh-test-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+        .dh-test-tabs>input{position:absolute;width:1px;height:1px;opacity:0}
+        .dh-test-tabs>label{cursor:pointer;text-align:center;background:var(--secondary-background-color);padding:7px 3px;border-radius:6px;color:var(--secondary-text-color);font-size:12px}
+        .dh-tab-control:checked+label,.dh-tab-history:checked+label{color:#5799db;font-weight:600;background:rgba(87,153,219,.14)}
+        .dh-test-tabs>input:focus-visible+label{outline:2px solid #5799db}
+        .dh-tab-body{display:none;grid-column:1/-1;min-width:0;padding-top:6px}
+        .dh-tab-control:checked~.dh-tab-body-control,.dh-tab-history:checked~.dh-tab-body-history{display:grid;gap:6px}
+        .dh-test-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:3px 0;font-size:12px}
+        .dh-test-row>span:first-child,.dh-test-muted,.dh-test-record-label small{color:var(--secondary-text-color)}
+        .dh-test-row>span:last-child{text-align:right;overflow-wrap:anywhere}
+        .dh-test-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+        .dh-test-tile,.dh-test-launch{border:0;border-radius:8px;background:var(--secondary-background-color);font:inherit;color:var(--primary-text-color);cursor:pointer;padding:9px;min-width:0}
+        .dh-test-tile{display:grid;text-align:left;gap:4px}
+        .dh-test-tile>span{font-size:11px;color:var(--secondary-text-color)}
+        .dh-test-tile>b{color:#5799db;font-size:15px}
+        .dh-test-launch{display:flex;justify-content:center;align-items:center;gap:6px;width:100%;font-size:12px}
+        .dh-tests button:disabled{cursor:default;opacity:.45}
+        .dh-test-record-label{flex:1;display:grid;min-width:0;gap:2px;font-size:12px}
+        .dh-test-record-label small{font-size:11px}
+        .dh-test-detail{padding:2px 0 2px 11px}
+        .dh-test-muted{font-size:12px}
+        </style><div class="dh-tests"><div class="dh-test-head"><ha-icon icon="mdi:battery-sync" style="color:${busy?blue:gray}"></ha-icon><b>Battery Tests</b>${mark(st)}</div>
+         ${busy?html`${row('Текущий тест',text(a.type))}${row('Источник',text(a.source))}${val(b('stop_test_supported'))==='on'?launch('stop','Stop Test'):''}`:''}
+         ${available.length?available.map(renderType):html`<div class="dh-test-muted">${valid(entity)?'Поддерживаемые тесты не обнаружены':'Нет данных о тестах'}</div>`}
+         ${a.last_decision?html`<div class="dh-test-muted">${a.last_decision}</div>`:''}
+         ${(unknown?.length||historicalOnly.length)?html`<details><summary @click=${stop} @mousedown=${stop}><b>Прочая история</b></summary><div class="dh-test-panel">${historicalOnly.map(([k,l])=>html`<div class="dh-test-muted">${l}</div>${renderHistory(k)}`)}${unknown?.length?html`<div class="dh-test-muted">Тип не определён</div>${renderHistory('unknown')}`:''}</div></details>`:''}
+         </div>`;
+        ]]]
+    grid_options:
+      columns: full
+      rows: auto
+- type: grid
+  visibility:
+  - condition: state
+    entity: binary_sensor.dh_pve_agent_ups_configured
+    state: 'on'
+  cards:
+  - type: heading
+    heading: History · 72h
+    icon: mdi:chart-timeline-variant
+    heading_style: subtitle
+    grid_options:
+      columns: full
+      rows: auto
+  - type: history-graph
+    title: Напряжение
+    hours_to_show: 72
+    entities:
+    - entity: sensor.dh_pve_agent_ups_input_voltage
+      name: Input
+    - entity: sensor.dh_pve_agent_ups_output_voltage
+      name: Output
+    grid_options:
+      columns: full
+      rows: auto
+  - type: history-graph
+    title: Заряд батареи
+    hours_to_show: 72
+    entities:
+    - entity: sensor.dh_pve_agent_ups_battery_charge
+      name: Battery
+    - entity: sensor.dh_pve_agent_ups_load
+      name: Load
+    grid_options:
+      columns: full
+      rows: auto
+  - type: history-graph
+    title: Runtime
+    hours_to_show: 72
+    entities:
+    - entity: sensor.dh_pve_agent_ups_battery_runtime_minutes
+      name: Runtime
+    grid_options:
+      columns: full
+      rows: auto
 cards: []
