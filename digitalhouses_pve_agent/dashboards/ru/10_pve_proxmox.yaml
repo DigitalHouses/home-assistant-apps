@@ -1488,16 +1488,14 @@ sections:
     show_empty: false
     card:
       type: statistics-graph
-      title: CPU / RAM / Swap / Fans · 24h
+      title: CPU / RAM / Swap / Fans · 72h
       chart_type: line
-      days_to_show: 1
+      days_to_show: 3
       period: 5minute
       stat_types:
       - mean
       hide_legend: false
       min_y_axis: 0
-      max_y_axis: 100
-      fit_y_data: false
     card_param: entities
     entities:
     - entity: sensor.dh_pve_agent_cpu_usage
@@ -1507,9 +1505,23 @@ sections:
     - entity: sensor.dh_pve_agent_swap_usage
       name: Swap
     filter:
-      include:
-      - device: DH PVE
-        entity_id: sensor.dh_pve_agent_fan_*_rpm_percent
+      template: |-
+        {% set ids = device_entities(device_id('sensor.dh_pve_agent_version')) | sort %}
+        {% set ns = namespace(rows=[], result=[]) %}
+        {% for id in ids if id is match('^sensor\.dh_pve_agent_fan_.*_rpm_percent$') %}
+          {% set raw = state_attr(id, 'proxmox_display_name') or state_attr(id, 'label') or state_attr(id, 'friendly_name') or (id | regex_replace('^sensor\.dh_pve_agent_fan_|_rpm_percent$', '')) %}
+          {% set label = raw | regex_replace('^DH PVE\s+', '', ignorecase=true) | regex_replace('\s+RPM\s*%$', '', ignorecase=true) | trim %}
+          {% if label is match('^fan[ _-]*[0-9]+$', ignorecase=true) %}
+            {% set label = label | regex_replace('[ _-]+', '') | upper %}
+          {% endif %}
+          {% set ns.rows = ns.rows + [{'entity':id, 'name':label}] %}
+        {% endfor %}
+        {% for row in ns.rows %}
+          {% set duplicate = ns.rows | selectattr('name', 'eq', row.name) | list | count > 1 %}
+          {% set suffix = row.entity | regex_replace('^sensor\.dh_pve_agent_fan_|_rpm_percent$', '') %}
+          {% set ns.result = ns.result + [{'entity':row.entity,'name':row.name ~ (' · ' ~ suffix if duplicate else '')}] %}
+        {% endfor %}
+        {{ ns.result }}
     grid_options:
       columns: full
       rows: auto
@@ -1517,9 +1529,9 @@ sections:
     show_empty: false
     card:
       type: statistics-graph
-      title: Температуры · 24 часа
+      title: Температуры · 72 часа
       chart_type: line
-      days_to_show: 1
+      days_to_show: 3
       period: 5minute
       stat_types:
       - mean
@@ -1529,20 +1541,33 @@ sections:
     - entity: sensor.dh_pve_agent_cpu_temperature
       name: CPU
     filter:
-      include:
-      - device: DH PVE
-        entity_id: sensor.dh_pve_agent_disk_*_temperature
-        attributes:
-          proxmox_metric: temperature
-      - device: DH PVE
-        entity_id: sensor.dh_pve_agent_gpu_*_temperature
+      template: |-
+        {% set ids = device_entities(device_id('sensor.dh_pve_agent_version')) | sort %}
+        {% set ns = namespace(rows=[], result=[]) %}
+        {% for id in ids if id is match('^sensor\.dh_pve_agent_(disk|gpu)_.*_temperature$') %}
+          {% set disk = id is match('^sensor\.dh_pve_agent_disk_') %}
+          {% if not disk or state_attr(id,'proxmox_metric') == 'temperature' %}
+            {% set raw = state_attr(id,'model') or state_attr(id,'proxmox_display_name') or state_attr(id,'friendly_name') or (id | regex_replace('^sensor\.dh_pve_agent_(disk|gpu)_|_temperature$', '')) %}
+            {% set label = raw | regex_replace('^DH PVE\s+', '', ignorecase=true) | regex_replace('^(Disk|GPU) temperature\s*[-·:]\s*', '', ignorecase=true) | trim %}
+            {% if disk %}
+              {% set label = label | regex_replace('^Samsung\s+SSD\s+', 'Samsung ', ignorecase=true) | regex_replace('\s+[0-9]+(?:\.[0-9]+)?\s*(?:GB|TB)$', '', ignorecase=true) | trim %}
+            {% endif %}
+            {% set ns.rows = ns.rows + [{'entity':id,'name':label,'locator':state_attr(id,'device_path') if disk else state_attr(id,'pci_address')}] %}
+          {% endif %}
+        {% endfor %}
+        {% for row in ns.rows %}
+          {% set duplicate = ns.rows | selectattr('name','eq',row.name) | list | count > 1 or row.name == 'CPU' %}
+          {% set suffix = row.locator or (row.entity | regex_replace('^sensor\.dh_pve_agent_(disk|gpu)_|_temperature$', '')) %}
+          {% set ns.result = ns.result + [{'entity':row.entity,'name':row.name ~ (' · ' ~ suffix if duplicate else '')}] %}
+        {% endfor %}
+        {{ ns.result }}
     grid_options:
       columns: full
       rows: auto
   - type: statistics-graph
-    title: Детализация CPU · 24 часа
+    title: Детализация CPU · 72 часа
     chart_type: line
-    days_to_show: 1
+    days_to_show: 3
     period: 5minute
     stat_types:
     - mean
@@ -1565,7 +1590,7 @@ sections:
       columns: full
       rows: auto
   - type: heading
-    heading: Использование хранилищ · 7 дней
+    heading: Использование хранилищ · 3 суток
     heading_style: subtitle
     icon: mdi:database-clock
   - type: custom:auto-entities
@@ -1592,7 +1617,7 @@ sections:
             'name': 'Хранилища',
             'icon': 'mdi:database',
             'entities': ns.entities,
-            'hours_to_show': 168,
+            'hours_to_show': 72,
             'points_per_hour': 0.25,
             'line_width': 2,
             'height': 120,
