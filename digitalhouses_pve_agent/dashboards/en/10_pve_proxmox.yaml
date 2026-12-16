@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.9
+# DH-View-Version: 1.0.10
 # DH-View-Date: 2026-12-16
 # Requires PVE Agent 0.7.10 or newer; based on accepted Preview 4.
 
@@ -1232,55 +1232,6 @@ sections:
           }] %}
         {% endif %}
 
-        {% set counts = namespace(mapped=0, remote=0, unresolved=0) %}
-        {% for storage_id, item in storage_items.items() %}
-          {% if item.get('status') == 'mapped' %}
-            {% set target_id = item.get('target_id') %}
-            {% for link in topology_links %}
-              {% if link.get('relation') == 'backs'
-                    and link.get('to') == target_id
-                    and topology_nodes.get(link.get('from'), {}).get('kind') == 'physical' %}
-                {% set counts.mapped = counts.mapped + 1 %}
-              {% endif %}
-            {% endfor %}
-          {% elif item.get('status') == 'remote' %}
-            {% set counts.remote = counts.remote + 1 %}
-          {% elif item.get('status') in ['unmapped', 'ambiguous', 'partial', 'stale'] %}
-            {% set counts.unresolved = counts.unresolved + 1 %}
-          {% endif %}
-        {% endfor %}
-        {% set capabilities = state_attr(diag, 'capabilities') or {} %}
-        {% set active = state_attr(diag, 'active') %}
-        {% if projection.get('inventory_available') %}
-          {% set summary = 'Storage items: ' ~ (storage_items | count)
-              ~ ' · local mappings: ' ~ counts.mapped
-              ~ ' · remote: ' ~ counts.remote
-              ~ ' · unverified: ' ~ counts.unresolved
-              ~ ' · coverage: ' ~ (capabilities | count) %}
-        {% elif legacy.items %}
-          {% set summary = 'Storage items: ' ~ (legacy.items | count)
-              ~ ' · physical backing not published · coverage: ' ~ (capabilities | count) %}
-        {% else %}
-          {% set summary = 'Storage items: ' ~ (storage_items | count)
-              ~ ' · coverage: ' ~ (capabilities | count) %}
-        {% endif %}
-        {% if active is not none %}
-          {% set summary = summary ~ ' · active incidents: ' ~ (active | count) %}
-        {% endif %}
-        {% if projection.get('status') and projection.get('status') not in ['ok', 'unknown'] %}
-          {% set summary = summary ~ ' · status: ' ~ projection.get('status') %}
-        {% endif %}
-        {% set ns.items = ns.items + [{
-          'type': 'custom:mushroom-template-card',
-          'entity': diag,
-          'primary': 'Storage diagnostics',
-          'secondary': summary,
-          'icon': 'mdi:clipboard-check-outline',
-          'icon_color': 'green' if projection.get('status') == 'ok' and counts.unresolved == 0 else 'orange',
-          'multiline_secondary': true,
-          'tap_action': {'action': 'more-info'}
-        }] %}
-
         {{- ns.items -}}
     grid_options:
       columns: full
@@ -1299,122 +1250,100 @@ sections:
       columns: 1
       square: false
     filter:
-      include:
-      - entity_id: sensor.dh_pve_agent_fan_*_speed
-        device: DH PVE
-        options:
-          type: custom:button-card
-          show_icon: false
-          show_name: false
-          show_state: false
-          tap_action:
-            action: more-info
-            entity: |
-              [[[
-                const base = entity.entity_id.replace(/_speed$/, '');
-                return states[base + '_rpm_percent'] ? base + '_rpm_percent' : states[base + '_rpm'] ? base + '_rpm' : entity.entity_id;
-              ]]]
-          styles:
-            card:
-            - padding: 12px
-            grid:
-            - grid-template-areas: '"fan"'
-            - grid-template-columns: 1fr
-            custom_fields:
-              fan:
-              - text-align: left
-              - white-space: normal
-              - overflow: visible
-              - font-size: 13px
-          custom_fields:
-            fan: |
-              [[[
-              const a = entity?.attributes || {};
-              const ok = s => !!s && !['unknown','unavailable','none',''].includes(s.state);
-              const numeric = s => ok(s) && Number.isFinite(Number(s.state));
-              const fmt = (s, digits=1, unit='') => numeric(s) ? Number(s.state).toLocaleString('en-US',{maximumFractionDigits:digits})+unit : '—';
-              const has = v => v !== null && v !== undefined && v !== '';
-              const row = (label,value) => html`<div style="display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:8px;padding:3px 0"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
-              const header = (icon,title,color='#5799db',subtitle='') => html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:9px;margin-bottom:8px"><ha-icon icon=${icon} style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><div><b>${title}</b>${subtitle?html`<div style="font-size:12px;color:var(--secondary-text-color)">${subtitle}</div>`:''}</div></div>`;
-              const bar = (v,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:8px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,v))}%;background:${color};border-radius:4px"></div></div>`;
-              const date = v => { const t=Date.parse(v||''); return Number.isFinite(t)?new Date(t).toLocaleString('en-US',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'; };
-
-              const base = entity.entity_id.replace(/_speed$/, '');
-              const rpm = states[base + '_rpm'];
-              const max = states[base.replace(/^sensor\./, 'number.') + '_max_rpm'];
-              const recorded = states[base + '_rpm_percent'];
-              const source = recorded || entity;
-              const calibrated = numeric(max) && Number(max.state) > 0;
-              const speed = calibrated && numeric(source) ? Number(source.state) : null;
-              const color = speed === null ? '#888888' : '#5799db';
-              return html`<div style="display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center"><ha-icon icon="mdi:fan" style="color:${color};width:24px;height:24px;--mdc-icon-size:24px;margin:0"></ha-icon><b>${a.proxmox_display_name||a.label||'Fan'}</b><b style="font-size:18px;color:${color}">${speed === null ? '—' : speed.toLocaleString('en-US',{maximumFractionDigits:1})+'%'}</b></div>${bar(speed??0,color)}<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--secondary-text-color)"><span>${fmt(rpm,0,' RPM')}</span><span>Max: ${calibrated?fmt(max,0,' RPM'):'not set'}</span></div>`;
-              ]]]
-          hold_action:
-            action: more-info
-            entity: |
-              [[[
-                const id = entity.entity_id.replace(/_speed$/, '_rpm');
-                return states[id] ? id : entity.entity_id;
-              ]]]
+      template: |-
+        {% set ids = device_entities(device_id('sensor.dh_pve_agent_version')) | sort %}
+        {% set ns = namespace(triggers=[]) %}
+        {% for id in ids if id is match('^(sensor\.dh_pve_agent_fan_.*_(speed|rpm|rpm_percent)|number\.dh_pve_agent_fan_.*_max_rpm)$') %}
+          {% set ns.triggers = ns.triggers + [id] %}
+        {% endfor %}
+        {% set content %}
+        [[[
+        const registry=hass.entities||{};
+        const device=registry['sensor.dh_pve_agent_version']?.device_id;
+        const valid=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+        const number=s=>valid(s)&&String(s.state).trim()!==''&&Number.isFinite(Number(s.state))&&Number(s.state)>=0?Number(s.state):null;
+        const fmt=(n,d=0)=>n===null?'—':n.toLocaleString('en-US',{maximumFractionDigits:d});
+        const stop=e=>e.stopPropagation();
+        const info=(e,s)=>{
+          e.preventDefault();e.stopPropagation();
+          if(!s)return;
+          const event=new Event('hass-more-info',{bubbles:true,composed:true});
+          event.detail={entityId:s.entity_id};e.currentTarget.dispatchEvent(event);
+        };
+        const groups=new Map();
+        for(const entry of Object.values(registry)){
+          if(!device||entry.device_id!==device)continue;
+          const s=states[entry.entity_id],a=s?.attributes||{};
+          if(a.proxmox_integration!=='digitalhouses_pve_agent'||a.proxmox_section!=='cooling'||a.proxmox_subject!=='fan'||!a.proxmox_object_id||!['speed_percent','rpm_percent','rpm','max_rpm'].includes(a.proxmox_metric))continue;
+          const id=String(a.proxmox_object_id);
+          if(!groups.has(id))groups.set(id,{id,name:String(a.proxmox_display_name||a.label||id),sort:String(a.proxmox_sort_key||id)});
+          const g=groups.get(id);
+          g[a.proxmox_metric]=s;
+          if(a.proxmox_metric==='speed_percent')g.sort=String(a.proxmox_sort_key||id);
+        }
+        const fans=[...groups.values()].sort((a,b)=>a.sort.localeCompare(b.sort)||a.id.localeCompare(b.id));
+        const row=g=>{
+          const name=g.name.replace(/^DH PVE\s+/i,'').replace(/^fan[ _-]*([0-9]+)$/i,'FAN$1');
+          const max=number(g.max_rpm),rpm=number(g.rpm);
+          const calibrated=max!==null&&max>0;
+          const pct=calibrated?(number(g.rpm_percent)??number(g.speed_percent)):null;
+          const source=g.rpm_percent||g.speed_percent||g.rpm;
+          const color=pct===null?'var(--secondary-text-color)':'#5799db';
+          return html`<div class="dh-fan-row">
+            <button type="button" class="dh-fan-main" ?disabled=${!source} @click=${e=>info(e,source)} @touchstart=${stop} @touchend=${stop} @mousedown=${stop}>
+              <ha-icon icon="mdi:fan" style="color:${color};width:24px;height:24px;--mdc-icon-size:24px"></ha-icon>
+              <div class="dh-fan-data">
+                <div class="dh-fan-line"><b>${name}</b><b style="color:${color}">${pct===null?'—':fmt(pct,1)+' %'}</b></div>
+                <div class="dh-fan-bar">${pct!==null?html`<div style="width:${Math.max(0,Math.min(100,pct))}%;background:${color}"></div>`:''}</div>
+                <div class="dh-fan-muted">${rpm===null?'— RPM':fmt(rpm)+' RPM'}</div>
+              </div>
+            </button>
+            <button type="button" class="dh-fan-max" ?disabled=${!g.max_rpm} @click=${e=>info(e,g.max_rpm)} @touchstart=${stop} @touchend=${stop} @mousedown=${stop}>
+              <span class="dh-fan-muted">Max RPM</span>
+              <b style="color:${calibrated?'#5799db':'var(--secondary-text-color)'}">${calibrated?fmt(max):'—'}</b>
+            </button>
+          </div>`;
+        };
+        return html`<style>
+        .dh-fans{display:grid;gap:10px;width:100%;min-width:0;text-align:left}
+        .dh-fans *{box-sizing:border-box}
+        .dh-fan-row{display:grid;grid-template-columns:minmax(0,1fr) 76px;align-items:center;gap:8px}
+        .dh-fan-main,.dh-fan-max{font:inherit;color:var(--primary-text-color);border:0;cursor:pointer;min-width:0}
+        .dh-fan-main{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:center;background:transparent;text-align:left;padding:0}
+        .dh-fan-data{display:grid;gap:4px;min-width:0}
+        .dh-fan-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-variant-numeric:tabular-nums}
+        .dh-fan-line b:first-child{overflow-wrap:anywhere;min-width:0}
+        .dh-fan-line b:last-child{white-space:nowrap}
+        .dh-fan-bar{width:100%;height:6px;background:var(--divider-color);border-radius:4px;overflow:hidden}
+        .dh-fan-bar>div{height:100%;border-radius:4px}
+        .dh-fan-muted{font-size:11px;color:var(--secondary-text-color)}
+        .dh-fan-max{display:grid;gap:4px;text-align:center;align-content:center;background:var(--secondary-background-color);padding:8px 4px;border-radius:8px;min-height:50px;font-variant-numeric:tabular-nums}
+        .dh-fan-max b{font-size:14px;overflow-wrap:anywhere}
+        .dh-fans button:disabled{cursor:default}
+        </style><div class="dh-fans">${fans.length?fans.map(row):html`<span class="dh-fan-muted">No fan data</span>`}</div>`;
+        ]]]
+        {% endset %}
+        {% if ns.triggers %}
+        {{ [{
+          'type':'custom:button-card',
+          'entity':'sensor.dh_pve_agent_fans',
+          'triggers_update':ns.triggers,
+          'show_icon':false,'show_name':false,'show_state':false,
+          'tap_action':{'action':'none'},'hold_action':{'action':'none'},
+          'styles':{
+            'card':[{'padding':'12px'}],
+            'grid':[{'grid-template-areas':'"content"'},{'grid-template-columns':'minmax(0,1fr)'}],
+            'custom_fields':{'content':[{'text-align':'left'},{'white-space':'normal'},{'overflow':'visible'},{'pointer-events':'auto'},{'min-width':'0'},{'font-size':'13px'}]}
+          },
+          'custom_fields':{'content':content | trim}
+        }] }}
+        {% else %}
+        {{ [] }}
+        {% endif %}
     card_param: cards
-    sort:
-      method: attribute
-      attribute: proxmox_sort_key
     grid_options:
       columns: full
       rows: auto
-  - type: custom:auto-entities
-    show_empty: false
-    card:
-      type: grid
-      columns: 2
-      square: false
-    filter:
-      include:
-      - entity_id: number.dh_pve_agent_fan_*_max_rpm
-        device: DH PVE
-        options:
-          type: custom:button-card
-          icon: mdi:speedometer
-          show_icon: true
-          show_name: true
-          show_state: false
-          name: |
-            [[[
-              const a = entity.attributes || {};
-              const label = String(a.proxmox_display_name || a.label || a.friendly_name || 'Fan').replace(/^DH PVE\s+/, '').replace(/\s+100% RPM$/i, '');
-              const rpm = Number(entity.state);
-              const value = entity.state !== '' && Number.isFinite(rpm) && rpm > 0 ? rpm.toLocaleString('en-US') + ' RPM' : '—';
-              return html`${label} Max · ${value}`;
-            ]]]
-          tap_action:
-            action: more-info
-          styles:
-            card:
-            - padding: 3px 8px
-            - height: 32px
-            - border-radius: 20px
-            grid:
-            - grid-template-areas: '"i n"'
-            - grid-template-columns: 20px minmax(0, 1fr)
-            - grid-template-rows: 24px
-            - column-gap: 4px
-            img_cell:
-            - width: 16px
-            - height: 16px
-            icon:
-            - width: 16px
-            - color: var(--primary-color)
-            name:
-            - justify-self: start
-            - font-size: 11px
-            - font-weight: 500
-    grid_options:
-      columns: full
-      rows: auto
-    card_param: cards
-    sort:
-      method: entity_id
   - type: heading
     heading: Graphics
     icon: mdi:expansion-card
