@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.10
+
+- Consolidate the accepted dev.10 runtime: exact DH Lib Storage 0.9.0, dynamic local disk inventory, verified partial topology, effective ZFS capacity, session-scoped SMART/ZFS counter warnings, and structured scrub observations.
+- Remove agent-owned NUT provisioning and discover externally configured local NUT automatically. Preserve native shutdown, Trigger Policy, battery tests, beeper, read-only diagnostics, and durable event delivery.
+- Preserve existing MQTT identities and normal collection cadence. No ZFS maintenance commands exposed.
+- Preliminary field acceptance on HOME and CORE: both dev.10 agents running, MQTT connected, one local physical disk each, SMART healthy, zero PVE problems, no restarts. HOME UPS online. CORE UPS USB/driver connection remains unavailable from before this update. Physical battery/shutdown tests and controlled performance comparison not performed.
+- Canonical Views are intentionally unchanged in this release; their separate update follows. Legacy HA NUT setup controls are no longer supported by the agent.
+
+
 ## 0.7.10-dev.10
 
 - Adopt exact DH Lib Storage 0.9.0 (#42/#43), including session-scoped cumulative SMART/ZFS counter warnings, independent event IDs, and native scrub observations.
