@@ -111,6 +111,16 @@ sections:
     grid_options:
       columns: full
       rows: auto
+    visibility:
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_available
+      state: 'on'
+    - condition: state
+      entity: sensor.dh_pve_agent_ups_status
+      state_not:
+      - unavailable
+      - unknown
+      - none
   - type: custom:button-card
     entity: sensor.dh_pve_agent_ups_setup
     show_icon: false
@@ -121,6 +131,8 @@ sections:
     hold_action:
       action: more-info
     triggers_update:
+    - binary_sensor.dh_pve_agent_ups_available
+    - binary_sensor.dh_pve_agent_ups_configured
     - button.dh_pve_agent_scan_ups
     - button.dh_pve_agent_ups_refresh
     - sensor.dh_pve_agent_ups_app_profile
@@ -193,8 +205,11 @@ sections:
         \ \n return branch(label,html`${present.length?present.map(k=>row(names[k]||k,state(checks[k]))):(!extra?row('Проверки не опубликованы','Unknown'):'')}${extra}`,status);\n\
         };\nconst pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);\nconst pveStatus=pveValid?(pve.state==='ok'?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';\n\
         const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];\nconst auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not\
-        \ configured':'Unknown';\nconst overall=setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';\n\
-        const groups=[\n group('Связь с UPS',['ups_available','nut_driver_active','nut_server_active','nut_remote_source']),\n group('Конфигурация NUT',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','nut_policy_unambiguous'],auth==='Not\
+        \ configured':'Unknown';\nconst configured=val(get('binary_sensor.dh_pve_agent_ups_configured')),online=val(get('binary_sensor.dh_pve_agent_ups_available'));\n\
+        const overall=configured==='off'||online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';\n\
+        const title=configured==='off'?'UPS не настроен':online==='off'?'UPS недоступен':online==='on'?'Конфигурация UPS':'UPS · нет данных';\n\nconst groups=[\n\
+        \ group('Связь с UPS',['ups_available','nut_driver_active','nut_server_active','nut_remote_source'],online==='off'?'Blocked':null),\n group('Конфигурация\
+        \ NUT',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','nut_policy_unambiguous'],auth==='Not\
         \ configured'?'Warning':auth==='Unknown'?'Unknown':null,row('Доступ к командам UPS',auth)),\n group('Аварийное отключение',['shutdown_enabled','powerdownflag_valid','killpower_absent','hardware_lb_native'],state(setup.native_ready)),\n\
         \ group('Политика отключения',['helper_secure','legacy_upssched_retired','shutdown_budget_readable'],state(setup.trigger_policy_ready)),\n group('Завершение\
         \ работы PVE',[],pveStatus,html`${pveValid?row('История отключений доступна',pve.attributes?.history_available===true?'OK':'Unknown'):row('Состояние PVE','Unknown')}${pveIssues.map(x=>html`<div\
@@ -208,74 +223,31 @@ sections:
         ], [\"DEADTIME\", \"sensor.dh_pve_agent_ups_nut_deadtime\"], [\"POWERDOWNFLAG\", \"sensor.dh_pve_agent_ups_nut_powerdownflag\"]];\nconst hardware=[['Напряжение\
         \ батареи','battery_voltage',' V'],['Номинальная мощность','nominal_real_power',' W'],['Частота входа','input_frequency',' Hz']];\n\nconst hw=html`${hardware.map(([l,k,u])=>dataRow(l,fmt(val(s(k)),u)))}${dataRow('Vendor\
         \ ID',txt(val(s('nut_vendorid'))))}${dataRow('Product ID',txt(val(s('nut_productid'))))}${dataRow('Serial',txt(val(s('nut_serial'))))}${dataRow('Профиль',txt(val(s('app_profile'))))}`;\n\
-        const controls=[['button.dh_pve_agent_ups_refresh','Обновить','mdi:refresh','Обновить данные UPS?'],['button.dh_pve_agent_scan_ups','Поиск','mdi:magnify-scan','Выполнить\
-        \ поиск подключённых UPS?']];\nconst beeper=get('switch.dh_pve_agent_ups_beeper');\nif(['on','off'].includes(val(beeper)))controls.push([beeper.entity_id,'Зуммер','mdi:volume-high',null]);\n\
-        const can=id=>!!get(id)&&(id.startsWith('button.')?get(id).state!=='unavailable':['on','off'].includes(val(get(id))));\nconst invoke=(e,id,confirmation)=>{\n\
-        \ e.preventDefault();e.stopPropagation();if(!can(id))return;\n const action=id.startsWith('switch.')?{action:'toggle'}:{action:'perform-action',perform_action:'button.press',target:{entity_id:id},confirmation:{text:confirmation}};\n\
+        const controls=[['button.dh_pve_agent_ups_refresh','Телеметрия','Обновить','mdi:refresh','Обновить данные UPS?'],['button.dh_pve_agent_scan_ups','Устройство','Поиск','mdi:magnify-scan','Выполнить\
+        \ поиск подключённых UPS?']];\nconst can=id=>!!get(id)&&(id.startsWith('button.')?get(id).state!=='unavailable':['on','off'].includes(val(get(id))));\nconst\
+        \ invoke=(e,id,confirmation)=>{\n e.preventDefault();e.stopPropagation();if(!can(id))return;\n const action=id.startsWith('switch.')?{action:'toggle'}:{action:'perform-action',perform_action:'button.press',target:{entity_id:id},confirmation:{text:confirmation}};\n\
         \ // Native HA action event preserves the confirmation dialog.\n e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:id,tap_action:action},action:'tap'}}));\n\
-        };\nconst buttons=html`<div class=\"dh-ups-actions\" style=\"grid-template-columns:repeat(${controls.length},minmax(0,1fr))\">${controls.map(([id,label,icon,confirmation])=>html`<button\
-        \ type=\"button\" ?disabled=${!can(id)} @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><ha-icon icon=${icon}\
-        \ style=\"color:${id.startsWith('switch.')&&val(get(id))==='off'?gray:'#5799db'};width:18px;height:18px;min-width:18px;max-width:18px;flex:0 0 18px;--mdc-icon-size:18px\"\
-        ></ha-icon><span>${label}${id.startsWith('switch.')?' · '+(val(get(id))==='on'?'On':'Off'):''}</span></button>`)}</div>`;\n\nreturn html`<style>\n.dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}\n\
-        .dh-ready *{box-sizing:border-box}\n.dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px;min-width:0}\n.dh-ready-head>span:first-of-type{flex:1}\n\
-        .dh-ready-group>summary{display:flex;gap:6px;align-items:center;cursor:pointer;list-style:none;min-width:0;padding:4px 0}\n.dh-ready-group>summary::-webkit-details-marker{display:none}\n\
-        .dh-ready-group>summary:before{content:'';border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid currentColor}\n.dh-ready-group[open]>summary:before{transform:rotate(90deg)}\n\
-        .dh-ready-group>summary>span:first-child{flex:1}\n.dh-ready-detail{padding:2px 0 2px 12px}\n.dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px\
-        \ 0;font-size:12px}\n.dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}\n.dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px\
-        \ 0}\n .dh-ups-actions{display:grid;gap:5px;margin-top:6px}\n.dh-ups-actions button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;border:0;border-radius:7px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-size:12px;padding:9px\
-        \ 4px;cursor:pointer;min-height:38px}\n.dh-ups-actions button:disabled{opacity:.45;cursor:default}\n.dh-ready-head>div{flex:1;min-width:0}\n.dh-ready-sub{font-size:11px;font-weight:400;color:var(--secondary-text-color);overflow-wrap:anywhere}\n\
+        };\nconst buttons=html`<div class=\"dh-ups-actions\">${controls.map(([id,caption,label,icon,confirmation])=>html`<button type=\"button\" ?disabled=${!can(id)}\
+        \ @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><small>${caption}</small><div><ha-icon icon=${icon} style=\"\
+        color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px\"></ha-icon><b>${label}</b></div></button>`)}</div>`;\n\
+        const checklist=html`${groups}${issues.length?branch('Технические подробности',issues.map(x=>html`<div class=\"dh-ready-issue\">${x}</div>`)):''}`;\nreturn\
+        \ html`<style>\n.dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}\n.dh-ready *{box-sizing:border-box}\n.dh-ready-head{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:4px;min-width:0}\n\
+        .dh-ready-head>span:first-of-type{flex:1}\n.dh-ready-group>summary{display:flex;gap:6px;align-items:center;cursor:pointer;list-style:none;min-width:0;padding:4px\
+        \ 0}\n.dh-ready-group>summary::-webkit-details-marker{display:none}\n.dh-ready-group>summary:before{content:'';border-top:4px solid transparent;border-bottom:4px\
+        \ solid transparent;border-left:5px solid currentColor}\n.dh-ready-group[open]>summary:before{transform:rotate(90deg)}\n.dh-ready-group>summary>span:first-child{flex:1}\n\
+        .dh-ready-detail{padding:2px 0 2px 12px}\n.dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px}\n\
+        .dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}\n.dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px\
+        \ 0}\n.dh-ups-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:2px 0 4px}\n.dh-ups-actions button{display:grid;gap:3px;text-align:left;min-width:0;border:0;border-radius:7px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;padding:7px\
+        \ 8px;cursor:pointer}\n.dh-ups-actions button>small{font-size:11px;color:var(--secondary-text-color)}\n.dh-ups-actions button>div{display:flex;align-items:center;justify-content:flex-start;gap:5px;color:#5799db;font-size:13px}\n\
+        .dh-ups-actions button:disabled{opacity:.45;cursor:default}\n.dh-ready-head{display:grid;grid-template-columns:24px minmax(0,1fr) auto}\n.dh-ready-head>div{min-width:0}\n\
+        .dh-ready-head>span{justify-self:end;white-space:nowrap}\n.dh-ready-sub{font-size:11px;font-weight:400;color:var(--secondary-text-color);overflow-wrap:anywhere}\n\
         </style><div class=\"dh-ready\"><div class=\"dh-ready-head\"><ha-icon icon=${overall==='Blocked'?'mdi:shield-alert':'mdi:shield-check'} style=\"color:${color(overall)};width:24px;height:24px;min-width:24px;max-width:24px;flex:0\
-        \ 0 24px;--mdc-icon-size:24px\"></ha-icon><div><b>Конфигурация UPS</b><div class=\"dh-ready-sub\">${role}</div></div>${mark(overall)}</div>\n${branch('Оборудование',hw)}\n\
-        ${branch('Конфигурация NUT · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}\n${branch('Готовность к отключению',html`${groups}${issues.length?branch('Технические\
-        \ подробности',issues.map(x=>html`<div class=\"dh-ready-issue\">${x}</div>`)):''}`,overall)}\n${buttons}</div>`;\n]]]"
+        \ 0 24px;--mdc-icon-size:24px\"></ha-icon><div><b>${title}</b><div class=\"dh-ready-sub\">${role}</div></div>${mark(overall)}</div>\n${buttons}\n${overall==='Ready'?branch('Готовность\
+        \ к отключению',checklist,overall):checklist}\n${branch('Оборудование',hw)}\n${branch('Параметры NUT · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}\n\
+        </div>`;\n]]]"
     grid_options:
       columns: full
       rows: auto
-    visibility:
-    - condition: state
-      entity: binary_sensor.dh_pve_agent_ups_configured
-      state: 'on'
-  - type: custom:button-card
-    entity: button.dh_pve_agent_scan_ups
-    name: Поиск UPS
-    icon: mdi:information-outline
-    show_state: false
-    show_icon: true
-    show_name: true
-    layout: icon_name_state2nd
-    tap_action:
-      action: call-service
-      service: button.press
-      service_data:
-        entity_id: button.dh_pve_agent_scan_ups
-    hold_action:
-      action: more-info
-    styles:
-      card:
-      - padding: 9px 7px
-      - min-height: 48px
-      grid:
-      - grid-template-areas: '"i n"'
-      - grid-template-rows: 1fr
-      - align-items: center
-      icon:
-      - width: 20px
-      - color: var(--primary-color)
-      name:
-      - align-self: center
-      - font-size: 12px
-      - white-space: normal
-      - text-align: left
-      - justify-self: start
-      state:
-      - font-size: 12px
-      - color: var(--secondary-text-color)
-      - justify-self: start
-      - text-align: left
-    visibility:
-    - condition: state
-      entity: binary_sensor.dh_pve_agent_ups_configured
-      state: 'off'
   - type: custom:button-card
     entity: sensor.dh_pve_agent_ups_scan_state
     show_icon: false
@@ -617,6 +589,7 @@ sections:
     - sensor.dh_pve_agent_ups_test_history
     - sensor.dh_pve_agent_ups_test_result
     - sensor.dh_pve_agent_ups_test_state
+    - switch.dh_pve_agent_ups_beeper
     - time.dh_pve_agent_ups_deep_test_time
     - time.dh_pve_agent_ups_quick_test_time
     styles:
@@ -662,7 +635,7 @@ sections:
         const types=[['quick','Quick','mdi:lightning-bolt'],['deep','Deep','mdi:battery-heart-variant'],['standard','Standard','mdi:battery-check']];
         const online=val(b('available'))==='on';
         const supported=k=>val(b(k+'_test_supported'))==='on';
-        const available=types.filter(([k])=>supported(k)||history?.some(r=>String(r.type||'').toLowerCase()===k));
+        const available=online?types.filter(([k])=>supported(k)):[];
         const known=new Set(types.map(x=>x[0]));
         const stop=e=>e.stopPropagation();
         const more=(e,x)=>{e.preventDefault();e.stopPropagation();if(!x)return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:x.entity_id};e.currentTarget.dispatchEvent(event);};
@@ -678,28 +651,29 @@ sections:
         const records=k=>history===null?null:history.filter(r=>k==='unknown'?!known.has(String(r.type||'').toLowerCase()):String(r.type||'').toLowerCase()===k);
         const record=r=>html`<details class="dh-test-record"><summary @click=${stop} @mousedown=${stop} @touchstart=${stop} @keydown=${stop}><div class="dh-test-record-label"><b>${r.observed_start_only?'~ ':''}${date(r.started_at||r.finished_at)}</b><small>${text(r.source)}${r.observed_start_only?' · время обнаружения':''}</small></div>${mark(r.result)}</summary><div class="dh-test-detail">${row('Длительность',sec(r.duration_seconds))}${row('Заряд',fmt(r.battery_charge_before,'%')+' → '+fmt(r.battery_charge_after,'%'))}${row('Runtime',sec(r.runtime_before_seconds)+' → '+sec(r.runtime_after_seconds))}${row('Нагрузка',fmt(r.load_percent_before??r.load_percent,'%'))}${row('Результат NUT',text(r.nut_result))}${r.host_interrupted?row('PVE','Host interrupted'):''}${r.failure_reason?row('Ошибка',text(r.failure_reason)):''}</div></details>`;
         const renderHistory=k=>{const list=records(k);return list===null?html`<div class="dh-test-muted">История недоступна</div>`:list.length?list.map(record):html`<div class="dh-test-muted">История пока пуста</div>`;};
+        const beeper=get('switch','beeper');
+        const beeperTile=()=>{
+         if(!online||!['on','off'].includes(val(beeper)))return '';
+         const enabled=val(beeper)==='on';
+         return html`<button type="button" class="dh-test-tile dh-beeper" @click=${e=>{e.preventDefault();e.stopPropagation();e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:beeper.entity_id,tap_action:{action:'toggle'}},action:'tap'}}));}} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><span>Зуммер UPS</span><b>${enabled?'Включён':'Выключен'}</b></button>`;
+        };
         const renderType=([k,label,ico])=>{
          const list=records(k),last=k==='standard'?null:s('last_'+k+'_test'),next=k==='standard'?null:s('next_'+k+'_test'),interval=k==='standard'?null:get('number',k+'_test_interval_days'),time=k==='standard'?null:get('time',k+'_test_time');
          const lastRecord=list?.[0],lastResult=val(last)||lastRecord?.result,lastDate=(valid(last)?last.attributes?.last_time:null)||lastRecord?.finished_at||lastRecord?.started_at;
          const current=busy&&activeType===k;
-         const historyOnly=!supported(k)||!online;
          const result=current?st:lastResult;
          const intervalValue=num(val(interval));
          const intervalText=intervalValue===0?'Выключен':intervalValue===null?'—':fmt(intervalValue,' дн.');
          const nextText=intervalValue===0?'Выключен':date(val(next));
-         return html`<details class="dh-test-type" ?open=${current}><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><ha-icon icon=${ico} style="color:${blue};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><b>${label} Test</b>${mark(result)}</summary>
+         const sub=(title,body)=>html`<details class="dh-test-sub"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><b>${title}</b></summary><div class="dh-test-detail">${body}</div></details>`;
+         const control=html`${launch(k,'Запустить тест')}${busy?html`<div class="dh-test-muted">${current?'Ожидается завершение теста':'Другой тест уже выполняется'}</div>`:!canPress(k)?html`<div class="dh-test-muted">Запуск недоступен</div>`:''}
+         ${current&&supported('stop')?launch('stop','Остановить тест'):''}
+         ${k!=='standard'?html`${row('Следующий тест',nextText)}<div class="dh-test-tiles">${tile('Интервал',interval,intervalText)}${tile('Время',time,val(time)?val(time).slice(0,5):'—')}</div>`:''}
+         ${beeperTile()}`;
+         return html`<details class="dh-test-type"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><ha-icon icon=${ico} style="color:${blue};width:20px;height:20px;min-width:20px;max-width:20px;flex:0 0 20px;--mdc-icon-size:20px"></ha-icon><b>${label} Test</b>${mark(result)}</summary>
          <div class="dh-test-panel" @click=${stop} @mousedown=${stop}>
-          <div class="dh-test-tabs">
-           <input class="dh-tab-control" type="radio" id=${'dh-ups-'+k+'-control'} name=${'dh-ups-'+k+'-tabs'} ?checked=${!historyOnly}><label for=${'dh-ups-'+k+'-control'}>Управление</label>
-           <input class="dh-tab-history" type="radio" id=${'dh-ups-'+k+'-history'} name=${'dh-ups-'+k+'-tabs'} ?checked=${historyOnly}><label for=${'dh-ups-'+k+'-history'}>История</label>
-           <div class="dh-tab-body dh-tab-body-control">
-            ${historyOnly?html`<div class="dh-test-muted">${!online?'UPS недоступен':'Тест не поддерживается'}</div>`:''}
-            ${row('Последний тест',date(lastDate))}
-            ${k!=='standard'&&!historyOnly?html`${row('Следующий тест',nextText)}<div class="dh-test-tiles">${tile('Интервал',interval,intervalText)}${tile('Время',time,val(time)?val(time).slice(0,5):'—')}</div>`:''}
-            ${current?html`${row('Состояние',mark(st))}${row('Источник',text(a.source))}`:historyOnly?'':launch(k,'Запустить '+label+' Test')}
-           </div>
-           <div class="dh-tab-body dh-tab-body-history">${renderHistory(k)}</div>
-          </div>
+         ${sub('Управление',control)}
+         ${sub('История',html`${row('Последний тест',date(lastDate))}${renderHistory(k)}`)}
          </div></details>`;
         };
         const unknown=records('unknown');
@@ -715,13 +689,9 @@ sections:
         .dh-tests details[open]>summary:before{transform:rotate(90deg)}
         .dh-test-type>summary>b{flex:1}
         .dh-test-panel{padding:5px 0 2px 10px;min-width:0}
-        .dh-test-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-        .dh-test-tabs>input{position:absolute;width:1px;height:1px;opacity:0}
-        .dh-test-tabs>label{cursor:pointer;text-align:center;background:var(--secondary-background-color);padding:7px 3px;border-radius:6px;color:var(--secondary-text-color);font-size:12px}
-        .dh-tab-control:checked+label,.dh-tab-history:checked+label{color:#5799db;font-weight:600;background:rgba(87,153,219,.14)}
-        .dh-test-tabs>input:focus-visible+label{outline:2px solid #5799db}
-        .dh-tab-body{display:none;grid-column:1/-1;min-width:0;padding-top:6px}
-        .dh-tab-control:checked~.dh-tab-body-control,.dh-tab-history:checked~.dh-tab-body-history{display:grid;gap:6px}
+        .dh-test-sub>summary>b{font-size:12px;flex:1}
+        .dh-test-sub>.dh-test-detail{display:grid;gap:6px}
+        .dh-beeper{width:100%}
         .dh-test-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:3px 0;font-size:12px}
         .dh-test-row>span:first-child,.dh-test-muted,.dh-test-record-label small{color:var(--secondary-text-color)}
         .dh-test-row>span:last-child{text-align:right;overflow-wrap:anywhere}
@@ -737,10 +707,10 @@ sections:
         .dh-test-detail{padding:2px 0 2px 11px}
         .dh-test-muted{font-size:12px}
         </style><div class="dh-tests"><div class="dh-test-head"><ha-icon icon="mdi:battery-sync" style="color:${busy?blue:gray};width:24px;height:24px;min-width:24px;max-width:24px;flex:0 0 24px;--mdc-icon-size:24px"></ha-icon><b>Battery Tests</b>${mark(online?(st==='Started'?'Ожидается результат':st==='Running'?'Выполняется':st==='Idle'?'Ожидание':'Нет данных'):'UPS недоступен')}</div>
-         ${busy?html`${row('Текущий тест',text(a.type))}${row('Источник',text(a.source))}${val(b('stop_test_supported'))==='on'?launch('stop','Stop Test'):''}`:''}
-         ${available.length?available.map(renderType):html`<div class="dh-test-muted">${valid(entity)?'Поддерживаемые тесты не обнаружены':'Нет данных о тестах'}</div>`}
+         ${busy?html`${row('Текущий тест',text(a.type))}${row('Источник',text(a.source))}${online&&supported('stop')&&!available.some(([k])=>k===activeType)?launch('stop','Остановить тест'):''}`:''}
+         ${available.length?available.map(renderType):online?html`<div class="dh-test-muted">Поддерживаемые тесты не обнаружены</div>`:''}
          ${a.last_decision&&/blocked|deferred/i.test(a.last_decision)&&online?html`<div class="dh-test-muted">${a.last_decision}</div>`:''}
-         ${unknown?.length?html`<details><summary @click=${stop} @mousedown=${stop}><b>Тесты неизвестного типа</b></summary><div class="dh-test-panel">${renderHistory('unknown')}</div></details>`:''}
+
          </div>`;
         ]]]
     grid_options:
