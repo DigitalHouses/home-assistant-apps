@@ -1,0 +1,315 @@
+# PVE Lifecycle · Preview 1 — read-only, dev.8
+# Development Standard 2.3 — 4ca7ea3ed8bc91714cc4112f23210a5344fa874f
+title: PVE Lifecycle
+path: dh_pve_lifecycle_test
+icon: mdi:power-cycle
+type: sections
+max_columns: 4
+sections:
+- type: grid
+  cards:
+  - type: heading
+    heading: Жизненный цикл PVE
+    heading_style: subtitle
+    icon: mdi:power-cycle
+    grid_options: {columns: full, rows: auto}
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_previous_shutdown
+    triggers_update:
+    - sensor.dh_pve_agent_shutdown_history
+    - sensor.dh_pve_agent_previous_shutdown
+    - sensor.dh_pve_agent_version
+    - sensor.dh_pve_agent_vms
+    - sensor.dh_pve_agent_lxcs
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action: {action: none}
+    hold_action: {action: more-info}
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: minmax(0,1fr)
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      tree: |
+        [[[
+        const hist=states['sensor.dh_pve_agent_shutdown_history'];
+        const prev=states['sensor.dh_pve_agent_previous_shutdown'];
+        const version=states['sensor.dh_pve_agent_version'];
+        const ok=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+        const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+        const duration=v=>{if(!num(v))return '—';let n=Math.floor(Number(v));const p=[];for(const [u,k] of [['d',86400],['h',3600],['m',60],['s',1]]){let a=Math.floor(n/k);n%=k;if(a)p.push(a+u);}return p.join(' ')||'0s';};
+        const date=v=>{const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';};
+        const color={ok:'var(--success-color,#32954e)',warning:'#f59e0b',critical:'var(--error-color,#ef4444)',unknown:'var(--secondary-text-color)'};
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+        const row=(k,v,c='var(--primary-text-color)')=>html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:4px 0"><span style="color:var(--secondary-text-color)">${k}</span><b style="text-align:right;color:${c};font-variant-numeric:tabular-nums">${v}</b></div>`;
+        const header=(icon,label,c,sub='')=>html`<div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px"><ha-icon icon=${icon} style="color:${c};width:24px;height:24px"></ha-icon><div><b>${label}</b>${sub?muted(sub):''}</div></div>`;
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:5px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 0 12px">${body}</div></details>`;
+        const separate=items=>items.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);padding-top:7px;margin-top:7px':''}">${item}</div>`);
+        const tile=(label,value,c='var(--primary-text-color)')=>html`<div style="background:var(--secondary-background-color);border-radius:7px;padding:7px;min-width:0">${muted(label)}<b style="font-size:16px;color:${c}">${value}</b></div>`;
+        const tiles=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:5px;margin:6px 0">${items}</div>`;
+        const history=ok(hist)&&Array.isArray(hist.attributes?.history)?hist.attributes.history:null;
+        const boot=ok(hist)?hist.attributes?.current_boot:null;
+        const classification=h=>h?.shutdown_clean===false||h?.shutdown_class==='unclean'?'critical':h?.shutdown_clean===true?'ok':'unknown';
+        const type=h=>h?.shutdown_class==='ups_power'?'UPS · '+(h.shutdown_reason||'—'):h?.shutdown_class==='unclean'?'Unclean':h?.shutdown_class==='normal'?'Normal':h?.shutdown_class||'Unknown';
+        const live=ok(version);
+        const warn=live?'':muted('Агент недоступен · актуальность не подтверждена');
+
+        const p=ok(prev)?prev.attributes:null;
+        const c=classification(p);
+        const latest=p?header(c==='ok'?'mdi:check-circle':c==='critical'?'mdi:alert-circle':'mdi:help-circle-outline',c==='ok'?'Корректное завершение':c==='critical'?'Некорректное завершение':'Результат не подтверждён',color[c],type({...p,shutdown_class:prev.state})):muted('Нет данных о предыдущем выключении');
+        const counts=history?{ok:history.filter(h=>classification(h)==='ok').length,critical:history.filter(h=>classification(h)==='critical').length,unknown:history.filter(h=>classification(h)==='unknown').length}:null;
+        return html`${warn}${latest}${row('Выключение',date(p?.shutdown_at))}${row('Текущая загрузка',date(boot?.boot_at))}${row('Время выключения',duration(p?.actual_shutdown_seconds))}${row('Простой',duration(p?.downtime_seconds))}${row('VM/LXC · факт',duration(p?.actual_guest_shutdown_seconds))}${row('VM/LXC · план',duration(p?.planned_guest_shutdown_seconds))}${counts?html`<div style="margin-top:12px"><b>История завершений</b>${tiles([tile('Всего',history.length),tile('Clean',counts.ok,color.ok),tile('Unclean',counts.critical,color.critical)])}${counts.unknown?row('Unknown',counts.unknown):''}</div>`:muted('История недоступна')}`;
+        ]]]
+    grid_options: {columns: full, rows: auto}
+- type: grid
+  cards:
+  - type: heading
+    heading: Порядок запуска и остановки
+    heading_style: subtitle
+    icon: mdi:sort-clock-descending-outline
+    grid_options: {columns: full, rows: auto}
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_shutdown_history
+    triggers_update:
+    - sensor.dh_pve_agent_shutdown_history
+    - sensor.dh_pve_agent_previous_shutdown
+    - sensor.dh_pve_agent_version
+    - sensor.dh_pve_agent_vms
+    - sensor.dh_pve_agent_lxcs
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action: {action: none}
+    hold_action: {action: more-info}
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: minmax(0,1fr)
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      tree: |
+        [[[
+        const hist=states['sensor.dh_pve_agent_shutdown_history'];
+        const prev=states['sensor.dh_pve_agent_previous_shutdown'];
+        const version=states['sensor.dh_pve_agent_version'];
+        const ok=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+        const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+        const duration=v=>{if(!num(v))return '—';let n=Math.floor(Number(v));const p=[];for(const [u,k] of [['d',86400],['h',3600],['m',60],['s',1]]){let a=Math.floor(n/k);n%=k;if(a)p.push(a+u);}return p.join(' ')||'0s';};
+        const date=v=>{const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';};
+        const color={ok:'var(--success-color,#32954e)',warning:'#f59e0b',critical:'var(--error-color,#ef4444)',unknown:'var(--secondary-text-color)'};
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+        const row=(k,v,c='var(--primary-text-color)')=>html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:4px 0"><span style="color:var(--secondary-text-color)">${k}</span><b style="text-align:right;color:${c};font-variant-numeric:tabular-nums">${v}</b></div>`;
+        const header=(icon,label,c,sub='')=>html`<div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px"><ha-icon icon=${icon} style="color:${c};width:24px;height:24px"></ha-icon><div><b>${label}</b>${sub?muted(sub):''}</div></div>`;
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:5px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 0 12px">${body}</div></details>`;
+        const separate=items=>items.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);padding-top:7px;margin-top:7px':''}">${item}</div>`);
+        const tile=(label,value,c='var(--primary-text-color)')=>html`<div style="background:var(--secondary-background-color);border-radius:7px;padding:7px;min-width:0">${muted(label)}<b style="font-size:16px;color:${c}">${value}</b></div>`;
+        const tiles=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:5px;margin:6px 0">${items}</div>`;
+        const history=ok(hist)&&Array.isArray(hist.attributes?.history)?hist.attributes.history:null;
+        const boot=ok(hist)?hist.attributes?.current_boot:null;
+        const classification=h=>h?.shutdown_clean===false||h?.shutdown_class==='unclean'?'critical':h?.shutdown_clean===true?'ok':'unknown';
+        const type=h=>h?.shutdown_class==='ups_power'?'UPS · '+(h.shutdown_reason||'—'):h?.shutdown_class==='unclean'?'Unclean':h?.shutdown_class==='normal'?'Normal':h?.shutdown_class||'Unknown';
+        const live=ok(version);
+        const warn=live?'':muted('Агент недоступен · актуальность не подтверждена');
+
+        const device=(hass.entities||{})['sensor.dh_pve_agent_version']?.device_id;
+        const map=new Map();
+        for(const e of Object.values(hass.entities||{})){
+         if(!device||e.device_id!==device)continue;
+         const s=states[e.entity_id],a=s?.attributes||{};
+         if(a.proxmox_integration!=='digitalhouses_pve_agent'||a.proxmox_section!=='guests'||!['vm','lxc'].includes(a.guest_kind)||!a.guest_id||!['status','shutdown_duration'].includes(a.proxmox_metric))continue;
+         const key=a.guest_kind+':'+a.guest_id;
+         if(!map.has(key))map.set(key,{kind:a.guest_kind,id:String(a.guest_id),name:a.proxmox_display_name||a.guest_id});
+         const g=map.get(key);
+         if(a.proxmox_metric==='status'){g.status=s;g.name=a.proxmox_display_name||g.name;}
+         else{g.shutdown=s;g.config=a;}
+        }
+        const list=[...map.values()].filter(g=>g.status).sort((a,b)=>Number(a.id)-Number(b.id));
+        const guestName=g=>g.id+' · '+g.name;
+
+        const running=Array.isArray(boot?.running_guests)?boot.running_guests:null;
+        const sequence=Array.isArray(boot?.shutdown_sequence)?boot.shutdown_sequence:null;
+        const byId=id=>list.filter(g=>g.id===String(id));
+        const groupRow=(ids,i)=>{const members=ids.map(id=>{const m=byId(id);return m.length===1?m[0]:null;});const orders=[...new Set(members.filter(Boolean).map(g=>g.config?.shutdown_order))];const order=orders.length===1&&num(orders[0])&&members.every(Boolean)?'Order '+orders[0]:'Группа '+(i+1);return branch(html`<b>${order}</b> · ${ids.length}`,ids.map((id,j)=>{const g=members[j];return row(g?guestName(g):String(id),g?duration(g.config?.shutdown_timeout_seconds):'—');}),true);};
+        const shutdown=sequence?sequence.filter(Array.isArray).map(groupRow):[];
+        const starts=new Map();
+        for(const g of list){if(!ok(g.status)||g.status.attributes?.onboot!==true)continue;const order=g.config?.shutdown_order;const key=num(order)?Number(order):null;if(!starts.has(key))starts.set(key,[]);starts.get(key).push(g);}
+        const startRows=[...starts.entries()].sort(([a],[b])=>(a??Infinity)-(b??Infinity)).map(([order,items])=>branch(html`<b>${order===null?'Без заданного order':'Order '+order}</b> · ${items.length}`,items.map(g=>row(guestName(g),g.kind.toUpperCase())),false));
+        return html`${warn}${header('mdi:power','Shutdown',color.ok,'Последний опубликованный план агента')}${row('Работающие гости в плане',running?running.length:'—')}${row('Бюджет VM/LXC',duration(boot?.planned_guest_shutdown_seconds))}${shutdown.length?shutdown.map((g,i)=>html`${i?html`<div style="text-align:center;color:var(--secondary-text-color)">↓</div>`:''}${g}`):muted('Последовательность недоступна')}${shutdown.length?html`<div style="text-align:center;color:var(--secondary-text-color)">↓</div><b>Shutdown PVE</b>`:''}<div style="border-top:1px solid var(--divider-color);padding-top:10px;margin-top:10px">${header('mdi:power-on','Startup',color.ok,'Гости с onboot = true')}${startRows.length?startRows:muted('Нет подтверждённых данных об автозапуске')}</div>`;
+        ]]]
+    grid_options: {columns: full, rows: auto}
+- type: grid
+  cards:
+  - type: heading
+    heading: Время остановки VM/LXC
+    heading_style: subtitle
+    icon: mdi:timer-check-outline
+    grid_options: {columns: full, rows: auto}
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_shutdown_history
+    triggers_update:
+    - sensor.dh_pve_agent_shutdown_history
+    - sensor.dh_pve_agent_previous_shutdown
+    - sensor.dh_pve_agent_version
+    - sensor.dh_pve_agent_vms
+    - sensor.dh_pve_agent_lxcs
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action: {action: none}
+    hold_action: {action: more-info}
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: minmax(0,1fr)
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      tree: |
+        [[[
+        const hist=states['sensor.dh_pve_agent_shutdown_history'];
+        const prev=states['sensor.dh_pve_agent_previous_shutdown'];
+        const version=states['sensor.dh_pve_agent_version'];
+        const ok=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+        const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+        const duration=v=>{if(!num(v))return '—';let n=Math.floor(Number(v));const p=[];for(const [u,k] of [['d',86400],['h',3600],['m',60],['s',1]]){let a=Math.floor(n/k);n%=k;if(a)p.push(a+u);}return p.join(' ')||'0s';};
+        const date=v=>{const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';};
+        const color={ok:'var(--success-color,#32954e)',warning:'#f59e0b',critical:'var(--error-color,#ef4444)',unknown:'var(--secondary-text-color)'};
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+        const row=(k,v,c='var(--primary-text-color)')=>html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:4px 0"><span style="color:var(--secondary-text-color)">${k}</span><b style="text-align:right;color:${c};font-variant-numeric:tabular-nums">${v}</b></div>`;
+        const header=(icon,label,c,sub='')=>html`<div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px"><ha-icon icon=${icon} style="color:${c};width:24px;height:24px"></ha-icon><div><b>${label}</b>${sub?muted(sub):''}</div></div>`;
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:5px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 0 12px">${body}</div></details>`;
+        const separate=items=>items.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);padding-top:7px;margin-top:7px':''}">${item}</div>`);
+        const tile=(label,value,c='var(--primary-text-color)')=>html`<div style="background:var(--secondary-background-color);border-radius:7px;padding:7px;min-width:0">${muted(label)}<b style="font-size:16px;color:${c}">${value}</b></div>`;
+        const tiles=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:5px;margin:6px 0">${items}</div>`;
+        const history=ok(hist)&&Array.isArray(hist.attributes?.history)?hist.attributes.history:null;
+        const boot=ok(hist)?hist.attributes?.current_boot:null;
+        const classification=h=>h?.shutdown_clean===false||h?.shutdown_class==='unclean'?'critical':h?.shutdown_clean===true?'ok':'unknown';
+        const type=h=>h?.shutdown_class==='ups_power'?'UPS · '+(h.shutdown_reason||'—'):h?.shutdown_class==='unclean'?'Unclean':h?.shutdown_class==='normal'?'Normal':h?.shutdown_class||'Unknown';
+        const live=ok(version);
+        const warn=live?'':muted('Агент недоступен · актуальность не подтверждена');
+
+        const device=(hass.entities||{})['sensor.dh_pve_agent_version']?.device_id;
+        const map=new Map();
+        for(const e of Object.values(hass.entities||{})){
+         if(!device||e.device_id!==device)continue;
+         const s=states[e.entity_id],a=s?.attributes||{};
+         if(a.proxmox_integration!=='digitalhouses_pve_agent'||a.proxmox_section!=='guests'||!['vm','lxc'].includes(a.guest_kind)||!a.guest_id||!['status','shutdown_duration'].includes(a.proxmox_metric))continue;
+         const key=a.guest_kind+':'+a.guest_id;
+         if(!map.has(key))map.set(key,{kind:a.guest_kind,id:String(a.guest_id),name:a.proxmox_display_name||a.guest_id});
+         const g=map.get(key);
+         if(a.proxmox_metric==='status'){g.status=s;g.name=a.proxmox_display_name||g.name;}
+         else{g.shutdown=s;g.config=a;}
+        }
+        const list=[...map.values()].filter(g=>g.status).sort((a,b)=>Number(a.id)-Number(b.id));
+        const guestName=g=>g.id+' · '+g.name;
+
+        const rows=list.map(g=>{
+         const a=g.config||{},status=g.status;
+         const last=ok(status)?status.attributes||{}:{};
+         const fact=num(a.last_shutdown_duration_seconds)?a.last_shutdown_duration_seconds:last.last_shutdown_duration_seconds;
+         const limit=a.shutdown_timeout_seconds;
+         const valid=num(fact)&&num(limit)&&Number(limit)>0;
+         const percent=valid?Number(fact)/Number(limit)*100:null;
+         const assessment=a.next_shutdown_assessment||'unknown';
+         const c=color[assessment]||color.unknown;
+         const bar=percent!==null?html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:5px 0"><div style="height:100%;width:${Math.min(100,percent)}%;background:${c}"></div></div>`:'';
+         const label=html`<b>${guestName(g)}</b> <span style="font-size:11px;color:var(--secondary-text-color)">· ${g.kind.toUpperCase()}</span>`;
+         const body=html`${row('Факт / текущий timeout',duration(fact)+' / '+duration(limit),c)}${bar}${row('Использовано',percent!==null?Math.round(percent)+'%':'—',c)}${assessment!=='ok'?row('Оценка',assessment.toUpperCase(),c):''}`;
+         const detail=html`${row('Последняя остановка',date(a.last_shutdown_finished_at))}${row('Timeout на момент остановки',duration(a.last_shutdown_timeout_seconds))}${row('Результат',a.last_shutdown_result||'—')}${row('Принудительно',a.last_shutdown_forced===true?'Да':a.last_shutdown_forced===false&&num(fact)?'Нет':'—')}${row('Автозапуск',a.onboot===true?'Да':a.onboot===false?'Нет':'—')}`;
+         return {g,percent,card:html`${label}${body}${branch('Подробности',detail)}`};
+        }).sort((a,b)=>(b.percent??-1)-(a.percent??-1)||Number(a.g.id)-Number(b.g.id));
+        return html`${warn}${muted('Последняя измеренная остановка / текущий timeout. Не измеренные значения — «—».')}${rows.length?separate(rows.map(r=>r.card)):muted('Нет данных VM/LXC')}`;
+        ]]]
+    grid_options: {columns: full, rows: auto}
+- type: grid
+  cards:
+  - type: heading
+    heading: История выключений
+    heading_style: subtitle
+    icon: mdi:history
+    grid_options: {columns: full, rows: auto}
+  - type: custom:button-card
+    entity: sensor.dh_pve_agent_shutdown_history
+    triggers_update:
+    - sensor.dh_pve_agent_shutdown_history
+    - sensor.dh_pve_agent_previous_shutdown
+    - sensor.dh_pve_agent_version
+    - sensor.dh_pve_agent_vms
+    - sensor.dh_pve_agent_lxcs
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action: {action: none}
+    hold_action: {action: more-info}
+    styles:
+      card:
+      - padding: 12px
+      grid:
+      - grid-template-areas: '"tree"'
+      - grid-template-columns: minmax(0,1fr)
+      custom_fields:
+        tree:
+        - text-align: left
+        - white-space: normal
+        - overflow: visible
+        - font-size: 13px
+        - pointer-events: auto
+    custom_fields:
+      tree: |
+        [[[
+        const hist=states['sensor.dh_pve_agent_shutdown_history'];
+        const prev=states['sensor.dh_pve_agent_previous_shutdown'];
+        const version=states['sensor.dh_pve_agent_version'];
+        const ok=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+        const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+        const duration=v=>{if(!num(v))return '—';let n=Math.floor(Number(v));const p=[];for(const [u,k] of [['d',86400],['h',3600],['m',60],['s',1]]){let a=Math.floor(n/k);n%=k;if(a)p.push(a+u);}return p.join(' ')||'0s';};
+        const date=v=>{const t=Date.parse(v||'');return Number.isFinite(t)?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';};
+        const color={ok:'var(--success-color,#32954e)',warning:'#f59e0b',critical:'var(--error-color,#ef4444)',unknown:'var(--secondary-text-color)'};
+        const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+        const row=(k,v,c='var(--primary-text-color)')=>html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:4px 0"><span style="color:var(--secondary-text-color)">${k}</span><b style="text-align:right;color:${c};font-variant-numeric:tabular-nums">${v}</b></div>`;
+        const header=(icon,label,c,sub='')=>html`<div style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px"><ha-icon icon=${icon} style="color:${c};width:24px;height:24px"></ha-icon><div><b>${label}</b>${sub?muted(sub):''}</div></div>`;
+        const branch=(label,body,open=false)=>html`<details ?open=${open} style="padding:5px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 0 12px">${body}</div></details>`;
+        const separate=items=>items.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);padding-top:7px;margin-top:7px':''}">${item}</div>`);
+        const tile=(label,value,c='var(--primary-text-color)')=>html`<div style="background:var(--secondary-background-color);border-radius:7px;padding:7px;min-width:0">${muted(label)}<b style="font-size:16px;color:${c}">${value}</b></div>`;
+        const tiles=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:5px;margin:6px 0">${items}</div>`;
+        const history=ok(hist)&&Array.isArray(hist.attributes?.history)?hist.attributes.history:null;
+        const boot=ok(hist)?hist.attributes?.current_boot:null;
+        const classification=h=>h?.shutdown_clean===false||h?.shutdown_class==='unclean'?'critical':h?.shutdown_clean===true?'ok':'unknown';
+        const type=h=>h?.shutdown_class==='ups_power'?'UPS · '+(h.shutdown_reason||'—'):h?.shutdown_class==='unclean'?'Unclean':h?.shutdown_class==='normal'?'Normal':h?.shutdown_class||'Unknown';
+        const live=ok(version);
+        const warn=live?'':muted('Агент недоступен · актуальность не подтверждена');
+
+        const details=h=>{
+         const guests=Object.values(h.guests||{}).flatMap(group=>Object.values(group||{})).sort((a,b)=>Number(a.guest_id)-Number(b.guest_id));
+         const guestRows=guests.map(g=>html`<div style="padding:3px 0"><b>${g.guest_id} · ${g.name||g.kind}</b>${row('Факт / timeout',duration(g.duration_seconds)+' / '+duration(g.timeout_seconds),color[g.assessment]||color.unknown)}${g.assessment&&g.assessment!=='ok'?muted(g.assessment.toUpperCase()+' · '+(g.result||'—')):''}</div>`);
+         return html`${row('Загрузка сессии',date(h.boot_at))}${row('Выключение',date(h.shutdown_at))}${row('Uptime',duration(h.uptime_seconds))}${row('Простой',duration(h.downtime_seconds))}${row('PVE · факт / план',duration(h.actual_shutdown_seconds)+' / '+duration(h.planned_shutdown_seconds))}${row('VM/LXC · факт / план',duration(h.actual_guest_shutdown_seconds)+' / '+duration(h.planned_guest_shutdown_seconds))}${guestRows.length?branch(html`<b>VM/LXC · ${guestRows.length}</b>`,guestRows):muted('Нет измерений по гостям')}`;
+        };
+        const records=history?[...history].reverse():[];
+        return html`${warn}${muted(history?'Сохранено записей: '+records.length:'История недоступна')}${records.length?separate(records.map(h=>{const c=classification(h);const label=html`<span style="display:inline-grid;width:calc(100% - 18px);grid-template-columns:minmax(0,1fr) auto;gap:6px;vertical-align:top"><span><b>${date(h.shutdown_at||h.boot_at)}</b><div style="font-size:11px;color:${color[c]}">${type(h)}${!h.shutdown_at?' · начало сессии':''}</div></span><b>${duration(h.actual_shutdown_seconds)}</b></span>`;return branch(label,details(h));})):muted('Нет сохранённых выключений')}`;
+        ]]]
+    grid_options: {columns: full, rows: auto}
