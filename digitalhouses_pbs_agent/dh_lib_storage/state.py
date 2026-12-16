@@ -82,7 +82,10 @@ class State:
             if (row["signature"][2] == "recovered" and event["event_id"] not in protected
                 and event.get("last_seen", event["timestamp"]) < cutoff):
                 del active[key]
-        objects = {row["event"]["object_id"] for row in active.values()} | {e["object_id"] for e in self.data["pending"]}
+        events = [row["event"] for row in active.values()] + self.data["pending"]
+        objects = {e["object_id"] for e in events}
+        objects.update(e.get("facts", {}).get("vdev_id") for e in events
+                       if e.get("code") == "zfs_counter_growth")
         for key, at in list(self.data["baseline_seen"].items()):
             if at < cutoff and key not in objects:
                 self.data["baselines"].pop(key, None)
@@ -91,7 +94,7 @@ class State:
         if len(self.data.get("mount_baselines", {})) > self.max_objects:
             raise StateLimitError("mount baseline limit")
 
-    def delta(self, disk, counters, sources, at=None):
+    def delta(self, disk, counters, sources, at=None, *, session=None, session_keys=(), generation=None):
         if not disk:
             return {}
         at = time.time() if at is None else at
@@ -106,7 +109,17 @@ class State:
         for key, value in counters.items():
             source = sources.get(key)
             old = previous.get(key)
-            if old and old["source"] == source:
+            scoped = session is not None and key in session_keys
+            same_source = old and old["source"] == source
+            if scoped:
+                same_session = same_source and old.get("session") == session
+                current_generation = list(generation) if isinstance(generation, (tuple, list)) else generation
+                if same_session and current_generation is None and old.get("generation") is not None:
+                    continue  # unavailable generation is not a replacement
+                comparable = same_session and old.get("generation") == current_generation
+            else:
+                comparable = same_source
+            if comparable:
                 before = old["value"]
                 out[key] = {"previous": before, "current": value,
                             "delta": value - before if value >= before else None,
@@ -114,4 +127,6 @@ class State:
             else:
                 out[key] = {"previous": None, "current": value, "delta": None, "status": "baseline"}
             previous[key] = {"value": value, "source": source}
+            if scoped:
+                previous[key].update(session=session, generation=current_generation)
         return out

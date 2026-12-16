@@ -1134,7 +1134,9 @@ def zfs_health(snapshot):
     if status == "not_applicable":
         return {"status": "NOT_APPLICABLE", "pools": []}
     pools = [{"pool": p["name"], "health": p["health"],
-              **({"capacity": p["capacity"]} if "capacity" in p else {})}
+              **({"capacity": p["capacity"]} if "capacity" in p else {}),
+              "counter_warnings": p.get("counter_warnings", []),
+              "scan_details": p.get("scan_details")}
              for p in snapshot.get("zfs", []) if p.get("name") and p.get("health")]
     if status != "ok" or not pools:
         return {"status": "UNKNOWN", "pools": pools}

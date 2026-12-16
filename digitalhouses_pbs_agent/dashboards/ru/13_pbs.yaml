@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.27-dev.7
+# DH-View-Version: 0.1.27-dev.8
 # DH-View-Date: 2026-12-16
 title: Backup
 path: dh_pbs_agent
@@ -206,7 +206,7 @@ sections:
                   const reasonLabels = {
                     smart_failed:'SMART сообщает о неисправности', nvme_critical_warning:'NVMe: критическое предупреждение',
                     wearout:'Износ достиг предупредительного порога', media_errors:'Ошибки носителя',
-                    media_errors_growth:'Рост ошибок носителя', reallocated_sectors:'Переназначенные сектора',
+                    media_errors_growth:'Рост ошибок носителя', crc_errors_growth:'Рост CRC errors', reallocated_sectors:'Переназначенные сектора',
                     pending_sectors:'Нестабильные сектора', offline_uncorrectable:'Неисправимые сектора',
                     uncorrectable_errors:'Неисправимые ошибки', program_failures:'Ошибки программирования',
                     erase_failures:'Ошибки стирания', runtime_bad_blocks:'Плохие блоки',
@@ -284,6 +284,22 @@ sections:
                   const rootLabel = (icon,title,detail,color,type='') => html`<div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:center"><ha-icon icon=${icon} style="color:${color};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><div><b>${title}</b>${type ? html` <span style="color:var(--secondary-text-color);font-size:12px">· ${type}</span>` : ''}${detail ? muted(detail) : ''}</div></div>`;
                   const statusColor = state => ['ONLINE','HEALTHY','OK','RW'].includes(state) ? 'var(--success-color)' : ['DEGRADED','WARNING','RO'].includes(state) ? 'var(--warning-color)' : ['FAULTED','UNAVAIL','OFFLINE','CRITICAL','ERROR','SUSPENDED','REMOVED'].includes(state) ? 'var(--error-color)' : '#888888';
                   const pools = Array.isArray(zfs.pools) ? zfs.pools : [];
+                  const counterLabels = {
+                    'interface.crc_errors':'CRC errors','media.reallocated':'Переназначенные сектора',
+                    'media.media_errors':'Ошибки носителя','media.reported_uncorrectable':'Uncorrectable errors',
+                    'media.program_failures':'Program failures','media.erase_failures':'Erase failures',
+                    'media.runtime_bad_blocks':'Runtime bad blocks','zfs.read':'ZFS READ',
+                    'zfs.write':'ZFS WRITE','zfs.cksum':'ZFS CKSUM','zfs.slow':'ZFS SLOW'
+                  };
+                  const counterText = w => [counterLabels[w.counter] || w.counter,
+                    fmt(w.previous,0)+' → '+fmt(w.current,0)+' (+'+fmt(w.delta,0)+')'].join(': ');
+                  const counterRows = (warnings,member=false) => (Array.isArray(warnings)?warnings:[]).map(w=>
+                    html`<div style="font-size:11px;color:var(--warning-color,#F59E0B);line-height:1.4;overflow-wrap:anywhere;padding-top:3px">${member && (w.device_path || w.vdev) ? (w.device_path || w.vdev)+' · ' : ''}${counterText(w)}${w.stale ? ' · устарело' : ''}</div>`);
+                  const poolWarnings = pool => ok(healthEntity) && Array.isArray(pool?.counter_warnings) ? pool.counter_warnings : [];
+                  const poolColor = pool => {
+                    const state=String(pool?.health || 'UNKNOWN').toUpperCase();
+                    return state==='ONLINE' && poolWarnings(pool).length ? 'var(--warning-color,#F59E0B)' : statusColor(state);
+                  };
                   const poolIdentity = (id,node) => (node.diagnostic_ids || []).find(x=>typeof x==='string' && x.startsWith('zpool:')) || (id.startsWith('zpool:') ? id : null);
                   const filesystemInfo = (targetId,node) => {
                     const fs = filesystems.find(x => x.major_minor === node.major_minor);
@@ -308,7 +324,7 @@ sections:
                       const identity = poolIdentity(targetId,node);
                       const pool = pools.find(x => 'zpool:'+x.pool === identity);
                       const state = String(pool?.health || 'UNKNOWN').toUpperCase();
-                      return {name:pool?.pool || identity?.slice(6) || targetId,type:'ZFS',icon:'mdi:database',detail:state,color:statusColor(state),capacity:topologyOk && ok(healthEntity) && zfs.status !== 'UNKNOWN' && pool?.capacity?.status === 'ok' && pool.capacity.basis === 'root_dataset_used_available' ? pool.capacity : null};
+                      return {name:pool?.pool || identity?.slice(6) || targetId,type:'ZFS',icon:'mdi:database',detail:state,color:poolColor(pool),warnings:poolWarnings(pool),capacity:topologyOk && ok(healthEntity) && zfs.status !== 'UNKNOWN' && pool?.capacity?.status === 'ok' && pool.capacity.basis === 'root_dataset_used_available' ? pool.capacity : null};
                     }
                     const diagnosticId = (node.diagnostic_ids || []).find(x=>typeof x==='string' && x.startsWith('lv:'));
                     const fact = lvm.find(x => diagnosticId && (x.id === diagnosticId || 'lv:'+x.id === diagnosticId));
@@ -389,6 +405,7 @@ sections:
                     </div>`;
 
                     const diskDetails = [];
+                    const smartWarnings = ok(sensor) && Array.isArray(a.counter_warnings) ? a.counter_warnings : [];
                     const conditions = ok(sensor) && !stale ? (a.conditions || {}) : {};
                     const severityFor = (...keys) => {
                       const levels = keys.flatMap(k=>[conditions[k],conditions[k+'_growth']]);
@@ -415,7 +432,7 @@ sections:
                     add('Резервные блоки',a.available_spare_percent,'%',0);
                     add('Ошибки носителя',a.media_errors,'',0,'media_errors');
                     add('Ошибки журнала',a.error_log_entries);
-                    add('CRC errors',a.crc_errors);
+                    add('CRC errors',a.crc_errors,'',0,'crc_errors');
                     add('Переназначенные сектора',a.reallocated_sectors,'',0,'reallocated_sectors');
                     add('Ожидающие сектора',a.pending_sectors,'',0,'pending_sectors');
                     add('Неисправимые сектора',a.offline_uncorrectable,'',0,'offline_uncorrectable');
@@ -428,7 +445,7 @@ sections:
                     }
                     if (stale) diskDetails.push(row('Данные SMART','Устарели · отображаются последние известные значения'));
                     const children = diskDetails.length ? [html`<div style="padding-left:16px">${branch(html`<b>Показатели диска</b> · ${diskDetails.length}`,diskDetails,false)}</div>`] : [];
-                    disks.push({id:a.pbs_disk_id,sort:a.device_path || a.model || a.pbs_disk_id,physicalIds,diskStatus,card:section(label,children)});
+                    disks.push({id:a.pbs_disk_id,sort:a.device_path || a.model || a.pbs_disk_id,physicalIds,diskStatus,card:section(label,[...counterRows(smartWarnings),...children])});
                   }
 
                   disks.sort((a,b)=>String(a.sort).localeCompare(String(b.sort)));
@@ -455,7 +472,7 @@ sections:
                     const info = logicalInfo(targetId,node);
                     let body;
                     if (node.kind==='zfs_pool') {
-                      body = [logicalLabel(targetId,node,members),volumeCapacity(info)];
+                      body = [logicalLabel(targetId,node,members),...counterRows(info.warnings,true),volumeCapacity(info)];
                       for (const [name,item] of stores) {
                         renderedStores.add(name);
                         const heading = rootLabel('mdi:archive-outline',name,'','var(--info-color,#5799db)');
@@ -496,7 +513,7 @@ sections:
                   // Preserve source-reported logical objects even when their physical backing cannot be shown.
                   for (const pool of pools) if (!renderedPools.has('zpool:'+pool.pool)) {
                     const capacity = ok(healthEntity) && diagnostics.status==='ok' && zfs.status!=='UNKNOWN' && pool.capacity?.status==='ok' && pool.capacity.basis==='root_dataset_used_available' ? pool.capacity : null;
-                    unverified.push(html`<div>${rootLabel('mdi:database',pool.pool,String(pool.health||'UNKNOWN')+' · Физическая связь не подтверждена',statusColor(String(pool.health||'UNKNOWN').toUpperCase()),'ZFS')}${volumeCapacity({capacity})}</div>`);
+                    unverified.push(html`<div>${rootLabel('mdi:database',pool.pool,String(pool.health||'UNKNOWN')+' · Физическая связь не подтверждена',poolColor(pool),'ZFS')}${counterRows(poolWarnings(pool),true)}${volumeCapacity({capacity})}</div>`);
                   }
                   const remoteTypes = new Set(['nfs','nfs4','cifs','smb3','ceph','cephfs','glusterfs','fuse.sshfs','fuse.glusterfs']);
                   for (const fs of filesystems) {

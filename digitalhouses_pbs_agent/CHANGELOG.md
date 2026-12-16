@@ -1,5 +1,11 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.8
+
+- Bundle exact Storage 0.9.0 (includes Issue #42 session counter semantics). Preserve native health, existing entity identities and event outbox.
+- Forward library counter warnings and old/current/delta to existing disk/pool cards, status CLI and storage-event notifications. Distinguish active counter warnings by counter_id; never calculate baselines in PBS.
+- No maintenance controls or operations are enabled by this integration. No new collectors, sensors or schedules in PBS.
+
 ## 0.1.27-dev.7
 
 - Adopt owner-accepted combined Backup dashboard test16 in the canonical RU view. Preserve the existing view path, independent agent visibility, refresh controls and structured telemetry.

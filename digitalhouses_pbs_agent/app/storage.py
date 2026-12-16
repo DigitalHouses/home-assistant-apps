@@ -394,6 +394,7 @@ class StoragePoll:
                          "health_reasons": health.get("reasons") or ([fact["reason"]] if fact.get("reason") else []),
                          "stale": bool(fact.get("stale")), "deltas": fact.get("deltas", {}),
                          "conditions": fact.get("conditions", {}),
+                         "counter_warnings": fact.get("counter_warnings", []),
                          "smart_collected_at": fact.get("smart_collected_at"),
                          "temperature_collected_at": fact.get("temperature_collected_at"),
                          "temperature_source": fact.get("temperature_source", "unavailable")})
@@ -453,7 +454,11 @@ class StoragePoll:
             severity = {"critical": "CRITICAL", "warning": "DEGRADED"}.get(event["severity"])
             if severity:
                 statuses.append(severity)
-                problems.append({"key": event["object_id"] + "|" + event["code"],
+                key = event["object_id"] + "|" + event["code"]
+                counter_id = event["facts"].get("counter_id")
+                if counter_id is not None:
+                    key += "|" + str(counter_id)
+                problems.append({"key": key,
                                  "type": event["code"], "category": "storage",
                                  "severity": severity, "library": True, "facts": event})
         for disk in disk_payload["disks"]:

@@ -310,7 +310,15 @@ def status(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR,
             if problem.get("library") and facts.get("object_id"):
                 details = facts.get("facts", {})
                 subject = details.get("name") or facts.get("object_id")
-                detail = f"{subject} | {facts.get('condition')} | {facts.get('action')}"
+                if kind in ("smart_counter_growth", "zfs_counter_growth"):
+                    subject = details.get("pool") or details.get("device_path") or subject
+                    member = details.get("device_path") if details.get("pool") else None
+                    if member:
+                        subject += "/" + member.removeprefix("/dev/")
+                    detail = (f"{subject} | {details.get('counter')}: "
+                              f"{details.get('previous')} -> {details.get('current')} (+{details.get('delta')})")
+                else:
+                    detail = f"{subject} | {facts.get('condition')} | {facts.get('action')}"
             else:
                 detail = ", ".join(f"{k}={v}" for k, v in facts.items() if v is not None)
             line("Problem", f"{problem.get('severity', '')} {kind}: {detail}".strip())
