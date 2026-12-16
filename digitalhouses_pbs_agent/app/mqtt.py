@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from .config import Config, PRODUCT_ID, REPO
 from .state import StateStore, ViewLimits, VIEW_LIMIT_RANGES
-from .view import render_trees, validate_timezone
+from .view import validate_timezone
 
 HA_TIMEZONE_TOPIC = "DigitalHouses/Global/digitalhouses_pbs_agent/ha_timezone"
 
@@ -202,26 +202,6 @@ def discovery(config: Config, sample: dict | None = None) -> dict:
                 fields += ", " + extra_attributes
             item["json_attributes_template"] = "{{ {" + fields + "} | tojson }}"
         components[key] = item
-
-    # Three ready-to-render texts: Lovelace contains no backup/date logic.
-    for name, label in (("backup", "Группы PBS"),
-                        ("jobs", "Задания PBS"),
-                        ("history", "История PBS"),
-                        ("summary", "Сводка PBS")):
-        tree_topic = base + "/tree/" + name
-        components["tree_" + name] = {
-            "platform": "sensor",
-            "name": label,
-            "unique_id": f"{device_id}_tree_{name}",
-            "default_entity_id": f"sensor.dh_pbs_agent_{name}_tree",
-            "state_topic": tree_topic,
-            "value_template": "{{ value_json.status }}",
-            "json_attributes_topic": tree_topic,
-            "json_attributes_template":
-                "{{ {'text': value_json.text, 'ha_timezone': value_json.ha_timezone} | tojson }}",
-            "availability": availability, "entity_category": "diagnostic",
-            "icon": "mdi:file-tree-outline",
-        }
 
     sensor("hostname", "Имя сервера", "value_json.hostname", icon="mdi:server")
     sensor("ip", "IP-адрес", "value_json.ip", icon="mdi:ip-network")
@@ -498,16 +478,6 @@ class Publisher:
         self.last_ack_at = datetime.now(timezone.utc).isoformat()
         return True
 
-    def _publish_trees(self, client: Any, payload: dict) -> None:
-        texts = render_trees(payload, getattr(self, "ha_timezone", None),
-                             payload.get("view_limits") or self.view_limits.snapshot())
-        for name, value in texts.items():
-            msg = {"status": "OK", "text": value,
-                   "ha_timezone": getattr(self, "ha_timezone", None) or "unknown"}
-            client.publish(self.base + "/tree/" + name,
-                           json.dumps(msg, ensure_ascii=False, separators=(",", ":")),
-                           qos=1, retain=True)
-
     def _on_connect(self, client: Any, userdata: Any, flags: Any, reason_code: Any, properties: Any) -> None:
         if getattr(reason_code, "is_failure", False):
             self.connected = False
@@ -533,6 +503,15 @@ class Publisher:
         })
         with self._state_lock:
             current = self.last_state
+            # Retire legacy text-tree components using HA device discovery's
+            # explicit component removal, then publish the current discovery.
+            sample = self._discovery_sample(current) if current is not None else None
+            retiring = discovery(self.config, sample)
+            for name in ("backup", "jobs", "history", "summary"):
+                retiring["components"]["tree_" + name] = {"platform": "sensor"}
+            enqueue(self.discovery_topic, retiring)
+            for name in ("backup", "jobs", "history", "summary"):
+                enqueue(self.base + "/tree/" + name, "")
             if current is None:
                 enqueue(self.discovery_topic, discovery(self.config))
                 self._discovery_primed = False
@@ -546,7 +525,6 @@ class Publisher:
             enqueue(self.base + "/operation", self.last_control)
         if current is not None:
             enqueue(self.base + "/state", self._native_payload(current))
-            self._publish_trees(client, current)
 
     def _on_message(self, client: Any, userdata: Any, message: Any) -> None:
         if message.topic == HA_TIMEZONE_TOPIC:
@@ -565,7 +543,6 @@ class Publisher:
                         client.publish(self.base + "/state",
                                        json.dumps(self._native_payload(updated), ensure_ascii=False, separators=(",", ":")),
                                        qos=1, retain=True)
-                        self._publish_trees(client, updated)
             return
         # Do not replay stale retained commands when the broker reconnects.
         if getattr(message, "retain", False):
@@ -602,7 +579,6 @@ class Publisher:
                 client.publish(self.base + "/state",
                                json.dumps(self._native_payload(new_state), ensure_ascii=False, separators=(",", ":")),
                                qos=1, retain=True)
-                self._publish_trees(client, new_state)
 
     def _on_disconnect(self, client: Any, userdata: Any, flags: Any, reason_code: Any, properties: Any) -> None:
         self.connected = False
@@ -666,7 +642,7 @@ class Publisher:
 
     def state(self, payload: dict, *, disks_only: bool = False, publish_disks: bool = True) -> bool:
         # One publisher. The minute temperature update sends only disk facts;
-        # it must not serialize and republish all PBS job trees.
+        # it must not serialize and republish all PBS job data.
         with self._state_lock:
             updated = {
                 **((self.last_state or {}) if disks_only else {}),
@@ -688,7 +664,6 @@ class Publisher:
             if not disks_only:
                 data = json.dumps(self._native_payload(updated), ensure_ascii=False, separators=(",", ":"))
                 messages.append(self.client.publish(self.base + "/state", data, qos=1, retain=True))
-                self._publish_trees(self.client, updated)
         for info in messages:
             if info.rc != 0:
                 return False

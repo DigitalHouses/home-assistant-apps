@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.27-dev.6
+# DigitalHouses PBS Agent v0.1.27-dev.7
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -14,6 +14,20 @@ does not claim current CLI/HA implementations have full PVE parity.**
 Standalone **read-only** Linux/systemd monitoring agent for a local Proxmox Backup
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
+
+## Combined Backup view (0.1.27-dev.7)
+
+The canonical RU view retains the existing `dh_pbs_agent` path and contains
+the owner-accepted test16 four-column Backup dashboard. PBS and PVE sections
+operate independently; an unavailable agent shows only its status. The
+optional PVE cards consume existing PVE entities and require no PVE code
+changes. Both refresh controls use their respective existing agent buttons.
+
+Expandable hierarchies are rendered by button-card from structured MQTT
+attributes. The legacy four pre-rendered text-tree sensors are removed;
+on MQTT connection, explicit device-discovery component removal and empty
+retained publications retire only the four obsolete tree topics. Native
+telemetry, view limits, timezone validation and Recorder IDs remain intact.
 
 ## Compact dashboard and agent resources (0.1.24)
 
@@ -34,7 +48,7 @@ is bundled byte-for-byte from its published release. The library exposes only ve
 
 Pool-level effective capacity (root dataset used + available, in bytes) is now carried by the existing zfs_health().pools summary. It is distinct from PBS datastore capacity and may vary with ZFS accounting; unavailable capacity remains unknown.
 
-The canonical Storage view renders physical disk → logical object → PBS datastore.
+The combined Storage view renders each logical object with its PBS datastores and confirmed physical disks.
 Datastore paths are joined through the existing `local_filesystems()` capacity
 observation (including path resolution), then matched to the library's verified
 logical identity; a string-prefix match alone never creates a physical link.
@@ -304,11 +318,11 @@ No PBS or PVE backup schedules, files or snapshots are changed.
 
 ## Agent-rendered trees, auto freshness and HA timezone (v0.1.15)
 
-The PBS Agent computes four small, retained MQTT text sensors used by its
+Before dev.7, the PBS Agent computed four retained MQTT text sensors used by its
 canonical DH Sync View: backup group tree, maintenance job tree, task history,
 and summary. This includes ordering, date grouping, day counts, status icons,
-colours, timestamps, display caps and incremental transfer size. The Lovelace
-View simply reads each sensor's `text` attribute; per-datastore card text and
+colours, timestamps, display caps and incremental transfer size. The former Lovelace
+View read each sensor's `text` attribute; per-datastore card text and
 colours are also supplied by PBS Agent MQTT discovery attributes.
 
 All discovered PBS backup groups are checked against the built-in 36-hour
@@ -321,9 +335,7 @@ The new DH Sync `packages/common/dh_pbs_agent_timezone_package.yaml` contains
 a single HA automation publishing `now().tzinfo.key` to retained MQTT topic
 `DigitalHouses/Global/digitalhouses_pbs_agent/ha_timezone`. The Agent
 subscribes to the topic, validates the IANA zone and keeps it locally between
-restarts. Home Assistant timezone is authoritative for **all dates/times in
-all PBS trees**, including DST and midnight rollover. Until the HA package
-becomes active and publishes, the trees explicitly warn about UTC fallback.
+restarts. The agent retains the Home Assistant timezone as structured metadata. The combined view formats timestamps using the Home Assistant frontend timezone.
 Package installation through DH Sync is automatic; Home Assistant automations
 may require reload after first installation of the package (no custom token,
 per-site timezone config or HA REST credentials needed).
@@ -570,7 +582,7 @@ rather than showing a misleading cloud-capacity percentage.
 
 ## Compact PBS dashboard and native S3 monitoring (v0.1.3)
 
-The canonical PBS View now uses the same compact text tree convention as
+The historical v0.1.3 PBS View used the same compact text tree convention as
 PVE Agent, with `├─`/`└─` branches and state icons. Datastores, backup
 snapshot groups, freshness rules, Sync/Verify/Prune/GC jobs and up to six
 recent tasks are shown without wide tables. The View uses existing HA

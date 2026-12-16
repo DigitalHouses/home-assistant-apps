@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.7
+
+- Adopt owner-accepted combined Backup dashboard test16 in the canonical RU view. Preserve the existing view path, independent agent visibility, refresh controls and structured telemetry.
+- Remove four legacy pre-rendered text-tree sensors, rendering and periodic publications. Retire their device-discovery components and retained topics on MQTT connection, without touching other entities. Keep timezone validation, limits, native data and Recorder.
+
 ## 0.1.27-dev.6
 
 - Bundle exact DH Lib Storage 0.7.2 (library issue #41). Existing ZFS health publication now carries per-pool effective root dataset capacity, independent of PBS datastores. One native capacity command for all pools in the existing ZFS cycle; no new consumer collector, topic or timer.
