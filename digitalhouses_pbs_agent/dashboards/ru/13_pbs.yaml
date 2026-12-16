@@ -1,4 +1,4 @@
-# DH-View-Version: 0.1.27-dev.8
+# DH-View-Version: 0.1.27-dev.9
 # DH-View-Date: 2026-12-16
 title: Backup
 path: dh_pbs_agent
@@ -298,7 +298,54 @@ sections:
                   const poolWarnings = pool => ok(healthEntity) && Array.isArray(pool?.counter_warnings) ? pool.counter_warnings : [];
                   const poolColor = pool => {
                     const state=String(pool?.health || 'UNKNOWN').toUpperCase();
-                    return state==='ONLINE' && poolWarnings(pool).length ? 'var(--warning-color,#F59E0B)' : statusColor(state);
+                    return state==='ONLINE' && (pool?.problem || poolWarnings(pool).length) ? 'var(--warning-color,#F59E0B)' : statusColor(state);
+                  };
+                  const zfsBlock = pool => {
+                    if (!pool || !ok(healthEntity)) return '';
+                    const scan = pool.scan_details || {};
+                    const running = scan.kind==='scrub' && ['running','paused'].includes(scan.state);
+                    const warnings = poolWarnings(pool);
+                    const problem = pool.problem || warnings.length || (pool.health && !['ONLINE','UNKNOWN'].includes(pool.health));
+                    const actions = hass.user?.is_admin === true && zfs.status!=='UNKNOWN' && instance && Array.isArray(pool.actions) ? pool.actions : [];
+                    const lastScrub = scan.kind==='scrub' && ['completed','canceled'].includes(scan.state) && scan.summary
+                      ? muted(scan.summary) : '';
+                    if (!problem && !running) return lastScrub;
+                    const labels = {clear:'Clear',scrub_start:'Scrub',scrub_stop:'Stop'};
+                    const icons = {clear:'mdi:eraser',scrub_start:'mdi:shield-search',scrub_stop:'mdi:stop'};
+                    const confirmText = {
+                      clear:'Сбросить счётчики ошибок ZFS?',
+                      scrub_start:'Запустить проверку целостности ZFS?',
+                      scrub_stop:'Остановить выполняющийся Scrub?'
+                    };
+                    const invoke = async (event,action) => {
+                      event.stopPropagation();
+                      if (!window.confirm(pool.pool+' · '+confirmText[action])) return;
+                      const button = event.currentTarget;
+                      button.disabled = true;
+                      try {
+                        await hass.callService('mqtt','publish',{
+                          topic:'DigitalHouses/Global/digitalhouses_pbs_agent/'+instance+'/command/zfs',
+                          payload:JSON.stringify({pool:pool.pool,action}),qos:0,retain:false
+                        });
+                      } catch (error) {
+                        window.alert('Не удалось отправить команду ZFS: '+(error?.message || String(error)));
+                      } finally { button.disabled = false; }
+                    };
+                    const result = pool.action_result;
+                    const resultText = result ? ({
+                      accepted:'Команда принята ZFS',
+                      rejected:'Команда отклонена',
+                      failed:'Ошибка команды ZFS',
+                      unknown:'Результат команды неизвестен'
+                    })[result.status] : null;
+                    return html`<div style="border:1px solid var(--divider-color);border-radius:8px;padding:8px;margin:3px 0 8px;min-width:0">
+                      ${problem?html`<div style="font-weight:600;color:var(--warning-color,#F59E0B);font-size:12px">ZFS · ${pool.health==='ONLINE'?'WARNING':pool.health}</div>`:''}
+                      ${counterRows(warnings,true)}
+                      ${pool.data_error_state==='present'?html`<div style="font-size:11px;color:var(--error-color)">Ошибки данных${hasNumber(pool.data_error_count)?': '+fmt(pool.data_error_count,0):''}</div>`:''}
+                      ${running?html`<div style="padding:5px 0"><div style="display:flex;justify-content:space-between;gap:6px"><b>Scrub · ${scan.state==='paused'?'приостановлен':'выполняется'}</b>${hasNumber(scan.progress_percent)?fmt(scan.progress_percent,1)+'%':''}</div>${hasNumber(scan.progress_percent)?bar(Number(scan.progress_percent),'var(--info-color,#5799db)'):''}${scan.summary?muted(scan.summary):''}</div>`:lastScrub}
+                      ${actions.length?html`<div style="display:grid;grid-template-columns:repeat(${actions.length},minmax(0,1fr));gap:6px;margin-top:6px">${actions.map(action=>html`<button type="button" @click=${e=>invoke(e,action)} style="border:1px solid var(--divider-color);border-radius:8px;padding:7px 5px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px"><ha-icon icon=${icons[action]} style="width:16px;height:16px;--mdc-icon-size:16px"></ha-icon>${labels[action]}</button>`)}</div>`:''}
+                      ${resultText?html`<div style="margin-top:5px;font-size:11px;color:${result.status==='accepted'?'var(--secondary-text-color)':'var(--warning-color,#F59E0B)'}">${labels[result.action]||result.action}: ${resultText}${result.message?' · '+result.message:''}</div>`:''}
+                    </div>`;
                   };
                   const poolIdentity = (id,node) => (node.diagnostic_ids || []).find(x=>typeof x==='string' && x.startsWith('zpool:')) || (id.startsWith('zpool:') ? id : null);
                   const filesystemInfo = (targetId,node) => {
@@ -324,7 +371,7 @@ sections:
                       const identity = poolIdentity(targetId,node);
                       const pool = pools.find(x => 'zpool:'+x.pool === identity);
                       const state = String(pool?.health || 'UNKNOWN').toUpperCase();
-                      return {name:pool?.pool || identity?.slice(6) || targetId,type:'ZFS',icon:'mdi:database',detail:state,color:poolColor(pool),warnings:poolWarnings(pool),capacity:topologyOk && ok(healthEntity) && zfs.status !== 'UNKNOWN' && pool?.capacity?.status === 'ok' && pool.capacity.basis === 'root_dataset_used_available' ? pool.capacity : null};
+                      return {name:pool?.pool || identity?.slice(6) || targetId,type:'ZFS',icon:'mdi:database',detail:state,color:poolColor(pool),pool,capacity:topologyOk && ok(healthEntity) && zfs.status !== 'UNKNOWN' && pool?.capacity?.status === 'ok' && pool.capacity.basis === 'root_dataset_used_available' ? pool.capacity : null};
                     }
                     const diagnosticId = (node.diagnostic_ids || []).find(x=>typeof x==='string' && x.startsWith('lv:'));
                     const fact = lvm.find(x => diagnosticId && (x.id === diagnosticId || 'lv:'+x.id === diagnosticId));
@@ -472,7 +519,7 @@ sections:
                     const info = logicalInfo(targetId,node);
                     let body;
                     if (node.kind==='zfs_pool') {
-                      body = [logicalLabel(targetId,node,members),...counterRows(info.warnings,true),volumeCapacity(info)];
+                      body = [logicalLabel(targetId,node,members),volumeCapacity(info),zfsBlock(info.pool)];
                       for (const [name,item] of stores) {
                         renderedStores.add(name);
                         const heading = rootLabel('mdi:archive-outline',name,'','var(--info-color,#5799db)');
@@ -513,7 +560,7 @@ sections:
                   // Preserve source-reported logical objects even when their physical backing cannot be shown.
                   for (const pool of pools) if (!renderedPools.has('zpool:'+pool.pool)) {
                     const capacity = ok(healthEntity) && diagnostics.status==='ok' && zfs.status!=='UNKNOWN' && pool.capacity?.status==='ok' && pool.capacity.basis==='root_dataset_used_available' ? pool.capacity : null;
-                    unverified.push(html`<div>${rootLabel('mdi:database',pool.pool,String(pool.health||'UNKNOWN')+' · Физическая связь не подтверждена',poolColor(pool),'ZFS')}${counterRows(poolWarnings(pool),true)}${volumeCapacity({capacity})}</div>`);
+                    unverified.push(html`<div>${rootLabel('mdi:database',pool.pool,String(pool.health||'UNKNOWN')+' · Физическая связь не подтверждена',poolColor(pool),'ZFS')}${volumeCapacity({capacity})}${zfsBlock(pool)}</div>`);
                   }
                   const remoteTypes = new Set(['nfs','nfs4','cifs','smb3','ceph','cephfs','glusterfs','fuse.sshfs','fuse.glusterfs']);
                   for (const fs of filesystems) {

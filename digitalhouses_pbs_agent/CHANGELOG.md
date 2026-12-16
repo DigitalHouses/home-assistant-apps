@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27-dev.9
+
+- Explicit per-pool ZFS Clear/Scrub/Stop through Storage 0.9.0 on the existing agent worker. Admin Backup view confirms each command, sends non-retained QoS 0 request, and renders native scan/result after pool capacity.
+- Conditional block only for ZFS problems or observed running/paused scrub; no controls on unavailable/unsupported pools or unrelated SMART warnings. Last completed/canceled scrub remains compact. No automatic operations or retries.
+
 ## 0.1.27-dev.8
 
 - Bundle exact Storage 0.9.0 (includes Issue #42 session counter semantics). Preserve native health, existing entity identities and event outbox.

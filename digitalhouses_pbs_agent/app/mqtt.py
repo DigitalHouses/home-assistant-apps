@@ -451,7 +451,7 @@ class Publisher:
         self.last_state: dict | None = None
         self.last_ack_at: str | None = None
         self.last_control: dict | None = None
-        self.commands: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self.commands: queue.SimpleQueue[str | tuple[str, str, str]] = queue.SimpleQueue()
         self.auto_update_commands: queue.SimpleQueue[bool] = queue.SimpleQueue()
         self.on_connection_change: Callable[[str, str | None], None] | None = None
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="dh_pbs_agent_" + self.id)
@@ -556,6 +556,16 @@ class Publisher:
             action = message.topic[len(command_prefix):]
             if action in {"refresh", "check", "install", "restart"} and message.payload == b"PRESS":
                 self.commands.put(action)
+            elif action == "zfs" and message.qos == 0:
+                try:
+                    request = json.loads(message.payload)
+                    pool, operation = request["pool"], request["action"]
+                except (ValueError, UnicodeDecodeError, TypeError, KeyError):
+                    return
+                if (isinstance(pool, str) and pool
+                        and isinstance(operation, str)
+                        and operation in {"clear", "scrub_start", "scrub_stop"}):
+                    self.commands.put(("zfs", pool, operation))
             return
         prefix = self.base + "/set/view/"
         if not message.topic.startswith(prefix):

@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.27-dev.8
+# DigitalHouses PBS Agent v0.1.27-dev.9
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -11,9 +11,29 @@ remain independent. Standards:
 **This is a requirement for focused alignment; this documentation change
 does not claim current CLI/HA implementations have full PVE parity.**
 
-Standalone **read-only** Linux/systemd monitoring agent for a local Proxmox Backup
+Standalone Linux/systemd monitoring agent (read-only collection, explicit ZFS maintenance) for a local Proxmox Backup
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
+
+## Explicit ZFS maintenance (0.1.27-dev.9)
+
+The admin Backup view shows the conditional ZFS diagnostic/maintenance block
+immediately after the pool capacity bar, before its datastore/disk children.
+Healthy pools have no controls; the latest completed/canceled scrub summary
+remains compact. Current pool problems enable Clear and Scrub only when a
+local imported ONLINE/DEGRADED pool has comparable data and no active scan.
+Running/paused scrub exposes Stop; unrelated SMART warnings do not enable
+ZFS actions. Resilver and unknown/unavailable scan state do not expose actions.
+
+The existing MQTT command namespace accepts non-retained QoS 0
+`<base>/command/zfs` JSON with `pool` and `action` (clear, scrub_start,
+scrub_stop). The admin view confirms each action separately. The main worker
+rechecks its library-owned observation and invokes only
+StorageMonitor.zfs_action(); library re-observes the imported pool before
+executing and schedules refresh. No retries or automatic maintenance.
+The existing health attributes carry per-pool actions, native scan_details
+and the latest native action_result. Accepted command is not completed scrub.
+Native scan progress is observed by the library on its existing cadence.
 
 ## Session counter warnings (0.1.27-dev.8)
 
@@ -24,8 +44,7 @@ previous/current/delta and separate event_id for delivery. Unchanged counts
 do not emit repeated events; reset and a new session retire the warning,
 not the independent kernel/current-defect incident. The existing disk
 attributes, ZFS summary, CLI and notification package render these facts.
-No additional polling or entities. The explicit maintenance API introduced
-by 0.9.0 is not exposed or invoked by PBS Agent in this candidate.
+No additional polling or entities.
 
 ## Combined Backup view (0.1.27-dev.7)
 
@@ -115,7 +134,8 @@ opens `.datastore.lck` even for read-only datastore status and GC queries.
 It observes PBS server version, datastore
 status, snapshots, **push** sync, verify, prune and GC jobs, plus local
 read-only ZFS and filesystem status. It does not run or
-edit PBS jobs, backup snapshots, PVE jobs, Plex, ZFS or retention.
+edit PBS jobs, backup snapshots, PVE jobs, Plex or retention. Explicit local
+ZFS Clear/Scrub/Stop is the sole storage maintenance exception.
 A job appearing as OK is **not** proof of restore verification.
 
 ## Canonical PVE CLI and HA operational parity (v0.1.19)
@@ -747,7 +767,8 @@ For running/completed task history it uses the supported native
 `proxmox-backup-manager task list --all true` command: the direct debug API
 cannot initialize PBS WorkerTask in a standalone process. Neither interface
 requires a stored PBS token or loopback HTTPS. No create/set/delete operations
-are performed. ZFS commands are read-only `zpool list`, no scrub/import/destroy.
+are performed. ZFS diagnostics remain read-only; only the explicit local
+Clear/Scrub/Stop API is enabled. No import/destroy or automatic repair.
 Snapshots use PBS metadata, not archive contents or chunk scans.
 
 ## Historical v0.1.0 pilot acceptance checklist

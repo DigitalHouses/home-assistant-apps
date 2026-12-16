@@ -261,6 +261,55 @@ class StoragePoll:
         self.datastores = []
         self.root_fs = {}
         self.filesystems = []
+        self.zfs_results = {}
+
+    def zfs_summary(self, snapshot):
+        """Product action policy; library remains owner of observations and execution."""
+        summary = zfs_health(snapshot)
+        available = (snapshot.get("status") == "ok" and not snapshot.get("stale")
+                     and summary["status"] in ("HEALTHY", "DEGRADED")
+                     and not self.monitor.source.container)
+        facts = {p["name"]: p for p in snapshot.get("zfs", [])}
+        for pool in summary["pools"]:
+            raw = facts.get(pool["pool"], {})
+            scan = pool.get("scan_details") or {}
+            health = pool.get("health")
+            warnings = pool.get("counter_warnings", [])
+            confirmed_problem = (health not in ("ONLINE", "UNKNOWN", None)
+                                 or any(not w.get("stale") for w in warnings)
+                                 or raw.get("data_error_state") == "present"
+                                 or (scan.get("state") == "completed" and (scan.get("errors") or 0) > 0))
+            problem = confirmed_problem or bool(warnings)
+            running = scan.get("kind") == "scrub" and scan.get("state") in ("running", "paused")
+            actions = []
+            if available and health in ("ONLINE", "DEGRADED"):
+                if running:
+                    actions = ["scrub_stop"]
+                elif (confirmed_problem and scan.get("state") in ("none", "completed", "canceled")
+                      and raw.get("data_error_state") in ("present", "clear")):
+                    actions = ["scrub_start", "clear"]
+            pool.update(problem=problem, data_error_state=raw.get("data_error_state"),
+                        data_error_count=raw.get("data_error_count"), actions=actions,
+                        action_result=self.zfs_results.get(pool["pool"]))
+        return summary
+
+    def zfs_action(self, pool, action, *, busy=False):
+        """Called solely by the agent worker, never from the MQTT callback."""
+        result = {"pool": pool, "action": action, "status": "rejected",
+                  "exit_status": None, "message": "operation_busy" if busy else "action_not_available"}
+        summary = self.zfs_summary(self.monitor.snapshot())
+        target = next((p for p in summary["pools"] if p["pool"] == pool), None)
+        if target is None:
+            return {**result, "message": "pool_not_imported"}
+        if not busy:
+            if action in target["actions"]:
+                try:
+                    result = self.monitor.zfs_action(pool, action)
+                except Exception as exc:
+                    result = {**result, "status": "unknown",
+                              "message": f"{type(exc).__name__}: {str(exc)[:160]}"}
+        self.zfs_results[pool] = {**result, "observed_at": datetime.now(timezone.utc).isoformat()}
+        return result
 
     def refresh_capacity(self, now, config, pbs, snapshot, *, fresh_mounts=False, force=False):
         if not force and now < self.next_capacity:
@@ -441,7 +490,7 @@ class StoragePoll:
                                      "datastore": store["name"], "used_percent": store["used_percent"],
                                      "available_bytes": store["available_bytes"],
                                      "threshold_percent": config.critical_percent if severity == "CRITICAL" else config.warning_percent}})
-        zfs = zfs_health(snapshot)
+        zfs = self.zfs_summary(snapshot)
         if zfs["status"] in ("UNKNOWN", "DEGRADED"):
             statuses.append(zfs["status"])
         if snapshot.get("status") != "ok":
