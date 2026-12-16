@@ -1,21 +1,15 @@
 # Changelog
 
-## 0.7.10-dev.8
+## 0.7.10-dev.9
 
-- Adopt exact DH Lib Storage 0.7.2 (DigitalHouses/dh-app-libraries#41) and publish its per-pool effective capacity in the existing Storage Diagnostics ZFS records.
-- RU/EN Proxmox View 1.0.8 renders confirmed ZFS pool capacity separately from native PVE storage usage, with expandable mapped storage children. Unknown pool capacity is not zero; older payloads retain the existing storage rows.
-- Preserve verified PARTIAL topology handling, remote separation, SMART history and all MQTT identities. No additional agent collectors or cadence. Field acceptance pending.
+- Consolidate the independently developed Storage and UPS candidates (PRs #999 and #997) on dev.4, with no additional runtime features.
+- Adopt DH Lib Storage 0.7.2: reconcile physical inventory after topology changes (#40), retain verified PARTIAL mappings (#1000), and publish ZFS effective pool capacity in existing diagnostics (#41).
+- Remove HA NUT provisioning/configuration writes and installer listener reconciliation (#942); retain read-only diagnostics, native NUT shutdown, battery tests, beeper and Trigger Policy.
+- Discover externally configured local NUT automatically (#998); distinguish native PRIMARY readiness, telemetry, command authorization and FSD readiness. Use the matching local PRIMARY MONITOR account for supported commands where authorized; explicit credentials take priority. Do not change NUT configuration.
+- Preserve existing confirmed-mains CAL exception for software Trigger A/B, including LB; observe manual, scheduled and vendor battery tests, preserve actual versus observed timestamps and avoid duplicate terminal results. Native NUT/hardware protection remains unchanged.
+- Canonical Views intentionally remain at the dev.4 baseline until separate owner acceptance and View integration. The independent View candidates and both source PRs remain available.
+- CORE/HOME acceptance of the combined agent pending.
 
-## 0.7.10-dev.7
-
-- Issue #1000: resolve each PVE storage from its own verified mount, LVM or ZFS evidence even when overall Storage topology is partial. Preserve partial coverage, explicit unresolved reasons, remote separation and stale/unknown guards.
-- RU/EN Proxmox View 1.0.7 displays confirmed mapped links for fresh OK/PARTIAL topology; unchanged layout, entity IDs, metrics and history. No new collectors or library changes.
-
-## 0.7.10-dev.6
-
-- Adopt exact released DH Lib Storage 0.7.1 (DigitalHouses/dh-app-libraries#40): reconcile local physical inventory and topology on a confirmed change in the existing minute cycle, including PCI controller handoff without a recognized kernel event.
-- Preserve the existing Storage snapshot, MQTT Discovery and dashboard contracts, durable SMART history, and ordinary collection deadlines. No PVE-specific filtering, extra periodic probes or dashboard changes.
-- CORE field acceptance and CPU/I/O comparison pending. This independent candidate excludes the pending UPS provisioning changes in #997.
 
 ## 0.7.10-dev.4
 

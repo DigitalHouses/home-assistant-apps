@@ -7,6 +7,7 @@ import logging
 import signal
 import threading
 import time
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from dataclasses import replace
@@ -66,7 +67,7 @@ from .ups_policy_preflight import (
 from .ups_policy_reload import FixedServiceReloadExecutor
 from .ups_runtime import UpsRuntime
 from .ups_scan import UpsScanner
-from .ups_setup_runtime import UpsSetupManager
+from .ups_setup_runtime import UpsDiagnostics
 from .ups_shutdown_budget_reader import read_shutdown_budget
 from .ups_shutdown_executor import execute_fixed_ups_shutdown
 from .ups_shutdown_policy import read_shutdown_policy
@@ -400,7 +401,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         shutdown_history_tracker=shutdown_history_tracker,
         ups_debug=ups_debug,
     )
-    setup_manager = UpsSetupManager(bridge, config_path=config_path, state_dir=state_dir)
+    ups_diagnostics = UpsDiagnostics(bridge, config_path=config_path, state_dir=state_dir)
     telemetry_runner = TelemetryRunner(_telemetry_client(config, state_dir))
     update_manager = UpdateManager(state_dir, _version(), consent_allowed=config.telemetry.activation_allowed)
     card = AgentCard(bridge.publish_agent_card)
@@ -479,6 +480,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
     agent_cpu.observe()  # Seed the process CPU clock before the first interval.
     next_agent_cpu_sample = time.monotonic() + FAST_SECONDS
     ups_startup_attempted = False
+    next_auto_ups_scan = 0.0
     restart_requested = False
     debug_last_published: bool | None = None
 
@@ -516,18 +518,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
 
     try:
         while not stop_event.is_set():
-            # Guided UPS setup is available before NUT is installed.
-            # Privileged changes run only in a separate fixed systemd oneshot.
-            if setup_manager.tick():
-                denied = _restart_denial_reason(
-                    ups_runtime, ups_startup_attempted=ups_startup_attempted
-                )
-                if denied:
-                    log.warning("UPS setup restart denied: %s", denied)
-                else:
-                    log.info("NUT setup complete: reload Agent/UPS configuration")
-                    restart_requested = True
-                    break
+            ups_diagnostics.tick(ups_runtime)
             if bridge.reconnect_requested.is_set():
                 agent_cpu_presentation.request_refresh()
             process_now = time.monotonic()
@@ -788,29 +779,37 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                         backup_event_flush_at = backup_now + BACKUP_POLL_SECONDS
                         backup_history.flush_events(bridge.publish_backup_event)
 
-                if bridge.ups_scan_requested.is_set():
+                # Reuse the existing scan and runtime activation path. No new service.
+                manual_ups_scan = bridge.ups_scan_requested.is_set()
+                auto_ups_scan = (ups_runtime is None and time.monotonic() >= next_auto_ups_scan)
+                if auto_ups_scan:
+                    next_auto_ups_scan = time.monotonic() + 120.0
+                    auto_ups_scan = shutil.which("upsc") is not None
+                if manual_ups_scan or auto_ups_scan:
                     bridge.ups_scan_requested.clear()
                     scan_started_at = _now_iso()
                     scan_started_monotonic = time.monotonic()
                     bridge.ups_scan_in_progress.set()
-                    bridge.publish_ups_scan_operation(
-                        operation_payload("updating", started_at=scan_started_at)
-                    )
+                    if manual_ups_scan:
+                        bridge.publish_ups_scan_operation(
+                            operation_payload("updating", started_at=scan_started_at)
+                        )
                     try:
                         outcome = scanner.scan()
-                        bridge.publish_ups_scan_state(outcome.payload())
-                        bridge.publish_ups_scan_operation(
-                            operation_payload(
-                                "error" if outcome.error else "idle",
-                                started_at=scan_started_at,
-                                finished_at=_now_iso(),
-                                duration_seconds=(
-                                    time.monotonic() - scan_started_monotonic
-                                ),
-                                error=outcome.error,
+                        if manual_ups_scan or outcome.count:
+                            bridge.publish_ups_scan_state(outcome.payload())
+                        if manual_ups_scan:
+                            bridge.publish_ups_scan_operation(
+                                operation_payload(
+                                    "error" if outcome.error else "idle",
+                                    started_at=scan_started_at,
+                                    finished_at=_now_iso(),
+                                    duration_seconds=time.monotonic() - scan_started_monotonic,
+                                    error=outcome.error,
+                                )
                             )
-                        )
-                        log.info("Сканирование UPS: %s", outcome.result)
+                        if manual_ups_scan or outcome.count:
+                            log.info("Сканирование UPS: %s", outcome.result)
 
                         if outcome.selected_name is not None:
                             ups_debug.set_config(replace(
@@ -828,7 +827,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                                     ups_debug=ups_debug,
                                 )
                                 ups_startup_attempted = False
-                            elif outcome.count == 1:
+                            elif outcome.selected_name in outcome.names:
                                 ups_runtime.manual_refresh()
                     except Exception as exc:
                         bridge.publish_ups_scan_operation(
@@ -880,7 +879,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         backup_worker.shutdown(wait=False, cancel_futures=True)
         memory_worker.shutdown(wait=False, cancel_futures=True)
         nfs_worker.shutdown(wait=False, cancel_futures=True)
-        setup_manager.close()
+        ups_diagnostics.close()
         telemetry_runner.stop()
         ups_debug.close()
         bridge.stop()

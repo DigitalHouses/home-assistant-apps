@@ -64,7 +64,7 @@ if [[ "${EUID}" -ne 0 ]]; then
     exit 1
 fi
 
-for stage in install driver server primary monitor activate; do
+for stage in install driver server primary monitor activate configure configure_maintenance; do
     if systemctl is-active --quiet "digitalhouses_pve_agent-ups-setup@${stage}.service"; then
         echo "UPS/NUT setup in progress; agent installation/removal denied." >&2
         exit 1
@@ -587,12 +587,6 @@ fi
 printf '✓ Required system dependencies available\n'
 
 
-# On a locally managed UPS, prefer the loopback NUT server and repair
-# a stale PVE IPv4 netserver listener (only with confirmed utility power).
-if [[ -z "${DH_UPDATE_LOCK_FD:-}" ]]; then
-    PYTHONPATH="${SOURCE_APP}" python3 -m app.nut_local_setup --prepared "${PREPARED_CONFIG}" --state-dir "${STATE_DIR}"
-fi
-
 if [[ -f "${CONFIG_FILE}" ]]; then
     PYTHONPATH="${SOURCE_APP}" python3 -c \
         'import sys; from pathlib import Path; from app.config import load_config; from app.restart_safety import guard_restart; guard_restart(load_config(Path(sys.argv[1])), state_dir=Path(sys.argv[2]), allow_nut_unavailable=True)' \
@@ -768,9 +762,7 @@ install -o root -g root -m 0644 \
 install -o root -g root -m 0644 \
     "${APP_DIR}/systemd/${SERVICE_NAME}" \
     "${UNIT_FILE}"
-install -o root -g root -m 0644 \
-    "${APP_DIR}/systemd/digitalhouses_pve_agent-ups-setup@.service" \
-    /etc/systemd/system/digitalhouses_pve_agent-ups-setup@.service
+rm -f -- /etc/systemd/system/digitalhouses_pve_agent-ups-setup@.service
 
 # Exact K15 model only: load the read-only Linux EC observer after each boot.
 # Never enable write_support, write to EC registers or alter BIOS fan control.

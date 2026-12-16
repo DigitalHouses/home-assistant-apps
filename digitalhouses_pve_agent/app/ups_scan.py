@@ -30,7 +30,7 @@ class UpsScanOutcome:
 
 
 class UpsScanner:
-    """Manual UPS provisioning state for one digitalhouses_pve_agent instance."""
+    """Read-only NUT discovery and persistent UPS selection."""
 
     def __init__(
         self,
@@ -85,7 +85,15 @@ class UpsScanner:
                 selection_changed=False,
             )
 
-        if len(names) > 1:
+        if self.config.enabled and self.config.name in names:
+            selected = self.config.name
+        elif self.config.enabled:
+            return UpsScanOutcome(
+                result="Настроенный UPS не найден", last_scan=last_scan,
+                count=len(names), names=names, selected_name=current,
+                selection_changed=False,
+            )
+        elif len(names) > 1:
             return UpsScanOutcome(
                 result="Обнаружено несколько UPS",
                 last_scan=last_scan,
@@ -95,7 +103,8 @@ class UpsScanner:
                 selection_changed=False,
             )
 
-        selected = names[0]
+        else:
+            selected = names[0]
         changed = selected != current
         if changed:
             self._save_selected(selected)
@@ -103,7 +112,7 @@ class UpsScanner:
         return UpsScanOutcome(
             result=f"UPS найден: {selected}",
             last_scan=last_scan,
-            count=1,
+            count=len(names),
             names=names,
             selected_name=selected,
             selection_changed=changed,

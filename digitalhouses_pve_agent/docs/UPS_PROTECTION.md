@@ -10,15 +10,11 @@ In Proxmox select VM/LXC → **Options → Start/Shutdown order → Edit**. Conf
 
 ![Proxmox guest shutdown configuration](../images/guest_shutdown_order.png)
 
-## Guided setup status
-
-The released agent implements guided USB commissioning via MQTT entities, including USB identification, NUT installation, driver selection, Server, PRIMARY, Monitor and activation. Canonical RU/EN UPS Views 1.0.2 expose the guided controls; Preview v13 is a historical reference. Physical UPS health and PVE protection readiness are separate; only explicitly permitted stages are actionable. See [guided setup](UPS_GUIDED_SETUP.md) and the [manual commissioning guide](UPS_SHUTDOWN_SETUP.md). Existing remote/SNMP setups are not overwritten by the wizard. Live acceptance is a separate supervised gate.
-
 ## Optional UPS UI contract
 
-UPS monitoring is optional. The always-present PVE device exposes `binary_sensor.dh_pve_agent_ups_configured` from the persistent UPS selection state:
+UPS monitoring is optional. On startup and while no UPS has been selected, the Agent uses its existing NUT discovery against the configured endpoint (local loopback by default). No [ups] section is needed for one local UPS. A configured explicit UPS name takes precedence; ambiguous discovery never picks an arbitrary UPS. Native PRIMARY readiness validates the actual NUT MONITOR account and local shutdown path independently of Agent command credentials. Battery tests and beeper use explicitly configured command credentials when present; otherwise the Agent resolves the matching local NUT PRIMARY account and its instant-command ACL in memory. No credentials are copied to App config, persisted, or published to MQTT. Remote endpoints still use explicitly configured credentials. Missing or insufficient command access does not invalidate native shutdown readiness. Local FSD requires its own existing preflight and fixed helper; Trigger B also requires the complete active guest budget. The always-present PVE device exposes `binary_sensor.dh_pve_agent_ups_configured` from the persistent UPS selection state:
 
-- `off` — no UPS has been provisioned for this PVE host; the UPS dashboard should show one neutral “UPS not configured” card and hide the UPS-specific view;
+- `off` — no UPS has been provisioned for this PVE host; the UPS dashboard should show a neutral “UPS not configured” card, read-only NUT diagnostics and UPS discovery;
 - `on` + `binary_sensor.dh_pve_agent_ups_available = off` — a UPS is provisioned but NUT cannot currently read it; this is a real availability problem and must remain visible;
 - `on` + UPS available — show the full UPS dashboard.
 
@@ -38,7 +34,7 @@ See the [CyberPower RMCARD205 network UPS field case](../hardware/cyberpower-rmc
 
 Proxmox/NUT remains the shutdown authority. Home Assistant never decides to shut down Proxmox and does not expose generic shell, arbitrary `upscmd`, `load.*`, UPS output-off or arbitrary FSD controls.
 
-The long-running `digitalhouses_pve_agent.service` treats `/etc/nut` as read-only. Existing administrator NUT/upssched configuration may be observed for diagnostics, but the former App-managed ONBATT/upssched timer writer and root commissioning CLI are not part of the current product path.
+NUT installation and configuration are owned by external infrastructure provisioning (Ansible for DigitalHouses sites). The Agent and its installer treat `/etc/nut` as read-only. Existing administrator NUT/upssched configuration may be observed for diagnostics, but the former App-managed ONBATT/upssched timer writer and root commissioning CLI are not part of the current product path.
 
 Native UPS/NUT Low Battery behavior remains authoritative. The App does not install `ignorelb` and does not rewrite/synthesize hardware Low Battery thresholds.
 
@@ -125,6 +121,30 @@ Supported controls are capability-driven:
 - physical beeper switch when the UPS exposes paired beeper commands.
 
 Quick and Deep schedules are independent. A scheduled test can temporarily set its configured beeper mode; the original physical beeper state is restored after completion, failure or stop. Manual tests use the current beeper state and do not apply a temporary override.
+
+Test lifecycle uses the existing UPS sample and history (no extra polling).
+Manual and scheduled starts use the same existing safety gate. A native CAL
+flag or a recognized running test result indicates a test in progress; an
+unchanged last result alone cannot prove completion. Tests observed outside
+the Agent are recorded as Vendor (external origin, not necessarily firmware);
+the actual type, start time or duration may be unknown. A changed terminal
+result or changed reported test date is evidence of a new result, not proof
+of the initiator. The first inactive sample is a baseline, not invented history.
+An unresolved request can be retried deliberately; an observed active test
+blocks another start. A host boot change during an open test is recorded as
+Interrupted, separately from the last reported NUT result. The observation
+timestamp is not the physical completion time.
+
+Trigger A/B remain independent of the test history. OL is not an outage;
+OB+CAL with independently corroborated healthy input uses the existing
+calibration exception even when LB is present or the runtime is below budget.
+Do not stop a Deep Test on a charge/runtime threshold. OB without CAL, missing
+or unhealthy input evidence during OB+CAL, and other unsafe flags are not
+suppressed by a test request or history. Native upsmon, FSD, hardware thresholds
+and NUT configuration are unchanged. Device firmware can still cut output
+during a test; software cannot guarantee continuity. NUT issue #2168 concerns
+stale CAL in upsmon after calibration; package/backport verification belongs to
+Ansible-HOME issue #145.
 
 ## UPS / NUT setup guide
 

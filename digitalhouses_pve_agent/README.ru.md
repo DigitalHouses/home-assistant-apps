@@ -53,7 +53,7 @@
 
    Подробности: [интеграция HA](docs/ARCHITECTURE.md), [Views и Packages](docs/DH_SYNC_COMPATIBILITY.md), включая совместимые пакеты Recorder и уведомлений. Не дублируйте ID автоматизаций.
 
-4. Для UPS используйте [мастер настройки](docs/UPS_GUIDED_SETUP.md) или [ручную настройку NUT](docs/UPS_SHUTDOWN_SETUP.md). До включения и испытания защиты проверьте готовность к выключению.
+4. Для UPS используйте [настройку NUT вне агента](docs/UPS_SHUTDOWN_SETUP.md). До включения и испытания защиты проверьте готовность к выключению.
 
 ## Состояние оборудования и дисков
 
@@ -128,7 +128,7 @@ NVMe · 78 °C · порог 75 °C
 
 ## Документация
 
-[Мониторинг](docs/MONITORING.md) · [Архитектура и HA](docs/ARCHITECTURE.md) · [События](docs/EVENTS.md) · [CLI](docs/CLI.md) · [UPS Protection](docs/UPS_PROTECTION.md) · [Мастер NUT](docs/UPS_GUIDED_SETUP.md) · [Безопасная настройка NUT](docs/UPS_SHUTDOWN_SETUP.md) · [DH Sync](docs/DH_SYNC_COMPATIBILITY.md) · [Приёмка PVE 8/9](docs/GMKTEC_K15_PVE8_PVE9.md) · [Практические примеры](docs/EXAMPLES.md) · [Changelog](CHANGELOG.md)
+[Мониторинг](docs/MONITORING.md) · [Архитектура и HA](docs/ARCHITECTURE.md) · [События](docs/EVENTS.md) · [CLI](docs/CLI.md) · [UPS Protection](docs/UPS_PROTECTION.md) · [Безопасная настройка NUT](docs/UPS_SHUTDOWN_SETUP.md) · [DH Sync](docs/DH_SYNC_COMPATIBILITY.md) · [Приёмка PVE 8/9](docs/GMKTEC_K15_PVE8_PVE9.md) · [Практические примеры](docs/EXAMPLES.md) · [Changelog](CHANGELOG.md)
 
 ## Другие продукты
 

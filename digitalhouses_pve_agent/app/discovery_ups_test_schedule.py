@@ -159,7 +159,10 @@ def build_test_schedule_components(
             "json_attributes_topic": topics.state,
             "json_attributes_template": (
                 "{{ {'last_decision': value_json.test_schedule.last_decision "
-                "| default(none)} | tojson }}"
+                "| default(none), 'source': value_json.test_schedule.current_source "
+                "| default(none), 'type': value_json.test_schedule.current_type "
+                "| default(none), 'reported_result': value_json.test_schedule.reported_result "
+                "| default('Unknown')} | tojson }}"
             ),
         },
         "last_quick_test": last_test_component(
