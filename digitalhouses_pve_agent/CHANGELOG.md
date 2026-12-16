@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.11
+
+- Allow the independent transactional update runner to upgrade a DEV prerelease to the same-base or newer published stable version (#1002). Preserve downgrade rejection, explicit reinstall semantics, UPS guards, locking, backup, rollback and runtime verification. No collector or View changes.
+
 ## 0.7.10
 
 - Consolidate the accepted dev.10 runtime: exact DH Lib Storage 0.9.0, dynamic local disk inventory, verified partial topology, effective ZFS capacity, session-scoped SMART/ZFS counter warnings, and structured scrub observations.

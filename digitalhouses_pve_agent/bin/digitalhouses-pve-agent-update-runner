@@ -123,11 +123,19 @@ def verify_version(tag: str, version: str, *, reinstall: bool = False) -> None:
     if m is None or ".".join(m.groups()) != version:
         raise RuntimeError("Invalid canonical release tag/version")
     installed = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    if not re.fullmatch(r"\d+\.\d+\.\d+", installed):
-        raise RuntimeError("Installed version is not a stable release")
-    old = tuple(int(x) for x in installed.split("."))
+    # Keep the standalone runner aligned with update_manager's SemVer
+    # ordering; the target runner must also work with older installed agents.
+    match = re.fullmatch(
+        r"(\d+)\.(\d+)\.(\d+)"
+        r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+        r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?",
+        installed,
+    )
+    if match is None:
+        raise RuntimeError("Invalid installed version")
+    old = tuple(int(x) for x in match.groups()[:3])
     new = tuple(int(x) for x in m.groups())
-    if new < old or (new == old and not reinstall):
+    if new < old or (new == old and match.group(4) is None and not reinstall):
         raise RuntimeError("Requested version is not newer than installed version")
 
 
