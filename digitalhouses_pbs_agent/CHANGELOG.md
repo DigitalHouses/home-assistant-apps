@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.28-dev.2
+
+- Remove the implicit 36-hour backup freshness SLA: a retained PBS group without an explicit backup rule is NOT_MONITORED, with its age, snapshot count and last-backup time still visible. An old group is not an incident.
+- Only explicitly configured freshness rules may generate backup_overdue (including missing snapshots); genuine native backup-task failures remain diagnostic incidents. No additional configuration, exclusions or PVE coupling.
+
 ## 0.1.28-dev.1
 
 - Add eight MQTT diagnostic binary sensors (`device_class: problem`): backup, sync, maintenance, capacity, datastore, disk, ZFS and monitoring, with concrete existing problem facts. Keep the existing aggregate entity as a compatibility alias. An unavailable observation is not a green result.

@@ -437,11 +437,6 @@ def _backup_upload_stats(
             group["last_uploaded_compressed_bytes"] = values[0]
 
 
-# Daily PVE backups are normally expected at least once every 36 hours.
-# Explicit per-group backup_rules override this default.
-AUTO_FRESHNESS_HOURS = 36.0
-
-
 def _backup_inventory(config: Config, pbs: PBSClient, now: float) -> tuple[list[dict], str, list[str]]:
     """Read all visible PBS backup groups, including namespaces; never infer backup success."""
     groups = []
@@ -475,17 +470,19 @@ def _backup_inventory(config: Config, pbs: PBSClient, now: float) -> tuple[list[
                 timestamp = stamp if isinstance(stamp, (int, float)) and 0 < stamp <= now + 300 else None
                 age = age_hours(now, timestamp)
                 threshold = rules.get((store, ns, group))
-                source = "configured" if threshold is not None else "automatic"
-                limit = threshold if threshold is not None else AUTO_FRESHNESS_HOURS
-                status = ("UNKNOWN" if age is None else
-                          "OK" if age <= limit else "OVERDUE")
+                # A retained PBS group does not prove that its source still exists
+                # or that any future backup is expected.
+                status = ("NOT_MONITORED" if threshold is None else
+                          "UNKNOWN" if age is None else
+                          "OK" if age <= threshold else "OVERDUE")
                 count = row.get("backup-count")
                 groups.append({
                     "datastore": store, "namespace": ns, "group": group,
                     "snapshot_count": count if isinstance(count, int) and count >= 0 else None,
                     "last_backup_at": utc(timestamp) if timestamp is not None else None,
                     "age_hours": age, "status": status,
-                    "freshness_hours": limit, "freshness_source": source,
+                    "freshness_hours": threshold,
+                    "freshness_source": "configured" if threshold is not None else "not_configured",
                 })
     groups.sort(key=lambda row: row["last_backup_at"] or "", reverse=True)
     return groups, "PARTIAL" if errors else "COMPLETE", errors
@@ -775,31 +772,14 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
     result["errors"].extend(inventory_errors)
     if coverage != "COMPLETE":
         statuses.append("UNKNOWN")
-    monitored = {(r.datastore, r.namespace, r.group) for r in config.backup_rules}
-    for group in inventory:
-        if group["status"] != "OVERDUE":
-            continue
-        # The explicit per-group rule already contributes the same incident.
-        if (group["datastore"], group["namespace"], group["group"]) in monitored:
-            continue
-        statuses.append("CRITICAL")
-        problems.append({
-            "key": f"backup:{group['datastore']}:{group['namespace']}:{group['group']}",
-            "type": "backup_overdue", "category": "backup", "severity": "CRITICAL",
-            "facts": {
-                "datastore": group["datastore"], "namespace": group["namespace"],
-                "backup_group": group["group"],
-                "age_hours": group["age_hours"],
-                "threshold_hours": group["freshness_hours"],
-                "reason_code": "overdue",
-            },
-        })
+    # Explicit rules above are the only authority for backup freshness incidents.
+    # Preserve all native inventory rows, ages and real receive-task failures.
     result["freshness_summary"] = {
-        "checked": len(inventory),
-        "ok": sum(g["status"] == "OK" for g in inventory),
-        "overdue": sum(g["status"] == "OVERDUE" for g in inventory),
-        "unknown": sum(g["status"] == "UNKNOWN" for g in inventory),
-        "auto_hours": AUTO_FRESHNESS_HOURS,
+        "checked": len(result["backups"]),
+        "ok": sum(r["status"] == "OK" for r in result["backups"]),
+        "overdue": sum(r["status"] in ("OVERDUE", "NO_SNAPSHOT") for r in result["backups"]),
+        "unknown": sum(r["status"] == "UNAVAILABLE" for r in result["backups"]),
+        "not_monitored": sum(g["status"] == "NOT_MONITORED" for g in inventory),
     }
     _backup_upload_stats(
         pbs, result["task_history"], inventory, upload_cache,
