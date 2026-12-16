@@ -1,11 +1,16 @@
-# UPS Preview · based on owner YAML 2026-12-16
-# Preview path only; canonical promotion requires visual acceptance.
-title: UPS
-path: dh_pve_agent_ups_preview
+# DH-View: dh_pve_agent
+# DH-View-Version: 1.0.4
+# DH-View-Date: 2026-12-17
+# Based on the owner-accepted RU preview on PVE Agent 0.7.11.
+
+title: Электропитание
+path: dh_pve_agent_ups
 icon: mdi:power-plug-battery
+show_icon_and_title: false
 type: sections
 max_columns: 4
 dense_section_placement: false
+badges: []
 sections:
 - type: grid
   cards:
@@ -222,7 +227,7 @@ sections:
         const overall=configured==='off'||online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';
         const title=configured==='off'?'UPS не настроен':online==='off'?'UPS недоступен':online==='on'?'Конфигурация UPS':'UPS · нет данных';
         const extra={connection:[],nut:[['Доступ к командам UPS',auth]],shutdown:[],policy:[]};
-        const technical=[];
+        let additionalPveWarning=false;
         const knownIssues={
          nut_unavailable:['connection','ups_available','Связь с UPS','Blocked'],
          shutdown_policy_unavailable:['nut','shutdown_policy_readable','Настройки отключения NUT недоступны','Blocked'],
@@ -248,9 +253,9 @@ sections:
           const result={timeout:'превышено время отключения',forced:'принудительная остановка',near_timeout:'малый запас времени'}[guest[3]];
           if(result){extra.shutdown.push([guest[1].toUpperCase()+' '+guest[2]+' · '+result,'Warning']);continue;}
          }
-         technical.push(String(code));
+         additionalPveWarning=true;
         }
-        if(technical.length)extra.shutdown.push(['Дополнительные предупреждения PVE','Warning']);
+        if(additionalPveWarning)extra.shutdown.push(['Дополнительные предупреждения PVE','Warning']);
         if(!pveValid)extra.shutdown.push(['Проверка готовности PVE','Unknown']);
         else if(pveStatus==='Warning'&&!pveIssues.length)extra.shutdown.push(['Проверка готовности PVE','Warning']);
         if(!Object.prototype.hasOwnProperty.call(checks,'ups_available')&&['on','off'].includes(online))extra.connection.push(['UPS доступен',state(online==='on')]);
@@ -264,7 +269,6 @@ sections:
         ];
         const remaining=Object.keys(checks).filter(k=>!assigned.has(k));
         if(remaining.length)groups.push(group('Дополнительные проверки',remaining));
-        const issues=[...new Set([...(Array.isArray(setup.issues)?setup.issues:[]),...technical])];
         const role=[val(s('nut_role')),val(s('nut_driver'))].filter(Boolean).join(' · ');
         const fields=[["MODE", "sensor.dh_pve_agent_ups_nut_mode"], ["Role", "sensor.dh_pve_agent_ups_nut_role"], ["MONITOR", "sensor.dh_pve_agent_ups_nut_monitor_ups"], ["Driver", "sensor.dh_pve_agent_ups_nut_driver"], ["Port", "sensor.dh_pve_agent_ups_nut_port"], ["Vendor ID", "sensor.dh_pve_agent_ups_nut_vendorid"], ["Product ID", "sensor.dh_pve_agent_ups_nut_productid"], ["Serial", "sensor.dh_pve_agent_ups_nut_serial"], ["Off delay", "sensor.dh_pve_agent_ups_nut_offdelay"], ["On delay", "sensor.dh_pve_agent_ups_nut_ondelay"], ["MINSUPPLIES", "sensor.dh_pve_agent_ups_nut_minsupplies"], ["HOSTSYNC", "sensor.dh_pve_agent_ups_nut_hostsync"], ["FINALDELAY", "sensor.dh_pve_agent_ups_nut_finaldelay"], ["POLLFREQ", "sensor.dh_pve_agent_ups_nut_pollfreq"], ["POLLFREQALERT", "sensor.dh_pve_agent_ups_nut_pollfreqalert"], ["DEADTIME", "sensor.dh_pve_agent_ups_nut_deadtime"], ["POWERDOWNFLAG", "sensor.dh_pve_agent_ups_nut_powerdownflag"]];
         const hardware=[['Напряжение батареи','battery_voltage',' V'],['Номинальная мощность','nominal_real_power',' W'],['Частота входа','input_frequency',' Hz']];
@@ -293,7 +297,6 @@ sections:
         .dh-ready-detail{padding:2px 0 2px 12px}
         .dh-ready-row{display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px}
         .dh-ready-row>span:first-child{color:var(--secondary-text-color);overflow-wrap:anywhere}
-        .dh-ready-issue{color:var(--warning-color,#f59e0b);font-size:12px;overflow-wrap:anywhere;padding:3px 0}
         .dh-ups-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:2px 0 4px}
         .dh-ups-actions button{display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;min-width:0;min-height:46px;border:0;border-radius:7px;background:var(--secondary-background-color);color:#5799db;font:inherit;padding:8px 6px;cursor:pointer}
         .dh-ups-actions button>b{min-width:0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
@@ -307,7 +310,6 @@ sections:
         ${overall==='Ready'?branch('Проверки готовности',checklist,overall):checklist}
         ${branch('Оборудование',hw)}
         ${branch('Параметры NUT · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}
-        ${issues.length?branch('Технические подробности',issues.map(x=>html`<div class="dh-ready-issue">${x}</div>`)):''}
         </div>`;
         ]]]
     grid_options:
