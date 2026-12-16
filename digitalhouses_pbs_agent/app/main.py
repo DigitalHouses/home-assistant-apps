@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .collector import PBSClient, collect
+from .diagnostics import project as project_diagnostics
 from .control import Controller
 from .config import DEFAULT_CONFIG, load_config
 from .events import transitions
@@ -260,7 +261,8 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     datastore_paths_available=storage.datastore_paths_available,
                 )
                 sample = storage.apply(native_sample, config, snapshot, disk_payload)
-                health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"])
+                sample["problem_diagnostics"] = project_diagnostics(native_sample, sample, config)
+                health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"], sample["problem_diagnostics"])
                 publish_disks = changed or resources_due
                 if not native_due and not capacity_due and not zfs_request and health == last_health:
                     if publish_disks:
@@ -339,7 +341,9 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     datastore_config_available=storage.datastore_config_available,
                     datastore_paths_available=storage.datastore_paths_available,
                 ) if snapshot is not None else {}
-                publisher.state({**unavailable, **disk_payload, "performance": resources})
+                failed_sample = {**unavailable, **disk_payload, "performance": resources}
+                failed_sample["problem_diagnostics"] = project_diagnostics(unavailable, failed_sample, config)
+                publisher.state(failed_sample)
                 last_snapshot = snapshot
                 last_health = None
                 storage.deliver(publisher)
