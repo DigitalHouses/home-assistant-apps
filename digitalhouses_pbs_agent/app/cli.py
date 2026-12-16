@@ -310,7 +310,15 @@ def status(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR,
             if problem.get("library") and facts.get("object_id"):
                 details = facts.get("facts", {})
                 subject = details.get("name") or facts.get("object_id")
-                detail = f"{subject} | {facts.get('condition')} | {facts.get('action')}"
+                if kind in ("smart_counter_growth", "zfs_counter_growth"):
+                    subject = details.get("pool") or details.get("device_path") or subject
+                    member = details.get("device_path") if details.get("pool") else None
+                    if member:
+                        subject += "/" + member.removeprefix("/dev/")
+                    detail = (f"{subject} | {details.get('counter')}: "
+                              f"{details.get('previous')} -> {details.get('current')} (+{details.get('delta')})")
+                else:
+                    detail = f"{subject} | {facts.get('condition')} | {facts.get('action')}"
             else:
                 detail = ", ".join(f"{k}={v}" for k, v in facts.items() if v is not None)
             line("Problem", f"{problem.get('severity', '')} {kind}: {detail}".strip())
@@ -376,18 +384,24 @@ def _telemetry_delete() -> int:
 
 def _release_update() -> int:
     """PVE-compatible CLI lifecycle; PBS retains its shipped installer."""
-    from .releases import latest_release, stable_version
+    from .releases import latest_release, stable_update_available, stable_version
 
     if _service_state() != "active":
         raise CliError("agent service is not running; update requires an active agent")
     try:
         tag, version = latest_release()
         current = _read_version()
-        if stable_version(version) <= stable_version(current):
-            print(f"UP_TO_DATE {current}")
-            return 0
+        available = stable_update_available(version, current)
     except (OSError, ValueError) as exc:
         raise CliError("unable to verify latest stable GitHub Release") from exc
+    if available is None:
+        raise CliError(
+            f"stable update is disabled for non-stable build {current}; "
+            "install the intended development source ref explicitly"
+        )
+    if not available:
+        print(f"UP_TO_DATE {current}")
+        return 0
     print(f"UPDATING {current} -> {version}", flush=True)
     env = dict(os.environ)
     env["DIGITALHOUSES_SOURCE_REF"] = tag
@@ -412,10 +426,14 @@ def _release_update() -> int:
 
 
 def _release_check() -> int:
-    from .releases import latest_release, stable_version
+    from .releases import latest_release, stable_update_available
     tag, version = latest_release()
-    available = stable_version(version) > stable_version(_read_version())
-    print(("AVAILABLE" if available else "UP_TO_DATE"), version, tag)
+    current = _read_version()
+    available = stable_update_available(version, current)
+    if available is None:
+        print(f"NON_STABLE_BUILD {current} | latest stable {version} | comparison skipped")
+    else:
+        print(("AVAILABLE" if available else "UP_TO_DATE"), version, tag)
     return 0
 
 

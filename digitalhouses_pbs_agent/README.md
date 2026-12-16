@@ -1,4 +1,4 @@
-# DigitalHouses PBS Agent v0.1.26
+# DigitalHouses PBS Agent v0.1.27
 
 **Required operational UI/CLI target:** reuse the actual maintained
 [PVE Agent CLI and UI](../digitalhouses_pve_agent/README.md), including
@@ -11,9 +11,54 @@ remain independent. Standards:
 **This is a requirement for focused alignment; this documentation change
 does not claim current CLI/HA implementations have full PVE parity.**
 
-Standalone **read-only** Linux/systemd monitoring agent for a local Proxmox Backup
+Standalone Linux/systemd monitoring agent (read-only collection, explicit ZFS maintenance) for a local Proxmox Backup
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
+
+## Explicit ZFS maintenance (0.1.27)
+
+The admin Backup view shows the conditional ZFS diagnostic/maintenance block
+immediately after the pool capacity bar, before its datastore/disk children.
+Healthy pools have no controls; the latest completed/canceled scrub summary
+remains compact. Current pool problems enable Clear and Scrub only when a
+local imported ONLINE/DEGRADED pool has comparable data and no active scan.
+Running/paused scrub exposes Stop; unrelated SMART warnings do not enable
+ZFS actions. Resilver and unknown/unavailable scan state do not expose actions.
+
+The existing MQTT command namespace accepts non-retained QoS 0
+`<base>/command/zfs` JSON with `pool` and `action` (clear, scrub_start,
+scrub_stop). The admin view confirms each action separately. The main worker
+rechecks its library-owned observation and invokes only
+StorageMonitor.zfs_action(); library re-observes the imported pool before
+executing and schedules refresh. No retries or automatic maintenance.
+The existing health attributes carry per-pool actions, native scan_details
+and the latest native action_result. Accepted command is not completed scrub.
+Native scan progress is observed by the library on its existing cadence.
+
+## Session counter warnings (0.1.27-dev.8)
+
+Bundled Storage 0.9.0 supplies session-only cumulative SMART and verified
+ZFS leaf counter warnings. The first comparable observation is a baseline;
+existing nonzero counts remain raw details. Growth uses the library's
+previous/current/delta and separate event_id for delivery. Unchanged counts
+do not emit repeated events; reset and a new session retire the warning,
+not the independent kernel/current-defect incident. The existing disk
+attributes, ZFS summary, CLI and notification package render these facts.
+No additional polling or entities.
+
+## Combined Backup view (0.1.27-dev.7)
+
+The canonical RU view retains the existing `dh_pbs_agent` path and contains
+the owner-accepted test16 four-column Backup dashboard. PBS and PVE sections
+operate independently; an unavailable agent shows only its status. The
+optional PVE cards consume existing PVE entities and require no PVE code
+changes. Both refresh controls use their respective existing agent buttons.
+
+Expandable hierarchies are rendered by button-card from structured MQTT
+attributes. The legacy four pre-rendered text-tree sensors are removed;
+on MQTT connection, explicit device-discovery component removal and empty
+retained publications retire only the four obsolete tree topics. Native
+telemetry, view limits, timezone validation and Recorder IDs remain intact.
 
 ## Compact dashboard and agent resources (0.1.24)
 
@@ -27,11 +72,23 @@ child processes. First CPU sample or unreadable cgroup is unavailable; no new
 worker, command or SMART poll. Existing MQTT minute publication carries both
 numeric sensors. HA Recorder filter applies after the normal HA restart.
 
-## Physical storage monitoring (0.1.26)
+## Physical storage monitoring (0.1.27-dev.6)
 
-[DH Lib Storage 0.5.0](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.5.0/dh_lib_storage/STANDARD.md)
-is bundled unchanged. The existing worker binds one LinuxSource to one
-StorageMonitor and calls update(), then reads snapshot() by reference.
+[DH Lib Storage 0.9.0](https://github.com/DigitalHouses/dh-app-libraries/blob/dh-lib-storage-v0.9.0/dh_lib_storage/STANDARD.md)
+is bundled byte-for-byte from its published release. The library exposes only verified physical-disk → filesystem / LVM-thin / ZFS-pool `backs` edges. The PBS Agent joins configured local datastore paths to existing mount facts and the matching logical node; only a confirmed physical backing is shown in the tree. S3 and remote filesystems remain separate, while stale, ambiguous or missing relationships remain unverified. Partial topology preserves individually verified edges; the overall coverage remains partial. Existing mount facts for local filesystem nodes are included in disk diagnostics for labeling non-datastore filesystems.
+
+Pool-level effective capacity (root dataset used + available, in bytes) is now carried by the existing zfs_health().pools summary. It is distinct from PBS datastore capacity and may vary with ZFS accounting; unavailable capacity remains unknown.
+
+The combined Storage view renders each logical object with its PBS datastores and confirmed physical disks.
+Datastore paths are joined through the existing `local_filesystems()` capacity
+observation (including path resolution), then matched to the library's verified
+logical identity; a string-prefix match alone never creates a physical link.
+The existing 900-second capacity cycle also includes confirmed local filesystem mountpoints outside PBS datastores. A single local_filesystems() call deduplicates capacity reads by device; the existing health.filesystems attribute carries actual used and total bytes. No new entity IDs, topics, Recorder series, periodic collectors, workers or independent caches are added. The disk tree shows SMART OK/ERROR with
+translated Health reasons; clicking a datastore opens its existing used-percent
+history graph.
+
+The existing worker binds one LinuxSource to one StorageMonitor and calls
+update(), then reads snapshot() by reference.
 Storage alone schedules SMART/topology/LVM/ext4 (3600 s), temperature
 and Kernel Journal (60 s), ZFS (900 s) and targeted collection. No duplicate
 storage cache, source flags, parsers, remote probes, threads or services.
@@ -41,6 +98,10 @@ and refreshes native PBS data/capacity, not a forced SMART/ZFS acquisition.
 A cache-only result does not trigger publication. New resource measurements
 share the existing disk MQTT topic; native-only polls do not republish it.
 Storage coverage and last kernel gap are exposed separately from disk Health.
+Storage detects physical inventory changes on its existing minute cycle.
+The existing MQTT discovery reconciliation retires removed disk entities after
+confirmed inventory, including a confirmed empty inventory; unknown scans
+retain existing discovery entities.
 Local filesystem capacity reuses fresh library mountinfo at coincident cycles.
 The existing storage-state.json, disk identities, MQTT topics and history
 remain unchanged. Samsung POR Recovery Count remains PowerOff.
@@ -73,7 +134,8 @@ opens `.datastore.lck` even for read-only datastore status and GC queries.
 It observes PBS server version, datastore
 status, snapshots, **push** sync, verify, prune and GC jobs, plus local
 read-only ZFS and filesystem status. It does not run or
-edit PBS jobs, backup snapshots, PVE jobs, Plex, ZFS or retention.
+edit PBS jobs, backup snapshots, PVE jobs, Plex or retention. Explicit local
+ZFS Clear/Scrub/Stop is the sole storage maintenance exception.
 A job appearing as OK is **not** proof of restore verification.
 
 ## Canonical PVE CLI and HA operational parity (v0.1.19)
@@ -136,6 +198,11 @@ CHANGED ON
 /usr/local/bin/dh-pbs-agent auto-update on
 UNCHANGED ON
 ```
+
+Development builds (for example, `0.1.27-dev.6`) are not compared with
+stable releases. `check-update` reports `NON_STABLE_BUILD`; `update` refuses
+to replace a development source with a stable release. Install another DEV
+candidate only by explicitly pinning its source ref.
 
 The exact installed/current versions are only printed when verified;
 an unsuccessful installer never reports `UPDATED`. `set` validates the
@@ -283,11 +350,11 @@ No PBS or PVE backup schedules, files or snapshots are changed.
 
 ## Agent-rendered trees, auto freshness and HA timezone (v0.1.15)
 
-The PBS Agent computes four small, retained MQTT text sensors used by its
+Before dev.7, the PBS Agent computed four retained MQTT text sensors used by its
 canonical DH Sync View: backup group tree, maintenance job tree, task history,
 and summary. This includes ordering, date grouping, day counts, status icons,
-colours, timestamps, display caps and incremental transfer size. The Lovelace
-View simply reads each sensor's `text` attribute; per-datastore card text and
+colours, timestamps, display caps and incremental transfer size. The former Lovelace
+View read each sensor's `text` attribute; per-datastore card text and
 colours are also supplied by PBS Agent MQTT discovery attributes.
 
 All discovered PBS backup groups are checked against the built-in 36-hour
@@ -300,9 +367,7 @@ The new DH Sync `packages/common/dh_pbs_agent_timezone_package.yaml` contains
 a single HA automation publishing `now().tzinfo.key` to retained MQTT topic
 `DigitalHouses/Global/digitalhouses_pbs_agent/ha_timezone`. The Agent
 subscribes to the topic, validates the IANA zone and keeps it locally between
-restarts. Home Assistant timezone is authoritative for **all dates/times in
-all PBS trees**, including DST and midnight rollover. Until the HA package
-becomes active and publishes, the trees explicitly warn about UTC fallback.
+restarts. The agent retains the Home Assistant timezone as structured metadata. The combined view formats timestamps using the Home Assistant frontend timezone.
 Package installation through DH Sync is automatic; Home Assistant automations
 may require reload after first installation of the package (no custom token,
 per-site timezone config or HA REST credentials needed).
@@ -549,7 +614,7 @@ rather than showing a misleading cloud-capacity percentage.
 
 ## Compact PBS dashboard and native S3 monitoring (v0.1.3)
 
-The canonical PBS View now uses the same compact text tree convention as
+The historical v0.1.3 PBS View used the same compact text tree convention as
 PVE Agent, with `├─`/`└─` branches and state icons. Datastores, backup
 snapshot groups, freshness rules, Sync/Verify/Prune/GC jobs and up to six
 recent tasks are shown without wide tables. The View uses existing HA
@@ -702,7 +767,8 @@ For running/completed task history it uses the supported native
 `proxmox-backup-manager task list --all true` command: the direct debug API
 cannot initialize PBS WorkerTask in a standalone process. Neither interface
 requires a stored PBS token or loopback HTTPS. No create/set/delete operations
-are performed. ZFS commands are read-only `zpool list`, no scrub/import/destroy.
+are performed. ZFS diagnostics remain read-only; only the explicit local
+Clear/Scrub/Stop API is enabled. No import/destroy or automatic repair.
 Snapshots use PBS metadata, not archive contents or chunk scans.
 
 ## Historical v0.1.0 pilot acceptance checklist

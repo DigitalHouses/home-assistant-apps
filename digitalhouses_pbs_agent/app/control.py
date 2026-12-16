@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .mqtt import _read_version
-from .releases import latest_release, stable_version
+from .releases import latest_release, stable_update_available, stable_version
 from .state import StateStore
 
 WORKER_SERVICE = "digitalhouses_pbs_agent-control.service"
@@ -120,7 +120,11 @@ class Controller:
             if not error:
                 self.last_refresh = self.card["finished_at"]
         if operation == "check":
-            self.update_status = "error" if error else "idle"
+            self.update_status = (
+                "error" if error else
+                "non_stable_build" if self.available is None and self.latest_version != "unknown" else
+                "idle"
+            )
         self._busy_start = None
         self.publish()
 
@@ -202,9 +206,13 @@ class Controller:
             self.checked_at = stamp()
             self.latest_version = version or "unknown"
             self.available = (
-                stable_version(version) > stable_version(_read_version())
+                stable_update_available(version, _read_version())
                 if version else None
             )
+            if version and self.available is None:
+                self.update_status = "non_stable_build"
+            elif version:
+                self.update_status = "idle"
             if manual:
                 self.finish("check", "Ошибка проверки GitHub Releases" if error else None)
             else:

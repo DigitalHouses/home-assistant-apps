@@ -35,6 +35,7 @@ class LinuxSource:
         self._ownership_boot = None
         self._journal_ownership = {}
         self._journal_boot = None
+        self._physical_inventory = None
     @staticmethod
     def _run(argv, *, timeout=15, include_stderr=False):
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
@@ -61,13 +62,13 @@ class LinuxSource:
         except OSError:
             return None
 
-    def devices(self):
+    def devices(self, entries=None):
         # /sys can expose the host inside LXC; a visible sysfs entry is not ownership.
         self._excluded_devices = []
         if self.container:
             return []
         devices = []
-        for p in Path("/sys/class/block").glob("*"):
+        for p in Path("/sys/class/block").glob("*") if entries is None else entries:
             item = self.owned_device(p.name)
             if item:
                 devices.append(item)
@@ -75,6 +76,47 @@ class LinuxSource:
                 if self.owned_devices is None or p.name in self.owned_devices:
                     self._excluded_devices.append(p.name)
         return devices
+
+    def physical_inventory_changed(self):
+        """Compare local physical composition; None means inventory unavailable.
+
+        No SMART, subprocess or virtual/partition probing. Reuse eligibility
+        for unchanged generations from the last successful full collection.
+        """
+        if self.container:
+            return False
+        try:
+            entries = list(Path("/sys/class/block").iterdir())
+        except OSError:
+            return None
+        previous = self._physical_inventory
+        if previous is None:
+            return True
+        candidates = {}
+        for entry in entries:
+            name = entry.name
+            if not re.fullmatch(r"sd[a-z]+|nvme\d+n\d+", name):
+                continue
+            if self.owned_devices is not None and name not in self.owned_devices:
+                continue
+            generation = self.fingerprint(name)
+            if generation is None:
+                if previous.get(name) is not None:
+                    return None
+                if self.physical_entry(("/dev/"+name,)):
+                    candidates[name] = None
+                elif name in previous:
+                    return None
+                continue
+            if name in previous and generation == previous[name]:
+                candidates[name] = generation
+            elif self.physical_entry(("/dev/"+name,)):
+                candidates[name] = generation
+            elif name in previous:
+                # Still visible, but no longer verifiably accessible.
+                # Do not infer removal from an unavailable device node.
+                return None
+        return candidates != previous
 
     def fingerprint(self, name):
         # Disk sequence detects same-name replacement (even same serial/path).
@@ -218,7 +260,8 @@ class LinuxSource:
             facts = parse_smart(raw, device_path=entry[0]) if raw is not None else None
         except (TypeError, AttributeError, ValueError, KeyError):
             facts = None
-        return {"report": raw, "facts": facts, "generation": generation, "boot": boot, "source": "local_smartctl", "observed_at": time.time()}
+        return {"report": raw, "facts": facts, "generation": generation, "boot": boot, "source": "local_smartctl", "observed_at": time.time(),
+                "generation_changed": bool(before and before != after)}
 
     def refresh_key(self, locator):
         """Coalesce ATA/block aliases and NVMe namespaces before a targeted read."""
@@ -415,23 +458,72 @@ class LinuxSource:
                         if not node["name"].startswith("/dev/"):
                             continue
                         try:
-                            name = Path(node["name"]).resolve(strict=True).name
+                            path = Path(node["name"]).resolve(strict=True)
+                            info = path.stat()
+                            if not stat.S_ISBLK(info.st_mode):
+                                continue
+                            name = path.name
                             block = Path("/sys/class/block")/name
+                            mm = f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
+                            generation = self.fingerprint(name)
+                            if generation is not None and read(block/"dev") == mm:
+                                node["block_name"] = name
+                                node["block_generation"] = generation
+                                node["block_major_minor"] = mm
                             if (block/"partition").exists():
                                 name = block.resolve().parent.name
                             obj = result["owned_locators"].get(name)
                             if obj and obj.startswith("disk:"):
                                 if not cached_topology or (self._fingerprints.get(name) is not None and self.fingerprint(name) == self._fingerprints[name]):
                                     ids.add(obj)
+                                    node["disk_id"] = obj
                         except OSError:
                             pass
                     pool["member_ids"] = sorted(ids)
+                if result["zfs"]:
+                    self._collect_zfs_capacity(result["zfs"])
             else:
                 details["zfs"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
         else:
             cap["zfs"] = "not_applicable"
             details["zfs"] = {"reason": "zfs_not_active"}
         return result
+
+    def _collect_zfs_capacity(self, pools):
+        """One read for the imported pools' root datasets; no mount required."""
+        names = list(dict.fromkeys(pool["name"] for pool in pools))
+        rc, text = self.command(["zfs", "list", "-Hp", "-t", "filesystem",
+                                 "-o", "name,used,available", *names])
+        at = time.time()
+        rows = {}
+        for line in text.splitlines() if rc == 0 else ():
+            fields = line.split("\t")
+            if len(fields) != 3 or fields[0] not in names:
+                continue
+            name, used, available = fields
+            # Duplicate or nonnumeric rows cannot be treated as fresh capacity.
+            if name in rows or not used.isascii() or not used.isdecimal() or not available.isascii() or not available.isdecimal():
+                rows[name] = None
+                continue
+            used, available = int(used), int(available)
+            total = used + available
+            rows[name] = {"used_bytes": used, "available_bytes": available,
+                          "total_bytes": total,
+                          "used_percent": 100 * used / total if total else None}
+        for pool in pools:
+            row = rows.get(pool["name"])
+            capacity = {"basis": "root_dataset_used_available",
+                        "status": "ok" if row is not None else "unknown",
+                        "collected_at": at if row is not None else None}
+            if row is not None:
+                capacity.update(row)
+            else:
+                capacity.update(used_bytes=None, available_bytes=None,
+                                total_bytes=None, used_percent=None,
+                                reason="command_unavailable_or_failed" if rc != 0 else "missing_or_invalid_root_dataset")
+                if rc != 0:
+                    capacity["exit_status"] = rc
+            pool["capacity"] = capacity
 
     def collect(self, *, cursor=None, boot=None, smart_reports=None, capacity=True, logical=True, journal=True, zfs=True):
         """smart_reports: fresh observe_smart records keyed by block name; {} means no SMART reads.
@@ -490,7 +582,18 @@ class LinuxSource:
                 result["ext4"].append({"device": device, "errors_count": int(count) if count and count.isdigit() else None,
                                        "last_error": read(fs/"last_error_time"), "generation": generation})
                 result["owned_locators"][device] = "fs:"+device
-        devices = self.devices()
+        try:
+            entries = list(Path("/sys/class/block").iterdir()) if not self.container else []
+            block_inventory_ok = not self.container
+        except OSError:
+            entries, block_inventory_ok = [], False
+        devices = self.devices(entries)
+        previous_inventory = self._physical_inventory or {}
+        visible_names = {entry.name for entry in entries}
+        physical_names = {name for name, _ in devices}
+        if not self.container and (not block_inventory_ok or
+                any(name in visible_names and name not in physical_names for name in previous_inventory)):
+            raise RuntimeError("physical_inventory_unavailable")
         previous_map = self._device_map
         previous_fingerprints = self._fingerprints
         previous_ids = self._owned_ids if actual_boot and actual_boot == self._ownership_boot else {}
@@ -516,6 +619,10 @@ class LinuxSource:
                 controllers.setdefault(controller, []).append(name)
             if ata and ports[ata] == 1:
                 self._device_map[ata] = name
+        physical_inventory = {name: self._fingerprints[name] for name, _ in devices}
+        if any(physical_inventory[name] is None and previous_inventory.get(name) is not None
+               for name in physical_inventory):
+            raise RuntimeError("physical_inventory_generation_unavailable")
         # Controller ownership does not depend on SMART being readable.
         # Ambiguous aliases fail closed; never map nvme0 to nvme0n1's disk ID.
         controller_counts = Counter(locator for locator, _ in controllers)
@@ -538,14 +645,27 @@ class LinuxSource:
                     continue
                 if not own_scan and not self.physical_entry(key if isinstance(key, tuple) else ("/dev/"+name,)):
                     continue
+                if own_scan and name not in physical_names and name not in controller_counts:
+                    # Device removed between scan and the block inventory.
+                    continue
                 raw_report = observation.get("report")
+                current_generation = physical_inventory.get(name)
+                if name in controller_counts:
+                    current_generation = next((c for c in controllers if c[0] == name), None)
+                generation = observation.get("generation")
+                changed = (own_scan and (observation.get("generation_changed")
+                           or (current_generation is not None and generation is not None
+                               and generation != current_generation)))
+                if changed:
+                    raw_report = None
+                    smart_reasons[name] = "generation_changed_during_collection"
                 if isinstance(key, tuple):
-                    result["smart_inventory"].append({"entry": key, "generation": observation.get("generation"),
-                                                       "status": "ok" if observation.get("facts") and observation["facts"].get("status") == "ok" and observation["facts"].get("id") else "unknown"})
+                    result["smart_inventory"].append({"entry": key, "generation": current_generation if changed else generation,
+                                                       "status": "ok" if not changed and observation.get("facts") and observation["facts"].get("status") == "ok" and observation["facts"].get("id") else "unknown"})
                 if observation.get("source") != "local_smartctl":
                     smart_reasons[name] = "unverified_source"
                 elif not isinstance(raw_report, dict) or (raw_report.get("smartctl", {}).get("exit_status") or 0) & 7:
-                    smart_reasons[name] = "missing_or_unusable_report"
+                    smart_reasons.setdefault(name, "missing_or_unusable_report")
                 else:
                     if names[name] == 1:
                         local_reports[name] = raw_report
@@ -592,10 +712,16 @@ class LinuxSource:
                 for name in names:
                     result["owned_locators"].pop(name, None)
         if own_scan and not scan_failed:
-            for name, _ in devices:
+            inventory_names = {Path(row["entry"][0]).name for row in result["smart_inventory"]}
+            for name, ata in devices:
                 controller = device_controllers[name]
                 if name not in by_name and (not controller or controller[0] not in by_name):
-                    smart_reasons[name] = "missing_scan_entry"
+                    locator = controller[0] if controller else name
+                    smart_reasons[locator] = "missing_scan_entry"
+                    if locator not in inventory_names:
+                        entry = ("/dev/"+locator, "-d", "nvme") if controller else ("/dev/"+name, "-d", "sat") if ata else ("/dev/"+name,)
+                        result["smart_inventory"].append({"entry": entry, "generation": controller or physical_inventory[name], "status": "unknown"})
+                        inventory_names.add(locator)
         if result["smart"] and not smart_reasons:
             cap["smart"] = "ok"
         if scan_failed:
@@ -611,6 +737,7 @@ class LinuxSource:
                 details["smart"] = {"reason": "no_supported_local_devices"}
             else:
                 details["smart"] = {"reason": "no_fresh_observation"}
+        lvm_rows = []
         cap["zfs"] = cap["lvm"] = "not_applicable" if self.container else "unknown"
         if self.container or not logical:
             details["zfs"] = {"reason": "container" if self.container else "not_collected"}
@@ -622,13 +749,22 @@ class LinuxSource:
                 details.update(zfs_sample["capability_details"])
             else:
                 details["zfs"] = {"reason": "not_collected"}
-            if any(Path("/sys/class/block").glob("dm-*")):
+            if not block_inventory_ok:
+                details["lvm"] = {"reason": "block_inventory_unavailable"}
+            elif not any(p.name.startswith("dm-") for p in entries):
+                cap["lvm"] = "not_applicable"
+                details["lvm"] = {"reason": "no_active_device_mapper"}
+            else:
                 rc, text = self.command(["lvs", "--reportformat", "json",
-                    "-o", "vg_name,lv_name,lv_uuid,segtype,data_percent,metadata_percent,lv_attr,lv_health_status,lv_kernel_major,lv_kernel_minor"])
+                    "-o", "vg_name,lv_name,lv_uuid,segtype,data_percent,metadata_percent,lv_attr,lv_health_status,lv_kernel_major,lv_kernel_minor,vg_uuid,pool_lv,devices"])
                 if rc == 0:
                     try:
-                        result["lvm"] = lvm_thin(text)
-                        cap["lvm"] = "ok"
+                        report = json.loads(text)
+                        lvm_rows = [lv for group in report["report"] for lv in group["lv"]]
+                        result["lvm"] = lvm_thin(report)
+                        cap["lvm"] = "ok" if lvm_rows else "not_applicable"
+                        if not lvm_rows:
+                            details["lvm"] = {"reason": "no_lvm_volumes"}
                         for lv in result["lvm"]:
                             mm = lv.get("major_minor")
                             if mm and lv.get("id"):
@@ -642,7 +778,9 @@ class LinuxSource:
                                 except OSError:
                                     pass
                     except (ValueError, KeyError, TypeError):
-                        pass
+                        details["lvm"] = {"reason": "invalid_lvm_report"}
+                else:
+                    details["lvm"] = {"reason": "command_unavailable_or_failed", "exit_status": rc}
         # Same native reader for compatibility and independent pull updates.
         if journal:
             journal_result = self.read_kernel(cursor=cursor, boot=boot, actual_boot=actual_boot)
@@ -663,8 +801,12 @@ class LinuxSource:
         result["nvme_controllers"] = [{"locator":loc, "id":obj, "namespaces":sorted(names)}
                                       for (loc,obj), names in controllers.items()
                                       if result["owned_locators"].get(loc) == obj]
+        if logical:
+            result["topology"] = self.collect_topology(result, entries, block_inventory_ok, lvm_rows, devices)
         self._owned_ids = dict(result["owned_locators"])
         self._ownership_boot = actual_boot
+        if own_scan and not scan_failed:
+            self._physical_inventory = physical_inventory
         if parsed:
             result["_parsed_smart"] = [parsed.get(id(raw)) for raw in result["smart"]]
         result["subprocesses"] = self.commands
@@ -672,6 +814,258 @@ class LinuxSource:
             self.journal_scope(result, actual_boot, inventory_started=inventory_started,
                                resuming=bool(cursor and boot == actual_boot))
         return result
+
+    def collect_topology(self, snapshot, entries, inventory_ok, lvm_rows, devices):
+        """Publish only verified physical-disk -> logical-storage relationships.
+
+        Intermediate partitions, device-mapper layers, VGs, controllers and
+        mountpoints are traversed locally but never exposed in the snapshot.
+        """
+        at = time.time()
+        nodes, links, gaps = {}, [], []
+        boot = snapshot.get("boot")
+        owned = snapshot["owned_locators"]
+        physical = {name for name, _ in devices}
+        entries_by_name = {entry.name: entry for entry in entries}
+        disk_nodes = {}
+        if not inventory_ok or not boot:
+            gaps.append("block_inventory_unavailable")
+
+        def block_id(name):
+            entry = entries_by_name.get(name)
+            generation = self._fingerprints.get(name)
+            mm = read(entry/"dev") if entry is not None else None
+            if not mm or generation is None:
+                return None
+            return "block:" + hashlib.sha256(
+                json.dumps([boot, generation, mm]).encode()
+            ).hexdigest()[:32]
+
+        # The disk node points at the existing SMART fact. No SMART value,
+        # counter, health field or event is copied into the topology.
+        for name in sorted(physical):
+            obj = block_id(name)
+            if obj is None:
+                gaps.append("physical_block_identity_unavailable:"+name)
+                continue
+            disk_id = owned.get(name)
+            refs = [disk_id] if disk_id and disk_id.startswith("disk:") else []
+            nodes[obj] = {"kind": "physical", "diagnostic_ids": refs}
+            disk_nodes[name] = obj
+            if not refs:
+                gaps.append("physical_diagnostic_binding_unavailable:"+name)
+
+        def physical_ancestors(start_name):
+            """Walk only the backing path needed for one logical endpoint."""
+            found, unresolved, seen = set(), [], set()
+            pending = [start_name]
+            while pending:
+                name = pending.pop()
+                if name in seen:
+                    continue
+                seen.add(name)
+                if name in physical:
+                    obj = disk_nodes.get(name)
+                    disk_id = owned.get(name)
+                    expected = self._fingerprints.get(name)
+                    if (obj and disk_id and disk_id.startswith("disk:")
+                            and expected is not None and self.fingerprint(name) == expected):
+                        found.add(obj)
+                    else:
+                        unresolved.append("physical_binding_unavailable:"+name)
+                    continue
+                entry = entries_by_name.get(name)
+                if entry is None:
+                    unresolved.append("backing_device_unavailable:"+name)
+                    continue
+                try:
+                    if (entry/"partition").exists():
+                        parent = entry.resolve(strict=True).parent.name
+                        if parent == name:
+                            unresolved.append("partition_parent_unavailable:"+name)
+                        else:
+                            pending.append(parent)
+                        continue
+                    slaves = sorted(item.name for item in (entry/"slaves").iterdir())
+                    if slaves:
+                        pending.extend(slaves)
+                        continue
+                    model = (read(entry/"device"/"model") or "").upper()
+                    if any(token in model for token in ("QEMU", "VIRTUAL", "VMWARE", "VBOX")):
+                        # A guest/virtual backing is deliberately not attributed
+                        # to a host physical disk or SMART identity.
+                        continue
+                    unresolved.append("physical_backing_not_exposed:"+name)
+                except OSError:
+                    unresolved.append("block_dependencies_unavailable:"+name)
+            return found, unresolved
+
+        def add_storage(storage_id, kind, major_minor, start_name, diagnostic_ids=()):
+            found, unresolved = physical_ancestors(start_name)
+            if not found:
+                # Virtual-only filesystems and logical volumes are outside the
+                # physical-disk tree. They remain available in their native
+                # snapshot facts for product-specific display.
+                if unresolved:
+                    gaps.extend(unresolved)
+                return
+            refs = list(dict.fromkeys(x for x in diagnostic_ids if x))
+            nodes[storage_id] = {
+                "kind": kind,
+                "major_minor": major_minor,
+                "diagnostic_ids": refs,
+            }
+            for disk_node in sorted(found):
+                links.append({"from": disk_node, "to": storage_id, "relation": "backs"})
+            gaps.extend(unresolved)
+
+        if boot and inventory_ok:
+            # One node per mounted local filesystem device. Bind mounts share
+            # major:minor and therefore do not duplicate storage nodes.
+            supported_fs = {"ext4", "xfs", "btrfs", "f2fs"}
+            ext4_by_device = {row["device"]: row for row in snapshot["ext4"]}
+            for mount in snapshot["mounts"]:
+                if mount.get("type") not in supported_fs:
+                    continue
+                mm = mount.get("major_minor")
+                if not mm:
+                    gaps.append("filesystem_device_identity_unavailable")
+                    continue
+                try:
+                    name = (Path("/sys/dev/block")/mm).resolve(strict=True).name
+                except OSError:
+                    gaps.append("filesystem_block_unavailable:"+mm)
+                    continue
+                if mount["type"] == "ext4" and name in ext4_by_device:
+                    row = ext4_by_device[name]
+                    expected = row.get("generation")
+                    current = self.fingerprint(name)
+                    if expected is None or current != expected:
+                        gaps.append("filesystem_generation_unverified:"+name)
+                        continue
+                    storage_id = "fs:"+name
+                    diagnostic_ids = [storage_id]
+                else:
+                    storage_id = "filesystem:"+mm
+                    diagnostic_ids = []
+                add_storage(storage_id, "filesystem", mm, name, diagnostic_ids)
+
+            # Only the public LVM thin-pool object is retained. Its internal
+            # tdata/tmeta/device-mapper stack is traversed, not published.
+            if snapshot["capabilities"].get("lvm") == "unknown":
+                gaps.append("lvm_inventory_unavailable")
+            for row in lvm_rows:
+                if str(row.get("segtype", "")).strip() != "thin-pool":
+                    continue
+                vg, lv = row.get("vg_uuid"), row.get("lv_uuid")
+                major = str(row.get("lv_kernel_major", "")).strip()
+                minor = str(row.get("lv_kernel_minor", "")).strip()
+                if not vg or not lv or not major.isdigit() or not minor.isdigit():
+                    gaps.append("lvm_thin_pool_identity_unavailable:"+str(row.get("lv_name")))
+                    continue
+                mm = major+":"+minor
+                try:
+                    name = (Path("/sys/dev/block")/mm).resolve(strict=True).name
+                except OSError:
+                    gaps.append("lvm_thin_pool_block_unavailable:"+str(row.get("lv_name")))
+                    continue
+                entry = entries_by_name.get(name)
+                dm_uuid = read(entry/"dm"/"uuid") if entry is not None else None
+                prefix = "LVM-"+vg.replace("-", "")+lv.replace("-", "")
+                if not dm_uuid or not (dm_uuid == prefix or dm_uuid.startswith(prefix+"-")):
+                    gaps.append("lvm_thin_pool_binding_unverified:"+str(row.get("lv_name")))
+                    continue
+                add_storage("lv:"+lv, "lvm_thin_pool", mm, name, ["lv:"+lv])
+
+        if snapshot.get("mount_status") != "ok":
+            gaps.append("mount_inventory_unavailable")
+
+        # Deduplicate direct edges; many disks may back one pool and one disk
+        # may back several logical storages.
+        unique_links = {
+            (item["from"], item["to"], item["relation"]): item
+            for item in links
+        }
+        return {
+            "collected_at": at,
+            "boot": boot,
+            "status": "partial" if gaps else "ok",
+            "gaps": sorted(set(gaps)),
+            "nodes": nodes,
+            "links": list(unique_links.values()),
+        }
+
+
+def with_zfs_topology(topology, pools, capability, collected_at):
+    """Refresh compact physical-disk -> ZFS-pool edges from verified vdev ownership."""
+    if not topology or topology.get("stale"):
+        return topology
+    nodes = {key: value for key, value in topology["nodes"].items()
+             if value.get("kind") != "zfs_pool"}
+    links = [item for item in topology["links"]
+             if item.get("to") not in topology["nodes"]
+             or topology["nodes"][item["to"]].get("kind") != "zfs_pool"]
+    disk_by_diagnostic = {
+        diagnostic_id: node_id
+        for node_id, node in nodes.items()
+        if node.get("kind") == "physical"
+        for diagnostic_id in node.get("diagnostic_ids", [])
+    }
+    gaps = []
+    if capability == "ok":
+        for pool in pools:
+            pool_id = "zpool:"+pool["name"]
+            nodes[pool_id] = {
+                "kind": "zfs_pool",
+                "diagnostic_ids": [pool_id],
+                "collected_at": collected_at,
+            }
+            vdevs = pool.get("vdevs", [])
+            member_ids = set(pool.get("member_ids", []))
+            observed_ids = set()
+            for index, vdev in enumerate(vdevs):
+                has_child = index+1 < len(vdevs) and vdevs[index+1].get("depth", 0) > vdev.get("depth", 0)
+                if has_child:
+                    continue
+                name = vdev.get("name", "")
+                # Skip the pool root and group/container rows; leaves are the
+                # actual vdevs whose identity must resolve to a local disk.
+                if index == 0 and name == pool["name"]:
+                    continue
+                if re.match(r"^(mirror|raidz[123]?|draid[123]?|spare|logs|cache|special|dedup)([-:]|$)", name):
+                    continue
+                if not name.startswith("/dev/"):
+                    if name:
+                        gaps.append("zfs_member_unresolved:"+pool["name"]+":"+name)
+                    continue
+                disk_id = vdev.get("disk_id")
+                node_id = disk_by_diagnostic.get(disk_id)
+                if not disk_id or not node_id:
+                    gaps.append("zfs_member_unresolved:"+pool["name"]+":"+name)
+                    continue
+                observed_ids.add(disk_id)
+                links.append({"from": node_id, "to": pool_id, "relation": "backs"})
+            if member_ids - observed_ids:
+                gaps.append("zfs_member_binding_incomplete:"+pool["name"])
+            if not observed_ids:
+                gaps.append("zfs_members_unavailable:"+pool["name"])
+    elif capability == "unknown":
+        gaps.append("zfs_inventory_unavailable")
+    base_gaps = [gap for gap in topology.get("gaps", []) if not gap.startswith("zfs_")]
+    all_gaps = sorted(set(base_gaps+gaps))
+    unique_links = {
+        (item["from"], item["to"], item["relation"]): item
+        for item in links
+    }
+    return {
+        **topology,
+        "nodes": nodes,
+        "links": list(unique_links.values()),
+        "gaps": all_gaps,
+        "status": "partial" if all_gaps else "ok",
+        "zfs_collected_at": collected_at,
+    }
+
 
 def filesystem_capacity(path):
     """One statvfs call; caller supplies a verified local path."""
@@ -739,8 +1133,11 @@ def zfs_health(snapshot):
     status = snapshot.get("capabilities", {}).get("zfs")
     if status == "not_applicable":
         return {"status": "NOT_APPLICABLE", "pools": []}
-    pools = [{"pool": p["name"], "health": p["health"]} for p in snapshot.get("zfs", [])
-             if p.get("name") and p.get("health")]
+    pools = [{"pool": p["name"], "health": p["health"],
+              **({"capacity": p["capacity"]} if "capacity" in p else {}),
+              "counter_warnings": p.get("counter_warnings", []),
+              "scan_details": p.get("scan_details")}
+             for p in snapshot.get("zfs", []) if p.get("name") and p.get("health")]
     if status != "ok" or not pools:
         return {"status": "UNKNOWN", "pools": pools}
     return {"status": "HEALTHY" if all(p["health"] == "ONLINE" for p in pools) else "DEGRADED",

@@ -1,581 +1,1529 @@
-# DH-View-Version: 0.1.26
-# DH-View-Date: 2026-12-10
-title: PBS
+# DH-View-Version: 0.1.27
+# DH-View-Date: 2026-12-16
+title: Backup
 path: dh_pbs_agent
 icon: mdi:backup-restore
 type: sections
 max_columns: 4
 sections:
-  - type: grid
-    cards:
-      - type: heading
-        heading: Proxmox Backup Server
-        heading_style: title
-        icon: mdi:backup-restore
-      - type: vertical-stack
-        cards:
+- type: grid
+  cards:
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pbs_agent_version
+        state: unknown
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Хранилища
+            icon: mdi:harddisk
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pbs_agent_version
+            name: PBS Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+      - entity_id: sensor.dh_pbs_agent_version
+        state: unavailable
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Хранилища
+            icon: mdi:harddisk
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pbs_agent_version
+            name: PBS Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+      - entity_id: sensor.dh_pbs_agent_version
+        state: none
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Хранилища
+            icon: mdi:harddisk
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pbs_agent_version
+            name: PBS Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+      - entity_id: sensor.dh_pbs_agent_version
+        state: ''
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Хранилища
+            icon: mdi:harddisk
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pbs_agent_version
+            name: PBS Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pbs_agent_version
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Хранилища
+            icon: mdi:harddisk
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: horizontal-stack
+            cards:
+            - type: custom:mushroom-entity-card
+              entity: sensor.dh_pbs_agent_version
+              name: PBS Agent
+              icon: mdi:server
+              tap_action:
+                action: more-info
+            - type: custom:mushroom-template-card
+              entity: button.dh_pbs_agent_refresh
+              primary: Обновить данные
+              icon: mdi:refresh
+              icon_color: blue
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.dh_pbs_agent_refresh
           - type: custom:button-card
-            entity: sensor.dh_pbs_agent_card
-            update_timer: |
-              [[[
-                return states['sensor.dh_pbs_agent_card']?.state === 'running'
-                  ? 100 : 5000;
-              ]]]
-            show_icon: true
-            show_name: true
-            show_label: true
-            icon: |
-              [[[
-                const s = states['sensor.dh_pbs_agent_card']?.state;
-                const upgrade = states['binary_sensor.dh_pbs_agent_update_available']?.state === 'on';
-                return s === 'running' ? 'mdi:progress-clock'
-                  : s === 'error' ? 'mdi:alert-circle'
-                  : s === 'success' ? 'mdi:check-circle'
-                  : upgrade ? 'mdi:package-up'
-                  : 'mdi:backup-restore';
-              ]]]
-            name: |
-              [[[
-                const installed = states['sensor.dh_pbs_agent_version']?.state;
-                const latest = states['sensor.dh_pbs_agent_latest_version']?.state;
-                const available = states['binary_sensor.dh_pbs_agent_update_available']?.state === 'on';
-                const operation = states['sensor.dh_pbs_agent_card'];
-                const attrs = operation?.attributes || {};
-                const installing = operation?.state === 'running' && attrs.operation === 'install';
-                const valid = (v) =>
-                  typeof v === 'string' && !['unknown', 'unavailable', 'none', ''].includes(v);
-                const source = installing && valid(attrs.from_version) ? attrs.from_version : installed;
-                const target = installing && valid(attrs.target_version) ? attrs.target_version : latest;
-                const upgrade = (available || installing) &&
-                  valid(source) && valid(target) && target !== source;
-                return 'PBS Agent' + (valid(source)
-                  ? ' · v' + source + (upgrade ? ' → v' + target : '')
-                  : '');
-              ]]]
-            label: |
-              [[[
-                const item = states['sensor.dh_pbs_agent_card'];
-                if (!item || ['unknown','unavailable'].includes(item.state)) {
-                  return 'Нет связи с агентом';
-                }
-                const a = item.attributes || {};
-                const operation = a.operation;
-                const names = {
-                  refresh: 'Обновление данных',
-                  check: 'Проверка версии',
-                  install: 'Установка версии',
-                  restart: 'Перезапуск агента'
-                };
-                const duration = (value) =>
-                  typeof value === 'number'
-                  ? value.toFixed(1).replace('.', ',') + ' сек'
-                  : '—';
-                if (item.state === 'running') {
-                  const start = Date.parse(a.started_at || '');
-                  if (!Number.isFinite(start)) return (names[operation] || 'Операция') + '…';
-                  const tenths = Math.max(0, Math.floor((Date.now() - start) / 100));
-                  const mm = String(Math.floor(tenths / 600)).padStart(2, '0');
-                  const ss = String(Math.floor((tenths % 600) / 10)).padStart(2, '0');
-                  return (names[operation] || 'Операция') + '… ' + mm + ':' + ss + ',' + tenths % 10;
-                }
-                if (item.state === 'error') {
-                  return 'Ошибка: ' + (a.error || 'операция не выполнена');
-                }
-                if (item.state === 'success') {
-                  let message = {
-                    refresh: 'Обновлено',
-                    check: 'Версия проверена',
-                    install: 'Версия установлена',
-                    restart: 'Агент перезапущен'
-                  }[operation] || 'Готово';
-                  if (operation === 'check') {
-                    const available = states['binary_sensor.dh_pbs_agent_update_available']?.state;
-                    message = available === 'on' ? 'Доступна новая версия'
-                      : available === 'off' ? 'Версия актуальна' : 'Проверка завершена';
-                  }
-                  return message + ' · ' + duration(a.duration_seconds);
-                }
-                // A verified new release stays visible after the five-second result.
-                if (states['binary_sensor.dh_pbs_agent_update_available']?.state === 'on') {
-                  return 'Доступна новая версия';
-                }
-                const ts = Date.parse(a.last_collection_at || '');
-                if (!Number.isFinite(ts)) return 'Ожидание данных';
-                const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-                if (sec < 60) return 'Обновлено ' + sec + ' сек назад';
-                const min = Math.floor(sec / 60);
-                if (min < 60) return 'Обновлено ' + min + ' мин назад';
-                const hr = Math.floor(min / 60);
-                if (hr < 24) return 'Обновлено ' + hr + ' ч назад';
-                return 'Обновлено ' + Math.floor(hr / 24) + ' д назад';
-              ]]]
-            styles:
-              card:
-                - padding: 12px
-                - text-align: left
-              grid:
-                - grid-template-areas: '"i n" "i l"'
-                - grid-template-columns: 48px 1fr
-                - grid-template-rows: min-content min-content
-              img_cell:
-                - width: 40px
-                - justify-content: start
-              icon:
-                - width: 26px
-                - color: |
-                    [[[
-                      const s = states['sensor.dh_pbs_agent_card']?.state;
-                      const upgrade = states['binary_sensor.dh_pbs_agent_update_available']?.state === 'on';
-                      return s === 'error' ? 'var(--error-color)'
-                        : s === 'running' ? 'var(--info-color, var(--primary-color))'
-                        : s === 'success' ? 'var(--success-color, var(--primary-color))'
-                        : upgrade ? 'var(--warning-color, orange)'
-                        : 'var(--success-color, var(--primary-color))';
-                    ]]]
-              name:
-                - justify-self: start
-                - font-size: 14px
-                - font-weight: 600
-              label:
-                - justify-self: start
-                - white-space: normal
-                - text-align: left
-                - font-size: 13px
-                - color: var(--secondary-text-color)
+            entity: sensor.dh_pbs_agent_disk_scan
+            triggers_update:
+            - sensor.dh_pbs_agent_disk_scan
+            - sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
             tap_action:
               action: none
-          - type: custom:mushroom-chips-card
-            alignment: center
-            chips:
-              - type: template
-                icon: mdi:refresh
-                content: Обновить
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pbs_agent_refresh
-              - type: template
-                icon: mdi:cloud-search
-                content: Версия
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pbs_agent_check_updates
-              - type: conditional
-                conditions:
-                  - entity: binary_sensor.dh_pbs_agent_update_available
-                    state: 'on'
-                chip:
-                  type: template
-                  icon: mdi:package-down
-                  icon_color: orange
-                  content: Новая версия
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.dh_pbs_agent_update
-                    confirmation:
-                      text: >-
-                        Установить новую версию PBS Agent? Мониторинг PBS
-                        временно прервётся. Сервер PBS и задания не перезапускаются.
-              - type: template
-                icon: mdi:restart
-                content: Перезапуск
-                tap_action:
-                  action: perform-action
-                  perform_action: button.press
-                  target:
-                    entity_id: button.dh_pbs_agent_restart_agent
-                  confirmation:
-                    text: >-
-                      Перезапустить PBS Agent? Мониторинг временно прервётся.
-                      Сам сервер PBS и задания резервного копирования продолжат работу.
-        grid_options:
-          columns: 12
-      - type: markdown
-        title: Состояние PBS
-        content: |-
-          {% set entity = 'sensor.dh_pbs_agent_health' %}
-          {% set raw = states(entity) %}
-          {% set all_problems = state_attr(entity, 'problems') or [] %}
-          {% set problems = all_problems | rejectattr('type', 'eq', 'backup_overdue') | list %}
-          {% set errors = state_attr(entity, 'errors') or [] %}
-          {% set ignored = all_problems | count != problems | count %}
-          {% set critical = problems | selectattr('severity', 'eq', 'CRITICAL') | list %}
-          {% set jobs = state_attr(entity, 'maintenance_jobs') or [] %}
-          {% set stores = state_attr(entity, 'datastores') or [] %}
-          {% set failed = jobs | selectattr('status', 'eq', 'FAILED') | list %}
-          {% set scan = states('sensor.dh_pbs_agent_disk_scan') %}
-          {% set zfs = state_attr(entity, 'zfs') or {} %}
-          {% set unknown = jobs | selectattr('status', 'in', ['UNKNOWN', 'NEVER_RUN', 'UNAVAILABLE']) | list %}
-          {% set coverage = state_attr(entity, 'backup_groups_status') %}
-          {% if raw in ['unknown', 'unavailable', 'UNKNOWN', 'UNAVAILABLE'] %}
-          ⚪ Состояние: {{ raw | upper }}
-          {% elif critical %}
-          🔴 Состояние: CRITICAL
-          {% elif errors %}
-          🟠 Состояние: Ошибки сбора
-          {% elif ignored and (unknown or scan in ['UNKNOWN', 'unknown', 'unavailable'] or zfs.get('status') == 'UNKNOWN' or coverage != 'COMPLETE') %}
-          ⚪ Состояние: UNKNOWN
-          {% elif problems or failed or zfs.get('status') == 'DEGRADED' or (stores | selectattr('health', 'eq', 'DEGRADED') | list) %}
-          🟠 Состояние: DEGRADED
-          {% elif ignored %}
-          Состояние: Нет других зарегистрированных проблем
-          {% elif raw == 'HEALTHY' %}
-          🟢 Состояние: HEALTHY
-          {% else %}
-          🟠 Состояние: {{ raw }}
-          {% endif %}
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |
+                [[[
+                  const registry = hass.entities || {};
+                  const device = registry['sensor.dh_pbs_agent_version']?.device_id;
+                  const scan = states['sensor.dh_pbs_agent_disk_scan'];
+                  const healthEntity = states['sensor.dh_pbs_agent_health'];
+                  const health = healthEntity?.attributes || {};
+                  const muted = v => html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+                  const ok = s => !!s && !['unknown','unavailable','none',''].includes(String(s.state));
+                  const hasNumber = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+                  const fmt = (v,d=1) => hasNumber(v) ? Number(v).toLocaleString('ru-RU',{maximumFractionDigits:d}) : '—';
+                  const row = (label,value,severity='') => {
+                    const color = severity==='critical'?'var(--error-color,#e53935)':severity==='warning'?'#F59E0B':null;
+                    return html`<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--divider-color)"><span style="color:${color||'var(--secondary-text-color)'}">${label}</span><span style="color:${color||'var(--primary-text-color)'};text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;${color?'font-weight:600':''}">${value}</span></div>`;
+                  };
+                  const branch = (label,body,open=false) => html`<details ?open=${open} style="padding:7px 0 0 0">
+                    <summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary>
+                    <div style="padding:5px 0 1px 7px;min-width:0">${body}</div>
+                  </details>`;
+                  const section = (label,body) => html`<div style="padding:7px 0 0 0">${label}<div style="padding:5px 0 1px 7px;min-width:0">${body}</div></div>`;
+                  const separate = rows => rows.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);margin-top:7px;padding-top:6px':''}">${item}</div>`);
+                  const dot = color => html`<span style="color:${color}">●</span>`;
+                  const bar = (value,color) => html`<div style="height:6px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:6px 0 2px 0"><div style="height:100%;width:${Math.max(0,Math.min(100,value))}%;background:${color};border-radius:4px"></div></div>`;
 
-          Последний сбор: {{ states('sensor.dh_pbs_agent_last_collection') }}
-          {% set diagnostics = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
-          {% set capabilities = diagnostics.get('capabilities') or {} %}
-          {% set gap = diagnostics.get('last_kernel_gap') or {} %}
-          {% set coverage = namespace(items=[]) %}
-          {% for source, status in capabilities.items() if status not in ['ok', 'not_applicable'] %}
-            {% set coverage.items = coverage.items + [(source | upper) ~ ': ' ~ status] %}
-          {% endfor %}
-          {% if coverage.items %}
-          Storage coverage: {{ coverage.items | join(' · ') }}
-          {% endif %}
-          {% if gap %}
-          Kernel gap: {{ gap.get('reason') or gap.get('status') or 'unknown' }}{% if gap.get('unattributed_count') is number %} · {{ gap.get('unattributed_count') }} unattributed{% endif %}
-          {% endif %}
+                  if (!device) return 'PBS Agent: устройство не найдено';
+                  if (!ok(scan)) return muted('Физические диски и топология недоступны · PBS Agent offline');
 
-          {% if problems %}
-          **Активные проблемы ({{ problems | count }})**
-          {% for p in problems %}
-          {% set f = p.get('facts') or {} %}
-          - {{ '🔴' if p.get('severity') == 'CRITICAL' else '🟠' }} **{{ p.get('type', 'UNKNOWN') }}** · {{ f.get('object_id') or f.get('backup_group') or f.get('job_id') or f.get('datastore') or f.get('disk') or '' }}
-            {% if f.get('reason_code') %}{{ f.get('reason_code') }}{% endif %}{% if f.get('action') %} · {{ f.get('action') }}{% endif %}{% if f.get('reasons') %} · {{ f.get('reasons') | join(', ') }}{% endif %}
-          {% endfor %}
-          {% endif %}
-          {% if errors %}
-          **Ошибки сбора**
-          {% for error in errors %}
-          - {{ error }}
-          {% endfor %}
-          {% endif %}
-      - type: markdown
-        content: |
-          {% set problems = state_attr('sensor.dh_pbs_agent_health', 'problems') or [] %}
-          {% set count = problems | rejectattr('type', 'eq', 'backup_overdue') | list | count %}
-          {% set tree = state_attr('sensor.dh_pbs_agent_summary_tree', 'text') or 'Ожидание данных PBS Agent…' %}
-          <pre style="margin:0; padding:0; line-height:1.2; white-space:pre-wrap;">{% for line in tree.splitlines() if not line.startswith('Свежесть:') %}{{ ('Активных проблем: ' ~ count if line.startswith('Активных проблем:') else line) | e }}{{ '\n' if not loop.last else '' }}{% endfor %}</pre>
-  - type: grid
-    cards:
-      - type: heading
-        heading: Storage
-        heading_style: title
-        icon: mdi:harddisk
-      - type: heading
-        heading: Physical disks
-        heading_style: subtitle
-        icon: mdi:harddisk
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set ns = namespace(items=[]) %}
-            {% for disk in states.sensor | sort(attribute='entity_id') %}
-              {% set entity = disk.entity_id %}
-              {% if state_attr(entity, 'pbs_product') == 'digitalhouses_pbs_agent'
-                    and state_attr(entity, 'pbs_section') == 'disk'
-                    and state_attr(entity, 'pbs_metric') == 'health' %}
-                {% set a = disk.attributes %}
-                {% set temp = entity | replace('_health', '_temperature') %}
-                {% set name = a.get('model') or a.get('device_path') or disk.name %}
-                {% set kind = a.get('disk_type') or 'Disk' %}
-                {% set cap = a.get('capacity_bytes') or 0 %}
-                {% set temp_value = a.get('temperature_c') %}
-                {% set lines = namespace(items=[
-                  (a.get('device_path') or '—') ~ ' · ' ~ kind
-                  ~ (' · %g GB' | format((cap / 1000000000) | round(1)) if cap else ''),
-                  (temp_value ~ ' °C' if temp_value is number else 'Temperature —')
-                  ~ (' · Wear ' ~ ('%.0f' | format(a.get('wear_used_percent'))) ~ '%' if a.get('wear_used_percent') is number else '')
-                  ~ ' · SMART ' ~ ('OK' if a.get('smart_passed') is sameas true else 'ERROR' if a.get('smart_passed') is sameas false else '—')
-                  ~ ' · ' ~ disk.state
-                ]) %}
-                {% set facts = namespace(items=[]) %}
-                {% for key, title in [('reallocated_sectors','Realloc'), ('crc_errors','CRC'), ('media_errors','Media'), ('pending_sectors','Pending'), ('offline_uncorrectable','Uncorrectable'), ('uncorrectable_errors','Errors')] %}
-                  {% if a.get(key) is number %}
-                    {% set facts.items = facts.items + [title ~ ': ' ~ ('%.0f' | format(a.get(key)))] %}
-                  {% endif %}
-                {% endfor %}
-                {% if facts.items %}
-                  {% set lines.items = lines.items + [facts.items | join(' · ')] %}
-                {% endif %}
-                {% set power = namespace(items=[]) %}
-                {% if a.get('power_on_hours') is number %}
-                  {% set power.items = power.items + [('%.0f hr' | format(a.get('power_on_hours')))] %}
-                {% endif %}
-                {% if a.get('power_cycles') is number %}
-                  {% set power.items = power.items + ['Cycles: ' ~ ('%.0f' | format(a.get('power_cycles')))] %}
-                {% endif %}
-                {% set poweroff = a.get('unsafe_shutdowns') %}
-                {% if poweroff is not number %}
-                  {% set poweroff = ((a.get('deltas') or {}).get('power.unsafe_shutdowns') or {}).get('current') %}
-                {% endif %}
-                {% if poweroff is number %}
-                  {% set power.items = power.items + ['PowerOff: ' ~ ('%.0f' | format(poweroff))] %}
-                {% endif %}
-                {% if power.items %}
-                  {% set lines.items = lines.items + [power.items | join(' · ')] %}
-                {% endif %}
-                {% if a.get('health_reasons') %}
-                  {% set lines.items = lines.items + ['Reasons: ' ~ (a.get('health_reasons') | join(', '))] %}
-                {% endif %}
-                {% if a.get('stale') %}
-                  {% set lines.items = lines.items + ['SMART: last known data'] %}
-                {% endif %}
-                {% set ns.items = ns.items + [{
-                  'type': 'custom:mushroom-template-card',
-                  'entity': temp if states(temp) not in ['unknown', 'unavailable'] else entity,
-                  'primary': name,
-                  'secondary': lines.items | join('\n'),
-                  'icon': 'mdi:expansion-card' if kind | upper == 'NVME' else 'mdi:chip' if kind | upper == 'SSD' else 'mdi:harddisk',
-                  'icon_color': 'red' if disk.state == 'CRITICAL' else 'orange' if disk.state == 'WARNING' else 'green' if disk.state == 'HEALTHY' else 'grey',
-                  'multiline_secondary': true,
-                  'tap_action': {'action': 'more-info'}
-                }] %}
-              {% endif %}
-            {% endfor %}
-            {{- ns.items -}}
-        grid_options:
-          columns: 12
-      - type: conditional
-        conditions:
-          - condition: state
-            entity: sensor.dh_pbs_agent_disk_scan
-            state_not: AVAILABLE
-        card:
-          type: markdown
-          content: |-
-            {% set d = state_attr('sensor.dh_pbs_agent_disk_scan', 'diagnostics') or {} %}
-            SMART: {{ states('sensor.dh_pbs_agent_disk_scan') }}
-            {% if d.get('reason') %} · {{ d.get('reason') }}{% endif %}
-            {% for row in d.get('smart_inventory') or [] if row is mapping and row.get('status') != 'ok' %}
-            - {{ (row.get('entry') or []) | join(' ') }} · {{ row.get('status') or 'UNKNOWN' }}
-            {% endfor %}
-      - type: heading
-        heading: Filesystems
-        heading_style: subtitle
-        icon: mdi:folder-network
-      - type: custom:auto-entities
-        show_empty: false
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set entity = 'sensor.dh_pbs_agent_health' %}
-            {% set zfs = state_attr(entity, 'zfs') or {} %}
-            {% set filesystems = state_attr(entity, 'filesystems') or [] %}
-            {% set ns = namespace(items=[]) %}
-            {% for pool in zfs.get('pools', []) %}
-              {% set ns.items = ns.items + [{
-                'type': 'custom:mushroom-template-card',
-                'entity': 'sensor.dh_pbs_agent_zfs_pool_health',
-                'primary': pool.get('pool'),
-                'secondary': 'ZFS · ' ~ (pool.get('health') or 'UNKNOWN'),
-                'icon': 'mdi:database',
-                'icon_color': 'grey' if zfs.get('status') == 'UNKNOWN' else 'green' if pool.get('health') == 'ONLINE' else 'orange',
-                'tap_action': {'action': 'more-info'}
-              }] %}
-            {% endfor %}
-            {% for fs in filesystems if fs.get('mountpoint') != '/' %}
-              {% set total = fs.get('total_bytes') %}
-              {% set used = fs.get('used_bytes') %}
-              {% set lines = namespace(items=[((fs.get('fstype') or 'FS') | upper) ~ ' · ' ~ ('RO' if fs.get('read_only') is sameas true else 'RW' if fs.get('read_only') is sameas false else '—')]) %}
-              {% if total is number and used is number %}
-                {% set lines.items = lines.items + ['%.2f / %.2f GB' | format(used / 1000000000, total / 1000000000)] %}
-              {% else %}
-                {% set lines.items = lines.items + ['Capacity unavailable'] %}
-              {% endif %}
-              {% set ns.items = ns.items + [{
-                'type': 'custom:mushroom-template-card',
-                'primary': fs.get('source') or fs.get('mountpoint'),
-                'secondary': lines.items | join('\n'),
-                'icon': 'mdi:folder',
-                'icon_color': 'red' if fs.get('read_only') is sameas true else 'grey' if fs.get('read_only') is not sameas false else 'green',
-                'multiline_secondary': true,
-                'tap_action': {'action': 'none'}
-              }] %}
-            {% endfor %}
-            {{- ns.items -}}
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: PBS Datastores
-        heading_style: subtitle
-        icon: mdi:database
-      - type: custom:auto-entities
-        show_empty: false
-        unique: true
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          template: |-
-            {% set ns = namespace(items=[]) %}
-            {% for storage in states.sensor | sort(attribute='entity_id') %}
-              {% if state_attr(storage.entity_id, 'pbs_product') == 'digitalhouses_pbs_agent'
-                  and state_attr(storage.entity_id, 'pbs_section') == 'datastore'
-                  and state_attr(storage.entity_id, 'pbs_metric') == 'used_percent' %}
-                {% set entity = storage.entity_id %}
-                {% set color = state_attr(entity, 'card_color') or 'grey' %}
-                {% set name = state_attr(entity, 'pbs_display_name') or storage.name %}
-                {% set percent = state_attr(entity, 'card_percent') %}
-                {% set total = state_attr(entity, 'total_gib') %}
-                {% set used = state_attr(entity, 'used_gib') %}
-                {% set backend = state_attr(entity, 'pbs_backend') %}
-                {% set available = storage.state not in ['unknown', 'unavailable', 'none', ''] and backend != 'S3' %}
-                {% set ns.items = ns.items + [{
-                  'type': 'custom:entity-progress-card-template',
-                  'entity': entity,
-                  'name': name ~ (' · ' ~ ('%.1f%%' | format(percent)) if available and percent is number else ''),
-                  'secondary': ('%.2f / %.2f GB' | format(used * 1.073741824, total * 1.073741824)) if available and total is number and used is number else 'S3 · Capacity unavailable' if backend == 'S3' else 'Capacity unavailable',
-                  'percent': state_attr(entity, 'card_percent') or 0,
-                  'icon': state_attr(entity, 'card_icon') or 'mdi:database',
-                  'color': color,
-                  'bar_color': color,
-                  'bar_size': 'medium',
-                  'tap_action': {'action': 'more-info', 'entity': entity}
-                }] %}
-              {% endif %}
-            {% endfor %}
-            {{- ns.items -}}
-        sort:
-          method: entity_id
-        grid_options:
-          columns: 12
-      - type: heading
-        heading: PBS disk usage · 30 days
-        heading_style: title
-        icon: mdi:chart-bar
-      # Portable across PBS hosts, renamed entities and datastore names.
-      # Create complete graphs only for discovered numeric datastore sensors;
-      # the grid itself remains valid while Home Assistant is still loading.
-      - type: custom:auto-entities
-        show_empty: false
-        else:
-          type: markdown
-          content: Waiting for PBS chart data…
-        card:
-          type: grid
-          columns: 1
-          square: false
-        card_param: cards
-        filter:
-          include:
-            - domain: sensor
-              attributes:
-                pbs_product: digitalhouses_pbs_agent
-                pbs_section: datastore
-                pbs_metric: used_gib
-              options:
-                type: statistics-graph
-                title: Daily maximum (GiB)
-                entities:
-                  - this.entity_id
-                chart_type: bar
-                period: day
-                days_to_show: 30
-                stat_types:
-                  - max
-                hide_legend: false
-          exclude:
-            - state: unknown
-            - state: unavailable
-            - state: none
-            - state: ''
-        sort:
-          method: entity_id
-        grid_options:
-          columns: 12
-  - type: grid
-    cards:
-      - type: heading
-        heading: Резервные копии и история
-        heading_style: title
-        icon: mdi:backup-restore
-      - type: custom:mushroom-number-card
-        entity: number.dh_pbs_agent_backup_groups_limit
-        name: Групп резервных копий
-        layout: horizontal
-        display_mode: buttons
-        grid_options:
-          columns: 12
-          rows: 1
-      - type: markdown
-        content: |
-          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{% set tree = state_attr('sensor.dh_pbs_agent_backup_tree', 'text') or 'Ожидание данных PBS Agent…' %}{% for line in tree.splitlines() if 'Свежесть:' not in line %}{{ line | replace('🟢 ', '') | replace('🔴 ', '') | replace('⚪ ', '') | e }}{{ '\n' if not loop.last else '' }}{% endfor %}</pre>
-        grid_options:
-          columns: 12
-      - type: custom:mushroom-number-card
-        entity: number.dh_pbs_agent_task_events_limit
-        name: Последних событий
-        layout: horizontal
-        display_mode: buttons
-        grid_options:
-          columns: 12
-          rows: 1
-      - type: markdown
-        content: |
-          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_history_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
-        grid_options:
-          columns: 12
-  - type: grid
-    cards:
-      - type: heading
-        heading: Диагностика
-        heading_style: title
-        icon: mdi:information-outline
-      - type: heading
-        heading: Производительность агента
-        heading_style: subtitle
-        icon: mdi:cpu-64-bit
-      - type: tile
-        entity: sensor.dh_pbs_agent_agent_cpu_percent
-        name: CPU агента · % одного ядра
-        icon: mdi:cpu-64-bit
-        features_position: bottom
-        features:
-          - type: trend-graph
-            hours_to_show: 1
-            detail: true
-        tap_action:
-          action: more-info
-      - type: custom:mushroom-entity-card
-        entity: sensor.dh_pbs_agent_agent_memory_mib
-        name: RAM агента
-        icon: mdi:memory
-        tap_action:
-          action: more-info
-      - type: custom:mushroom-entity-card
-        entity: switch.dh_pbs_agent_auto_update
-        name: Автообновление
-        tap_action:
-          action: toggle
-      - type: heading
-        heading: Задания PBS
-        heading_style: subtitle
-        icon: mdi:calendar-check
-      - type: markdown
-        content: |
-          <pre style="margin:0; padding:0; line-height:1.2; font-family:'Courier New',monospace; white-space:pre; overflow-x:auto;">{{ state_attr('sensor.dh_pbs_agent_jobs_tree', 'text') or 'Ожидание данных PBS Agent…' }}</pre>
-        grid_options:
-          columns: 12
+                  const diagnostics = scan.attributes?.diagnostics || {};
+                  const topology = diagnostics.topology || {};
+                  const projection = diagnostics.pbs_storage || {};
+                  const nodes = topology.nodes || {};
+                  const links = Array.isArray(topology.links) ? topology.links : [];
+                  const storageItems = projection.items || {};
+                  const filesystems = Array.isArray(health.filesystems) ? health.filesystems : [];
+                  const datastores = Array.isArray(health.datastores) ? health.datastores : [];
+                  const zfs = health.zfs || {};
+                  const lvm = Array.isArray(diagnostics.lvm) ? diagnostics.lvm : [];
+                  const instance = scan.attributes?.pbs_instance || health.pbs_instance;
+                  const topologyOk = diagnostics.status === 'ok' && ['ok','partial'].includes(topology.status) && !topology.stale;
+                  const filesystemMounts = Array.isArray(diagnostics.filesystem_mounts) ? diagnostics.filesystem_mounts : [];
+
+                  const reasonLabels = {
+                    smart_failed:'SMART сообщает о неисправности', nvme_critical_warning:'NVMe: критическое предупреждение',
+                    wearout:'Износ достиг предупредительного порога', media_errors:'Ошибки носителя',
+                    media_errors_growth:'Рост ошибок носителя', crc_errors_growth:'Рост CRC errors', reallocated_sectors:'Переназначенные сектора',
+                    pending_sectors:'Нестабильные сектора', offline_uncorrectable:'Неисправимые сектора',
+                    uncorrectable_errors:'Неисправимые ошибки', program_failures:'Ошибки программирования',
+                    erase_failures:'Ошибки стирания', runtime_bad_blocks:'Плохие блоки',
+                    unsafe_shutdown_growth:'Рост числа аварийных отключений', temperature:'Повышенная температура',
+                    smart_read_incomplete:'Неполное чтение SMART', smart_scan_failed:'Не удалось выполнить smartctl --scan',
+                    smart_unavailable:'SMART недоступен', insufficient_smart_evidence:'Недостаточно данных SMART',
+                    unsupported_protocol:'Протокол SMART не поддерживается', malformed_smart_report:'Некорректный отчёт SMART',
+                    s3_backend_no_local_physical_owner:'S3 не имеет локального физического диска',
+                    remote_mount_no_local_physical_owner:'Удалённая файловая система',
+                    physical_backing_not_verified:'Физическая принадлежность не подтверждена',
+                    mount_not_observed:'Точка монтирования не обнаружена',
+                    mount_inventory_unavailable:'Список точек монтирования недоступен',
+                    filesystem_device_identity_unavailable:'Идентификатор файловой системы недоступен',
+                    filesystem_not_backed_by_verified_physical_disk:'Нет подтверждённой связи с физическим диском',
+                    storage_path_unavailable:'Путь PBS datastore недоступен', zfs_pool_identity_unavailable:'Идентификатор ZFS pool недоступен',
+                    zfs_pool_not_observed:'ZFS pool не обнаружен', datastore_config_unavailable:'Конфигурация PBS datastore недоступна',
+                    datastore_not_found_in_pbs_config:'Datastore отсутствует в конфигурации PBS',
+                    mount_mapping_ambiguous:'Неоднозначная связь с mount',
+                    local_path_not_resolved_by_capacity_inventory:'Путь не подтверждён данными файловой системы',
+                    datastore_path_changed_since_capacity_sample:'Путь PBS изменился после последнего сбора',
+                    datastore_path_inventory_unavailable:'Данные путей PBS недоступны',
+                    filesystem_mapping_ambiguous:'Неоднозначная связь с файловой системой',
+                    zfs_pool_mapping_ambiguous:'Неоднозначная связь с ZFS pool',
+                    topology_stale_or_unavailable:'Топология устарела или недоступна', topology_partial:'Топология собрана не полностью'
+                  };
+
+                  const usageByName = new Map();
+                  for (const [id,s] of Object.entries(states)) {
+                    const a = s?.attributes || {};
+                    if (a.pbs_product === 'digitalhouses_pbs_agent' && a.pbs_section === 'datastore'
+                        && a.pbs_metric === 'used_percent' && a.pbs_display_name
+                        && (!instance || a.pbs_instance === instance)) {
+                      usageByName.set(a.pbs_display_name,{id,s});
+                    }
+                  }
+
+                  const datastoreRow = (name,item,mode='mapped',heading=null) => {
+                    const found = usageByName.get(name);
+                    const usageId = found?.id;
+                    const usage = mode === 'zfs' && !ok(found?.s) ? null : found?.s;
+                    const ua = usage?.attributes || {};
+                    const rawDs = datastores.find(x => x?.name === name) || {};
+                    const ds = mode === 'zfs' && (!ok(healthEntity) || ['UNAVAILABLE','UNKNOWN'].includes(String(rawDs.health||rawDs.status||'UNKNOWN').toUpperCase())) ? {} : rawDs;
+                    const usedBytes = hasNumber(ds.used_bytes) ? Number(ds.used_bytes) : null;
+                    const totalBytes = hasNumber(ds.total_bytes) ? Number(ds.total_bytes) : null;
+                    const usedGB = usedBytes !== null ? usedBytes/1e9
+                      : hasNumber(ua.used_gib) ? Number(ua.used_gib)*1.073741824 : null;
+                    const totalGB = totalBytes !== null ? totalBytes/1e9
+                      : hasNumber(ua.total_gib) ? Number(ua.total_gib)*1.073741824 : null;
+                    const percent = hasNumber(ds.used_percent) ? Number(ds.used_percent)
+                      : ok(usage) && Number.isFinite(Number(usage.state)) ? Number(usage.state)
+                      : usedGB !== null && totalGB > 0 ? usedGB/totalGB*100 : null;
+                    const state = String(ds.health || ua.pbs_health || 'UNKNOWN').toUpperCase();
+                    const remote = mode === 'remote';
+                    const unresolved = mode === 'unresolved';
+                    const color = remote ? 'var(--info-color,#5799db)' : unresolved ? 'var(--warning-color)'
+                      : state === 'CRITICAL' ? 'var(--error-color)' : state === 'DEGRADED' ? 'var(--warning-color)'
+                      : state === 'HEALTHY' ? 'var(--success-color)' : '#888888';
+                    const capacity = usedGB !== null && totalGB !== null
+                      ? `${fmt(usedGB,2)} / ${fmt(totalGB,2)} GB`
+                      : percent !== null ? '' : item.backend === 'S3' ? 'Объём не определён' : 'Данные заполнения недоступны';
+                    const reason = reasonLabels[item.reason] || item.reason || item.status || 'Связь не подтверждена';
+                    const caption = remote ? (item.backend === 'S3' ? 'S3 · Удалённое хранилище' : 'Удалённое хранилище') : unresolved ? reason : '';
+                    return html`<div @click=${e=>{e.stopPropagation();if(usageId){const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:usageId};e.currentTarget.dispatchEvent(event);}}} style="padding:5px 0 6px 0;overflow-wrap:anywhere;cursor:${usageId?'pointer':'default'}">
+                      ${heading || html`<div>${dot(color)} <b>${name}</b></div>`}
+                      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-top:5px"><span style="font-size:11px;color:var(--secondary-text-color)">${[caption,capacity].filter(Boolean).join(' · ')}</span>${percent !== null ? html`<b>${fmt(percent,1)}%</b>` : ''}</div>
+                      ${percent !== null && !remote && !unresolved ? bar(percent,color) : ''}
+                    </div>`;
+                  };
+
+                  const fsCapacity = fs => {
+                    if (!fs || !hasNumber(fs.used_bytes) || !hasNumber(fs.total_bytes)) return 'Объём файловой системы недоступен';
+                    return `${fmt(Number(fs.used_bytes)/1e9,2)} / ${fmt(Number(fs.total_bytes)/1e9,2)} GB`;
+                  };
+                  const rootLabel = (icon,title,detail,color,type='') => html`<div style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:center"><ha-icon icon=${icon} style="color:${color};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon><div><b>${title}</b>${type ? html` <span style="color:var(--secondary-text-color);font-size:12px">· ${type}</span>` : ''}${detail ? muted(detail) : ''}</div></div>`;
+                  const statusColor = state => ['ONLINE','HEALTHY','OK','RW'].includes(state) ? 'var(--success-color)' : ['DEGRADED','WARNING','RO'].includes(state) ? 'var(--warning-color)' : ['FAULTED','UNAVAIL','OFFLINE','CRITICAL','ERROR','SUSPENDED','REMOVED'].includes(state) ? 'var(--error-color)' : '#888888';
+                  const pools = Array.isArray(zfs.pools) ? zfs.pools : [];
+                  const counterLabels = {
+                    'interface.crc_errors':'CRC errors','media.reallocated':'Переназначенные сектора',
+                    'media.media_errors':'Ошибки носителя','media.reported_uncorrectable':'Uncorrectable errors',
+                    'media.program_failures':'Program failures','media.erase_failures':'Erase failures',
+                    'media.runtime_bad_blocks':'Runtime bad blocks','zfs.read':'ZFS READ',
+                    'zfs.write':'ZFS WRITE','zfs.cksum':'ZFS CKSUM','zfs.slow':'ZFS SLOW'
+                  };
+                  const counterText = w => [counterLabels[w.counter] || w.counter,
+                    fmt(w.previous,0)+' → '+fmt(w.current,0)+' (+'+fmt(w.delta,0)+')'].join(': ');
+                  const counterRows = (warnings,member=false) => (Array.isArray(warnings)?warnings:[]).map(w=>
+                    html`<div style="font-size:11px;color:var(--warning-color,#F59E0B);line-height:1.4;overflow-wrap:anywhere;padding-top:3px">${member && (w.device_path || w.vdev) ? (w.device_path || w.vdev)+' · ' : ''}${counterText(w)}${w.stale ? ' · устарело' : ''}</div>`);
+                  const poolWarnings = pool => ok(healthEntity) && Array.isArray(pool?.counter_warnings) ? pool.counter_warnings : [];
+                  const poolColor = pool => {
+                    const state=String(pool?.health || 'UNKNOWN').toUpperCase();
+                    return state==='ONLINE' && (pool?.problem || poolWarnings(pool).length) ? 'var(--warning-color,#F59E0B)' : statusColor(state);
+                  };
+                  const zfsBlock = pool => {
+                    if (!pool || !ok(healthEntity)) return '';
+                    const scan = pool.scan_details || {};
+                    const running = scan.kind==='scrub' && ['running','paused'].includes(scan.state);
+                    const warnings = poolWarnings(pool);
+                    const problem = pool.problem || warnings.length || (pool.health && !['ONLINE','UNKNOWN'].includes(pool.health));
+                    const actions = hass.user?.is_admin === true && zfs.status!=='UNKNOWN' && instance && Array.isArray(pool.actions) ? pool.actions : [];
+                    const lastScrub = scan.kind==='scrub' && ['completed','canceled'].includes(scan.state) && scan.summary
+                      ? muted(scan.summary) : '';
+                    if (!problem && !running) return lastScrub;
+                    const labels = {clear:'Clear',scrub_start:'Scrub',scrub_stop:'Stop'};
+                    const icons = {clear:'mdi:eraser',scrub_start:'mdi:shield-search',scrub_stop:'mdi:stop'};
+                    const confirmText = {
+                      clear:'Сбросить счётчики ошибок ZFS?',
+                      scrub_start:'Запустить проверку целостности ZFS?',
+                      scrub_stop:'Остановить выполняющийся Scrub?'
+                    };
+                    const invoke = async (event,action) => {
+                      event.stopPropagation();
+                      if (!window.confirm(pool.pool+' · '+confirmText[action])) return;
+                      const button = event.currentTarget;
+                      button.disabled = true;
+                      try {
+                        await hass.callService('mqtt','publish',{
+                          topic:'DigitalHouses/Global/digitalhouses_pbs_agent/'+instance+'/command/zfs',
+                          payload:JSON.stringify({pool:pool.pool,action}),qos:0,retain:false
+                        });
+                      } catch (error) {
+                        window.alert('Не удалось отправить команду ZFS: '+(error?.message || String(error)));
+                      } finally { button.disabled = false; }
+                    };
+                    const result = pool.action_result;
+                    const resultText = result ? ({
+                      accepted:'Команда принята ZFS',
+                      rejected:'Команда отклонена',
+                      failed:'Ошибка команды ZFS',
+                      unknown:'Результат команды неизвестен'
+                    })[result.status] : null;
+                    return html`<div style="border:1px solid var(--divider-color);border-radius:8px;padding:8px;margin:3px 0 8px;min-width:0">
+                      ${problem?html`<div style="font-weight:600;color:var(--warning-color,#F59E0B);font-size:12px">ZFS · ${pool.health==='ONLINE'?'WARNING':pool.health}</div>`:''}
+                      ${counterRows(warnings,true)}
+                      ${pool.data_error_state==='present'?html`<div style="font-size:11px;color:var(--error-color)">Ошибки данных${hasNumber(pool.data_error_count)?': '+fmt(pool.data_error_count,0):''}</div>`:''}
+                      ${running?html`<div style="padding:5px 0"><div style="display:flex;justify-content:space-between;gap:6px"><b>Scrub · ${scan.state==='paused'?'приостановлен':'выполняется'}</b>${hasNumber(scan.progress_percent)?fmt(scan.progress_percent,1)+'%':''}</div>${hasNumber(scan.progress_percent)?bar(Number(scan.progress_percent),'var(--info-color,#5799db)'):''}${scan.summary?muted(scan.summary):''}</div>`:lastScrub}
+                      ${actions.length?html`<div style="display:grid;grid-template-columns:repeat(${actions.length},minmax(0,1fr));gap:6px;margin-top:6px">${actions.map(action=>html`<button type="button" @click=${e=>invoke(e,action)} style="border:1px solid var(--divider-color);border-radius:8px;padding:7px 5px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px"><ha-icon icon=${icons[action]} style="width:16px;height:16px;--mdc-icon-size:16px"></ha-icon>${labels[action]}</button>`)}</div>`:''}
+                      ${resultText?html`<div style="margin-top:5px;font-size:11px;color:${result.status==='accepted'?'var(--secondary-text-color)':'var(--warning-color,#F59E0B)'}">${labels[result.action]||result.action}: ${resultText}${result.message?' · '+result.message:''}</div>`:''}
+                    </div>`;
+                  };
+                  const poolIdentity = (id,node) => (node.diagnostic_ids || []).find(x=>typeof x==='string' && x.startsWith('zpool:')) || (id.startsWith('zpool:') ? id : null);
+                  const filesystemInfo = (targetId,node) => {
+                    const fs = filesystems.find(x => x.major_minor === node.major_minor);
+                    const observed = topologyOk ? filesystemMounts.filter(x => x.major_minor === node.major_minor) : [];
+                    const mountFact = observed.find(x => x.mountpoint === fs?.mountpoint) || observed[0];
+                    const type = String(mountFact?.type || fs?.fstype || 'Filesystem').toUpperCase();
+                    const ro = mountFact?.read_only ?? fs?.read_only;
+                    const mode = ro === true ? 'RO' : ro === false ? 'RW' : 'UNKNOWN';
+                    const mount = mountFact?.mountpoint || fs?.mountpoint;
+                    const basename = mount ? (mount === '/' ? '/' : mount.split('/').filter(Boolean).pop()) : null;
+                    const name = mountFact?.label || fs?.label || basename || mountFact?.source || fs?.source || node.major_minor || targetId;
+                    // Accept only actual filesystem capacity, not the sum of backing disks.
+                    const capacity = [mountFact?.capacity,mountFact,fs].find(x=>x && hasNumber(x.used_bytes) && Number(x.used_bytes)>=0 && hasNumber(x.total_bytes) && Number(x.total_bytes)>0 && Number(x.used_bytes)<=Number(x.total_bytes));
+                    return {type,mode,name,mount,capacity};
+                  };
+                  const logicalInfo = (targetId,node) => {
+                    if (node.kind === 'filesystem') {
+                      const fs = filesystemInfo(targetId,node);
+                      return {...fs,icon:'mdi:folder',detail:fs.mode,color:statusColor(fs.mode)};
+                    }
+                    if (node.kind === 'zfs_pool') {
+                      const identity = poolIdentity(targetId,node);
+                      const pool = pools.find(x => 'zpool:'+x.pool === identity);
+                      const state = String(pool?.health || 'UNKNOWN').toUpperCase();
+                      return {name:pool?.pool || identity?.slice(6) || targetId,type:'ZFS',icon:'mdi:database',detail:state,color:poolColor(pool),pool,capacity:topologyOk && ok(healthEntity) && zfs.status !== 'UNKNOWN' && pool?.capacity?.status === 'ok' && pool.capacity.basis === 'root_dataset_used_available' ? pool.capacity : null};
+                    }
+                    const diagnosticId = (node.diagnostic_ids || []).find(x=>typeof x==='string' && x.startsWith('lv:'));
+                    const fact = lvm.find(x => diagnosticId && (x.id === diagnosticId || 'lv:'+x.id === diagnosticId));
+                    const state = String(fact?.health || 'UNKNOWN').toUpperCase();
+                    return {name:fact?.name || diagnosticId?.slice(3) || targetId,type:'LVM thin pool',icon:'mdi:database-cog',detail:state,color:statusColor(state),capacity:fact,percent:hasNumber(fact?.data_percent)?Number(fact.data_percent):null};
+                  };
+                  const logicalLabel = (targetId,node,members) => {
+                    const info = logicalInfo(targetId,node);
+                    return rootLabel(info.icon,info.name,[info.detail,members.length?null:'Физическая связь не подтверждена'].filter(Boolean).join(' · '),info.color,info.type);
+                  };
+                  const volumeCapacity = info => {
+                    const c = info.capacity;
+                    const valid = c && hasNumber(c.used_bytes) && Number(c.used_bytes)>=0 && hasNumber(c.total_bytes) && Number(c.total_bytes)>0 && Number(c.used_bytes)<=Number(c.total_bytes);
+                    const pct = valid ? Number(c.used_bytes)/Number(c.total_bytes)*100 : hasNumber(info.percent) && Number(info.percent)>=0 && Number(info.percent)<=100 ? Number(info.percent) : null;
+                    const text = valid ? fsCapacity(c) : pct===null ? 'Данные заполнения недоступны' : '';
+                    return html`<div style="padding:5px 0 6px 0"><div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span style="font-size:11px;color:var(--secondary-text-color)">${text}</span>${pct!==null?html`<b>${fmt(pct,1)}%</b>`:''}</div>${pct!==null?bar(pct,'var(--success-color,#32954e)'):''}</div>`;
+                  };
+
+                  const disks = [];
+                  for (const entry of Object.values(registry)) {
+                    if (entry.device_id !== device) continue;
+                    const id = entry.entity_id;
+                    if (!id || !id.startsWith('sensor.dh_pbs_agent_')) continue;
+                    const sensor = states[id];
+                    if (!sensor) continue;
+                    const a = sensor.attributes || {};
+                    if (a.pbs_product !== 'digitalhouses_pbs_agent' || a.pbs_section !== 'disk'
+                        || a.pbs_metric !== 'health' || !a.pbs_disk_id) continue;
+
+                    const diagnosticId = a.diagnostic_id;
+                    const physicalIds = Object.entries(nodes)
+                      .filter(([nodeId,node]) => node?.kind === 'physical' && diagnosticId
+                        && (node.diagnostic_ids || []).includes(diagnosticId))
+                      .map(([nodeId]) => nodeId);
+                    const targetIds = [...new Set(links
+                      .filter(link => link?.relation === 'backs' && physicalIds.includes(link.from))
+                      .map(link => link.to))];
+
+                    const stale = a.stale === true;
+                    const healthState = !ok(sensor) || stale ? 'UNKNOWN' : a.smart_passed === false ? 'CRITICAL' : String(sensor.state || a.health || 'UNKNOWN').toUpperCase();
+                    const diskStatus = ['HEALTHY','OK'].includes(healthState) ? 'OK' : ['WARNING','DEGRADED'].includes(healthState) ? 'WARNING' : ['CRITICAL','ERROR','FAILED'].includes(healthState) ? 'CRITICAL' : 'UNKNOWN';
+                    const type = String(a.disk_type || 'UNKNOWN').toUpperCase();
+                    const icon = type === 'NVME' ? 'mdi:expansion-card' : type === 'SSD' ? 'mdi:chip' : 'mdi:harddisk';
+                    const bytes = Number(a.capacity_bytes);
+                    const capacity = hasNumber(a.capacity_bytes)
+                      ? (bytes >= 1e12 ? fmt(bytes/1e12,2)+' TB' : fmt(bytes/1e9,1)+' GB') : '';
+                    const temperature = hasNumber(a.temperature_c) ? fmt(a.temperature_c,1)+' °C' : 'Температура —';
+                    const wear = hasNumber(a.wear_used_percent) ? 'Wear '+fmt(a.wear_used_percent,0)+'%' : null;
+                    const smart = a.smart_available === false ? 'SMART недоступен'
+                      : a.smart_passed === false ? 'SMART ERROR'
+                      : a.smart_passed === true ? 'SMART OK' : 'SMART —';
+                    const color = diskStatus === 'CRITICAL' ? 'var(--error-color,#e53935)' : diskStatus === 'WARNING' ? '#F59E0B' : diskStatus === 'OK' ? 'var(--success-color,#22c55e)' : 'var(--secondary-text-color)';
+                    const parts = [type,capacity,temperature,wear,smart];
+                    if (stale) parts.push('Данные устарели');
+                    const name = a.model || a.device_path || a.pbs_disk_id;
+                    if (a.model && a.device_path) parts.unshift(a.device_path);
+                    // Match the temperature sensor of this exact discovery component, not its model name.
+                    const tempUnique = typeof entry.unique_id==='string' && entry.unique_id.endsWith('_health')
+                      ? entry.unique_id.replace(/_health$/,'_temperature') : null;
+                    const tempDefault = id.replace(/_health$/,'_temperature');
+                    const tempEntry = Object.values(registry).find(e=>e.device_id===device && tempUnique && e.unique_id===tempUnique)
+                      || (tempDefault!==id && registry[tempDefault]?.device_id===device ? registry[tempDefault] : null);
+                    const tempId = tempEntry?.entity_id && states[tempEntry.entity_id]?.attributes?.device_class==='temperature'
+                      ? tempEntry.entity_id : null;
+                    const openTemperature = e=>{
+                      e.stopPropagation();
+                      if(!tempId) return;
+                      const event = new Event('hass-more-info',{bubbles:true,composed:true});
+                      event.detail={entityId:tempId};
+                      e.currentTarget.dispatchEvent(event);
+                    };
+                    const label = html`<div role=${tempId?'button':'group'} tabindex=${tempId?'0':'-1'}
+                      title=${tempId?'История температуры':''} @click=${openTemperature}
+                      @keydown=${e=>{if(tempId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openTemperature(e);}}}
+                      style="display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:start;cursor:${tempId?'pointer':'default'}">
+                      <ha-icon icon=${icon} style="color:${color};width:20px;height:20px;--mdc-icon-size:20px"></ha-icon>
+                      <div><b>${name}</b><div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${parts.filter(Boolean).join(' · ')}${diskStatus!=='OK'?html` · <b style="color:${color}">${diskStatus}</b>`:''}</div></div>
+                    </div>`;
+
+                    const diskDetails = [];
+                    const smartWarnings = ok(sensor) && Array.isArray(a.counter_warnings) ? a.counter_warnings : [];
+                    const conditions = ok(sensor) && !stale ? (a.conditions || {}) : {};
+                    const severityFor = (...keys) => {
+                      const levels = keys.flatMap(k=>[conditions[k],conditions[k+'_growth']]);
+                      return levels.includes('critical')?'critical':levels.includes('warning')?'warning':'';
+                    };
+                    const add = (title,value,unit='',digits=0,...keys) => {
+                      if (hasNumber(value)) diskDetails.push(row(title,fmt(value,digits)+(unit?' '+unit:''),severityFor(...keys)));
+                    };
+                    if (hasNumber(a.power_on_hours) && Number(a.power_on_hours)>=0) {
+                      const hours = Math.floor(Number(a.power_on_hours));
+                      const days = Math.floor(hours/24);
+                      const years = Math.floor(days/365);
+                      const remaining = days%365;
+                      const months = Math.floor(remaining/30);
+                      const rest = remaining%30;
+                      const duration = days ? [years?years+'y':'',months?months+'m':'',rest?rest+'d':''].filter(Boolean).join(' ') : hours+'h';
+                      diskDetails.push(row('Наработка',duration));
+                    }
+                    add('Циклы включения',a.power_cycles);
+                    add('Аварийные отключения',a.unsafe_shutdowns,'',0,'unsafe_shutdown_growth');
+                    add('Записано',a.data_written_tb,'TB',2);
+                    add('Износ',a.wear_used_percent,'%',0,'wearout');
+                    add('Остаточный ресурс',a.life_remaining_percent,'%',0);
+                    add('Резервные блоки',a.available_spare_percent,'%',0);
+                    add('Ошибки носителя',a.media_errors,'',0,'media_errors');
+                    add('Ошибки журнала',a.error_log_entries);
+                    add('CRC errors',a.crc_errors,'',0,'crc_errors');
+                    add('Переназначенные сектора',a.reallocated_sectors,'',0,'reallocated_sectors');
+                    add('Ожидающие сектора',a.pending_sectors,'',0,'pending_sectors');
+                    add('Неисправимые сектора',a.offline_uncorrectable,'',0,'offline_uncorrectable');
+                    add('Uncorrectable errors',a.uncorrectable_errors,'',0,'uncorrectable_errors');
+                    add('Program failures',a.program_failures,'',0,'program_failures');
+                    add('Erase failures',a.erase_failures,'',0,'erase_failures');
+                    add('Runtime bad blocks',a.runtime_bad_blocks,'',0,'runtime_bad_blocks');
+                    if (Array.isArray(a.health_reasons) && a.health_reasons.length) {
+                      diskDetails.push(row('Причины состояния',a.health_reasons.map(x=>reasonLabels[x]||x).join(', ')));
+                    }
+                    if (stale) diskDetails.push(row('Данные SMART','Устарели · отображаются последние известные значения'));
+                    const children = diskDetails.length ? [html`<div style="padding-left:16px">${branch(html`<b>Показатели диска</b> · ${diskDetails.length}`,diskDetails,false)}</div>`] : [];
+                    disks.push({id:a.pbs_disk_id,sort:a.device_path || a.model || a.pbs_disk_id,physicalIds,diskStatus,card:section(label,[...counterRows(smartWarnings),...children])});
+                  }
+
+                  disks.sort((a,b)=>String(a.sort).localeCompare(String(b.sort)));
+
+                  const diskGroup = (title,members) => {
+                    const counts = {OK:0,WARNING:0,CRITICAL:0,UNKNOWN:0};
+                    for (const disk of members) counts[disk.diskStatus]++;
+                    const colors = {OK:'var(--success-color,#22c55e)',WARNING:'#F59E0B',CRITICAL:'var(--error-color,#e53935)',UNKNOWN:'var(--secondary-text-color)'};
+                    const summary = html`<span style="display:inline-flex;vertical-align:top;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;width:calc(100% - 18px);box-sizing:border-box"><b>${title} · ${members.length}</b><span style="display:inline-flex;gap:8px;flex-wrap:wrap;font-size:11px;margin-left:auto;justify-content:flex-end;text-align:right">${Object.keys(counts).filter(k=>k!=='OK' && counts[k]>0).map(k=>html`<b style="color:${colors[k]}">${counts[k]} ${k}</b>`)}</span></span>`;
+                    return branch(summary,separate(members.map(d=>d.card)),false);
+                  };
+                  const result = [];
+                  const attached = new Set();
+                  const renderedStores = new Set();
+                  const renderedPools = new Set();
+                  const renderedFs = new Set();
+                  const renderedLvm = new Set();
+                  const logicalNodes = Object.entries(nodes).filter(([id,node])=>['filesystem','zfs_pool','lvm_thin_pool'].includes(node?.kind)).sort(([a],[b])=>a.localeCompare(b));
+                  if (topologyOk) for (const [targetId,node] of logicalNodes) {
+                    const owners = new Set(links.filter(link=>link?.relation==='backs' && link.to===targetId).map(link=>link.from));
+                    const members = disks.filter(d=>d.physicalIds.some(id=>owners.has(id)));
+                    if (!members.length) continue;
+                    const stores = Object.entries(storageItems).filter(([name,item])=>item?.status==='mapped' && item.target_id===targetId).sort(([a],[b])=>a.localeCompare(b));
+                    const info = logicalInfo(targetId,node);
+                    let body;
+                    if (node.kind==='zfs_pool') {
+                      body = [logicalLabel(targetId,node,members),volumeCapacity(info),zfsBlock(info.pool)];
+                      for (const [name,item] of stores) {
+                        renderedStores.add(name);
+                        const heading = rootLabel('mdi:archive-outline',name,'','var(--info-color,#5799db)');
+                        body.push(html`<div style="padding-left:16px">${datastoreRow(name,item,'zfs',heading)}</div>`);
+                      }
+                    } else {
+                      body = stores.length ? stores.map(([name,item])=>{
+                        renderedStores.add(name);
+                        return datastoreRow(name,item,'mapped',rootLabel(info.icon,name,info.detail,info.color,info.type));
+                      }) : [logicalLabel(targetId,node,members),volumeCapacity(info)];
+                    }
+                    body.push(html`<div style="padding-left:16px;padding-top:3px">${diskGroup('Физические диски',members)}</div>`);
+                    for (const d of members) attached.add(d.id);
+                    if (node.kind==='zfs_pool') renderedPools.add(poolIdentity(targetId,node));
+                    if (node.kind==='filesystem') renderedFs.add(node.major_minor);
+                    if (node.kind==='lvm_thin_pool') for (const id of node.diagnostic_ids || []) renderedLvm.add(id);
+                    result.push(html`<div style="padding:4px 0 0">${body}</div>`);
+                  }
+
+                  // Remote and unresolved datastores are kept visible, even with no disk entity or projection.
+                  const unresolvedRows = [];
+                  const storeNames = new Set([...Object.keys(storageItems),...datastores.map(x=>x?.name).filter(Boolean),...usageByName.keys()]);
+                  for (const name of [...storeNames].sort((a,b)=>a.localeCompare(b))) {
+                    if (renderedStores.has(name)) continue;
+                    const ds = datastores.find(x=>x?.name===name) || {};
+                    const item = storageItems[name] || {backend:ds.backend || usageByName.get(name)?.s?.attributes?.pbs_backend,status:'unknown'};
+                    if (item.status==='remote' || String(item.backend).toUpperCase()==='S3') {
+                      const s3 = String(item.backend).toUpperCase()==='S3';
+                      result.push(rootLabel(s3?'mdi:cloud-outline':'mdi:server-network',(s3?'S3 · ':'Remote · ')+name,['Удалённое хранилище',ds.health || null,hasNumber(ds.used_bytes)&&hasNumber(ds.total_bytes)?fmt(Number(ds.used_bytes)/1e9,2)+' / '+fmt(Number(ds.total_bytes)/1e9,2)+' GB':null].filter(Boolean).join(' · '),'var(--info-color,#5799db)'));
+                    } else unresolvedRows.push(datastoreRow(name,item,'unresolved'));
+                  }
+                  const unverified = [];
+                  for (const [targetId,node] of logicalNodes) {
+                    if (node.kind==='zfs_pool' && !renderedPools.has(poolIdentity(targetId,node)) && !pools.some(p=>'zpool:'+p.pool===poolIdentity(targetId,node))) unverified.push(logicalLabel(targetId,node,[],false));
+                    if (node.kind==='filesystem' && !renderedFs.has(node.major_minor) && !filesystems.some(fs=>fs.major_minor===node.major_minor)) unverified.push(logicalLabel(targetId,node,[],false));
+                    if (node.kind==='lvm_thin_pool' && !(node.diagnostic_ids||[]).some(id=>renderedLvm.has(id)||lvm.some(f=>f.id===id||'lv:'+f.id===id))) unverified.push(logicalLabel(targetId,node,[],false));
+                  }
+                  // Preserve source-reported logical objects even when their physical backing cannot be shown.
+                  for (const pool of pools) if (!renderedPools.has('zpool:'+pool.pool)) {
+                    const capacity = ok(healthEntity) && diagnostics.status==='ok' && zfs.status!=='UNKNOWN' && pool.capacity?.status==='ok' && pool.capacity.basis==='root_dataset_used_available' ? pool.capacity : null;
+                    unverified.push(html`<div>${rootLabel('mdi:database',pool.pool,String(pool.health||'UNKNOWN')+' · Физическая связь не подтверждена',poolColor(pool),'ZFS')}${volumeCapacity({capacity})}${zfsBlock(pool)}</div>`);
+                  }
+                  const remoteTypes = new Set(['nfs','nfs4','cifs','smb3','ceph','cephfs','glusterfs','fuse.sshfs','fuse.glusterfs']);
+                  for (const fs of filesystems) {
+                    const type = String(fs.fstype||'unknown').toLowerCase();
+                    if (fs.mountpoint==='/' || remoteTypes.has(type) || renderedFs.has(fs.major_minor)) continue;
+                    // ZFS datasets belong to their named pool, not additional physical disks.
+                    if (type==='zfs' && pools.some(p=>p.pool===String(fs.source||'').split('/',1)[0])) continue;
+                    unverified.push(rootLabel('mdi:folder',type.toUpperCase()+' · '+(fs.mountpoint||fs.source||'—'),fsCapacity(fs)+' · Физическая связь не подтверждена','var(--warning-color)'));
+                  }
+                  for (const fact of lvm) {
+                    if (!fact?.id) continue;
+                    const id = String(fact.id).startsWith('lv:') ? fact.id : 'lv:'+fact.id;
+                    if (renderedLvm.has(id)) continue;
+                    unverified.push(rootLabel('mdi:database-cog','LVM thin pool · '+id.slice(3),'Физическая связь не подтверждена','var(--warning-color)'));
+                  }
+                  if (unresolvedRows.length) result.push(branch(html`<b>PBS datastore без подтверждённой связи</b> · ${unresolvedRows.length}`,unresolvedRows,true));
+                  if (unverified.length) result.push(branch(html`<b>Логические объекты без подтверждённой связи</b> · ${unverified.length}`,separate(unverified),false));
+                  const unattached = disks.filter(d=>!attached.has(d.id));
+                  if (unattached.length) result.push(diskGroup(topologyOk?'Непривязанные физические диски':'Физические диски · связи не подтверждены',unattached));
+                  if (!result.length) return muted('Физические диски и логические хранилища не обнаружены');
+                  if (!topologyOk) result.unshift(muted('Топология: '+(topology.status || diagnostics.status || 'UNKNOWN')+' · связи не подтверждены'));
+                  else if (topology.status === 'partial') {
+                    const gaps = Array.isArray(topology.gaps) ? topology.gaps : [];
+                    const detail = gaps.includes('lvm_inventory_unavailable') ? 'Диагностика LVM недоступна' + (gaps.length > 1 ? ' · другие неполные данные' : '') : 'Диагностика: часть данных недоступна';
+                    result.push(html`<div style="font-size:11px;color:#F59E0B">${detail}</div>`);
+                  }
+                  return separate(result);
+                ]]]
+          - type: custom:auto-entities
+            show_empty: false
+            unique: true
+            card:
+              type: history-graph
+              title: PBS · Температура дисков
+              hours_to_show: 24
+            filter:
+              include:
+              - entity_id: sensor.dh_pbs_agent_*_disk_*_temperature
+                attributes:
+                  device_class: temperature
+            sort:
+              method: name
+      exclude:
+      - state: unknown
+      - state: unavailable
+      - state: none
+      - state: ''
+- type: grid
+  cards:
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_version
+        state: unknown
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Локальные задания PVE
+            icon: mdi:calendar-check
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pve_agent_version
+            name: PVE Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+      - entity_id: sensor.dh_pve_agent_version
+        state: unavailable
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Локальные задания PVE
+            icon: mdi:calendar-check
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pve_agent_version
+            name: PVE Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+      - entity_id: sensor.dh_pve_agent_version
+        state: none
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Локальные задания PVE
+            icon: mdi:calendar-check
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pve_agent_version
+            name: PVE Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+      - entity_id: sensor.dh_pve_agent_version
+        state: ''
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Локальные задания PVE
+            icon: mdi:calendar-check
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:mushroom-entity-card
+            entity: sensor.dh_pve_agent_version
+            name: PVE Agent
+            icon: mdi:server
+            tap_action:
+              action: more-info
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pve_agent_version
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Локальные задания PVE
+            icon: mdi:calendar-check
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: horizontal-stack
+            cards:
+            - type: custom:mushroom-entity-card
+              entity: sensor.dh_pve_agent_version
+              name: PVE Agent
+              icon: mdi:server
+              tap_action:
+                action: more-info
+            - type: custom:mushroom-template-card
+              entity: button.dh_pve_agent_refresh
+              primary: Обновить данные
+              icon: mdi:refresh
+              icon_color: blue
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.dh_pve_agent_refresh
+          - type: custom:button-card
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"coverage"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                coverage:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              coverage: |-
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                const c=a.counts;
+                if(!entity||!['available','unknown'].includes(entity.state)||!c||!['covered','uncovered','excluded','unknown'].every(k=>num(c[k])))return warn('Инвентаризация недоступна');
+                const jobs=list(a.jobs),guests=list(a.guests),byId=new Map(guests.map(g=>[String(g.id),g]));
+                const guestRow=g=>[html`${dot(g.status)} <b>${g.kind==='qemu'?'VM':g.kind==='lxc'?'CT':g.kind||''} ${g.id}</b>${muted(g.name||'')}`,labels[g.status]||g.status||'—'];
+                return html`${entity.state==='unknown'?warn('Покрытие определено не полностью'):''}${kpis([pill('В заданиях',c.covered,'#22c55e'),pill('Без заданий',c.uncovered,c.uncovered?'#f59e0b':'var(--primary-text-color)'),pill('Исключено',c.excluded),pill('Неизвестно',c.unknown)])}${jobs.map(j=>{const ids=Array.isArray(j.members)?j.members:[];return branch(html`${dot(j.status)} <b>${j.name||j.id||'—'}</b> · ${ids.length}${muted([j.schedule||'без расписания',j.storage||'—',labels[j.status]||j.status].join(' · '))}`,html`${muted('ID: '+(j.id||'—'))}${ids.length?table(['Гость','Покрытие'],ids.map(id=>guestRow(byId.get(String(id))||{id,status:'unknown'}))):muted('Нет списка гостей')}`)})}${['uncovered','excluded','unknown'].filter(s=>c[s]>0).map(s=>branch(html`${dot(s)} <b>${{uncovered:'Гости без заданий',excluded:'Исключённые гости',unknown:'Неизвестное покрытие'}[s]}</b> · ${c[s]}`,table(['Гость','Покрытие'],guests.filter(g=>g.status===s).map(guestRow))))}${a.details_limited?warn('Часть деталей скрыта.'):''}`;
+                ]]]
+            entity: sensor.dh_pve_agent_backup_job_coverage
+            grid_options:
+              columns: full
+              rows: auto
+          - type: heading
+            heading: История копирования · PVE
+            icon: mdi:backup-restore
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: number.dh_pve_agent_backup_history_limit
+            icon: mdi:history
+            show_icon: true
+            show_name: true
+            show_state: false
+            name: |
+              [[[
+                const value = Number(entity?.state);
+                return html`Запусков в истории · ${entity?.state && Number.isFinite(value) ? value.toLocaleString('ru-RU') : '—'}`;
+              ]]]
+            tap_action:
+              action: more-info
+            styles:
+              card:
+              - padding: 3px 8px
+              - height: 32px
+              - border-radius: 20px
+              grid:
+              - grid-template-areas: '"i n"'
+              - grid-template-columns: 20px minmax(0, 1fr)
+              - grid-template-rows: 24px
+              - column-gap: 4px
+              img_cell:
+              - width: 16px
+              - height: 16px
+              icon:
+              - width: 16px
+              - color: var(--primary-color)
+              name:
+              - justify-self: start
+              - font-size: 11px
+              - font-weight: 500
+            grid_options:
+              columns: 6
+              rows: auto
+          - type: custom:button-card
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"backup"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                backup:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              backup: |-
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                const runs=list(a.runs);
+                if(!entity||['unavailable','unknown','none',''].includes(entity.state)||a.coverage!=='available')return warn('История недоступна или устарела');
+                const total=r=>num(r.z)?`${n(r.z,2)} GiB`:'—';
+                const label=r=>r.n||'vzdump';
+                const render=r=>{const gs=list(r.g),success=gs.filter(g=>g.s==='success').length;return branch(html`${dot(r.s)} <b>${date(r.d)} · ${label(r)}</b>${muted([labels[r.s]||r.s,dur(r.m),num(r.z)?`${r.k==='archive'?'архив':'обработано'} ${total(r)}`:''].filter(Boolean).join(' · '))}`,html`${kpis([pill('Успешно / деталей',gs.length?`${success}/${gs.length}`:'—',gs.length&&success===gs.length?'#22c55e':'var(--primary-text-color)'),pill('Время',dur(r.m)),pill(r.k==='archive'?'Архив':'Обработано',total(r))])}${gs.length?table(['Гость','Время','GiB'],gs.map(g=>[html`${dot(g.s)} <b>${g.k||'VM/CT'} ${g.id}</b>${muted(g.n||'')}${g.s!=='success'?muted(labels[g.s]||g.s):''}${g.e?warn(g.e):''}`,dur(g.m),html`${n(g.z,2)}${g.t==='archive'?muted('архив'):''}`])):muted('Детали гостей отсутствуют')}${r.e?warn(r.e):''}`,r.s!=='success')};
+                return html`${runs.length?runs.map(render):muted('Нет подтверждённых запусков vzdump')}${a.details_limited?warn('Часть деталей скрыта из-за лимита атрибутов.'):''}${tzNote}`;
+                ]]]
+            entity: sensor.dh_pve_agent_backup_history
+            grid_options:
+              columns: full
+              rows: auto
+      exclude:
+      - state: unknown
+      - state: unavailable
+      - state: none
+      - state: ''
+- type: grid
+  cards:
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pbs_agent_version
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Входящие копии
+            icon: mdi:download
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: number.dh_pbs_agent_backup_groups_limit
+            icon: mdi:tune-variant
+            show_icon: true
+            show_name: true
+            show_state: false
+            name: |-
+              [[[
+                const value = Number(entity?.state);
+                return html`Групп резервных копий · ${entity?.state && Number.isFinite(value) ? value.toLocaleString('ru-RU') : '—'}`;
+              ]]]
+            tap_action:
+              action: more-info
+            styles:
+              card:
+              - padding: 3px 8px
+              - height: 32px
+              - border-radius: 20px
+              grid:
+              - grid-template-areas: '"i n"'
+              - grid-template-columns: 20px minmax(0, 1fr)
+              - grid-template-rows: 24px
+              - column-gap: 4px
+              img_cell:
+              - width: 16px
+              - height: 16px
+              icon:
+              - width: 16px
+              - color: var(--primary-color)
+              name:
+              - justify-self: start
+              - font-size: 11px
+              - font-weight: 500
+            grid_options:
+              columns: 6
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                const right=(label,summary)=>html`<span style="display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:calc(100% - 16px);vertical-align:middle"><span style="min-width:0;overflow-wrap:anywhere">${label}</span><span style="flex-shrink:0;text-align:right;font-size:11px">${summary}</span></span>`;
+                const colored=(count,label,color)=>count?html`<span style="color:${color};margin-left:5px;font-weight:600">${count} ${label}</span>`:'';
+                const error=s=>['FAILED','UNAVAILABLE','NOT_CONFIGURED'].includes(s);
+                const jobSummary=rows=>html`${colored(rows.filter(j=>j.status==='OK').length,'OK','#22c55e')}${colored(rows.filter(j=>error(j.status)).length,'ошибки','#ef4444')}${colored(rows.filter(j=>j.status==='RUNNING').length,'в работе','#eab308')}${colored(rows.filter(j=>j.status!=='OK'&&!error(j.status)&&j.status!=='RUNNING').length,'прочее','#888')}`;
+                const safeDate=v=>date(v);
+                const pair=(label,value)=>html`<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const all=list(a.backup_groups),coverage=a.backup_groups_status;
+                const rank=g=>g.status==='OVERDUE'?0:g.status==='OK'?2:1;
+                const shown=new Set([...all].sort((x,y)=>rank(x)-rank(y)).slice(0,limit('backup_groups',1,80,10)));
+                const good=all.filter(g=>g.status==='OK').length,late=all.filter(g=>g.status==='OVERDUE').length,unknown=all.length-good-late;
+                const summary=gs=>html`${colored(gs.filter(g=>g.status==='OK').length,'OK','#22c55e')}${colored(gs.filter(g=>g.status==='OVERDUE').length,'проср.','#ef4444')}${colored(gs.filter(g=>!['OK','OVERDUE'].includes(g.status)).length,'?','#888')}`;
+                const stores=new Map();for(const g of all){const store=g.datastore||'—',ns=g.namespace||'Root';if(!stores.has(store))stores.set(store,new Map());const m=stores.get(store);if(!m.has(ns))m.set(ns,[]);m.get(ns).push(g)}
+                const age=v=>{if(!num(v))return '—';const h=Math.floor(v);return h>=24?`${Math.floor(h/24)} д ${h%24} ч`:h>=1?`${h} ч`:`${Math.floor(v*60)} мин`};
+                const groupRow=g=>html`<div style="border-bottom:1px solid var(--divider-color);padding:6px 0">${right(html`${dot(g.status)} <b>${g.group||'—'}</b>`,html`<span style="color:${colors[g.status]||'var(--secondary-text-color)'}">${age(g.age_hours)}</span>`)}${pair('Последняя копия',date(g.last_backup_at))}${pair('Копий',n(g.snapshot_count))}${g.status!=='OK'?muted(`${labels[g.status]||g.status||'—'} · порог ${n(g.freshness_hours,1)} ч (${g.freshness_source==='configured'?'задан':'авто'})`):''}${num(g.last_uploaded_compressed_bytes)?muted('Загружено +'+size(g.last_uploaded_compressed_bytes)):''}</div>`;
+                return html`${kpis([pill('Групп',all.length),pill('OK',good,'#22c55e'),pill('Просрочено',late,late?'#ef4444':'var(--primary-text-color)'),pill('Неизвестно',unknown,unknown?'#888':'var(--primary-text-color)')])}${coverage!=='COMPLETE'?warn('Инвентаризация: '+(coverage||'UNKNOWN')):''}${!all.length?muted(coverage==='COMPLETE'?'Нет копий':'Нет достоверного списка'):''}${Array.from(stores,([store,namespaces])=>{const gs=Array.from(namespaces.values()).flat();return branch(right(html`<b>${store} · ${gs.length}</b>`,summary(gs)),Array.from(namespaces,([ns,rows])=>{const visible=rows.filter(g=>shown.has(g)).sort((x,y)=>rank(x)-rank(y));return branch(right(html`<b>${ns} · ${rows.length}</b>`,summary(rows)),html`${visible.map(groupRow)}${rows.length>visible.length?muted(`Ещё ${rows.length-visible.length} групп · увеличьте лимит`):''}`)}),true)})}${shown.size<all.length?muted(`Показано деталей ${shown.size}/${all.length} · сначала просроченные`):''}${tzNote}`;
+                ]]]
+          - type: heading
+            heading: Входящая синхронизация
+            icon: mdi:sync
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                const right=(label,summary)=>html`<span style="display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:calc(100% - 16px);vertical-align:middle"><span style="min-width:0;overflow-wrap:anywhere">${label}</span><span style="flex-shrink:0;text-align:right;font-size:11px">${summary}</span></span>`;
+                const colored=(count,label,color)=>count?html`<span style="color:${color};margin-left:5px;font-weight:600">${count} ${label}</span>`:'';
+                const error=s=>['FAILED','UNAVAILABLE','NOT_CONFIGURED'].includes(s);
+                const jobSummary=rows=>html`${colored(rows.filter(j=>j.status==='OK').length,'OK','#22c55e')}${colored(rows.filter(j=>error(j.status)).length,'ошибки','#ef4444')}${colored(rows.filter(j=>j.status==='RUNNING').length,'в работе','#eab308')}${colored(rows.filter(j=>j.status!=='OK'&&!error(j.status)&&j.status!=='RUNNING').length,'прочее','#888')}`;
+                const safeDate=v=>date(v);
+                const pair=(label,value)=>html`<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const TYPES=["Pull Sync"];
+                const ERROR_PREFIX=["sync_jobs:"];
+                const SHOW_UNKNOWN=false;
+                const all=list(a.maintenance_jobs);
+                const sourceErrors=Array.isArray(a.errors)?a.errors:[];
+                const rows=all.filter(j=>TYPES.includes(j.type));
+                const bad=rows.filter(j=>error(j.status)).length,good=rows.filter(j=>j.status==='OK').length,other=rows.length-good-bad;
+                const detail=j=>{const raw=[...list(a.sync_jobs),...list(a.pull_sync_jobs)].find(x=>x.id===j.id);const src=j.type==='Push Sync'?raw?.store:null;const dest=j.type==='S3 Sync'||j.type==='Pull Sync'?raw?.store:null;const overdue=list(a.problems).find(x=>x.type==='sync_overdue'&&x.facts?.job_id===j.id);return html`<div style="padding:6px 0;border-bottom:1px solid var(--divider-color)">${right(html`${dot(j.status)} <b>${j.id||'—'}</b>`,html`<span style="color:${colors[j.status]||'var(--secondary-text-color)'}">${labels[j.status]||j.status||'UNKNOWN'}</span>`)}${src?pair('Источник',src):''}${dest?pair('Назначение',dest):''}${pair('Расписание',j.schedule||'—')}${pair('Последний запуск',safeDate(j.last_run_at))}${pair('Следующий запуск',safeDate(j.next_run_at))}${overdue?warn('Синхронизация просрочена / не подтверждена'):''}</div>`};
+                const otherKinds=all.filter(j=>!['Push Sync','S3 Sync','Pull Sync','Verify','Prune','GC'].includes(j.type));
+                const missing=sourceErrors.filter(e=>typeof e==='string'&&ERROR_PREFIX.some(x=>e.startsWith(x)));
+                return html`${kpis([pill('Заданий',rows.length),pill('OK',good,'#22c55e'),pill('Ошибки',bad,bad?'#ef4444':'var(--primary-text-color)'),pill('Прочее',other,other?'#888':'var(--primary-text-color)')])}${missing.length?warn('Часть заданий недоступна: '+missing.join('; ')):''}${!rows.length?muted(missing.length?'Нет достоверных данных':'Нет опубликованных заданий'):''}${TYPES.map(k=>{const rs=rows.filter(j=>j.type===k);return rs.length?branch(right(html`<b>${k} · ${rs.length}</b>`,jobSummary(rs)),rs.map(detail),k==='S3 Sync'||k==='Push Sync'):''})}${SHOW_UNKNOWN&&otherKinds.length?warn('Нераспознанные задания: '+otherKinds.map(j=>`${j.type||'UNKNOWN'} · ${j.id||'—'}`).join('; ')):''}${tzNote}`;
+                ]]]
+          - type: heading
+            heading: Поступление копий · PBS
+            icon: mdi:history
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: number.dh_pbs_agent_task_events_limit
+            icon: mdi:tune-variant
+            show_icon: true
+            show_name: true
+            show_state: false
+            name: |-
+              [[[
+                const value = Number(entity?.state);
+                return html`Последних событий · ${entity?.state && Number.isFinite(value) ? value.toLocaleString('ru-RU') : '—'}`;
+              ]]]
+            tap_action:
+              action: more-info
+            styles:
+              card:
+              - padding: 3px 8px
+              - height: 32px
+              - border-radius: 20px
+              grid:
+              - grid-template-areas: '"i n"'
+              - grid-template-columns: 20px minmax(0, 1fr)
+              - grid-template-rows: 24px
+              - column-gap: 4px
+              img_cell:
+              - width: 16px
+              - height: 16px
+              icon:
+              - width: 16px
+              - color: var(--primary-color)
+              name:
+              - justify-self: start
+              - font-size: 11px
+              - font-weight: 500
+            grid_options:
+              columns: 6
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |-
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const all=list(a.task_history).filter(e=>["Backup"].includes(e.type)),shown=all.slice(0,limit('task_events',1,50,10)),counts=new Map(),days=new Map();
+                const day=e=>fmt(e.started_at,{day:'2-digit',month:'2-digit',year:'numeric'});for(const e of all){const d=day(e);counts.set(d,(counts.get(d)||0)+1)}for(const e of shown){const d=day(e);if(!days.has(d))days.set(d,[]);days.get(d).push(e)}
+                const bad=all.filter(e=>e.status==='FAILED').length;
+                return html`${kpis([pill('Событий',all.length),pill('OK',all.filter(e=>e.status==='OK').length,'#22c55e'),pill('Ошибки',bad,bad?'#ef4444':'var(--primary-text-color)'),pill('Прочее',all.length-all.filter(e=>e.status==='OK').length-bad)])}${a.task_history_status!=='AVAILABLE'?warn('История: '+(a.task_history_status||'UNKNOWN')):''}${!all.length?muted(a.task_history_status==='AVAILABLE'?'Нет подходящих задач':'История недоступна'):''}${Array.from(days,([d,rows])=>branch(html`<b>${d}</b> · ${rows.length}/${counts.get(d)}${rows.some(e=>e.status==='FAILED')?html` <span style="color:#ef4444">●</span>`:''}`,table(['Операция','Время','Загружено'],rows.map(e=>[html`${dot(e.status)} <b>${time(e.started_at)} · ${e.type||'—'}</b>${muted([e.guest,e.backup_datastore,labels[e.status]||e.status].filter(Boolean).join(' · '))}`,dur(e.duration_seconds),num(e.uploaded_compressed_bytes)?size(e.uploaded_compressed_bytes):'—']))))}${all.length>shown.length?muted(`Ещё ${all.length-shown.length} событий`):''}${tzNote}`;
+                ]]]
+      exclude:
+      - state: unknown
+      - state: unavailable
+      - state: none
+      - state: ''
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pbs_agent_version
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Исходящие копии
+            icon: mdi:upload
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                const right=(label,summary)=>html`<span style="display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:calc(100% - 16px);vertical-align:middle"><span style="min-width:0;overflow-wrap:anywhere">${label}</span><span style="flex-shrink:0;text-align:right;font-size:11px">${summary}</span></span>`;
+                const colored=(count,label,color)=>count?html`<span style="color:${color};margin-left:5px;font-weight:600">${count} ${label}</span>`:'';
+                const error=s=>['FAILED','UNAVAILABLE','NOT_CONFIGURED'].includes(s);
+                const jobSummary=rows=>html`${colored(rows.filter(j=>j.status==='OK').length,'OK','#22c55e')}${colored(rows.filter(j=>error(j.status)).length,'ошибки','#ef4444')}${colored(rows.filter(j=>j.status==='RUNNING').length,'в работе','#eab308')}${colored(rows.filter(j=>j.status!=='OK'&&!error(j.status)&&j.status!=='RUNNING').length,'прочее','#888')}`;
+                const safeDate=v=>date(v);
+                const pair=(label,value)=>html`<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const TYPES=["Push Sync", "S3 Sync"];
+                const ERROR_PREFIX=["sync_jobs:"];
+                const SHOW_UNKNOWN=false;
+                const all=list(a.maintenance_jobs);
+                const sourceErrors=Array.isArray(a.errors)?a.errors:[];
+                const rows=all.filter(j=>TYPES.includes(j.type));
+                const bad=rows.filter(j=>error(j.status)).length,good=rows.filter(j=>j.status==='OK').length,other=rows.length-good-bad;
+                const detail=j=>{const raw=[...list(a.sync_jobs),...list(a.pull_sync_jobs)].find(x=>x.id===j.id);const src=j.type==='Push Sync'?raw?.store:null;const dest=j.type==='S3 Sync'||j.type==='Pull Sync'?raw?.store:null;const overdue=list(a.problems).find(x=>x.type==='sync_overdue'&&x.facts?.job_id===j.id);return html`<div style="padding:6px 0;border-bottom:1px solid var(--divider-color)">${right(html`${dot(j.status)} <b>${j.id||'—'}</b>`,html`<span style="color:${colors[j.status]||'var(--secondary-text-color)'}">${labels[j.status]||j.status||'UNKNOWN'}</span>`)}${src?pair('Источник',src):''}${dest?pair('Назначение',dest):''}${pair('Расписание',j.schedule||'—')}${pair('Последний запуск',safeDate(j.last_run_at))}${pair('Следующий запуск',safeDate(j.next_run_at))}${overdue?warn('Синхронизация просрочена / не подтверждена'):''}</div>`};
+                const otherKinds=all.filter(j=>!['Push Sync','S3 Sync','Pull Sync','Verify','Prune','GC'].includes(j.type));
+                const missing=sourceErrors.filter(e=>typeof e==='string'&&ERROR_PREFIX.some(x=>e.startsWith(x)));
+                return html`${kpis([pill('Заданий',rows.length),pill('OK',good,'#22c55e'),pill('Ошибки',bad,bad?'#ef4444':'var(--primary-text-color)'),pill('Прочее',other,other?'#888':'var(--primary-text-color)')])}${missing.length?warn('Часть заданий недоступна: '+missing.join('; ')):''}${!rows.length?muted(missing.length?'Нет достоверных данных':'Нет опубликованных заданий'):''}${TYPES.map(k=>{const rs=rows.filter(j=>j.type===k);return rs.length?branch(right(html`<b>${k} · ${rs.length}</b>`,jobSummary(rs)),rs.map(detail),k==='S3 Sync'||k==='Push Sync'):''})}${SHOW_UNKNOWN&&otherKinds.length?warn('Нераспознанные задания: '+otherKinds.map(j=>`${j.type||'UNKNOWN'} · ${j.id||'—'}`).join('; ')):''}${tzNote}`;
+                ]]]
+          - type: heading
+            heading: История синхронизаций
+            icon: mdi:history
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |-
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const all=list(a.task_history).filter(e=>["Sync"].includes(e.type)),shown=all.slice(0,limit('task_events',1,50,10)),counts=new Map(),days=new Map();
+                const day=e=>fmt(e.started_at,{day:'2-digit',month:'2-digit',year:'numeric'});for(const e of all){const d=day(e);counts.set(d,(counts.get(d)||0)+1)}for(const e of shown){const d=day(e);if(!days.has(d))days.set(d,[]);days.get(d).push(e)}
+                const bad=all.filter(e=>e.status==='FAILED').length;
+                return html`${muted("Общая история Sync · направление отдельных событий не передаётся.")}${kpis([pill('Событий',all.length),pill('OK',all.filter(e=>e.status==='OK').length,'#22c55e'),pill('Ошибки',bad,bad?'#ef4444':'var(--primary-text-color)'),pill('Прочее',all.length-all.filter(e=>e.status==='OK').length-bad)])}${a.task_history_status!=='AVAILABLE'?warn('История: '+(a.task_history_status||'UNKNOWN')):''}${!all.length?muted(a.task_history_status==='AVAILABLE'?'Нет подходящих задач':'История недоступна'):''}${Array.from(days,([d,rows])=>branch(html`<b>${d}</b> · ${rows.length}/${counts.get(d)}${rows.some(e=>e.status==='FAILED')?html` <span style="color:#ef4444">●</span>`:''}`,table(['Операция','Время','Загружено'],rows.map(e=>[html`${dot(e.status)} <b>${time(e.started_at)} · ${e.type||'—'}</b>${muted([e.guest,e.backup_datastore,labels[e.status]||e.status].filter(Boolean).join(' · '))}`,dur(e.duration_seconds),num(e.uploaded_compressed_bytes)?size(e.uploaded_compressed_bytes):'—']))))}${all.length>shown.length?muted(`Ещё ${all.length-shown.length} событий`):''}${tzNote}`;
+                ]]]
+      exclude:
+      - state: unknown
+      - state: unavailable
+      - state: none
+      - state: ''
+- type: grid
+  cards:
+  - type: custom:auto-entities
+    show_empty: false
+    card:
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
+    grid_options:
+      columns: full
+      rows: auto
+    filter:
+      include:
+      - entity_id: sensor.dh_pbs_agent_version
+        options:
+          type: vertical-stack
+          cards:
+          - type: heading
+            heading: Обслуживание
+            icon: mdi:calendar-check
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                const right=(label,summary)=>html`<span style="display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:calc(100% - 16px);vertical-align:middle"><span style="min-width:0;overflow-wrap:anywhere">${label}</span><span style="flex-shrink:0;text-align:right;font-size:11px">${summary}</span></span>`;
+                const colored=(count,label,color)=>count?html`<span style="color:${color};margin-left:5px;font-weight:600">${count} ${label}</span>`:'';
+                const error=s=>['FAILED','UNAVAILABLE','NOT_CONFIGURED'].includes(s);
+                const jobSummary=rows=>html`${colored(rows.filter(j=>j.status==='OK').length,'OK','#22c55e')}${colored(rows.filter(j=>error(j.status)).length,'ошибки','#ef4444')}${colored(rows.filter(j=>j.status==='RUNNING').length,'в работе','#eab308')}${colored(rows.filter(j=>j.status!=='OK'&&!error(j.status)&&j.status!=='RUNNING').length,'прочее','#888')}`;
+                const safeDate=v=>date(v);
+                const pair=(label,value)=>html`<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:1.5"><span style="color:var(--secondary-text-color)">${label}</span><span style="text-align:right;overflow-wrap:anywhere">${value}</span></div>`;
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const TYPES=["Verify", "Prune", "GC"];
+                const ERROR_PREFIX=["verify_jobs:", "prune_jobs:", "GC "];
+                const SHOW_UNKNOWN=true;
+                const all=list(a.maintenance_jobs);
+                const sourceErrors=Array.isArray(a.errors)?a.errors:[];
+                const rows=all.filter(j=>TYPES.includes(j.type));
+                const bad=rows.filter(j=>error(j.status)).length,good=rows.filter(j=>j.status==='OK').length,other=rows.length-good-bad;
+                const detail=j=>{const raw=[...list(a.sync_jobs),...list(a.pull_sync_jobs)].find(x=>x.id===j.id);const src=j.type==='Push Sync'?raw?.store:null;const dest=j.type==='S3 Sync'||j.type==='Pull Sync'?raw?.store:null;const overdue=list(a.problems).find(x=>x.type==='sync_overdue'&&x.facts?.job_id===j.id);return html`<div style="padding:6px 0;border-bottom:1px solid var(--divider-color)">${right(html`${dot(j.status)} <b>${j.id||'—'}</b>`,html`<span style="color:${colors[j.status]||'var(--secondary-text-color)'}">${labels[j.status]||j.status||'UNKNOWN'}</span>`)}${src?pair('Источник',src):''}${dest?pair('Назначение',dest):''}${pair('Расписание',j.schedule||'—')}${pair('Последний запуск',safeDate(j.last_run_at))}${pair('Следующий запуск',safeDate(j.next_run_at))}${overdue?warn('Синхронизация просрочена / не подтверждена'):''}</div>`};
+                const otherKinds=all.filter(j=>!['Push Sync','S3 Sync','Pull Sync','Verify','Prune','GC'].includes(j.type));
+                const missing=sourceErrors.filter(e=>typeof e==='string'&&ERROR_PREFIX.some(x=>e.startsWith(x)));
+                return html`${kpis([pill('Заданий',rows.length),pill('OK',good,'#22c55e'),pill('Ошибки',bad,bad?'#ef4444':'var(--primary-text-color)'),pill('Прочее',other,other?'#888':'var(--primary-text-color)')])}${missing.length?warn('Часть заданий недоступна: '+missing.join('; ')):''}${!rows.length?muted(missing.length?'Нет достоверных данных':'Нет опубликованных заданий'):''}${TYPES.map(k=>{const rs=rows.filter(j=>j.type===k);return rs.length?branch(right(html`<b>${k} · ${rs.length}</b>`,jobSummary(rs)),rs.map(detail),k==='S3 Sync'||k==='Push Sync'):''})}${SHOW_UNKNOWN&&otherKinds.length?warn('Нераспознанные задания: '+otherKinds.map(j=>`${j.type||'UNKNOWN'} · ${j.id||'—'}`).join('; ')):''}${tzNote}`;
+                ]]]
+          - type: heading
+            heading: Занятое пространство · PBS
+            icon: mdi:chart-bar
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:auto-entities
+            show_empty: false
+            card:
+              type: statistics-graph
+              title: Занято · максимум за день (GiB)
+              chart_type: bar
+              period: day
+              days_to_show: 30
+              stat_types:
+              - max
+              hide_legend: false
+            card_param: entities
+            else:
+              type: markdown
+              content: Сенсоры занятого объёма PBS не найдены. Проверьте сущности *_used_gib и Recorder.
+            filter:
+              include:
+              - entity_id: sensor.dh_pbs_agent_datastore_*_used_gib
+            sort:
+              method: entity_id
+          - type: heading
+            heading: История обслуживания
+            icon: mdi:history
+            heading_style: title
+            grid_options:
+              columns: full
+              rows: auto
+          - type: custom:button-card
+            entity: sensor.dh_pbs_agent_health
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: none
+            grid_options:
+              columns: full
+              rows: auto
+            styles:
+              card:
+              - padding: 12px
+              grid:
+              - grid-template-areas: '"tree"'
+              - grid-template-columns: minmax(0,1fr)
+              custom_fields:
+                tree:
+                - text-align: left
+                - white-space: normal
+                - overflow: visible
+                - font-size: 13px
+                - pointer-events: auto
+            custom_fields:
+              tree: |-
+                [[[
+                const a=entity?.attributes||{};
+                const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+                const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+                const n=(v,d=0)=>num(v)?v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+                const zone=hass.config?.time_zone||'UTC';
+                const fmt=(v,o)=>{const t=Date.parse(v||'');if(!Number.isFinite(t))return '—';try{return new Intl.DateTimeFormat('ru-RU',{...o,timeZone:zone}).format(t)}catch{return '—'}};
+                const date=v=>fmt(v,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const time=v=>fmt(v,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+                const dur=v=>num(v)?`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`:'—';
+                const size=v=>num(v)?v>=10737418?`${n(v/1073741824,2)} GiB`:v>=1024?`${n(v/1048576,1)} MiB`:`${n(v)} B`:'—';
+                const colors={success:'#22c55e',OK:'#22c55e',covered:'#22c55e',enabled:'#22c55e',failed:'#ef4444',FAILED:'#ef4444',OVERDUE:'#ef4444',UNAVAILABLE:'#ef4444',running:'#eab308',RUNNING:'#eab308',uncovered:'#f59e0b',NOT_CONFIGURED:'#f59e0b'};
+                const labels={success:'Успешно',OK:'OK',failed:'Ошибка',FAILED:'Ошибка',running:'Выполняется',RUNNING:'Выполняется',skipped:'Пропущено',unknown:'Неизвестно',UNKNOWN:'Неизвестно',OVERDUE:'Просрочено',UNAVAILABLE:'Недоступно',NOT_CONFIGURED:'Не настроено',enabled:'Включено',disabled:'Отключено',covered:'В задании',uncovered:'Без задания',excluded:'Исключён'};
+                const dot=s=>html`<span style="color:${colors[s]||'var(--secondary-text-color)'}" title=${labels[s]||s||'Неизвестно'}>●</span>`;
+                const muted=t=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${t}</div>`;
+                const warn=t=>html`<div style="font-size:12px;color:var(--warning-color,#f59e0b);padding:4px 0">${t}</div>`;
+                const pill=(label,value,color='var(--primary-text-color)')=>html`<div style="min-width:0;background:var(--secondary-background-color);border-radius:8px;padding:6px 8px"><div style="font-size:10px;color:var(--secondary-text-color);overflow-wrap:anywhere">${label}</div><b style="font-size:14px;color:${color};font-variant-numeric:tabular-nums;overflow-wrap:anywhere">${value}</b></div>`;
+                const kpis=(items)=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin:5px 0 8px">${items}</div>`;
+                const branch=(label,body,open=false)=>html`<details ?open=${open} style="border-bottom:1px solid var(--divider-color);padding:7px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.4">${label}</summary><div style="padding:5px 0 1px 7px;min-width:0">${body}</div></details>`;
+                const table=(headers,rows)=>html`<table style="border-collapse:collapse;width:100%;table-layout:auto;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums"><thead><tr>${headers.map((h,i)=>html`<th style="font-size:10px;font-weight:500;color:var(--secondary-text-color);text-align:${i===0?'left':'right'};padding:4px 3px;border-bottom:1px solid var(--divider-color)">${h}</th>`)}</tr></thead><tbody>${rows.map(cells=>html`<tr>${cells.map((cell,i)=>html`<td style="vertical-align:top;text-align:${i===0?'left':'right'};padding:5px 3px;border-bottom:1px solid var(--divider-color);${i===0?'overflow-wrap:anywhere':'white-space:nowrap'}">${cell}</td>`)}</tr>`)}</tbody></table>`;
+                const limit=(key,min,max,fallback)=>{const v=a.view_limits?.[key];return Number.isInteger(v)&&v>=min&&v<=max?v:fallback};
+                const tzNote=!hass.config?.time_zone?warn('Часовой пояс HA не получен · UTC'):'';
+                if(!entity||['unknown','unavailable','none',''].includes(entity.state))return warn('PBS Agent · нет актуальных данных');
+                const all=list(a.task_history).filter(e=>["Verify", "Prune", "GC"].includes(e.type)),shown=all.slice(0,limit('task_events',1,50,10)),counts=new Map(),days=new Map();
+                const day=e=>fmt(e.started_at,{day:'2-digit',month:'2-digit',year:'numeric'});for(const e of all){const d=day(e);counts.set(d,(counts.get(d)||0)+1)}for(const e of shown){const d=day(e);if(!days.has(d))days.set(d,[]);days.get(d).push(e)}
+                const bad=all.filter(e=>e.status==='FAILED').length;
+                return html`${kpis([pill('Событий',all.length),pill('OK',all.filter(e=>e.status==='OK').length,'#22c55e'),pill('Ошибки',bad,bad?'#ef4444':'var(--primary-text-color)'),pill('Прочее',all.length-all.filter(e=>e.status==='OK').length-bad)])}${a.task_history_status!=='AVAILABLE'?warn('История: '+(a.task_history_status||'UNKNOWN')):''}${!all.length?muted(a.task_history_status==='AVAILABLE'?'Нет подходящих задач':'История недоступна'):''}${Array.from(days,([d,rows])=>branch(html`<b>${d}</b> · ${rows.length}/${counts.get(d)}${rows.some(e=>e.status==='FAILED')?html` <span style="color:#ef4444">●</span>`:''}`,table(['Операция','Время','Загружено'],rows.map(e=>[html`${dot(e.status)} <b>${time(e.started_at)} · ${e.type||'—'}</b>${muted([e.guest,e.backup_datastore,labels[e.status]||e.status].filter(Boolean).join(' · '))}`,dur(e.duration_seconds),num(e.uploaded_compressed_bytes)?size(e.uploaded_compressed_bytes):'—']))))}${all.length>shown.length?muted(`Ещё ${all.length-shown.length} событий`):''}${tzNote}`;
+                ]]]
+      exclude:
+      - state: unknown
+      - state: unavailable
+      - state: none
+      - state: ''
+cards: []

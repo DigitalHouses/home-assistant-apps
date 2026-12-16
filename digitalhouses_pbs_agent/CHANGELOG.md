@@ -1,5 +1,61 @@
 # DigitalHouses PBS Agent
 
+## 0.1.27
+
+- Bundle exact DH Lib Storage 0.9.0, including verified physical/logical topology, inventory reconciliation, effective ZFS capacity, and session-baseline cumulative SMART/ZFS counter diagnostics.
+- Preserve historical raw counters without warning solely for a nonzero baseline; expose growth, previous/current/delta and distinct durable events. Preserve native health, current defects, kernel incidents, and existing sensor identities.
+- Combined four-column Backup view with independent PVE/PBS sections, verified storage relationships, local filesystem capacity, and retained history. Remove the four obsolete pre-rendered tree sensors and retire their MQTT discovery components/topics.
+- Explicit, individually confirmed local ZFS Clear/Scrub/Stop through the library on the existing worker. Controls follow the pool capacity bar and appear only for relevant ZFS problems or active scrub; native scan progress and results remain distinct from command acceptance. No automatic maintenance or retries.
+- Stable updater comparison handles DEV/prerelease versions without crashing or silently replacing them. Keep stable release resolution, native collection, existing Recorder history and durable events.
+- No new periodic consumer collectors, workers or sensors. Field acceptance of ZFS controls and full performance comparison remains pending.
+
+## 0.1.27-dev.9
+
+- Explicit per-pool ZFS Clear/Scrub/Stop through Storage 0.9.0 on the existing agent worker. Admin Backup view confirms each command, sends non-retained QoS 0 request, and renders native scan/result after pool capacity.
+- Conditional block only for ZFS problems or observed running/paused scrub; no controls on unavailable/unsupported pools or unrelated SMART warnings. Last completed/canceled scrub remains compact. No automatic operations or retries.
+
+## 0.1.27-dev.8
+
+- Bundle exact Storage 0.9.0 (includes Issue #42 session counter semantics). Preserve native health, existing entity identities and event outbox.
+- Forward library counter warnings and old/current/delta to existing disk/pool cards, status CLI and storage-event notifications. Distinguish active counter warnings by counter_id; never calculate baselines in PBS.
+- No maintenance controls or operations are enabled by this integration. No new collectors, sensors or schedules in PBS.
+
+## 0.1.27-dev.7
+
+- Adopt owner-accepted combined Backup dashboard test16 in the canonical RU view. Preserve the existing view path, independent agent visibility, refresh controls and structured telemetry.
+- Remove four legacy pre-rendered text-tree sensors, rendering and periodic publications. Retire their device-discovery components and retained topics on MQTT connection, without touching other entities. Keep timezone validation, limits, native data and Recorder.
+
+## 0.1.27-dev.6
+
+- Bundle exact DH Lib Storage 0.7.2 (library issue #41). Existing ZFS health publication now carries per-pool effective root dataset capacity, independent of PBS datastores. One native capacity command for all pools in the existing ZFS cycle; no new consumer collector, topic or timer.
+
+## 0.1.27-dev.5
+
+- Include verified local filesystem volumes outside PBS datastores in the existing 900-second capacity observation and health.filesystems payload. Reuse the library's per-device deduplication; keep remote, stale and unverified volumes excluded from the additional scope.
+- Preserve existing PBS datastore capacity, sensor IDs, history and library version.
+
+## 0.1.27-dev.4
+
+- Preserve verified local datastore mappings and dashboard edges when overall topology coverage is partial. Continue rejecting stale or unavailable topology and missing or ambiguous backing.
+- Expose already collected mount type, source, mountpoint and read-only flag for filesystem nodes in existing disk diagnostics. No new probes, entities, topics or schedules.
+
+## 0.1.27-dev.3
+
+- Bundle exact published DH Lib Storage 0.7.1 (library issue #40): reconcile physical inventory and generation changes in the existing minute cycle without new probes or agent scheduling.
+- Retire obsolete disk discovery entities on a confirmed empty supported-local-disk inventory; preserve entities when SMART inventory is unknown. Keep existing IDs, SMART history, events and dashboard layout.
+
+## 0.1.27-dev.2
+
+- Prevent DEV/prerelease versions from crashing the update controller; stable update checks compare stable versions only, and CLI reports or refuses stable updates for non-stable builds.
+
+## 0.1.27-dev.1
+
+- Vendor exact DH Lib Storage 0.7.0 from the published stable tag and commit; preserve the existing StorageMonitor update/snapshot, SMART facts, event outbox, identities and acquisition cadence.
+- Join PBS-local datastore paths to verified compact filesystem/ZFS topology using the existing PBS datastore config and existing local-filesystem capacity observation, including path resolution. Keep S3 and remote mounts separate; ambiguous, stale, partial or unverified backing is never attached to a physical disk.
+- Publish topology and PBS datastore mapping inside the existing disk diagnostics payload; no new MQTT entities, topics, probes, polling, workers or independent caches.
+- Expose the existing SMART pass/fail fact on disk entities and translate common library Health reason codes in the dashboard; datastore rows retain click-through to the existing used-percent history.
+- Replace flat disk/filesystem/datastore cards with the physical disk → logical object → PBS datastore tree, retaining capacity bars and 30-day daily GiB history. Keep remote and unresolved storage separate.
+
 ## 0.1.26
 
 - Adopt exact DH Lib Storage 0.5.0: one bound source and monitor, update() in the existing worker, read-only snapshot(), durable pending_events()/acknowledge().

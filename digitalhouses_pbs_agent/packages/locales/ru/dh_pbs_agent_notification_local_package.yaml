@@ -117,9 +117,17 @@ dh_pbs_agent_notification_local_package:
                     title: >-
                       {{ '✅' if trigger.to_state.attributes.lifecycle == 'recovered' else '🔴' if trigger.to_state.attributes.severity == 'critical' else '🟠' }} PBS: {{ trigger.to_state.attributes.code }}
                     message: >-
-                      {{ trigger.to_state.attributes.object_id }} · {{ trigger.to_state.attributes.condition }}.
-                      {{ trigger.to_state.attributes.action }}.
-                      {{ trigger.to_state.attributes.facts }}
+                      {% set a = trigger.to_state.attributes %}
+                      {% set f = a.facts %}
+                      {% if a.code in ['smart_counter_growth', 'zfs_counter_growth'] %}
+                      {{ [f.pool | default(''), f.device_path | default('')] | reject('equalto', '') | join(' · ') or a.object_id }}:
+                      {{ {'interface.crc_errors': 'CRC errors', 'media.reallocated': 'Переназначенные сектора', 'media.media_errors': 'Ошибки носителя', 'media.reported_uncorrectable': 'Uncorrectable errors', 'media.program_failures': 'Program failures', 'media.erase_failures': 'Erase failures', 'media.runtime_bad_blocks': 'Runtime bad blocks'}.get(f.counter, f.counter | replace('zfs.', 'ZFS ') | upper) }}:
+                      {{ f.previous }} → {{ f.current }} (+{{ f.delta }}).
+                      {% else %}
+                      {{ a.object_id }} · {{ a.condition }}.
+                      {{ a.action }}.
+                      {{ f }}
+                      {% endif %}
             - conditions:
                 - condition: trigger
                   id: backup_failed

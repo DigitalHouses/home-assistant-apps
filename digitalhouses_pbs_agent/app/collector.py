@@ -512,6 +512,8 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         "summary": {},
     }
     problems = result["problems"]
+    if storage is not None:
+        storage.datastore_config_available = False
     try:
         version = pbs.get("version")
         if not isinstance(version, dict):
@@ -530,10 +532,22 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         config_rows = pbs.get("config/datastore")
         if not isinstance(config_rows, list):
             raise SourceError("PBS datastore config is not a list")
-        datastore_config = {str(x["name"]): x for x in config_rows
-                            if isinstance(x, dict) and x.get("name")}
+        previous = storage.datastore_config if storage is not None else {}
+        datastore_config = {}
+        for row in config_rows:
+            if not isinstance(row, dict) or not row.get("name"):
+                continue
+            name = str(row["name"])
+            item = dict(row)
+            old = previous.get(name)
+            # Keep capacity-derived mount identity only while the PBS path is unchanged.
+            if (isinstance(old, dict) and old.get("path") == item.get("path")
+                    and isinstance(old.get("_dh_mount_facts"), dict)):
+                item["_dh_mount_facts"] = old["_dh_mount_facts"]
+            datastore_config[name] = item
         if storage is not None:
             storage.datastore_config = datastore_config
+            storage.datastore_config_available = True
     except SourceError as exc:
         result["errors"].append(f"datastore config: {exc}")
         statuses.append("UNAVAILABLE")

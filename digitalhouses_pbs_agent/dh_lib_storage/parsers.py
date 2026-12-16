@@ -53,6 +53,8 @@ def kernel_fact(message):
     controller = re.match(r"^nvme\s+(nvme\d+):\s*(.*)", low)
     if controller:
         name, body = controller.groups()
+        if re.fullmatch(r"shutdown timeout set to \d+ seconds?\.?", body.strip()):
+            return None
         if re.search(r"\b(?:controller reset (?:complete|completed|successful|succeeded)|reset controller successfully)\b", body):
             return {"layer": "controller", "code": "nvme_controller_recovered", "locator": name}
         if re.search(r"\b(?:timeout|timed out|reset(?:ting)? controller|controller reset|abort(?:ed)?|(?:i/o|io) error|controller is down|controller (?:failed|fatal))\b", body):
@@ -77,27 +79,64 @@ def zfs_data_error_state(text):
         return "present", None
     return "unknown", None
 
+def zfs_scan_details(lines):
+    """Native scan report; distinguish completion from cancellation/resilver."""
+    summary = " ".join(lines)
+    first = lines[0] if lines else ""
+    kind = "scrub" if first.startswith("scrub ") else "resilver" if first.startswith("resilver") else None
+    state = "unknown"
+    if first == "none requested":
+        state = "none"
+    elif kind:
+        if "paused" in first:
+            state = "paused"
+        elif "in progress" in first:
+            state = "running"
+        elif "canceled" in first or "cancelled" in first:
+            state = "canceled"
+        elif re.search(r"\bwith \d+ errors?\b", first):
+            state = "completed"
+    progress = re.search(r"(\d+(?:\.\d+)?)% done", summary) if state in ("running", "paused") else None
+    errors = re.search(r"\bwith (\d+) errors?\b", first) if state == "completed" else None
+    repaired = re.search(r"\bscrub repaired (\S+)", first) if kind == "scrub" and state == "completed" else None
+    return {"kind": kind, "state": state,
+            "progress_percent": float(progress[1]) if progress else None,
+            "errors": int(errors[1]) if errors else None,
+            "repaired": repaired[1] if repaired else None,
+            "summary": summary or None}
+
+
 def zfs_status(text):
     """Parse LC_ALL=C zpool status -P; retain tree levels and explicit errors."""
     pools = []
     p = None
     in_config = False
+    in_scan = False
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("pool:"):
             p = {"name": s[5:].strip(), "health": None, "vdevs": [], "scan": None, "data_errors": None}
-            pools.append(p); in_config = False
+            pools.append(p); in_config = False; in_scan = False
         if p is None:
             continue
         if s.startswith("state:"):
             p["health"] = s[6:].strip()
         elif s.startswith("scan:"):
             p["scan"] = s[5:].strip()
+            p["_scan_lines"] = [p["scan"]]
+            in_scan = True
         elif s.startswith("config:"):
             in_config = True
+            in_scan = False
         elif s.startswith("errors:"):
             p["data_errors"] = s[7:].strip()
             in_config = False
+            in_scan = False
+        elif in_scan:
+            if s and line[:1].isspace():
+                p["_scan_lines"].append(s)
+            else:
+                in_scan = False
         elif in_config:
             m = re.match(r"^(\s*)(\S+)\s+(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED|SUSPENDED|AVAIL|INUSE)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+(\d+))?", line)
             if m:
@@ -107,6 +146,7 @@ def zfs_status(text):
                                    "cksum": int(cksum) if cksum.isdigit() else None,
                                    "slow": int(slow) if slow is not None else None})
     for p in pools:
+        p["scan_details"] = zfs_scan_details(p.pop("_scan_lines", []))
         p["data_error_state"], p["data_error_count"] = zfs_data_error_state(p["data_errors"])
         nodes = p["vdevs"]
         groups = [x for x in nodes if re.match(r"^(mirror|raidz[123]?|draid[123]?)[-:]", x["name"])]
@@ -118,11 +158,12 @@ def zfs_status(text):
         p["redundancy"] = ("configured" if top and all(x in groups for x in top)
                            else "none" if top and not any(x in groups for x in top)
                            else "mixed" if top else "unknown")
-        p["scrub_clean"] = bool(p["scan"] and re.search(r"scrub repaired .* with 0 errors", p["scan"]))
+        scrub = re.search(r"\bscrub repaired .* with (\d+) errors?\b", p["scan"] or "")
+        p["scrub_clean"] = int(scrub.group(1)) == 0 if scrub else None
     return pools
 
 def lvm_thin(text):
-    rows = json.loads(text)["report"]
+    rows = (json.loads(text) if isinstance(text, str) else text)["report"]
     result = []
     for report in rows:
         for lv in report.get("lv", []):

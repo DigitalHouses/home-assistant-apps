@@ -1,4 +1,4 @@
-"""PBS Agent entry point: read-only polling and retained state before Events."""
+"""PBS Agent entry point: read-only collection and explicit local ZFS actions."""
 from __future__ import annotations
 
 import argparse
@@ -174,10 +174,14 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 else:
                     next_auto_check = now + 60
             refresh = False
+            zfs_request = None
             while not publisher.commands.empty():
                 try:
                     command = publisher.commands.get_nowait()
                 except queue.Empty:
+                    break
+                if isinstance(command, tuple):
+                    zfs_request = command
                     break
                 if command == "refresh":
                     if controller.begin("refresh"):
@@ -199,11 +203,18 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 # One producer call on the existing worker. The bound library
                 # alone decides which local sources are due. No force flags.
                 storage.monitor.update()
+                if zfs_request is not None:
+                    _, pool, action = zfs_request
+                    result = storage.zfs_action(pool, action, busy=controller.card["state"] == "running")
+                    LOG.info("ZFS action %s on %s: %s (exit=%s)", action, pool,
+                             result["status"], result.get("exit_status"))
+                    if result.get("refresh_requested"):
+                        storage.monitor.update()
                 snapshot = storage.monitor.snapshot()
                 changed = snapshot is not last_snapshot
                 if changed and last_snapshot is not None and snapshot.get("status") != "ok":
                     changed = snapshot != last_snapshot
-                if not (native_due or capacity_due or changed or resources_due):
+                if not (native_due or capacity_due or changed or resources_due or zfs_request):
                     stop.wait(1)
                     continue
                 fresh_mounts = (snapshot.get("status") == "ok" and
@@ -217,11 +228,15 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 if capacity_due:
                     storage.refresh_capacity(started, config, pbs, snapshot,
                                              fresh_mounts=fresh_mounts, force=refresh)
-                disk_payload = storage.disk_payload(snapshot)
+                disk_payload = storage.disk_payload(
+                    snapshot, storage.datastore_config, config.datastores,
+                    datastore_config_available=storage.datastore_config_available,
+                    datastore_paths_available=storage.datastore_paths_available,
+                )
                 sample = storage.apply(native_sample, config, snapshot, disk_payload)
                 health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"])
                 publish_disks = changed or resources_due
-                if not native_due and not capacity_due and health == last_health:
+                if not native_due and not capacity_due and not zfs_request and health == last_health:
                     if publish_disks:
                         publisher.state({**disk_payload, "performance": resources}, disks_only=True)
                     storage.deliver(publisher)
@@ -301,7 +316,11 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 }
                 unavailable["problems"] = []
                 native_sample = unavailable
-                disk_payload = storage.disk_payload(snapshot) if snapshot is not None else {}
+                disk_payload = storage.disk_payload(
+                    snapshot, storage.datastore_config, config.datastores,
+                    datastore_config_available=storage.datastore_config_available,
+                    datastore_paths_available=storage.datastore_paths_available,
+                ) if snapshot is not None else {}
                 publisher.state({**unavailable, **disk_payload, "performance": resources})
                 last_snapshot = snapshot
                 last_health = None
