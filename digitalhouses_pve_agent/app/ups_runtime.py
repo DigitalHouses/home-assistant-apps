@@ -53,6 +53,11 @@ _DEFAULT_POLICY_DRAFT = UpsPolicyDraft(
     runtime_reserve_seconds=DEFAULT_RUNTIME_RESERVE_SECONDS,
 )
 
+# Time allowed for evidence of a result when NUT reports no active test.
+# This is not a maximum test duration and never applies while CAL/running is observed.
+_TEST_RESULT_GRACE_SECONDS = 10 * 60
+
+
 _DEFAULT_TEST_SCHEDULES = {
     "quick": TestSchedule(interval_days=30, preferred_time="12:00"),
     "deep": TestSchedule(interval_days=180, preferred_time="13:00"),
@@ -450,7 +455,7 @@ class UpsRuntime:
 
     def _auxiliary_fields(self) -> dict[str, object]:
         public_history = [
-            {key: value for key, value in record.items() if key not in {"nut_result_before", "nut_date_before", "boot_id", "observed_active", "observed_active_end"}}
+            {key: value for key, value in record.items() if key not in {"nut_result_before", "nut_date_before", "boot_id", "observed_active", "observed_active_end", "awaiting_result_since"}}
             for record in self.test_history
         ]
         return {
@@ -584,6 +589,7 @@ class UpsRuntime:
 
     def _finish_test_record(self, record, snapshot, result, *, duration_known=True):
         updated = dict(record)
+        updated.pop("awaiting_result_since", None)
         finished = self._local_now()
         started = _aware_datetime(updated.get("started_at"))
         updated.update(
@@ -627,6 +633,7 @@ class UpsRuntime:
                 updated["result"] = "Running"
                 updated["observed_active"] = True
                 updated.pop("observed_active_end", None)
+                updated.pop("awaiting_result_since", None)
                 updated["nut_result"] = snapshot.test_result
                 if updated != record:
                     self.test_history[-1] = updated
@@ -650,11 +657,31 @@ class UpsRuntime:
                     self._finish_test_record(updated, snapshot, normalize_test_result(snapshot.test_result),
                                              duration_known=not (updated.get("observed_start_only") or updated.get("observed_active_end")))
                     changed = True
-                elif updated.get("observed_active") or updated.get("result") == "Running":
-                    # CAL can clear before the result register changes. Keep
-                    # one awaiting-result record until evidence or a new request.
-                    updated["result"] = "Started"
-                    updated["observed_active_end"] = True
+                else:
+                    # CAL can clear before the result register changes. Wait
+                    # from the first observed end, or from the original request
+                    # when no active test was ever observed.
+                    now = self._local_now()
+                    if updated.get("observed_active") or updated.get("result") == "Running":
+                        updated["result"] = "Started"
+                        updated["observed_active_end"] = True
+                    awaiting_since = _aware_datetime(updated.get("awaiting_result_since"))
+                    if awaiting_since is None and not updated.get("observed_active_end"):
+                        awaiting_since = _aware_datetime(updated.get("started_at"))
+                    if awaiting_since is None:
+                        awaiting_since = now
+                        updated["awaiting_result_since"] = now.isoformat()
+                    if (now - awaiting_since).total_seconds() >= _TEST_RESULT_GRACE_SECONDS:
+                        # No evidence of completion: close only the history
+                        # record, not the physical test. Do not attribute a
+                        # stale NUT result or current battery readings to it.
+                        updated.update(
+                            result="Unknown", finished_at=now.isoformat(),
+                            duration_seconds=None, nut_result=None, nut_test_date=None,
+                            battery_charge_after=None, runtime_after_seconds=None,
+                            failure_reason="No confirmed UPS test result",
+                        )
+                        updated.pop("awaiting_result_since", None)
                     if updated != record:
                         self.test_history[-1] = updated
                         changed = True
