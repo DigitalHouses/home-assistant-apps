@@ -4,14 +4,12 @@ import json
 import os
 import shlex
 import urllib.request
-from pathlib import Path
 from typing import Any, Callable
 
 from config import StorageConfig
 from db.base import DatabaseAdapter
 
 SUPERVISOR_HOST_INFO_URL = 'http://supervisor/host/info'
-KNOWN_HOSTS_FILE = Path('/data/ssh_known_hosts')
 
 
 def parse_df_output(output: str) -> dict[str, float]:
@@ -70,8 +68,6 @@ def fetch_supervisor_host_payload() -> dict[str, Any]:
 def _run_ssh_command(config: StorageConfig, command: str) -> str:
     import paramiko
     client = paramiko.SSHClient()
-    if KNOWN_HOSTS_FILE.exists():
-        client.load_host_keys(str(KNOWN_HOSTS_FILE))
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     try:
         client.connect(
@@ -85,7 +81,6 @@ def _run_ssh_command(config: StorageConfig, command: str) -> str:
             look_for_keys=False,
             allow_agent=False,
         )
-        client.save_host_keys(str(KNOWN_HOSTS_FILE))
         stdin, stdout, stderr = client.exec_command(command, timeout=10)
         try:
             exit_status = stdout.channel.recv_exit_status()
