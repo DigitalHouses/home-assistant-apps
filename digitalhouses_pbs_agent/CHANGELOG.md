@@ -1,5 +1,26 @@
 # DigitalHouses PBS Agent
 
+## 0.1.28
+
+- Eight actionable MQTT problem diagnostics: backup, sync, maintenance, capacity, datastore, physical disks, ZFS and monitoring. The compatibility aggregate is retained.
+- Normal lifecycle states, including NEVER_RUN and disabled jobs, are not incidents. Manual Refresh reports concrete sources of collection failure.
+- Only explicit backup freshness rules can report overdue or missing expected copies. Historical/unmonitored groups retain factual age, last backup and snapshot count without a warning.
+- Preserve real receive-task failures and authoritative Storage active incidents. Bundled DH Lib Storage remains 0.9.0.
+- Canonical Backup View uses independent cards and a unified expandable agent diagnostics card; unmonitored groups are neutral inventory. Runtime verified in DEV.2 on HOME and CORE; stable publication does not deploy the agent.
+
+## 0.1.28-dev.2
+
+- Remove the implicit 36-hour backup freshness SLA: a retained PBS group without an explicit backup rule is NOT_MONITORED, with its age, snapshot count and last-backup time still visible. An old group is not an incident.
+- Only explicitly configured freshness rules may generate backup_overdue (including missing snapshots); genuine native backup-task failures remain diagnostic incidents. No additional configuration, exclusions or PVE coupling.
+
+## 0.1.28-dev.1
+
+- Add eight MQTT diagnostic binary sensors (`device_class: problem`): backup, sync, maintenance, capacity, datastore, disk, ZFS and monitoring, with concrete existing problem facts. Keep the existing aggregate entity as a compatibility alias. An unavailable observation is not a green result.
+- Do not alert solely on NEVER_RUN, disabled jobs, unconfigured sync, running maintenance or historical raw counters. Use the existing native observations and Storage active incidents without new polls or workers.
+
+- Treat known `NEVER_RUN` job history as a valid observation, not a collection failure; preserve the actual job status and configured freshness policies.
+- Report concrete manual Refresh failure sources (PBS API, job state, Storage Snapshot, SMART, ZFS, datastore, MQTT) instead of a generic message; preserve genuine collection failures.
+
 ## 0.1.27
 
 - Bundle exact DH Lib Storage 0.9.0, including verified physical/logical topology, inventory reconciliation, effective ZFS capacity, and session-baseline cumulative SMART/ZFS counter diagnostics.

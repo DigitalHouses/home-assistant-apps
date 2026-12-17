@@ -30,25 +30,20 @@ def last_run(row: dict) -> dict:
     raw = row.get("last-run-state")
     if raw is None:
         status = "UNKNOWN" if row.get("last-run-upid") else "NEVER_RUN"
-    elif isinstance(raw, str):
-        lowered = raw.lower()
-        status = "OK" if lowered == "ok" else (
-            "FAILED" if lowered.startswith(("error", "failed")) else "UNKNOWN"
-        )
-    elif isinstance(raw, dict):
-        kind = raw.get("status") or raw.get("state")
-        status = "OK" if isinstance(kind, str) and kind.lower() == "ok" else (
-            "FAILED" if isinstance(kind, str) and kind.lower().startswith(("error", "failed")) else "UNKNOWN"
-        )
     else:
-        status = "UNKNOWN"
+        kind = (raw.get("status") or raw.get("state")) if isinstance(raw, dict) else raw
+        lowered = kind.lower().strip() if isinstance(kind, str) else ""
+        status = ("OK" if lowered == "ok" else
+                  "FAILED" if lowered.startswith(("error", "failed", "task error")) else
+                  "RUNNING" if lowered == "running" else
+                  "WARNING" if lowered.startswith("warning") else "UNKNOWN")
     when = row.get("last-run-endtime")
     try:
         timestamp = int(when) if when is not None else None
     except (TypeError, ValueError):
         timestamp = None
     return {
-        "status": status,
+        "status": "DISABLED" if row.get("disable") is True or row.get("disable") == 1 else status,
         "last_run_at": utc(timestamp) if timestamp is not None else None,
         "last_run_timestamp": timestamp,
         "upid": row.get("last-run-upid"),
@@ -442,11 +437,6 @@ def _backup_upload_stats(
             group["last_uploaded_compressed_bytes"] = values[0]
 
 
-# Daily PVE backups are normally expected at least once every 36 hours.
-# Explicit per-group backup_rules override this default.
-AUTO_FRESHNESS_HOURS = 36.0
-
-
 def _backup_inventory(config: Config, pbs: PBSClient, now: float) -> tuple[list[dict], str, list[str]]:
     """Read all visible PBS backup groups, including namespaces; never infer backup success."""
     groups = []
@@ -480,17 +470,19 @@ def _backup_inventory(config: Config, pbs: PBSClient, now: float) -> tuple[list[
                 timestamp = stamp if isinstance(stamp, (int, float)) and 0 < stamp <= now + 300 else None
                 age = age_hours(now, timestamp)
                 threshold = rules.get((store, ns, group))
-                source = "configured" if threshold is not None else "automatic"
-                limit = threshold if threshold is not None else AUTO_FRESHNESS_HOURS
-                status = ("UNKNOWN" if age is None else
-                          "OK" if age <= limit else "OVERDUE")
+                # A retained PBS group does not prove that its source still exists
+                # or that any future backup is expected.
+                status = ("NOT_MONITORED" if threshold is None else
+                          "UNKNOWN" if age is None else
+                          "OK" if age <= threshold else "OVERDUE")
                 count = row.get("backup-count")
                 groups.append({
                     "datastore": store, "namespace": ns, "group": group,
                     "snapshot_count": count if isinstance(count, int) and count >= 0 else None,
                     "last_backup_at": utc(timestamp) if timestamp is not None else None,
                     "age_hours": age, "status": status,
-                    "freshness_hours": limit, "freshness_source": source,
+                    "freshness_hours": threshold,
+                    "freshness_source": "configured" if threshold is not None else "not_configured",
                 })
     groups.sort(key=lambda row: row["last_backup_at"] or "", reverse=True)
     return groups, "PARTIAL" if errors else "COMPLETE", errors
@@ -603,7 +595,12 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         result["task_history_status"] = "AVAILABLE"
         active = 0
         failed_tasks = []
-        for task in task_rows:
+        # Only the latest completed run of an identified backup may open
+        # an incident; a later successful retry supersedes earlier failures.
+        seen_backups = set()
+        for task in sorted(task_rows, key=lambda row: (
+                row.get("endtime") if isinstance(row.get("endtime"), (int, float)) else 0),
+                reverse=True):
             worker_type = str(task.get("worker_type") or task.get("worker-type") or "")
             if not worker_type.startswith("backup"):
                 continue
@@ -619,7 +616,19 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
             # Only recent completed tasks can start a live incident.
             if not isinstance(endtime, (int, float)) or endtime < now - 86400 or endtime > now + 300:
                 continue
-            if isinstance(status_text, str) and status_text.strip() and status_text.upper() != "OK":
+            identity = _backup_worker_identity(task)
+            if identity is not None:
+                if identity in seen_backups:
+                    continue
+                seen_backups.add(identity)
+            if (isinstance(status_text, str) and status_text.strip()
+                    and status_text.strip().upper() != "OK"
+                    and not status_text.strip().upper().startswith("WARNING")):
+                facts = {"task_id": upid, "worker_type": worker_type,
+                         "result": "FAILED", "error": status_text,
+                         "finished_at": utc(endtime)}
+                if identity is not None:
+                    facts.update(datastore=identity[0], guest=identity[1])
                 failed_tasks.append({
                     "task_id": upid, "worker_type": worker_type, "result": "FAILED",
                 })
@@ -627,7 +636,7 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                     problems.append({
                         "key": f"backup_failed:{upid}", "type": "backup_failed",
                         "category": "backup", "severity": "DEGRADED",
-                        "facts": {"task_id": upid, "worker_type": worker_type, "result": "FAILED"},
+                        "facts": facts,
                     })
         result["backup_sessions"] = {
             "active": active, "failed_tasks": failed_tasks[:15],
@@ -658,8 +667,10 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                     result["pull_sync_jobs"].append(record)
                     if run["status"] == "FAILED":
                         statuses.append("DEGRADED")
-                    elif run["status"] in ("UNKNOWN", "NEVER_RUN"):
+                    elif run["status"] == "UNKNOWN":
                         statuses.append("UNKNOWN")
+                        result["errors"].append(f"Pull Sync {record['id']}: last-run-state UNKNOWN")
+                    # NEVER_RUN is an authoritative absence of execution history.
                 rows = [row for row in rows if str(row.get("sync-direction") or row.get("direction") or "pull") == "push"]
             for source in rows:
                 run = last_run(source)
@@ -676,8 +687,10 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
                             "facts": {"job_id": record["id"], "task_id": run["upid"],
                                       "result": "FAILED"},
                         })
-                elif run["status"] in ("UNKNOWN", "NEVER_RUN"):
+                elif run["status"] == "UNKNOWN":
                     statuses.append("UNKNOWN")
+                    result["errors"].append(f"{kind} {record['id']}: last-run-state UNKNOWN")
+                # NEVER_RUN is not a collection failure; preserve the job status.
         except SourceError as exc:
             result["errors"].append(f"{kind}: {exc}")
             statuses.append("UNAVAILABLE")
@@ -687,21 +700,12 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
         if item is None:
             result["sync_jobs"].append({"id": rule.job_id, "status": "NOT_CONFIGURED",
                                         "max_age_hours": rule.max_age_hours})
-            statuses.append("CRITICAL")
-            problems.append({
-                "key": f"sync_overdue:{rule.job_id}", "type": "sync_overdue",
-                "category": "sync", "severity": "CRITICAL",
-                "facts": {
-                    "job_id": rule.job_id, "age_hours": None,
-                    "threshold_hours": rule.max_age_hours, "reason_code": "not_configured",
-                },
-            })
             continue
         item["max_age_hours"] = rule.max_age_hours
         ts = item.get("last_run_timestamp") if item["status"] == "OK" else None
         age = age_hours(now, ts)
         item["last_success_age_hours"] = age
-        if age is None or age > rule.max_age_hours:
+        if age is not None and age > rule.max_age_hours:
             statuses.append("CRITICAL")
             problems.append({
                 "key": f"sync_overdue:{rule.job_id}",
@@ -717,8 +721,13 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
             if not isinstance(gc, dict):
                 raise SourceError("PBS GC response is invalid")
             run = last_run(gc)
+            run["upid"] = run["upid"] or gc.get("upid")
+            if run["status"] == "NEVER_RUN" and run["upid"]:
+                run["status"] = "UNKNOWN"
             run["schedule"] = datastore_config.get(store, {}).get("gc-schedule") or run["schedule"]
             result["gc"].append({"datastore": store, "status": run})
+            if run["status"] == "FAILED":
+                statuses.append("DEGRADED")
         except SourceError as exc:
             result["gc"].append({"datastore": store, "status": "UNAVAILABLE"})
             result["errors"].append(f"GC {store}: {exc}")
@@ -763,31 +772,14 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
     result["errors"].extend(inventory_errors)
     if coverage != "COMPLETE":
         statuses.append("UNKNOWN")
-    monitored = {(r.datastore, r.namespace, r.group) for r in config.backup_rules}
-    for group in inventory:
-        if group["status"] != "OVERDUE":
-            continue
-        # The explicit per-group rule already contributes the same incident.
-        if (group["datastore"], group["namespace"], group["group"]) in monitored:
-            continue
-        statuses.append("CRITICAL")
-        problems.append({
-            "key": f"backup:{group['datastore']}:{group['namespace']}:{group['group']}",
-            "type": "backup_overdue", "category": "backup", "severity": "CRITICAL",
-            "facts": {
-                "datastore": group["datastore"], "namespace": group["namespace"],
-                "backup_group": group["group"],
-                "age_hours": group["age_hours"],
-                "threshold_hours": group["freshness_hours"],
-                "reason_code": "overdue",
-            },
-        })
+    # Explicit rules above are the only authority for backup freshness incidents.
+    # Preserve all native inventory rows, ages and real receive-task failures.
     result["freshness_summary"] = {
-        "checked": len(inventory),
-        "ok": sum(g["status"] == "OK" for g in inventory),
-        "overdue": sum(g["status"] == "OVERDUE" for g in inventory),
-        "unknown": sum(g["status"] == "UNKNOWN" for g in inventory),
-        "auto_hours": AUTO_FRESHNESS_HOURS,
+        "checked": len(result["backups"]),
+        "ok": sum(r["status"] == "OK" for r in result["backups"]),
+        "overdue": sum(r["status"] in ("OVERDUE", "NO_SNAPSHOT") for r in result["backups"]),
+        "unknown": sum(r["status"] == "UNAVAILABLE" for r in result["backups"]),
+        "not_monitored": sum(g["status"] == "NOT_MONITORED" for g in inventory),
     }
     _backup_upload_stats(
         pbs, result["task_history"], inventory, upload_cache,

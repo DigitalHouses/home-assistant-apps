@@ -357,11 +357,13 @@ colours, timestamps, display caps and incremental transfer size. The former Love
 View read each sensor's `text` attribute; per-datastore card text and
 colours are also supplied by PBS Agent MQTT discovery attributes.
 
-All discovered PBS backup groups are checked against the built-in 36-hour
-maximum age appropriate for daily PVE backups. A manual backup_rules threshold,
-if provided, takes priority. This checks *existing backup groups*, not PVE's
-scheduler; a VM which has never been backed up and does not yet exist in PBS
-cannot be discovered and is not marked healthy.
+Since 0.1.28, PBS inventories all discovered backup groups without
+assuming a backup schedule. A group without an explicit backup_rules threshold
+is NOT_MONITORED; its latest backup, age and snapshot count remain visible.
+Only explicitly configured backup rules assert a freshness SLA, including
+missing expected snapshots. PBS cannot infer whether a source guest still
+exists or is scheduled for backup; PVE owns its scheduling and guest inventory.
+Actual PBS receive-task failures continue to be reported.
 
 The new DH Sync `packages/common/dh_pbs_agent_timezone_package.yaml` contains
 a single HA automation publishing `now().tzinfo.key` to retained MQTT topic

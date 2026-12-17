@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .collector import PBSClient, collect
+from .diagnostics import project as project_diagnostics
 from .control import Controller
 from .config import DEFAULT_CONFIG, load_config
 from .events import transitions
@@ -24,6 +25,32 @@ from .telemetry import TelemetryClient, TelemetryRunner
 
 STATE_DIR = Path("/var/lib/digitalhouses_pbs_agent")
 LOG = logging.getLogger("digitalhouses_pbs_agent")
+
+
+def refresh_error(native, snapshot, sample, published):
+    """Refresh success is collection/publication, not the monitored job result."""
+    errors = [str(error) for error in native.get("errors", []) if error]
+    if native["status"] in ("UNAVAILABLE", "UNKNOWN") and not errors:
+        errors.append(f"PBS API: {native['status']}")
+    if snapshot.get("status") != "ok":
+        errors.append(f"Storage Snapshot: {snapshot.get('status') or 'UNKNOWN'}"
+                      + (f" — {snapshot['reason']}" if snapshot.get("reason") else ""))
+    details = snapshot.get("capability_details") or {}
+    for capability, label, status in (
+        ("smart", "SMART", sample["disk_scan_status"]),
+        ("zfs", "ZFS", sample["zfs"]["status"]),
+    ):
+        if status == "UNKNOWN":
+            detail = details.get(capability) or {}
+            reason = detail.get("reason") if isinstance(detail, dict) else detail
+            errors.append(f"{label}: UNKNOWN" + (f" — {reason}" if reason else ""))
+    for store in sample["datastores"]:
+        if store["health"] == "UNAVAILABLE":
+            errors.append(f"Datastore {store['name']}: UNAVAILABLE"
+                          + (f" — {store['error']}" if store.get("error") else ""))
+    if not published:
+        errors.append("Нет подтверждения MQTT PUBACK")
+    return "; ".join(dict.fromkeys(errors)) if errors else None
 
 
 def display_state(sample: dict, config, ip: str | None) -> dict:
@@ -234,7 +261,8 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     datastore_paths_available=storage.datastore_paths_available,
                 )
                 sample = storage.apply(native_sample, config, snapshot, disk_payload)
-                health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"])
+                sample["problem_diagnostics"] = project_diagnostics(native_sample, sample, config)
+                health = (sample["status"], sample["problems"], sample["errors"], sample["zfs"], sample["problem_diagnostics"])
                 publish_disks = changed or resources_due
                 if not native_due and not capacity_due and not zfs_request and health == last_health:
                     if publish_disks:
@@ -255,17 +283,9 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                 if native_due:
                     controller.collection_at(last_success_at)
                 if refresh:
-                    good = (native_sample["status"] not in ("UNAVAILABLE", "UNKNOWN")
-                            and snapshot.get("status") == "ok"
-                            and sample["disk_scan_status"] != "UNKNOWN"
-                            and sample["zfs"]["status"] != "UNKNOWN"
-                            and all(s["health"] != "UNAVAILABLE" for s in sample["datastores"]))
-                    controller.finish(
-                        "refresh",
-                        None if good and success else
-                        ("Нет подтверждения MQTT PUBACK" if not success
-                         else "PBS не предоставил достоверный статус"),
-                    )
+                    controller.finish("refresh", refresh_error(
+                        native_sample, snapshot, sample, success,
+                    ))
                 # Native PBS events retain their existing policy. Storage
                 # events use the library's durable outbox across disconnects.
                 if success:
@@ -321,12 +341,14 @@ def run(config_path: Path = DEFAULT_CONFIG, state_dir: Path = STATE_DIR) -> int:
                     datastore_config_available=storage.datastore_config_available,
                     datastore_paths_available=storage.datastore_paths_available,
                 ) if snapshot is not None else {}
-                publisher.state({**unavailable, **disk_payload, "performance": resources})
+                failed_sample = {**unavailable, **disk_payload, "performance": resources}
+                failed_sample["problem_diagnostics"] = project_diagnostics(unavailable, failed_sample, config)
+                publisher.state(failed_sample)
                 last_snapshot = snapshot
                 last_health = None
                 storage.deliver(publisher)
                 if refresh:
-                    controller.finish("refresh", "Сбор данных PBS завершился ошибкой")
+                    controller.finish("refresh", f"{type(exc).__name__}: {str(exc)[:160]}")
                 current_status.save({
                     "pid": os.getpid(),
                     "observed_at": observed, "last_success_at": last_success_at,
