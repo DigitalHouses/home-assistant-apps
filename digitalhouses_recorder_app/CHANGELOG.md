@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+- Restore SSH storage monitoring automatically after database host recreation by removing persistent SSH host-key pinning. Existing configuration and password authentication remain unchanged. Use only trusted SSH endpoints and networks.
+- Update bundled DH Lib Telemetry and DH Lib Sync to 1.1.0, preserving the existing HAOS contracts and state.
+
 ## 0.2.2
 - Reorganize the English and Russian dashboards with compact monitoring cards and a row-count control above the Top entities tables.
 - Refresh both Top entities rankings automatically after the row-count setting changes, with a three-second debounce and no full database refresh.

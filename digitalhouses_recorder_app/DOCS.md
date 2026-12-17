@@ -221,8 +221,13 @@ log in and run `df`; sudo/root access is not required.
 3. if no database-specific path is available, uses `/` as the explicit
    filesystem fallback for the storage collector.
 
-The first SSH host key is stored in `/data/ssh_known_hosts` and verified on
-later connections.
+Starting with 0.2.3, the App uses password authentication to the configured
+SSH endpoint without persistent host-key pinning. Existing
+`/data/ssh_known_hosts` files are ignored; a recreated database host
+can be monitored without changing the App configuration. SSH traffic remains
+encrypted, but the App cannot detect server impersonation. Use SSH storage
+monitoring only with trusted endpoints and networks; an impersonating server
+could receive the configured SSH password.
 
 #### Standard SSH storage account (new sites)
 
@@ -438,7 +443,7 @@ App stops before creating DB, MQTT or telemetry clients. Upgrades preserve
 the existing setting; consent is never enabled automatically. Telemetry
 server failures do not affect Recorder monitoring.
 
-DH Lib Telemetry 1.0.0 uses Protocol 2, with product, running version,
+DH Lib Telemetry 1.1.0 uses Protocol 2, with product, running version,
 generated_id and nullable file_id for authenticated history migration.
 The product-specific UUIDv8 is derived from the Supervisor Machine ID.
 The source Machine ID and credentials are never included in the payload or logs.
@@ -644,7 +649,7 @@ telemetry_enabled: false
 
 ## Backup and restore
 
-Product-persistent state lives under `/data`, including telemetry identity, runtime settings, SSH known-host state where applicable and HA/MQTT migration state. It is App data, not a container image copy.
+Product-persistent state lives under `/data`, including telemetry identity, runtime settings and HA/MQTT migration state. It is App data, not a container image copy.
 
 Production image delivery is external through versioned GHCR releases. Release automation records the immutable image digest and source merge commit, so a historical App release can resolve its historical registry image rather than embedding a duplicate image in App backup data.
 

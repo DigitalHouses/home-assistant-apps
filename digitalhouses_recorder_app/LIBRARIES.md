@@ -2,7 +2,7 @@
 
 | Library | Release tag | Exact upstream commit |
 | --- | --- | --- |
-| DH Lib Telemetry 1.0.0 | [dh-lib-telemetry-v1.0.0](https://github.com/DigitalHouses/dh-app-libraries/tree/dh-lib-telemetry-v1.0.0) | `217fc33279c9aed690653f7f6ea0cb594d6c40d7` |
-| DH Lib Sync 1.0.0 | [dh-lib-sync-v1.0.0](https://github.com/DigitalHouses/dh-app-libraries/tree/dh-lib-sync-v1.0.0) | `e1f351da2b266c62241b33dca2bc95c43578b095` |
+| DH Lib Telemetry 1.1.0 | [dh-lib-telemetry-v1.1.0](https://github.com/DigitalHouses/dh-app-libraries/tree/dh-lib-telemetry-v1.1.0) | `028471ad65bcabf989640212e0ad17b09ff08b73` |
+| DH Lib Sync 1.1.0 | [dh-lib-sync-v1.1.0](https://github.com/DigitalHouses/dh-app-libraries/tree/dh-lib-sync-v1.1.0) | `b6d4f32c9e71f32b07d596de93f1c128760ae370` |
 
 The Python packages are bundled byte-for-byte; no runtime downloads or local modifications.
