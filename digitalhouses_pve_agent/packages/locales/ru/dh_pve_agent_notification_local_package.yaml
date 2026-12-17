@@ -1354,3 +1354,93 @@ dh_pve_agent_notification_local_package:
           data:
             title: "{{ backup_title }}"
             message: "{{ backup_message }}"
+
+    # Retained lifecycle reconciliation, not a transient MQTT Event:
+    # HA may be hosted on the PVE node and offline during its shutdown.
+    - id: dh_pve_agent_boot_notification
+      alias: DH PVE Agent · Восстановление работы сервера
+      mode: queued
+
+      triggers:
+        - trigger: homeassistant
+          event: start
+        - trigger: state
+          entity_id: sensor.dh_pve_agent_shutdown_history
+
+      actions:
+        # Read current_boot and history from the same retained sensor snapshot.
+        # Variables are evaluated inside the queued actions, after earlier runs.
+        - variables:
+            lifecycle: >-
+              {{ states.sensor.dh_pve_agent_shutdown_history.attributes
+                 if has_value('sensor.dh_pve_agent_shutdown_history') else {} }}
+            last_boot_id: "{{ states('input_text.dh_pve_agent_last_boot_id') }}"
+        - variables:
+            boot: "{{ lifecycle.get('current_boot') or {} }}"
+            history: "{{ lifecycle.get('history') or [] }}"
+        - condition: template
+          value_template: >-
+            {{ boot is mapping and boot.get('boot_id') is string
+               and boot.boot_id not in ['', 'unknown', 'unavailable', 'none']
+               and last_boot_id not in ['unknown', 'unavailable']
+               and boot.boot_id != last_boot_id }}
+        - if:
+            - condition: template
+              value_template: "{{ last_boot_id != '' }}"
+          then:
+            - variables:
+                previous: >-
+                  {{ history[-1] if history is sequence and history is not string
+                     and history is not mapping and history | length > 0
+                     and history[-1] is mapping
+                     and history[-1].get('boot_id')
+                     and history[-1].get('boot_id') != boot.boot_id else {} }}
+            - action: persistent_notification.create
+              data:
+                notification_id: "dh_pve_agent_boot_{{ boot.boot_id }}"
+                title: >-
+                  {%- if previous.get('shutdown_clean') is sameas false
+                        or previous.get('shutdown_class') == 'unclean' -%}
+                    🚨 PVE: обнаружено некорректное завершение работы
+                  {%- elif previous.get('shutdown_clean') is sameas true
+                          and previous.get('shutdown_class') == 'ups_power' -%}
+                    🔋✅ PVE: сервер возобновил работу после отключения по UPS
+                  {%- elif previous.get('shutdown_clean') is sameas true -%}
+                    ✅ PVE: сервер возобновил работу
+                  {%- else -%}
+                    ⚠️ PVE: сервер возобновил работу, результат выключения неизвестен
+                  {%- endif -%}
+                message: >-
+                  {%- set ns = namespace(parts=[]) -%}
+                  {%- set boot_at = as_timestamp(boot.get('boot_at'), none) -%}
+                  {%- set shutdown_at = as_timestamp(previous.get('shutdown_at'), none) -%}
+                  {%- if previous.get('shutdown_clean') is sameas false
+                        or previous.get('shutdown_class') == 'unclean' -%}
+                    {%- set ns.parts = ns.parts + ['Предыдущее завершение: некорректное'] -%}
+                  {%- elif previous.get('shutdown_clean') is sameas true -%}
+                    {%- set ns.parts = ns.parts + ['Предыдущее завершение: штатное'] -%}
+                  {%- else -%}
+                    {%- set ns.parts = ns.parts + ['Предыдущее завершение: не подтверждено'] -%}
+                  {%- endif -%}
+                  {%- if previous.get('shutdown_class') == 'ups_power' -%}
+                    {%- set ns.parts = ns.parts + ['Зафиксирован запуск отключения по UPS'] -%}
+                  {%- endif -%}
+                  {%- if shutdown_at is not none -%}
+                    {%- set ns.parts = ns.parts + ['Выключение: ' ~ (shutdown_at | timestamp_custom('%d.%m.%Y, %H:%M:%S', true))] -%}
+                  {%- endif -%}
+                  {%- if boot_at is not none -%}
+                    {%- set ns.parts = ns.parts + ['Загрузка: ' ~ (boot_at | timestamp_custom('%d.%m.%Y, %H:%M:%S', true))] -%}
+                  {%- endif -%}
+                  {%- set downtime = previous.get('downtime_seconds') -%}
+                  {%- if downtime is number and downtime >= 0 -%}
+                    {%- set sec = downtime | int -%}
+                    {%- set ns.parts = ns.parts + ['Простой: ' ~ ('%d:%02d:%02d' | format(sec // 3600, (sec % 3600) // 60, sec % 60))] -%}
+                  {%- endif -%}
+                  {{- ns.parts | join(' · ') -}}.
+        # First activation only establishes a baseline. Save after notification;
+        # retrying the same boot reuses the same persistent notification ID.
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.dh_pve_agent_last_boot_id
+          data:
+            value: "{{ boot.boot_id }}"

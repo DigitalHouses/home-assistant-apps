@@ -62,6 +62,12 @@ dh_pve_agent_package:
         - sensor.dh_pve_agent_ups_status
         - binary_sensor.dh_pve_agent_ups_line_power
 
+  # Last processed PVE kernel boot ID. No initial value: HA restores it on restart.
+  input_text:
+    dh_pve_agent_last_boot_id:
+      name: DH PVE last observed boot ID
+      max: 64
+
   # =============================================================================
   # UPS Trigger Policy UI helpers
   # PVE/NUT remains the shutdown authority.

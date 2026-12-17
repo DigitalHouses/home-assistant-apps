@@ -87,6 +87,27 @@ pve_problem_debounce_seconds = 30
 
 The default is 30 seconds; valid values are 0..3600 seconds and 0 disables debounce. The problem binary/aggregate changes as soon as the App confirms the collector state. A user-facing start or recovery Event is published only if that state remains unchanged for the full debounce interval. If it flips back during the interval, the pending Event is cancelled.
 
+## PVE boot recovery notification
+
+The canonical Common Package restores the last observed kernel boot ID in
+`input_text.dh_pve_agent_last_boot_id`. The Russian notification package
+reconciles the retained `sensor.dh_pve_agent_shutdown_history` at HA startup
+and on changes to that sensor. On first discovery it records a baseline
+without replaying an old shutdown. When `current_boot.boot_id` changes, it
+creates a local persistent notification using the most recent completed
+history record, then records the new ID. The notification ID is derived from
+the boot ID so a retry updates the same notification. HA/Agent restarts and
+MQTT reconnects with the same boot ID do not produce a new notification.
+
+Clean/unclean classification comes from the Agent; an UPS shutdown commitment
+is not proof of a clean shutdown. Unknown or missing evidence is presented
+as unconfirmed, not as power loss. The notification confirms a new OS boot,
+not a physical power-off, and is delivered when HA is available. This
+reconciles the latest observed boot, not every boot while HA was offline.
+Delivery and deduplication depend on HA's restored helper/notification state;
+no receipt while HA is offline or exactly-once delivery across lost HA
+storage is claimed. No new MQTT Event, MQTT entity or Agent release is needed.
+
 ## Home Assistant notification layer
 
 App events contain machine facts only. The Home Assistant notification layer is intentionally simple:
