@@ -1,5 +1,13 @@
 # DigitalHouses PBS Agent
 
+## 0.1.28
+
+- Eight actionable MQTT problem diagnostics: backup, sync, maintenance, capacity, datastore, physical disks, ZFS and monitoring. The compatibility aggregate is retained.
+- Normal lifecycle states, including NEVER_RUN and disabled jobs, are not incidents. Manual Refresh reports concrete sources of collection failure.
+- Only explicit backup freshness rules can report overdue or missing expected copies. Historical/unmonitored groups retain factual age, last backup and snapshot count without a warning.
+- Preserve real receive-task failures and authoritative Storage active incidents. Bundled DH Lib Storage remains 0.9.0.
+- Canonical Backup View uses independent cards and a unified expandable agent diagnostics card; unmonitored groups are neutral inventory. Runtime verified in DEV.2 on HOME and CORE; stable publication does not deploy the agent.
+
 ## 0.1.28-dev.2
 
 - Remove the implicit 36-hour backup freshness SLA: a retained PBS group without an explicit backup rule is NOT_MONITORED, with its age, snapshot count and last-backup time still visible. An old group is not an incident.

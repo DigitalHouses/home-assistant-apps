@@ -357,7 +357,7 @@ colours, timestamps, display caps and incremental transfer size. The former Love
 View read each sensor's `text` attribute; per-datastore card text and
 colours are also supplied by PBS Agent MQTT discovery attributes.
 
-Since 0.1.28-dev.2, PBS inventories all discovered backup groups without
+Since 0.1.28, PBS inventories all discovered backup groups without
 assuming a backup schedule. A group without an explicit backup_rules threshold
 is NOT_MONITORED; its latest backup, age and snapshot count remain visible.
 Only explicitly configured backup rules assert a freshness SLA, including
