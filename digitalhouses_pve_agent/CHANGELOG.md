@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.12-dev.3
+
+- Reconcile Passthrough View rows against current cached guest topology. Ignore retired registry placeholders after a PVE migration while retaining configured disconnected or ambiguous USB devices. Publish the assignment identities in existing VM/LXC summaries and object availability on existing Passthrough sensors; no new collectors, sensors, topics or scans. RU/EN Proxmox View 1.0.11 remains compatible with older agents. Existing MQTT Discovery removal is unchanged.
+
 ## 0.7.12-dev.2
 
 - Re-audit native NUT SECONDARY: retain safe local refresh/debug controls while excluding physical UPS commands, prevent stale scans and asynchronous readiness from reverting to invalid state, reject malformed or nonresponsive monitor evidence, and guard restart/update against actual native SECONDARY targets even without a saved selection. Preserve PRIMARY controls. RU/EN UPS View 1.0.6.

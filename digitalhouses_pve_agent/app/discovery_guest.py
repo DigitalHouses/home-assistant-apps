@@ -105,6 +105,7 @@ def build_guest_aware_discovery_payload(
                     "paused": obj + ".paused | default(0)",
                     "stopped": obj + ".stopped | default(0)",
                     "unknown": obj + ".unknown | default(0)",
+                    "passthrough_ids": obj + ".passthrough_ids | default(none)",
                 },
             )
             components[key] = item
@@ -144,6 +145,7 @@ def build_guest_aware_discovery_payload(
             sort_key=f"720_{index:03d}",
             entity_category="diagnostic",
             icon="mdi:connection",
+            object_availability="(" + obj + " | default(none)) is mapping",
             extra_attrs={
                 "connection": obj + ".connection | default(none)",
                 "owner_kind": obj + ".owner_kind | default(none)",
@@ -163,6 +165,7 @@ def build_guest_aware_discovery_payload(
                 "database_vendor": obj + ".database_vendor | default(none)",
                 "database_model": obj + ".database_model | default(none)",
                 "connected": obj + ".connected | default(true)",
+                "resolution": obj + ".resolution | default(none)",
             },
         )
         components[key] = item

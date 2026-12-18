@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import platform
-import re
 from dataclasses import asdict
 
 from .app import CollectorSample
@@ -11,10 +10,7 @@ from .collectors.gpu import (
     read_gpu_temperature,
 )
 from .production import ProductionCollectors
-
-
-def _pci_object_id(pci: str) -> str:
-    return "pci_" + re.sub(r"[^a-z0-9]+", "_", pci.lower()).strip("_")
+from .topology import pci_object_id
 
 
 class GuestAwareProductionCollectors(ProductionCollectors):
@@ -27,7 +23,7 @@ class GuestAwareProductionCollectors(ProductionCollectors):
         assignments: dict[str, dict[str, object]] = {}
         for pci, assignment in sorted(snapshot.pci.items()):
             device = assignment.device
-            assignments[_pci_object_id(pci)] = {
+            assignments[pci_object_id(pci)] = {
                 "connection": "passthrough_pci",
                 "owner_kind": assignment.owner_kind,
                 "owner_id": assignment.owner_id,
@@ -75,9 +71,9 @@ class GuestAwareProductionCollectors(ProductionCollectors):
         # Preserve the legacy shared /dev/dri -> LXC mapping as topology too.
         # It is not hostpci and therefore does not exist in snapshot.pci.
         for pci, owner in sorted(snapshot.gpu_owners.items()):
-            if owner.source_type != "lxc" or _pci_object_id(pci) in assignments:
+            if owner.source_type != "lxc" or pci_object_id(pci) in assignments:
                 continue
-            assignments[_pci_object_id(pci)] = {
+            assignments[pci_object_id(pci)] = {
                 "connection": owner.connection,
                 "owner_kind": "lxc",
                 "owner_id": owner.source_id or "unknown",
