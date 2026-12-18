@@ -1,6 +1,6 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.10
-# DH-View-Date: 2026-12-16
+# DH-View-Version: 1.0.11
+# DH-View-Date: 2026-12-18
 # Requires PVE Agent 0.7.10 or newer; based on accepted Preview 4.
 
 title: Proxmox
@@ -745,7 +745,12 @@ sections:
         const registry=hass.entities||{};
         const device=registry['sensor.dh_pve_agent_version']?.device_id;
         if(!device)return 'DH PVE: устройство не найдено';
-        const groups={vm:[],lxc:[]}; const assignments=new Map();const hostUsb=[];const orphans=[];
+        const groups={vm:[],lxc:[]}; const assignments=new Map();const hostUsb=[];
+        const inventory={};
+        for(const [kind,id] of [['vm','sensor.dh_pve_agent_vms'],['lxc','sensor.dh_pve_agent_lxcs']]){
+         const s=states[id],ids=s?.attributes?.passthrough_ids;
+         if(registry[id]?.device_id===device&&ok(s)&&Array.isArray(ids))inventory[kind]=new Set(ids);
+        }
         for(const entry of Object.values(registry)){
          if(entry.device_id!==device)continue;
          const id=entry.entity_id;
@@ -754,10 +759,15 @@ sections:
           if(!groups[x.guest_kind])continue;
           groups[x.guest_kind].push({id:x.guest_id,name:x.proxmox_display_name,state:s.state});
          }else if(id.startsWith('sensor.dh_pve_agent_passthrough_')){
-          const s=states[id];if(!s)continue;const x=s.attributes;
-          const key=`${x.owner_kind}:${x.owner_id}`;
+          const s=states[id],x=s?.attributes||{};
+          const kind=x.owner_kind,objectId=x.proxmox_object_id;
+          if(!['vm','lxc'].includes(kind)||!has(x.owner_id)||!x.config_key||!objectId)continue;
+          // Current inventory is authoritative; older agents fall back to live metadata.
+          const current=inventory[kind];
+          if(current?!current.has(objectId):!ok(s))continue;
+          const key=`${kind}:${x.owner_id}`;
           if(!assignments.has(key))assignments.set(key,[]);
-          assignments.get(key).push({type:x.connection==='passthrough_usb'?'USB':x.pci_address?'PCI':'Device',address:x.pci_address||x.usb_id||x.usb_host||x.physical_port||'',name:x.model||x.class_name||x.proxmox_display_name||'',unavailable:!ok(s)});
+          assignments.get(key).push({type:x.connection==='passthrough_usb'?'USB':x.pci_address?'PCI':'Device',address:x.pci_address||x.usb_id||x.usb_host||x.physical_port||x.config_key,name:x.model||x.class_name||x.proxmox_display_name||'',unavailable:!ok(s),disconnected:x.connected===false,ambiguous:x.resolution==='ambiguous'});
          }else if(id.startsWith('sensor.dh_pve_agent_host_usb_')){
           const s=states[id];if(!s)continue;const x=s.attributes||{};const address=x.usb_id||x.physical_port||'',name=x.model||x.proxmox_display_name||'';if(!address&&!name)continue;hostUsb.push({type:'USB',address,name,unavailable:!ok(s)});
          }
@@ -768,7 +778,7 @@ sections:
         const kpi=(label,value,color='var(--primary-text-color)')=>html`<div style="padding:7px 8px;background:var(--secondary-background-color);border-radius:7px;min-width:0">${muted(label)}<b style="font-size:15px;color:${color}">${value}</b></div>`;
         const kpis=items=>html`<div style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:4px;margin-bottom:6px">${items}</div>`;
         const colors={running:'#22c55e',stopped:'#eab308',paused:'#5799db',unknown:'#888888',unavailable:'#888888'};
-        const child=p=>html`<div style="padding:5px 0 5px 10px;overflow-wrap:anywhere">${dot(p.unavailable?'#888888':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+(p.unavailable?' · unavailable':''))}</div>`;
+        const child=p=>{const status=p.unavailable?' · данные недоступны':p.ambiguous?' · неоднозначное соответствие':p.disconnected?' · не подключён':'';return html`<div style="padding:5px 0 5px 10px;overflow-wrap:anywhere">${dot(p.unavailable?'#888888':p.ambiguous||p.disconnected?'#f59e0b':'#5799db')} <b>${p.type} · ${p.address}</b>${muted(p.name+status)}</div>`;};
         const guestRow=(kind,x)=>{const key=`${kind}:${x.id}`;const children=assignments.get(key)||[];assignments.delete(key);const statusColor=colors[x.state]||'#888888';const status=html`<span style="color:${statusColor};font-size:11px;font-weight:600">${x.state}</span>`;const label=html`<span style="display:inline-grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start;width:calc(100% - 18px);vertical-align:top"><span style="overflow-wrap:anywhere">${dot(statusColor)} <b>${x.id} · ${x.name||'—'}</b>${muted('Passthrough: '+children.length)}</span>${status}</span>`;return children.length?branch(label,children.map(child)):html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:6px 0;align-items:center"><span style="overflow-wrap:anywhere">${dot(statusColor)} ${x.id} · ${x.name||'—'}</span>${status}</div>`;};
         const all=[...groups.vm,...groups.lxc];const count=state=>all.filter(x=>x.state===state).length;
         const render=kind=>{const list=groups[kind].sort((a,b)=>Number(a.id)-Number(b.id));const live=list.filter(x=>x.state==='running').length;return branch(html`<b>${kind==='vm'?'VM':'LXC'} · ${live}/${list.length}</b>`,list.length?list.map(x=>guestRow(kind,x)):muted('Нет гостей'),true);};

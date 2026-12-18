@@ -13,7 +13,10 @@ from .ups_nut import read_ups
 from .ups_policy import PolicySafetyFacts
 from .ups_policy_host import read_policy_safety_facts
 from .ups_shutdown_policy import UpsShutdownPolicy, read_shutdown_policy
-from .ups_nut_identity import PreflightCheck, _SECTION_RE, _local_monitor_identity
+from .ups_nut_identity import (
+    PreflightCheck, _SECTION_RE, _local_monitor_identity, native_monitor,
+    secondary_configured, secondary_monitor_authenticated,
+)
 
 
 _FORBIDDEN_LB_DIRECTIVES = {
@@ -185,8 +188,11 @@ def read_policy_preflight(
 ) -> UpsPolicyPreflight:
     checks: list[PreflightCheck] = []
 
+    secondary = secondary_configured(config, upsmon_path)
     try:
-        ups_reader(config)
+        snapshot = ups_reader(config)
+        if secondary and not {"OL", "OB"}.intersection(getattr(snapshot, "status_tokens", ())):
+            raise ValueError("UPS line/battery status not confirmed")
         checks.append(PreflightCheck("ups_available", True, "Выбранный UPS доступен через NUT."))
     except Exception as exc:
         checks.append(
@@ -196,6 +202,33 @@ def read_policy_preflight(
                 f"UPS недоступен через NUT: {type(exc).__name__}: {exc}",
             )
         )
+
+    if secondary:
+        monitor = native_monitor(upsmon_path)
+        identity_ok = bool(monitor and monitor.role == "secondary" and monitor.matches(config))
+        checks.append(PreflightCheck("monitor_identity", identity_ok,
+            "Native SECONDARY target matches." if identity_ok else "Native SECONDARY target missing or does not match."))
+        try:
+            policy = (shutdown_policy_reader or (lambda: read_shutdown_policy(
+                ups_name=config.name, upsmon_path=upsmon_path, upssched_path=upssched_path,
+                ups_conf_path=ups_conf_path, runner=runner)))()
+        except Exception:
+            policy = None
+        active = bool(policy and policy.nut_monitor == "active")
+        checks.append(PreflightCheck("monitor_active", active, "Local upsmon active." if active else "Local upsmon not active."))
+        enabled = bool(policy and policy.shutdown_enabled and policy.role == "secondary"
+                       and Path("/sbin/shutdown").is_file() and os.access("/sbin/shutdown", os.X_OK))
+        checks.append(PreflightCheck("shutdown_enabled", enabled, "Local SHUTDOWNCMD verified." if enabled else "Local shutdown path not verified."))
+        supplies_ok = bool(policy and monitor and policy.min_supplies is not None
+                           and 0 < policy.min_supplies <= monitor.power)
+        checks.append(PreflightCheck("monitor_power", supplies_ok, "Native power supply count valid." if supplies_ok else "MINSUPPLIES/MONITOR power not verified."))
+        authenticated = bool(identity_ok and active and checks[0].ok
+                             and secondary_monitor_authenticated(config, runner=runner))
+        checks.append(PreflightCheck("monitor_authenticated", authenticated,
+            "Existing upsmon login confirmed." if authenticated else "Existing authenticated upsmon connection not confirmed."))
+        native_ready = all(check.ok for check in checks)
+        return UpsPolicyPreflight(state="Native Ready" if native_ready else "Blocked",
+            ready=False, checks=tuple(checks), guest_shutdown_budget_seconds=None)
 
     local_nut = config.host.strip().casefold() in {"127.0.0.1", "localhost", "::1"}
     if local_nut:

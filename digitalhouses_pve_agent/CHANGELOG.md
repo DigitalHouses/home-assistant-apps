@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.12-dev.3
+
+- Reconcile Passthrough View rows against current cached guest topology. Ignore retired registry placeholders after a PVE migration while retaining configured disconnected or ambiguous USB devices. Publish the assignment identities in existing VM/LXC summaries and object availability on existing Passthrough sensors; no new collectors, sensors, topics or scans. RU/EN Proxmox View 1.0.11 remains compatible with older agents. Existing MQTT Discovery removal is unchanged.
+
+## 0.7.12-dev.2
+
+- Re-audit native NUT SECONDARY: retain safe local refresh/debug controls while excluding physical UPS commands, prevent stale scans and asynchronous readiness from reverting to invalid state, reject malformed or nonresponsive monitor evidence, and guard restart/update against actual native SECONDARY targets even without a saved selection. Preserve PRIMARY controls. RU/EN UPS View 1.0.6.
+- Bundle DH Lib Storage 0.9.1 exactly (#44): retire absent physical identities only after verified complete local reconciliation; preserve pending/historical deliveries. No new storage probes, collectors or polling.
+- Read-only live check: HOME dev.1 native SECONDARY preflight confirmed, CORE 0.7.11 PRIMARY online. Safe isolated DEV checks passed, owner live dev.2 acceptance and physical FSD/shutdown tests pending.
+
+## 0.7.12-dev.1
+
+- Discover externally configured NUT SECONDARY clients and use their native remote MONITOR endpoint without configuring NUT (#1012). Separate native protection readiness from PRIMARY-only Trigger Policy, FSD, tests and beeper controls; preserve existing collection and diagnostic cadence. Role-aware RU/EN Views. Owner acceptance pending; no physical power tests performed.
+
 ## 0.7.11
 
 - Allow the independent transactional update runner to upgrade a DEV prerelease to the same-base or newer published stable version (#1002). Preserve downgrade rejection, explicit reinstall semantics, UPS guards, locking, backup, rollback and runtime verification. No collector or View changes.

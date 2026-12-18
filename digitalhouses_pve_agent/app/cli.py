@@ -281,6 +281,10 @@ def ups_connection_details(
     selection_path: Path = STATE_DIR / 'ups_selection.json',
 ) -> tuple[str, str | None]:
     """Read local config only. Never connect to NUT or output credentials."""
+    from .ups_nut_identity import resolve_ups_config
+    effective = resolve_ups_config(config.ups)
+    if effective.nut_role == 'secondary':
+        return f'{effective.name}@{effective.nut_server}', 'SECONDARY · remote NUT'
     name = config.ups.name
     try:
         selected = json.loads(selection_path.read_text(encoding='utf-8')).get('selected_name')

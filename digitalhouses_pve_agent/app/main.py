@@ -71,6 +71,7 @@ from .ups_setup_runtime import UpsDiagnostics
 from .ups_shutdown_budget_reader import read_shutdown_budget
 from .ups_shutdown_executor import execute_fixed_ups_shutdown
 from .ups_shutdown_policy import read_shutdown_policy
+from .ups_nut_identity import native_secondary_configs, resolve_ups_config, secondary_configured
 from .uninstall_cleanup import cleanup_mqtt
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -237,7 +238,7 @@ def build_ups_runtime(
         return None
     identity = resolve_identity(config.general)
     bridge.configure_ups(build_ups_topics(config.mqtt, identity))
-    runtime_config = replace(config.ups, enabled=True, name=selected_name)
+    runtime_config = replace(resolve_ups_config(config.ups), enabled=True, name=selected_name)
     tracker = shutdown_history_tracker or _shutdown_tracker(state_dir)
 
     def observed_shutdown_policy():
@@ -277,7 +278,8 @@ def build_ups_runtime(
         shutdown_history_tracker=tracker,
         shutdown_budget_reader=current_shutdown_budget,
         ups_debug=ups_debug,
-        software_shutdown_executor=execute_fixed_ups_shutdown,
+        software_shutdown_executor=(None if runtime_config.nut_role == "secondary"
+                                    else execute_fixed_ups_shutdown),
         policy_reload_executor=FixedServiceReloadExecutor(),
     )
 
@@ -288,7 +290,7 @@ def build_ups_scanner(
     state_dir: Path = DEFAULT_STATE_DIR,
 ) -> UpsScanner:
     return UpsScanner(
-        config.ups,
+        resolve_ups_config(config.ups),
         StateStore(state_dir / "ups_selection.json"),
         now_iso=_now_iso,
     )
@@ -301,7 +303,7 @@ def build_ups_policy_preflight(
     preflight_reader: Callable[[UpsConfig], UpsPolicyPreflight] = read_policy_preflight,
 ) -> UpsPolicyPreflight:
     scanner = build_ups_scanner(config, state_dir=state_dir)
-    selected_name = scanner.selected_name()
+    selected_name = scanner.config.name if scanner.config.nut_role == "secondary" else scanner.selected_name()
     if not selected_name:
         return UpsPolicyPreflight(
             state="Blocked",
@@ -315,7 +317,7 @@ def build_ups_policy_preflight(
             ),
             guest_shutdown_budget_seconds=None,
         )
-    runtime_config = replace(config.ups, enabled=True, name=selected_name)
+    runtime_config = replace(resolve_ups_config(config.ups), enabled=True, name=selected_name)
     return preflight_reader(runtime_config)
 
 
@@ -351,20 +353,25 @@ def _restart_denial_reason(
         return "Состояние настроенного UPS неизвестно"
     # Повторно проверить питание прямо перед рестартом: очередной
     # 10-секундный UPS sample может ещё не отражать пропадание сети.
-    try:
-        snapshot = ups_runtime.reader(ups_runtime.config)
-    except Exception as exc:
-        return f"Не удалось проверить текущее состояние UPS: {exc}"
-    if snapshot is None:
-        return "Нет актуального состояния настроенного UPS"
-    if (
-        not snapshot.line_power
-        or snapshot.on_battery
-        or snapshot.low_battery
-        or snapshot.discharging
-        or "FSD" in snapshot.status_tokens
-    ):
-        return "UPS работает в аварийном режиме или от батареи"
+    targets = (native_secondary_configs(ups_runtime.config)
+               if secondary_configured(ups_runtime.config) else (ups_runtime.config,))
+    if not targets:
+        return "Нативный UPS не определен"
+    for target in targets:
+        try:
+            snapshot = ups_runtime.reader(target)
+        except Exception as exc:
+            return f"Не удалось проверить текущее состояние UPS: {exc}"
+        if snapshot is None:
+            return "Нет актуального состояния настроенного UPS"
+        if (
+            not snapshot.line_power
+            or snapshot.on_battery
+            or snapshot.low_battery
+            or snapshot.discharging
+            or "FSD" in snapshot.status_tokens
+        ):
+            return "UPS работает в аварийном режиме или от батареи"
     return None
 
 
@@ -381,10 +388,11 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         )
 
     scanner = build_ups_scanner(config, state_dir=state_dir)
-    selected_ups_name = scanner.selected_name()
+    selected_ups_name = (scanner.config.name if scanner.config.nut_role == "secondary"
+                         else scanner.selected_name())
     ups_debug = UpsDebugRecorder(
         state_dir,
-        replace(config.ups, enabled=True, name=selected_ups_name)
+        replace(scanner.config, enabled=True, name=selected_ups_name)
         if selected_ups_name else None,
     )
     bridge, runtime = build_runtime(
@@ -795,6 +803,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                             operation_payload("updating", started_at=scan_started_at)
                         )
                     try:
+                        scanner.config = resolve_ups_config(config.ups)
                         outcome = scanner.scan()
                         if manual_ups_scan or outcome.count:
                             bridge.publish_ups_scan_state(outcome.payload())
@@ -813,11 +822,12 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
 
                         if outcome.selected_name is not None:
                             ups_debug.set_config(replace(
-                                config.ups, enabled=True, name=outcome.selected_name
+                                scanner.config, enabled=True, name=outcome.selected_name
                             ))
                             if not runtime.set_ups_configured(True):
                                 log.warning("Не удалось опубликовать факт настройки UPS")
-                            if ups_runtime is None or outcome.selection_changed:
+                            if (ups_runtime is None or outcome.selection_changed
+                                    or ups_runtime.config != replace(scanner.config, enabled=True, name=outcome.selected_name)):
                                 ups_runtime = build_ups_runtime(
                                     config,
                                     bridge,

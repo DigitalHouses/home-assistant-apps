@@ -60,7 +60,10 @@ class UpsScanner:
 
     def scan(self) -> UpsScanOutcome:
         last_scan = self.now_iso()
-        current = self.selected_name()
+        saved = self.selected_name()
+        # A failed scan must not replace the native SECONDARY target with an
+        # unrelated selection persisted before the role/endpoint changed.
+        current = self.config.name if self.config.nut_role == "secondary" else saved
 
         try:
             names = tuple(dict.fromkeys(name.strip() for name in self.list_reader(self.config) if name.strip()))
@@ -105,7 +108,7 @@ class UpsScanner:
 
         else:
             selected = names[0]
-        changed = selected != current
+        changed = selected != saved
         if changed:
             self._save_selected(selected)
 

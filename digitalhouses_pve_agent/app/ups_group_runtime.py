@@ -388,7 +388,8 @@ class AdaptiveUpsRuntime(UpsRuntime):
         self.local_problem_fields = self._problem_fields(snapshot, nut_available=True)
         self._observe_problem_snapshot(snapshot, nut_available=True, observed_at=collected_at)
         semantic_ok = self._enqueue_semantic_events(snapshot, observed_at=collected_at)
-        history_changed = self._update_open_test_history(snapshot)
+        history_changed = (False if self.config.nut_role == "secondary"
+                           else self._update_open_test_history(snapshot))
         previous_refresh = self.last_refresh
         if manual_refresh:
             self.last_refresh = collected_at

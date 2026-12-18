@@ -34,6 +34,7 @@ from .ups_policy import (
     policy_hash,
     validate_policy,
 )
+from .ups_nut_identity import secondary_configured
 from .ups_shutdown_policy import UpsShutdownPolicy, read_shutdown_policy
 from .ups_test_history import (
     append_test_history, new_test_result, normalize_test_result,
@@ -512,14 +513,18 @@ class UpsRuntime:
             snapshot=self.last_snapshot,
             capabilities=self.capabilities,
             shutdown_policy=self.shutdown_policy,
+            secondary=self.config.nut_role == "secondary",
         )
 
     def _refresh_auxiliary(self) -> None:
-        try:
-            self.capabilities = self.capability_reader(self.config)
-        except Exception as exc:
+        if self.config.nut_role == "secondary":
             self.capabilities = None
-            self.log.warning("Не удалось получить возможности UPS через NUT: %s", exc)
+        else:
+            try:
+                self.capabilities = self.capability_reader(self.config)
+            except Exception as exc:
+                self.capabilities = None
+                self.log.warning("Не удалось получить возможности UPS через NUT: %s", exc)
 
         try:
             self.shutdown_policy = self.shutdown_policy_reader()
@@ -528,6 +533,9 @@ class UpsRuntime:
             self.log.warning("Не удалось прочитать политику shutdown NUT/PVE: %s", exc)
 
     def _refresh_policy_validation(self) -> None:
+        if self.config.nut_role == "secondary":
+            self.policy_validation = None
+            return
         if self.policy_facts_reader is None:
             self.policy_validation = None
             return
@@ -772,6 +780,8 @@ class UpsRuntime:
         return not test_active(snapshot)
 
     def _process_scheduled_tests(self) -> bool:
+        if self.config.nut_role == "secondary":
+            return False
         now = self._local_now()
         quick_due, deep_due = self._eligible_schedule_types(now)
         if not quick_due and not deep_due:
@@ -898,6 +908,8 @@ class UpsRuntime:
         }
 
     def _run_battery_test(self, action: str, *, source: str = "Manual") -> bool:
+        if secondary_configured(self.config):
+            return False
         if self.capabilities is None or not self.capabilities.supports_test(action):
             self.log.warning("UPS не поддерживает тест батареи: %s", action)
             return False
@@ -949,6 +961,8 @@ class UpsRuntime:
         return True
 
     def _set_beeper(self, enabled: bool) -> bool:
+        if secondary_configured(self.config):
+            return False
         if self.capabilities is None or not self.capabilities.supports_beeper_switch():
             self.log.warning("UPS не поддерживает управляемый переключатель пищалки")
             return False
@@ -972,6 +986,8 @@ class UpsRuntime:
         self._refresh_policy_validation()
 
     def _apply_policy(self) -> None:
+        if secondary_configured(self.config):
+            return
         draft = UpsPolicyDraft(**self.policy_draft.as_dict())
         try:
             if self.policy_facts_reader is None:
@@ -1036,6 +1052,8 @@ class UpsRuntime:
                     update = updates.get_nowait()
                 except queue.Empty:
                     break
+                if secondary_configured(self.config):
+                    continue
                 current = dataclasses.replace(
                     self.policy_draft,
                     **{update.key: update.value},
@@ -1057,8 +1075,9 @@ class UpsRuntime:
         apply_event = getattr(self.bridge, "ups_policy_apply_requested", None)
         if apply_event is not None and apply_event.is_set():
             apply_event.clear()
-            self._apply_policy()
-            changed = True
+            if not secondary_configured(self.config):
+                self._apply_policy()
+                changed = True
 
         if changed:
             self._collect(force=True)
@@ -1074,7 +1093,7 @@ class UpsRuntime:
                 update = updates.get_nowait()
             except queue.Empty:
                 break
-            if update.test_type not in self.test_schedule:
+            if secondary_configured(self.config) or update.test_type not in self.test_schedule:
                 continue
             current = dict(self.test_schedule[update.test_type])
             current[update.field] = update.value

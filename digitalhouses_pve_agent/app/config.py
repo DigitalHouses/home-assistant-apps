@@ -63,6 +63,12 @@ class UpsConfig:
     command_timeout_seconds: float = 3.0
     command_username: str = ""
     command_password: str = ""
+    nut_role: str = "unknown"  # runtime-only native role
+
+    @property
+    def nut_server(self) -> str:
+        host = self.host.strip("[]")
+        return f"[{host}]:{self.port}" if ":" in host else f"{host}:{self.port}"
 
     def __post_init__(self) -> None:
         object.__setattr__(
