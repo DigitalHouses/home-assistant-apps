@@ -2,6 +2,10 @@
 set -eu
 
 case "${1:-}" in
-  "dh-pve-ups-shutdown") exec /sbin/upsmon -c fsd ;;
+  "dh-pve-ups-shutdown")
+    # The fixed helper must not accept FSD on a native SECONDARY.
+    awk 'tolower($1) == "monitor" { sub(/[[:space:]]+#.*/, ""); n++; if (tolower($NF) == "primary" || tolower($NF) == "master") p++ } END { exit !(n > 0 && p == n) }' /etc/nut/upsmon.conf || exit 65
+    exec /sbin/upsmon -c fsd ;;
+
   *) exit 64 ;;
 esac

@@ -7,6 +7,7 @@ import sys
 
 from .config import AppConfig
 from .ups_nut import NutReadError, read_ups
+from .ups_nut_identity import resolve_ups_config
 
 STATE_DIR = Path('/var/lib/digitalhouses_pve_agent')
 
@@ -54,9 +55,10 @@ def guard_restart(
         if not commitment.get('boot_id') or commitment['boot_id'] == boot:
             raise RuntimeError('UPS shutdown already committed; restart denied')
     selection = _object(state_dir / 'ups_selection.json')
-    name = selection.get('selected_name')
+    effective = resolve_ups_config(config.ups)
+    name = effective.name if effective.nut_role == 'secondary' else selection.get('selected_name')
     if name is None or name == '':
-        if config.ups.enabled:
+        if effective.enabled:
             if allow_nut_unavailable:
                 print('WARNING: UPS is enabled but not selected; installation continues for UPS diagnosis', file=sys.stderr)
                 return
@@ -65,7 +67,7 @@ def guard_restart(
     if not isinstance(name, str) or re.fullmatch(r'[a-zA-Z0-9_.-]+', name) is None:
         raise RuntimeError('Invalid selected UPS name; restart denied')
     try:
-        snapshot = read_ups(replace(config.ups, enabled=True, name=name))
+        snapshot = read_ups(replace(effective, enabled=True, name=name))
     except NutReadError as exc:
         if allow_nut_unavailable:
             print('WARNING: NUT/UPS unavailable; installation continues, UPS monitoring needs attention', file=sys.stderr)

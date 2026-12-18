@@ -49,6 +49,7 @@ def build_ups_discovery_payload(
     snapshot: UpsSnapshot | None,
     capabilities: UpsCapabilities | None = None,
     shutdown_policy: UpsShutdownPolicy | None = None,
+    secondary: bool = False,
 ) -> dict[str, Any]:
     pve_topics = build_topics(config, identity)
     topics = build_ups_topics(config, identity)
@@ -679,6 +680,10 @@ def build_ups_discovery_payload(
                 "discharging", "Discharging", "binary_sensor.dh_pve_agent_ups_discharging",
                 "discharging", "mdi:battery-minus",
             )
+
+    if secondary or (shutdown_policy is not None and shutdown_policy.role == "secondary"):
+        components = {key: component for key, component in components.items()
+                      if not component.get("command_topic")}
 
     device: dict[str, Any] = {
         "identifiers": [topics.device_id],

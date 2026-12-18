@@ -166,3 +166,7 @@ The agent records confirmed line-power outage counts and duration, online/offlin
 
 The optional `switch.dh_pve_agent_ups_debug` records raw NUT observations every 2 seconds, defaults OFF, and expires after 72 hours including across restarts. Logs rotate at 10 MiB with five backups. It does not change shutdown guards.
 
+
+## Native NUT SECONDARY (shared UPS)
+
+A host configured externally as a NUT SECONDARY uses the native MONITOR endpoint for read-only telemetry (when the agent uses its default local endpoint). Explicit remote endpoints remain authoritative; mismatches or ambiguous MONITOR entries do not establish protection readiness. Readiness requires available telemetry, active local upsmon, matching SECONDARY role/target, valid local shutdown command and power settings, and evidence of its existing authenticated connection via NUT client listing and local sockets. No extra LOGIN, local NUT server/driver, POWERDOWNFLAG or HOSTSYNC budget is required for a SECONDARY. Its local shutdown budget remains informational. Native upsmon handles shutdown; only the PRIMARY may own Trigger Policy, send FSD, run tests, or control the beeper. No NUT configuration or service is modified by these diagnostics.

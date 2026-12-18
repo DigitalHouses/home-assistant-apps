@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.12-dev.1
+
+- Discover externally configured NUT SECONDARY clients and use their native remote MONITOR endpoint without configuring NUT (#1012). Separate native protection readiness from PRIMARY-only Trigger Policy, FSD, tests and beeper controls; preserve existing collection and diagnostic cadence. Role-aware RU/EN Views. Owner acceptance pending; no physical power tests performed.
+
 ## 0.7.11
 
 - Allow the independent transactional update runner to upgrade a DEV prerelease to the same-base or newer published stable version (#1002). Preserve downgrade rejection, explicit reinstall semantics, UPS guards, locking, backup, rollback and runtime verification. No collector or View changes.

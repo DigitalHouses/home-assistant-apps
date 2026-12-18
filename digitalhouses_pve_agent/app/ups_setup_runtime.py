@@ -26,13 +26,16 @@ class UpsDiagnostics:
         self.publish_pending = False
         self.last_source = None
         self.refresh_needed = True
+        self.future_source = None
 
     def close(self) -> None:
         self.worker.shutdown(wait=False, cancel_futures=True)
 
-    def _inspect(self, snapshot):
+    def _inspect(self, snapshot, runtime_config):
         def cached_reader(_config):
-            if snapshot is None:
+            if (snapshot is None or runtime_config is None
+                    or (_config.name, _config.host, _config.port) !=
+                       (runtime_config.name, runtime_config.host, runtime_config.port)):
                 raise NutReadError("UPS telemetry unavailable")
             return snapshot
         return setup_snapshot(load_config(self.config_path), state_dir=self.state_dir,
@@ -42,20 +45,29 @@ class UpsDiagnostics:
         now = time.monotonic()
         snapshot = (ups_runtime.last_snapshot if ups_runtime is not None
                     and ups_runtime.nut_available else None)
-        source = (ups_runtime.config.name if ups_runtime is not None else None,
-                  snapshot is not None)
+        runtime_config = ups_runtime.config if ups_runtime is not None else None
+        source = ((runtime_config.name, runtime_config.host, runtime_config.port, runtime_config.nut_role)
+                  if runtime_config is not None else None, snapshot is not None)
+        if source != self.last_source and ups_runtime is not None:
+            ups_runtime.secondary_native_ready = None
         if source != self.last_source:
             self.last_source = source
+            self.latest = None
+            self.publish_pending = False
             self.refresh_needed = True
         if self.future is not None and self.future.done():
             try:
-                self.latest = self.future.result()
+                result = self.future.result()
             except Exception:
                 LOG.exception("UPS diagnostics unavailable")
-                self.latest = {"state": "unknown", "issues": ["Preflight UPS/NUT unavailable"]}
+                result = {"state": "unknown", "issues": ["Preflight UPS/NUT unavailable"]}
+            if self.future_source == source:
+                self.latest = result
+                if ups_runtime is not None:
+                    ups_runtime.secondary_native_ready = result.get("native_ready") if result.get("role") == "secondary" else None
+                self.last_inspected = now
+                self.publish_pending = True
             self.future = None
-            self.last_inspected = now
-            self.publish_pending = True
         if self.bridge.reconnect_requested.is_set():
             self.publish_pending = True
         if self.latest is not None and self.publish_pending and self.bridge.connected.is_set():
@@ -64,4 +76,5 @@ class UpsDiagnostics:
             self.bridge.publish_ups_setup_state(self.latest)
         if self.future is None and (self.refresh_needed or now - self.last_inspected >= REFRESH_SECONDS):
             self.refresh_needed = False
-            self.future = self.worker.submit(self._inspect, snapshot)
+            self.future_source = source
+            self.future = self.worker.submit(self._inspect, snapshot, runtime_config)
