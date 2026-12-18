@@ -188,8 +188,11 @@ def read_policy_preflight(
 ) -> UpsPolicyPreflight:
     checks: list[PreflightCheck] = []
 
+    secondary = secondary_configured(config, upsmon_path)
     try:
-        ups_reader(config)
+        snapshot = ups_reader(config)
+        if secondary and not {"OL", "OB"}.intersection(getattr(snapshot, "status_tokens", ())):
+            raise ValueError("UPS line/battery status not confirmed")
         checks.append(PreflightCheck("ups_available", True, "Выбранный UPS доступен через NUT."))
     except Exception as exc:
         checks.append(
@@ -200,7 +203,7 @@ def read_policy_preflight(
             )
         )
 
-    if secondary_configured(config, upsmon_path):
+    if secondary:
         monitor = native_monitor(upsmon_path)
         identity_ok = bool(monitor and monitor.role == "secondary" and monitor.matches(config))
         checks.append(PreflightCheck("monitor_identity", identity_ok,

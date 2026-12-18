@@ -71,7 +71,7 @@ from .ups_setup_runtime import UpsDiagnostics
 from .ups_shutdown_budget_reader import read_shutdown_budget
 from .ups_shutdown_executor import execute_fixed_ups_shutdown
 from .ups_shutdown_policy import read_shutdown_policy
-from .ups_nut_identity import resolve_ups_config
+from .ups_nut_identity import native_secondary_configs, resolve_ups_config, secondary_configured
 from .uninstall_cleanup import cleanup_mqtt
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -353,20 +353,25 @@ def _restart_denial_reason(
         return "Состояние настроенного UPS неизвестно"
     # Повторно проверить питание прямо перед рестартом: очередной
     # 10-секундный UPS sample может ещё не отражать пропадание сети.
-    try:
-        snapshot = ups_runtime.reader(ups_runtime.config)
-    except Exception as exc:
-        return f"Не удалось проверить текущее состояние UPS: {exc}"
-    if snapshot is None:
-        return "Нет актуального состояния настроенного UPS"
-    if (
-        not snapshot.line_power
-        or snapshot.on_battery
-        or snapshot.low_battery
-        or snapshot.discharging
-        or "FSD" in snapshot.status_tokens
-    ):
-        return "UPS работает в аварийном режиме или от батареи"
+    targets = (native_secondary_configs(ups_runtime.config)
+               if secondary_configured(ups_runtime.config) else (ups_runtime.config,))
+    if not targets:
+        return "Нативный UPS не определен"
+    for target in targets:
+        try:
+            snapshot = ups_runtime.reader(target)
+        except Exception as exc:
+            return f"Не удалось проверить текущее состояние UPS: {exc}"
+        if snapshot is None:
+            return "Нет актуального состояния настроенного UPS"
+        if (
+            not snapshot.line_power
+            or snapshot.on_battery
+            or snapshot.low_battery
+            or snapshot.discharging
+            or "FSD" in snapshot.status_tokens
+        ):
+            return "UPS работает в аварийном режиме или от батареи"
     return None
 
 

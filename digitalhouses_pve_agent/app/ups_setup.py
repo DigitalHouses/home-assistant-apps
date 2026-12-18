@@ -104,8 +104,13 @@ def _configured_name(config: AppConfig, state_dir: Path, nut_dir: Path) -> str:
     return names[0] if len(names) == 1 else config.ups.name
 
 
-def _passive_preflight(config: UpsConfig, *, ups_reader=read_ups):
-    return read_policy_preflight(config, ups_reader=ups_reader, require_guest_budget=False)
+def _passive_preflight(config: UpsConfig, *, ups_reader=read_ups,
+                       nut_dir=Path("/etc/nut"), runner=subprocess.run):
+    return read_policy_preflight(config, ups_reader=ups_reader, require_guest_budget=False,
+                                 runner=runner, upsmon_path=nut_dir / "upsmon.conf",
+                                 upsd_users_path=nut_dir / "upsd.users",
+                                 ups_conf_path=nut_dir / "ups.conf",
+                                 upssched_path=nut_dir / "upssched.conf")
 
 
 def setup_snapshot(
@@ -148,7 +153,10 @@ def setup_snapshot(
                 raise NutReadError("UPS telemetry unavailable")
             return observed
         try:
-            report = preflight(replace(config.ups, enabled=True, name=name), ups_reader=observed_reader)
+            options = {"ups_reader": observed_reader}
+            if preflight is _passive_preflight:
+                options.update(nut_dir=nut_dir, runner=runner)
+            report = preflight(replace(config.ups, enabled=True, name=name), **options)
             checks = {c.key: c.ok for c in report.checks}
             issues = [c.detail for c in report.checks if not c.ok]
         except Exception:

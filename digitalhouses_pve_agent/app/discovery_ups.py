@@ -682,8 +682,9 @@ def build_ups_discovery_payload(
             )
 
     if secondary or (shutdown_policy is not None and shutdown_policy.role == "secondary"):
+        # Local telemetry refresh and debug logging do not control the UPS.
         components = {key: component for key, component in components.items()
-                      if not component.get("command_topic")}
+                      if key in {"refresh", "debug_logging"} or not component.get("command_topic")}
 
     device: dict[str, Any] = {
         "identifiers": [topics.device_id],

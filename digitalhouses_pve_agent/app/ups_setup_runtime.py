@@ -26,7 +26,8 @@ class UpsDiagnostics:
         self.publish_pending = False
         self.last_source = None
         self.refresh_needed = True
-        self.future_source = None
+        self.source_generation = 0
+        self.future_generation = None
 
     def close(self) -> None:
         self.worker.shutdown(wait=False, cancel_futures=True)
@@ -52,16 +53,25 @@ class UpsDiagnostics:
             ups_runtime.secondary_native_ready = None
         if source != self.last_source:
             self.last_source = source
-            self.latest = None
-            self.publish_pending = False
+            self.source_generation += 1
+            # Withdraw retained Ready immediately while the existing worker
+            # verifies the new source. Keep known role for UI visibility.
+            role = runtime_config.nut_role if runtime_config is not None else "unknown"
+            self.latest = {"state": "unknown", "role": role, "native_ready": None,
+                           "telemetry_available": snapshot is not None,
+                           "configured": {"role": "SECONDARY"} if role == "secondary" else {}}
+            self.publish_pending = True
             self.refresh_needed = True
         if self.future is not None and self.future.done():
             try:
                 result = self.future.result()
             except Exception:
                 LOG.exception("UPS diagnostics unavailable")
-                result = {"state": "unknown", "issues": ["Preflight UPS/NUT unavailable"]}
-            if self.future_source == source:
+                role = runtime_config.nut_role if runtime_config is not None else "unknown"
+                result = {"state": "unknown", "role": role, "native_ready": None,
+                          "configured": {"role": "SECONDARY"} if role == "secondary" else {},
+                          "issues": ["Preflight UPS/NUT unavailable"]}
+            if self.future_generation == self.source_generation:
                 self.latest = result
                 if ups_runtime is not None:
                     ups_runtime.secondary_native_ready = result.get("native_ready") if result.get("role") == "secondary" else None
@@ -76,5 +86,5 @@ class UpsDiagnostics:
             self.bridge.publish_ups_setup_state(self.latest)
         if self.future is None and (self.refresh_needed or now - self.last_inspected >= REFRESH_SECONDS):
             self.refresh_needed = False
-            self.future_source = source
+            self.future_generation = self.source_generation
             self.future = self.worker.submit(self._inspect, snapshot, runtime_config)

@@ -7,7 +7,7 @@ import sys
 
 from .config import AppConfig
 from .ups_nut import NutReadError, read_ups
-from .ups_nut_identity import resolve_ups_config
+from .ups_nut_identity import native_secondary_configs, resolve_ups_config
 
 STATE_DIR = Path('/var/lib/digitalhouses_pve_agent')
 
@@ -56,23 +56,33 @@ def guard_restart(
             raise RuntimeError('UPS shutdown already committed; restart denied')
     selection = _object(state_dir / 'ups_selection.json')
     effective = resolve_ups_config(config.ups)
-    name = effective.name if effective.nut_role == 'secondary' else selection.get('selected_name')
-    if name is None or name == '':
+    if effective.nut_role == 'secondary':
+        # Guard the real native shutdown source even when selection is absent
+        # or the explicitly configured telemetry endpoint is mismatched.
+        targets = native_secondary_configs(effective)
+    else:
+        name = selection.get('selected_name')
+        if name is not None and name != '':
+            if not isinstance(name, str) or re.fullmatch(r'[a-zA-Z0-9_.-]+', name) is None:
+                raise RuntimeError('Invalid selected UPS name; restart denied')
+            targets = (replace(effective, enabled=True, name=name),)
+        else:
+            targets = ()
+    if not targets:
         if effective.enabled:
             if allow_nut_unavailable:
-                print('WARNING: UPS is enabled but not selected; installation continues for UPS diagnosis', file=sys.stderr)
+                print('WARNING: UPS is enabled but native target/selection unknown; installation continues for UPS diagnosis', file=sys.stderr)
                 return
-            raise RuntimeError('UPS enabled but selection unknown; restart denied')
+            raise RuntimeError('UPS enabled but native target/selection unknown; restart denied')
         return
-    if not isinstance(name, str) or re.fullmatch(r'[a-zA-Z0-9_.-]+', name) is None:
-        raise RuntimeError('Invalid selected UPS name; restart denied')
-    try:
-        snapshot = read_ups(replace(effective, enabled=True, name=name))
-    except NutReadError as exc:
-        if allow_nut_unavailable:
-            print('WARNING: NUT/UPS unavailable; installation continues, UPS monitoring needs attention', file=sys.stderr)
-            return
-        raise RuntimeError('Unable to read fresh UPS state; restart denied') from exc
-    if (snapshot is None or not snapshot.line_power or snapshot.on_battery
-            or snapshot.low_battery or snapshot.discharging or 'FSD' in snapshot.status_tokens):
-        raise RuntimeError('UPS power not confirmed safe; restart denied')
+    for target in targets:
+        try:
+            snapshot = read_ups(target)
+        except NutReadError as exc:
+            if allow_nut_unavailable:
+                print('WARNING: NUT/UPS unavailable; installation continues, UPS monitoring needs attention', file=sys.stderr)
+                continue
+            raise RuntimeError('Unable to read fresh UPS state; restart denied') from exc
+        if (snapshot is None or not snapshot.line_power or snapshot.on_battery
+                or snapshot.low_battery or snapshot.discharging or 'FSD' in snapshot.status_tokens):
+            raise RuntimeError('UPS power not confirmed safe; restart denied')

@@ -132,16 +132,24 @@ class NativeMonitor:
 
 def native_monitor_entries(path: Path = Path("/etc/nut/upsmon.conf")):
     try:
-        return _directive_map(path.read_text(encoding="utf-8")).get("MONITOR", [])
+        lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
         return []
+    entries = []
+    for line in lines:
+        if not re.match(r"^\s*MONITOR(?:\s|$)", line, re.I):
+            continue
+        try:
+            entries.append(shlex.split(line, comments=True)[1:])
+        except ValueError:
+            entries.append([])  # Ambiguous/incomplete identity cannot be Ready.
+    return entries
 
 
-def native_monitor(path: Path = Path("/etc/nut/upsmon.conf")) -> NativeMonitor | None:
-    entries = native_monitor_entries(path)
-    if len(entries) != 1 or len(entries[0]) != 5:
+def _parse_native_monitor(entry: list[str]) -> NativeMonitor | None:
+    if len(entry) != 5:
         return None
-    target, power, user, password, role = entries[0]
+    target, power, user, password, role = entry
     match = re.fullmatch(r"([A-Za-z0-9_.-]+)@(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9_.-]+))(?::([0-9]+))?", target)
     if not match or not user or not password or not power.isdecimal():
         return None
@@ -151,6 +159,24 @@ def native_monitor(path: Path = Path("/etc/nut/upsmon.conf")) -> NativeMonitor |
     if not 1 <= port <= 65535 or role not in {"primary", "secondary"}:
         return None
     return NativeMonitor(name, ipv6 or host, port, role, int(power))
+
+
+def native_monitor(path: Path = Path("/etc/nut/upsmon.conf")) -> NativeMonitor | None:
+    entries = native_monitor_entries(path)
+    return _parse_native_monitor(entries[0]) if len(entries) == 1 else None
+
+
+def native_secondary_configs(config: UpsConfig, path: Path = Path("/etc/nut/upsmon.conf")) -> tuple[UpsConfig, ...]:
+    """Actual native shutdown sources, independent of the telemetry selection."""
+    targets = []
+    for entry in native_monitor_entries(path):
+        monitor = _parse_native_monitor(entry)
+        if monitor is not None and monitor.role == "secondary":
+            target = replace(config, enabled=True, name=monitor.name,
+                             host=monitor.host, port=monitor.port, nut_role="secondary")
+            if target not in targets:
+                targets.append(target)
+    return tuple(targets)
 
 
 def secondary_configured(config: UpsConfig, path: Path = Path("/etc/nut/upsmon.conf")) -> bool:
@@ -169,7 +195,7 @@ def secondary_configured(config: UpsConfig, path: Path = Path("/etc/nut/upsmon.c
 def resolve_ups_config(config: UpsConfig, path: Path = Path("/etc/nut/upsmon.conf")) -> UpsConfig:
     monitor = native_monitor(path)
     if secondary_configured(config, path):
-        result = replace(config, nut_role="secondary")
+        result = replace(config, nut_role="secondary", enabled=True)
         if (monitor is not None and monitor.role == "secondary"
                 and config.host.strip("[]").casefold() in {"127.0.0.1", "localhost", "::1"}
                 and config.port == 3493):

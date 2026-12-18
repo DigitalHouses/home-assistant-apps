@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.5
+# DH-View-Version: 1.0.6
 # DH-View-Date: 2026-12-18
 # Role-aware candidate based on the owner-accepted 1.0.4 View.
 
@@ -198,7 +198,7 @@ sections:
         const txt=v=>v===null||v===undefined||v===''?'—':String(v);
         const fmt=(v,u)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('ru-RU',{maximumFractionDigits:1})+u;
         const pve=states['sensor.dh_pve_agent_ups_shutdown_readiness'];
-        const secondary=String(setup.role||val(s('nut_role'))||'').toLowerCase()==='secondary'||String(val(s('nut_role'))||'').toLowerCase()==='slave';
+        const secondary=[setup.role,val(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
         const checks=setup.checks&&typeof setup.checks==='object'&&!Array.isArray(setup.checks)?setup.checks:{};
         const green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';
         const stop=e=>e.stopPropagation();
@@ -480,7 +480,7 @@ sections:
         const rt=n(s('battery_runtime_minutes')),available=n(s('battery_runtime'))??(rt===null?null:rt*60);
         const ready=value(s('shutdown_readiness')),status=value(policy),issues=arr(at(s('shutdown_readiness')).issues);
         const online=value(b('available'));
-        const secondary=['secondary','slave'].includes(String(setup.role||value(s('nut_role'))||'').toLowerCase());
+        const secondary=[setup.role,value(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
         if(secondary){
           const c=online==='off'||setup.native_ready===false?red:setup.native_ready===true&&online==='on'?(ready==='warning'?yellow:ready==='ok'?green:grey):grey;
           const label=c===red?'Не готова':c===green?'Готова':c===yellow?'Требует внимания':'Нет данных';

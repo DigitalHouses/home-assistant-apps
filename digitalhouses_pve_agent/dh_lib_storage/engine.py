@@ -426,7 +426,7 @@ class StorageMonitor:
             if wear is not None and data["wear_source"]:
                 counters["wear.used_percent"] = wear
                 sources["wear.used_percent"] = data["wear_source"]
-            if legacy_checkpoints:
+            if legacy_checkpoints and self.state.load_status == "new" and self.cached is None:
                 baseline = legacy_baseline(data, legacy_checkpoints)
                 existing = self.state.data["baselines"].get(obj, {})
                 missing = {key: value for key, value in baseline.items() if key not in existing}
@@ -619,6 +619,37 @@ class StorageMonitor:
                 self._event(obj, "filesystem", "ext4_error", "warning", "high",
                             "filesystem_integrity_risk", "inspect_filesystem", fs, "sysfs", at,
                             occurrence=growing, condition="observed" if growing else "recorded_filesystem_errors")
+    def _retire_absent_devices(self, source, snapshot):
+        """A complete local identity inventory retires only absent physical objects."""
+        inventory = source._physical_inventory
+        if (source.container or inventory is None
+                or snapshot["capabilities"].get("smart") not in ("ok", "not_applicable")
+                or any(row["status"] != "ok" for row in snapshot["smart_inventory"])):
+            return
+        fresh = {f["id"] for f in snapshot["smart_facts"]
+                 if f.get("id") and f.get("status") == "ok" and not f.get("stale")}
+        owned = snapshot["owned_locators"]
+        # Every physical block locator must have verified current SMART identity.
+        # An empty, successful physical inventory is valid; missing identity is not.
+        if any(generation is None or owned.get(name) not in fresh
+               for name, generation in inventory.items()):
+            return
+        local = fresh | set(owned.values())
+        def absent(obj):
+            return obj.startswith(("disk:", "nvme-controller:")) and obj not in local
+
+        active = self.state.data["active"]
+        for key, row in list(active.items()):
+            if absent(row["event"]["object_id"]):
+                del active[key]
+                self.dirty = True
+        for obj in self.state.data["baselines"].keys() | self.state.data["baseline_seen"].keys():
+            if absent(obj):
+                self.state.data["baselines"].pop(obj, None)
+                self.state.data["baseline_seen"].pop(obj, None)
+                self.dirty = True
+        # Historical delivery is independent: never mutate pending or emit recovery.
+
     def tick(self, source, *, force=False, **collect_options):
         # Avoid even a deep copy on fast cache hits.
         if self.clock() < self.next_due and not force:
@@ -678,6 +709,8 @@ class StorageMonitor:
             snapshot["topology"] = with_zfs_topology(snapshot["topology"], snapshot["zfs"],
                 snapshot["capabilities"].get("zfs"), snapshot.get("zfs_collected_at"))
         snapshot["status"] = "ok"
+        if self.source is source and collect_options.get("smart_reports") is None:
+            self._retire_absent_devices(source, snapshot)
         self.checkpoint()
         self.cached = snapshot
         if collect_options.get("smart_reports") is None and not snapshot.get("smart_scan_failed"):
@@ -1019,13 +1052,5 @@ class StorageMonitor:
     def active_events(self):
         if self.state.load_status == "unknown":
             return []
-        events = [x["event"] for x in self.state.data["active"].values()
-                  if x["signature"][2] != "recovered"]
-        cached = self.cached or {}
-        if (self.source is not None and cached.get("status") == "ok" and not self.collection_error
-                and not cached.get("smart_scan_failed") and not cached.get("topology", {}).get("stale")):
-            local = set(cached.get("owned_locators", {}).values())
-            local.update(f["id"] for f in cached.get("smart_facts", []) if f.get("id"))
-            events = [e for e in events if not e["object_id"].startswith(("disk:", "nvme-controller:"))
-                      or e["object_id"] in local]
-        return deepcopy(events)
+        return deepcopy([x["event"] for x in self.state.data["active"].values()
+                         if x["signature"][2] != "recovered"])
