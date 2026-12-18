@@ -1,5 +1,10 @@
 # DigitalHouses PBS Agent
 
+## 0.1.29-dev.1
+
+- Bundle the exact released DH Lib Storage 0.9.1 (DH Libraries #44). Retire unresolved incidents and comparison baselines only for confirmed absent physical disk/controller identities after a complete verified reconciliation.
+- Preserve incidents on present devices, existing event history and pending event deliveries, incomplete-inventory behavior, native PBS data, MQTT identities and canonical Backup View. No PBS-specific reclassification or state reset.
+
 ## 0.1.28
 
 - Eight actionable MQTT problem diagnostics: backup, sync, maintenance, capacity, datastore, physical disks, ZFS and monitoring. The compatibility aggregate is retained.
