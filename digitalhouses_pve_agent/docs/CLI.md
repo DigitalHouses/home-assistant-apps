@@ -43,11 +43,12 @@ Background auto-update never infers new consent. Non-interactive CLI status does
 
 The source tree implements the [DigitalHouses Linux Agent Management Standard](../../docs/standards/DH_LINUX_AGENT_MANAGEMENT_STANDARD.md). The DH Sync 0.6.0 source contract publishes retained QoS 1 product identity without Dashboard placement on every successful MQTT connect/reconnect; installed agents receive code changes only through a subsequent release.
 
-Root/admin commands (v0.6.0):
+Root/admin commands (current source):
 
 ```bash
 /usr/local/bin/dh-pve-agent status
 /usr/local/bin/dh-pve-agent restart
+/usr/local/bin/dh-pve-agent initialize
 /usr/local/bin/dh-pve-agent update
 /usr/local/bin/dh-pve-agent auto-update on
 /usr/local/bin/dh-pve-agent auto-update off
@@ -181,7 +182,7 @@ PCI passthrough inventory uses current VM config and sysfs at STATIC topology re
 
 Normal production install/update uses the version-independent install.sh resolver; only the selected stable release is installed. Version 0.5.30 is the corrected controlled runtime-identity migration release: an existing `dh_pve_app.service` installation is stopped, its config/state are copied to canonical paths, retained messages owned by the exact legacy `<topic_prefix>/<instance>/#` namespace plus known legacy Discovery topics are tombstoned, the old default MQTT base is rewritten to the canonical base, the new service is validated and started, and only then are the legacy service/paths removed. Non-retained traffic, foreign instances and the canonical MQTT namespace are not targeted. If MQTT cleanup fails, canonical startup is aborted and the previous legacy service is restored; if canonical startup itself fails, the installer also restores the previous legacy service.
 
-For the canonical runtime, install/update/reinstall never clears the current canonical MQTT namespace. Canonical retained MQTT cleanup is owned exclusively by the supported uninstaller.
+For the canonical runtime, install/update/reinstall never clears the current canonical MQTT namespace. Canonical retained MQTT cleanup is available only as an explicit operation: the supported uninstaller or interactive `dh-pve-agent initialize`.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/DigitalHouses/home-assistant-apps/main/digitalhouses_pve_agent/install.sh)
@@ -201,6 +202,12 @@ DIGITALHOUSES_SOURCE_REF="$REF" \
 On first install, the installer asks for Policy 3 acceptance before system changes, validates the MQTT port, collects host/port/username/password interactively, shows a password-safe summary and writes the configuration only after explicit `y/yes` confirmation.
 
 After deployment verify the installed version/tag/SHA, `digitalhouses_pve_agent.service`, MQTT availability, canonical Home Assistant entities and UPS preflight before any UPS shutdown commissioning.
+
+## Reinitialize MQTT after infrastructure migration
+
+Run `dh-pve-agent initialize` as root in an interactive terminal while Home Assistant and the MQTT broker are running. After confirmation the CLI applies the ordinary UPS restart safety check, stops only the running PVE Agent service, removes the instance's retained MQTT data and canonical/known legacy PVE and UPS Device Discovery, and starts the same service so its usual startup publishes the current inventory and state. It also scans the known old default product namespace for the same instance ID. Other instance IDs are never selected automatically.
+
+The command does not uninstall anything, change local configuration, reset runtime settings, delete backup/shutdown/test history, touch Recorder or restart the host, guests or NUT. Native NUT continues operating independently; agent monitoring and software protection pause during the restart. MQTT acknowledgements confirm broker delivery, not processing by Home Assistant. Entity IDs and entity-specific HA customization may change after rediscovery, and history may be split if IDs change. HA registry remnants that are no longer tied to MQTT Discovery, or old installations with a different instance ID, require separate cleanup. If MQTT cleanup fails or is interrupted the CLI attempts to start the agent again and returns an error. Verify the current entities and `dh-pve-agent status` after startup. This operation is never invoked by routine install/update and has no HA button.
 
 ## Installed operator quick reference
 

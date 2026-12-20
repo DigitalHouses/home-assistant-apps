@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.12-dev.4
+
+- Add explicit interactive CLI `dh-pve-agent initialize` for migration recovery: reuse retained MQTT cleanup for the current instance and known historical product namespaces, remove PVE/UPS Discovery, and restore the service after cleanup or failure. Preserve INI, local histories/settings, native NUT and Recorder. Use the existing update/config locks and UPS restart guard. No automatic initialization, HA button, added entities or periodic work.
+
 ## 0.7.12-dev.3
 
 - Reconcile Passthrough View rows against current cached guest topology. Ignore retired registry placeholders after a PVE migration while retaining configured disconnected or ambiguous USB devices. Publish the assignment identities in existing VM/LXC summaries and object availability on existing Passthrough sensors; no new collectors, sensors, topics or scans. RU/EN Proxmox View 1.0.11 remains compatible with older agents. Existing MQTT Discovery removal is unchanged.

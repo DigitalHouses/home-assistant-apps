@@ -121,6 +121,7 @@ NVMe · 78 °C · порог 75 °C
 | `dh-pve-agent status` | Локальный статус, в том числе без MQTT |
 | `dh-pve-agent update` | Обновление с проверкой и rollback |
 | `dh-pve-agent restart` | Перезапуск агента с проверкой UPS |
+| `dh-pve-agent initialize` | Интерактивное пересоздание MQTT Discovery и retained-данных своего экземпляра |
 | `dh-pve-agent auto-update on/off/status` | Автообновление (по умолчанию ON) |
 | `dh-pve-agent --help` | Команды и параметры |
 
