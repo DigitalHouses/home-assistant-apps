@@ -87,6 +87,10 @@ def _guest_infos(records: Mapping[str, GuestRecord]) -> dict[str, GuestInfo]:
     }
 
 
+def pci_object_id(pci: str) -> str:
+    return "pci_" + re.sub(r"[^a-z0-9]+", "_", pci.lower()).strip("_")
+
+
 def _summary(records: Mapping[str, GuestRecord]) -> dict[str, int]:
     counts = {"total": len(records), "running": 0, "paused": 0, "stopped": 0, "unknown": 0}
     for item in records.values():
@@ -717,8 +721,20 @@ class TopologyManager:
                 "qemu_agent": "not_applicable",
                 "passthrough_count": passthrough_count,
             }
+        # The existing guest summary identifies the assignments in the current
+        # cached topology, including configured USB devices that are missing.
+        pci_ids = {pci_object_id(address) for address in self._snapshot.pci}
+        full_vm_ids = sorted(pci_ids | set(self._snapshot.usb))
+        lxc_ids = sorted(
+            pci_object_id(address)
+            for address, owner in self._snapshot.gpu_owners.items()
+            if owner.source_type == "lxc" and pci_object_id(address) not in pci_ids
+        )
         return {
             "vms": vms,
             "lxcs": lxcs,
-            "summary": {"vms": _summary(self._snapshot.vms), "lxcs": _summary(self._snapshot.lxcs)},
+            "summary": {
+                "vms": {**_summary(self._snapshot.vms), "passthrough_ids": full_vm_ids},
+                "lxcs": {**_summary(self._snapshot.lxcs), "passthrough_ids": lxc_ids},
+            },
         }

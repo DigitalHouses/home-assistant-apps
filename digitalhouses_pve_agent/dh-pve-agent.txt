@@ -2,6 +2,7 @@ MANAGEMENT
 ----------
 /usr/local/bin/dh-pve-agent status
 /usr/local/bin/dh-pve-agent restart
+/usr/local/bin/dh-pve-agent initialize  # interactive MQTT rebuild; HA should be online
 /usr/local/bin/dh-pve-agent update
 
 INSTALL / REINSTALL

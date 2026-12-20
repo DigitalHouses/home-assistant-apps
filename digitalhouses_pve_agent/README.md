@@ -121,6 +121,7 @@ No extra remote Proxmox API token is required for monitoring. NUT provisioning i
 | `dh-pve-agent status` | Local status even without MQTT |
 | `dh-pve-agent update` | Stable update with verification and rollback |
 | `dh-pve-agent restart` | Restart agent, subject to UPS safety |
+| `dh-pve-agent initialize` | Interactive rebuild of this instance’s MQTT Discovery and retained state |
 | `dh-pve-agent auto-update on/off/status` | Automatic updates (default ON) |
 | `dh-pve-agent --help` | Commands and configuration |
 
@@ -133,7 +134,7 @@ See [VERSION](VERSION) for the source version and [published releases](https://g
 <details>
 <summary>Runtime identity and integration contracts</summary>
 
-MQTT base: `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`; entity prefix: `dh_pve_agent_*`. Version 0.5.30 performs the corrected one-time controlled migration from the former `dh_pve_app` runtime. For the canonical runtime, install/update/reinstall never clears the current canonical MQTT namespace. Canonical retained MQTT cleanup is owned exclusively by the supported uninstaller and scoped to `DigitalHouses/Global/digitalhouses_pve_agent/<instance_id>/#` and its Discovery topics. See [CLI](docs/CLI.md).
+MQTT base: `DigitalHouses/Global/digitalhouses_pve_agent/<instance>`; entity prefix: `dh_pve_agent_*`. Version 0.5.30 performs the corrected one-time controlled migration from the former `dh_pve_app` runtime. For the canonical runtime, install/update/reinstall never clears the current canonical MQTT namespace. Explicit retained MQTT cleanup is available through the supported uninstaller and interactive `initialize` command, scoped to the configured instance namespace and its Discovery topics; `initialize` additionally scans the known default and former `dh_pve_app` namespaces for the same instance ID. See [CLI](docs/CLI.md).
 
 The canonical `dh_pve_agent_notification_local_package.yaml` uses machine events → `trigger.id` → choose → direct action (`persistent_notification.create`). See [Events](docs/EVENTS.md).
 

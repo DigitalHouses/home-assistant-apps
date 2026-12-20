@@ -1,7 +1,7 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.4
-# DH-View-Date: 2026-12-17
-# Based on the owner-accepted RU preview on PVE Agent 0.7.11.
+# DH-View-Version: 1.0.6
+# DH-View-Date: 2026-12-18
+# Role-aware candidate based on the owner-accepted 1.0.4 View.
 
 title: Power
 path: dh_pve_agent_ups
@@ -198,6 +198,7 @@ sections:
         const txt=v=>v===null||v===undefined||v===''?'—':String(v);
         const fmt=(v,u)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('en-GB',{maximumFractionDigits:1})+u;
         const pve=states['sensor.dh_pve_agent_ups_shutdown_readiness'];
+        const secondary=[setup.role,val(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
         const checks=setup.checks&&typeof setup.checks==='object'&&!Array.isArray(setup.checks)?setup.checks:{};
         const green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';
         const stop=e=>e.stopPropagation();
@@ -210,7 +211,7 @@ sections:
         const dataRow=(label,v)=>html`<div class="dh-ready-row"><span>${label}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`;
 
         const row=(l,s)=>html`<div class="dh-ready-row"><span>${l}</span>${mark(s)}</div>`;
-        const names={ups_available:'UPS available',nut_driver_active:'NUT Driver',nut_server_active:'NUT Server',nut_remote_source:'Remote NUT',monitor_identity:'MONITOR connection',nut_primary_user:'NUT account',nut_primary_role:'User role',credentials_consistent:'Credentials match',shutdown_policy_readable:'Read shutdown settings',primary_role:'Monitor service role',monitor_active:'Monitor service',shutdown_enabled:'Server shutdown command',nut_policy_unambiguous:'NUT configuration',powerdownflag_valid:'UPS power-down flag',killpower_absent:'No emergency flag',hardware_lb_native:'Low-battery protection',helper_secure:'Emergency shutdown mechanism',legacy_upssched_retired:'Legacy timer disabled',shutdown_budget_readable:'Shutdown budget'};
+        const names={monitor_authenticated:'Monitor authentication',monitor_power:'Power supply configuration',ups_available:'UPS available',nut_driver_active:'NUT Driver',nut_server_active:'NUT Server',nut_remote_source:'Remote NUT',monitor_identity:'MONITOR connection',nut_primary_user:'NUT account',nut_primary_role:'User role',credentials_consistent:'Credentials match',shutdown_policy_readable:'Read shutdown settings',primary_role:'Monitor service role',monitor_active:'Monitor service',shutdown_enabled:'Server shutdown command',nut_policy_unambiguous:'NUT configuration',powerdownflag_valid:'UPS power-down flag',killpower_absent:'No emergency flag',hardware_lb_native:'Low-battery protection',helper_secure:'Emergency shutdown mechanism',legacy_upssched_retired:'Legacy timer disabled',shutdown_budget_readable:'Shutdown budget'};
         const assigned=new Set();
         const group=(label,keys,extra=[])=>{
          const present=keys.filter(k=>Object.prototype.hasOwnProperty.call(checks,k));present.forEach(k=>assigned.add(k));
@@ -224,11 +225,12 @@ sections:
         const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];
         const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not configured':'Unknown';
         const configured=val(get('binary_sensor.dh_pve_agent_ups_configured')),online=val(get('binary_sensor.dh_pve_agent_ups_available'));
-        const overall=configured==='off'||online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';
+        const overall=configured==='off'||online==='off'||setup.native_ready===false||(!secondary&&setup.trigger_policy_ready===false)?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&(secondary||setup.trigger_policy_ready===true)&&pveStatus==='OK'?'Ready':'Unknown';
         const title=configured==='off'?'UPS not configured':online==='off'?'UPS unavailable':online==='on'?'UPS configuration':'UPS · no data';
-        const extra={connection:[],nut:[['UPS command access',auth]],shutdown:[],policy:[]};
+        const extra={connection:[],nut:secondary?[]:[['UPS command access',auth]],shutdown:[],policy:[]};
         let additionalPveWarning=false;
         const knownIssues={
+         secondary_protection_unconfirmed:['nut','monitor_authenticated','SECONDARY protection unconfirmed','Warning'],
          nut_unavailable:['connection','ups_available','UPS connection','Blocked'],
          shutdown_policy_unavailable:['nut','shutdown_policy_readable','NUT shutdown settings unavailable','Blocked'],
          shutdown_policy_not_enabled:['shutdown','shutdown_enabled','Automatic PVE shutdown','Blocked'],
@@ -242,11 +244,12 @@ sections:
         };
         for(const code of new Set(pveIssues)){
          if(code==='shutdown_policy_not_enabled'&&pveIssues.includes('shutdown_disabled'))continue;
+         if(secondary&&code==='secondary_protection_unconfirmed'&&setup.native_ready===true)continue;
          const info=knownIssues[code];
          if(info){
           const [section,check,label,status]=info;
           if(check&&checks[check]===false)continue;
-          extra[section].push([label,status]);continue;
+          extra[secondary&&section==='policy'?'shutdown':section].push([label,status]);continue;
          }
          const guest=String(code).match(/^(vm|lxc):([^:]+):([^:]+)$/);
          if(guest){
@@ -263,13 +266,13 @@ sections:
 
         const groups=[
          group('UPS connection',['ups_available','nut_driver_active','nut_server_active','nut_remote_source'],extra.connection),
-         group('NUT configuration',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','nut_policy_unambiguous'],extra.nut),
-         group('Shutdown readiness',['shutdown_enabled','powerdownflag_valid','killpower_absent','hardware_lb_native'],extra.shutdown),
-         group('Trigger Policy settings',['helper_secure','legacy_upssched_retired','shutdown_budget_readable'],extra.policy)
+         group('NUT configuration',['monitor_identity','nut_primary_user','nut_primary_role','credentials_consistent','shutdown_policy_readable','primary_role','monitor_active','monitor_authenticated','nut_policy_unambiguous'],extra.nut),
+         group('Shutdown readiness',['shutdown_enabled','monitor_power','powerdownflag_valid','killpower_absent','hardware_lb_native'],extra.shutdown),
+         ...(!secondary?[group('Trigger Policy settings',['helper_secure','legacy_upssched_retired','shutdown_budget_readable'],extra.policy)]:[])
         ];
         const remaining=Object.keys(checks).filter(k=>!assigned.has(k));
         if(remaining.length)groups.push(group('Additional checks',remaining));
-        const role=[val(s('nut_role')),val(s('nut_driver'))].filter(Boolean).join(' · ');
+        const role=secondary?'SECONDARY · '+txt(val(s('nut_monitor_ups'))):[val(s('nut_role')),val(s('nut_driver'))].filter(Boolean).join(' · ');
         const fields=[["MODE", "sensor.dh_pve_agent_ups_nut_mode"], ["Role", "sensor.dh_pve_agent_ups_nut_role"], ["MONITOR", "sensor.dh_pve_agent_ups_nut_monitor_ups"], ["Driver", "sensor.dh_pve_agent_ups_nut_driver"], ["Port", "sensor.dh_pve_agent_ups_nut_port"], ["Vendor ID", "sensor.dh_pve_agent_ups_nut_vendorid"], ["Product ID", "sensor.dh_pve_agent_ups_nut_productid"], ["Serial", "sensor.dh_pve_agent_ups_nut_serial"], ["Off delay", "sensor.dh_pve_agent_ups_nut_offdelay"], ["On delay", "sensor.dh_pve_agent_ups_nut_ondelay"], ["MINSUPPLIES", "sensor.dh_pve_agent_ups_nut_minsupplies"], ["HOSTSYNC", "sensor.dh_pve_agent_ups_nut_hostsync"], ["FINALDELAY", "sensor.dh_pve_agent_ups_nut_finaldelay"], ["POLLFREQ", "sensor.dh_pve_agent_ups_nut_pollfreq"], ["POLLFREQALERT", "sensor.dh_pve_agent_ups_nut_pollfreqalert"], ["DEADTIME", "sensor.dh_pve_agent_ups_nut_deadtime"], ["POWERDOWNFLAG", "sensor.dh_pve_agent_ups_nut_powerdownflag"]];
         const hardware=[['Battery voltage','battery_voltage',' V'],['Rated power','nominal_real_power',' W'],['Input frequency','input_frequency',' Hz']];
 
@@ -309,7 +312,7 @@ sections:
         ${buttons}
         ${overall==='Ready'?branch('Readiness checks',checklist,overall):checklist}
         ${branch('Hardware',hw)}
-        ${branch('NUT parameters · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}
+        ${branch('NUT parameters · '+txt(val(s('nut_mode'))),fields.filter(([l])=>!secondary||['MODE','Role','MONITOR','MINSUPPLIES','FINALDELAY','POLLFREQ','POLLFREQALERT','DEADTIME'].includes(l)).map(([l,id])=>dataRow(l,txt(val(get(id))))))}
         </div>`;
         ]]]
     grid_options:
@@ -401,7 +404,7 @@ sections:
       columns: full
       rows: auto
   - type: custom:button-card
-    entity: sensor.dh_pve_agent_ups_trigger_policy
+    entity: sensor.dh_pve_agent_ups_setup
     show_icon: false
     show_name: false
     show_state: false
@@ -472,13 +475,19 @@ sections:
         const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
         const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
         const arr=v=>Array.isArray(v)?v:[];
-        const p=at(entity),setup=at(s('setup')),budget=n(s('shutdown_budget')),guests=n(s('guest_shutdown_budget'));
+        const policy=s('trigger_policy'),p=at(policy),setup=at(entity),budget=n(s('shutdown_budget')),guests=n(s('guest_shutdown_budget'));
         const reserve=num(p.active_runtime_reserve_seconds),charge=num(p.active_charge_threshold_percent),required=budget!==null&&reserve!==null?budget+reserve:null;
         const rt=n(s('battery_runtime_minutes')),available=n(s('battery_runtime'))??(rt===null?null:rt*60);
-        const ready=value(s('shutdown_readiness')),status=value(entity),issues=arr(at(s('shutdown_readiness')).issues);
+        const ready=value(s('shutdown_readiness')),status=value(policy),issues=arr(at(s('shutdown_readiness')).issues);
         const online=value(b('available'));
+        const secondary=[setup.role,value(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
+        if(secondary){
+          const c=online==='off'||setup.native_ready===false?red:setup.native_ready===true&&online==='on'?(ready==='warning'?yellow:ready==='ok'?green:grey):grey;
+          const label=c===red?'Not ready':c===green?'Ready':c===yellow?'Needs attention':'No data';
+          return html`${header(c===green?'mdi:shield-check':'mdi:shield-alert','Server protection',c,'SECONDARY · NUT')}${row('Protection readiness',mark(label,c))}${row('VM / LXC',sec(guests))}${row('PVE',budget!==null&&guests!==null?sec(budget-guests):'—')}${row('Shutdown Budget',sec(budget))}${row('Available runtime',sec(available))}`;
+        }
         const settingsLabels={'Active':'Applied','Pending changes':'Pending changes','Legacy policy':'Legacy settings','Commissioning':'Not configured','Validation failed':'Validation failed','Apply failed':'Apply failed'};
-        const settingsColor=status==='Active'?green:status==='Pending changes'||status==='Legacy policy'?yellow:ok(entity)?red:grey;
+        const settingsColor=status==='Active'?green:status==='Pending changes'||status==='Legacy policy'?yellow:ok(policy)?red:grey;
         const settingsStatus=mark(settingsLabels[status]||'No data',settingsColor);
         const blocked=online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false||status==='Commissioning'||status==='Legacy policy';
         const protectionKnown=online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true;
@@ -504,6 +513,12 @@ sections:
     - condition: state
       entity: sensor.dh_pve_agent_ups_trigger_policy
       state: Pending changes
+    - condition: state
+      entity: sensor.dh_pve_agent_ups_nut_role
+      state_not: SECONDARY
+    - condition: state
+      entity: sensor.dh_pve_agent_ups_nut_role
+      state_not: SLAVE
     card:
       type: custom:button-card
       entity: button.dh_pve_agent_ups_apply_trigger_policy
@@ -630,6 +645,12 @@ sections:
   - condition: state
     entity: binary_sensor.dh_pve_agent_ups_configured
     state: 'on'
+  - condition: state
+    entity: sensor.dh_pve_agent_ups_nut_role
+    state_not: SECONDARY
+  - condition: state
+    entity: sensor.dh_pve_agent_ups_nut_role
+    state_not: SLAVE
   cards:
   - type: heading
     heading: Battery Tests

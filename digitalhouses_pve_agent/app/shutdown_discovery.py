@@ -188,6 +188,7 @@ def build_shutdown_aware_ups_discovery_payload(
     snapshot: UpsSnapshot | None,
     capabilities: UpsCapabilities | None = None,
     shutdown_policy: UpsShutdownPolicy | None = None,
+    secondary: bool = False,
 ) -> dict[str, Any]:
     payload = build_ups_discovery_payload(
         config,
@@ -196,6 +197,7 @@ def build_shutdown_aware_ups_discovery_payload(
         snapshot=snapshot,
         capabilities=capabilities,
         shutdown_policy=shutdown_policy,
+        secondary=secondary,
     )
     topics = build_ups_topics(config, identity)
     pve_topics = build_topics(config, identity)
@@ -232,6 +234,8 @@ def build_shutdown_aware_ups_discovery_payload(
             "'apply_result': value_json.policy.apply_result | default('Unknown')} | tojson }}"
         ),
     }
+    if secondary or (shutdown_policy is not None and shutdown_policy.role == "secondary"):
+        components.pop("trigger_policy", None)
     components["guest_shutdown_budget"] = {
         "platform": "sensor",
         "name": "Guest shutdown budget",

@@ -281,6 +281,10 @@ def ups_connection_details(
     selection_path: Path = STATE_DIR / 'ups_selection.json',
 ) -> tuple[str, str | None]:
     """Read local config only. Never connect to NUT or output credentials."""
+    from .ups_nut_identity import resolve_ups_config
+    effective = resolve_ups_config(config.ups)
+    if effective.nut_role == 'secondary':
+        return f'{effective.name}@{effective.nut_server}', 'SECONDARY · remote NUT'
     name = config.ups.name
     try:
         selected = json.loads(selection_path.read_text(encoding='utf-8')).get('selected_name')
@@ -702,6 +706,77 @@ def update_agent(*, state_dir: Path = STATE_DIR, app_dir: Path = APP_ROOT, confi
     print(f'UPDATED {actual}')
 
 
+def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR) -> None:
+    """Explicit operator-only rebuild of the owned retained MQTT namespace."""
+    from .identity import resolve_identity
+    from .state_store import StateStore
+    from .topics import build_topics
+    from .uninstall_cleanup import cleanup_mqtt
+    from .update_manager import BUSY_PHASES
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise CliError('initialize requires interactive confirmation in a terminal')
+    # Reuse the existing update/config locks; do not reset any persistent state.
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+    with os.fdopen(os.open(state_dir / 'update.lock', flags, 0o600), 'r+') as update_lock, \
+         os.fdopen(os.open(path.with_name(path.name + '.lock'), flags, 0o600), 'r+') as config_lock:
+        try:
+            fcntl.flock(update_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(config_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise CliError('update or configuration operation already running') from exc
+        worker = StateStore(state_dir / 'update_worker.json').load()
+        if (worker.get('state') in BUSY_PHASES | {'rollback_failed'}
+                or (state_dir / 'update-backup' / 'pending').exists()):
+            raise CliError('pending update or recovery; initialize denied')
+        config = load_config(path)
+        if not config.telemetry.activation_allowed:
+            raise CliError('Policy 3 acceptance required; run the installer')
+        if service_info().get('ActiveState') != 'active':
+            raise CliError('service is not running; initialize requires an active agent')
+        identity = resolve_identity(config.general)
+        topics = build_topics(config.mqtt, identity)
+        print(f'Host: {identity.hostname} | MQTT: {config.mqtt.host}:{config.mqtt.port}')
+        print(f'Instance: {identity.instance_id} | Namespace: {topics.base}')
+        print('Remove retained MQTT state and PVE/UPS Discovery for this instance,')
+        print('including its known legacy namespaces, then start the agent again.')
+        print('HA should be running. Entity IDs and HA customizations may change.')
+        print('Agent settings, local histories and HA Recorder are not deleted.')
+        try:
+            answer = input('Initialize this agent? [y/N]: ')
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ''
+        if answer.strip().lower() != 'y':
+            print('CANCELLED')
+            return
+
+        # The same live UPS safety guard as CLI restart, immediately before stop.
+        if service_info().get('ActiveState') != 'active':
+            raise CliError('service is no longer running; initialize cancelled')
+        guard_restart(config, state_dir=state_dir)
+        print('Stopping agent and cleaning MQTT...', flush=True)
+        try:
+            subprocess.run(['systemctl', 'stop', SERVICE], check=True,
+                           capture_output=True, timeout=120)
+            if service_info().get('ActiveState') != 'inactive':
+                raise CliError('service did not stop; MQTT cleanup cancelled')
+            cleaned = cleanup_mqtt(config, identity, include_legacy_namespaces=True)
+        except KeyboardInterrupt as exc:
+            raise CliError('initialize interrupted; restoring agent') from exc
+        finally:
+            # Even an incomplete broker cleanup must not leave monitoring stopped.
+            print('Starting agent...', flush=True)
+            result = subprocess.run(['systemctl', 'start', SERVICE],
+                                    capture_output=True, timeout=120)
+            if result.returncode or service_info().get('ActiveState') != 'active':
+                raise CliError('agent start failed; check systemctl status ' + SERVICE)
+        if not cleaned:
+            raise CliError('MQTT cleanup incomplete; agent started again; retry when MQTT is available')
+        print('MQTT cleanup acknowledged; agent restarted. Discovery and telemetry republish at startup.')
+        print('Check dh-pve-agent status and the HA entities.')
+
+
 def auto_update_cli(action: str, *, state_dir: Path = STATE_DIR) -> None:
     preference = AutoUpdatePreference(state_dir)
     if action == 'status':
@@ -745,9 +820,10 @@ def status_with_consent(path: Path) -> None:
 
 
 def print_help() -> None:
-    print('Usage: /usr/local/bin/dh-pve-agent status | update | auto-update on|off|status | restart | set key=value [key=value ...]')
-    print('Run status/update/restart/set as root or through sudo. Config: ' + str(DEFAULT_CONFIG))
+    print('Usage: /usr/local/bin/dh-pve-agent status | update | auto-update on|off|status | restart | initialize | set key=value [key=value ...]')
+    print('Run status/update/restart/initialize/set as root or through sudo. Config: ' + str(DEFAULT_CONFIG))
     print('set validates the entire batch, updates atomically, and restarts once only when running.')
+    print('initialize interactively clears owned retained MQTT/Discovery and restarts the active agent; preserves config and histories.')
     print('auto-update changes the local persistent preference without restarting the agent; default ON.')
     print('Telemetry: activation requires Policy 3 acceptance through interactive status or the installer; set telemetry_enabled=false withdraws consent and stops the agent when safe.')
     print('Keys (native INI mapping):')
@@ -778,6 +854,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             update_agent()
         elif len(args) == 2 and args[0] == 'auto-update':
             auto_update_cli(args[1])
+        elif args == ['initialize']:
+            initialize_agent()
         elif args == ['restart']:
             if service_info().get('ActiveState') != 'active':
                 raise CliError('service is not running; restart never starts an inactive service')
