@@ -15,7 +15,7 @@ Standalone Linux/systemd monitoring agent (read-only collection, explicit ZFS ma
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
 
-## Rebuild MQTT entities (0.1.29-dev.2)
+## Rebuild MQTT entities (0.1.29-dev.3)
 
 Run on the PBS server as root, with Home Assistant and MQTT running:
 
@@ -23,16 +23,23 @@ Run on the PBS server as root, with Home Assistant and MQTT running:
 dh-pbs-agent initialize
 ```
 
-Confirm with `y` after checking the displayed instance and broker. The CLI stops
-only the agent, clears retained MQTT state and device Discovery for that exact
-instance, and starts the agent again. HA recreates entities from fresh Discovery
-as it receives it; entity IDs and HA customizations may change.
-Broker acknowledgements do not prove HA consumed the cleanup. If cleanup fails,
-the CLI still attempts to restart the agent and reports the failure.
-Native PBS jobs/datastores, backup data, settings, local histories, installation
-identity and HA Recorder history remain intact. Other instance IDs (including
-a previous hostname), other products and shared HA timezone are not removed.
-Do not run concurrently with an update.
+The CLI inventories the configured broker and lists the current instance,
+offline instances to remove, and online or unknown instances to preserve.
+Confirm with `y` only if **all** listed offline instances are obsolete; an offline
+marker alone does not prove retirement. The CLI stops only the local agent,
+rechecks the broker, removes retained MQTT state and device Discovery for the
+current instance and the confirmed still-offline instances, then starts the agent.
+Other PBS instances with online or unknown availability, other products and
+the shared HA timezone remain untouched. New candidates detected after confirmation
+are not automatically removed. Do not run concurrently with updates or start
+an obsolete instance during cleanup; MQTT has no atomic cross-client inventory
+or cleanup transaction.
+
+HA recreates entities from fresh Discovery as it receives it; entity IDs and HA
+customizations may change. Broker acknowledgements do not prove HA consumed the
+cleanup. If cleanup fails, the CLI still attempts to restart the agent and reports
+the failure. Native PBS jobs/datastores, backup data, settings, local histories,
+installation identity and HA Recorder history remain intact.
 
 ## Explicit ZFS maintenance (0.1.27)
 

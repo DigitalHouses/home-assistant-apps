@@ -453,10 +453,10 @@ def _auto_update(value: str) -> int:
 
 
 def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR) -> int:
-    """Rebuild this agent's retained MQTT state and HA Discovery only."""
+    """Rebuild current and operator-confirmed offline PBS MQTT instances."""
     import socket
     from .mqtt import instance_id
-    from .mqtt_cleanup import cleanup_mqtt, namespace
+    from .mqtt_cleanup import cleanup_mqtt, namespace, scan_instances
 
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise CliError("initialize requires interactive confirmation in a terminal")
@@ -468,8 +468,23 @@ def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR
     base, _ = namespace(config)
     print(f"Host: {socket.gethostname()} | MQTT: {config.mqtt_host}:{config.mqtt_port}")
     print(f"Instance: {instance_id(config)} | Namespace: {base}")
-    print("Remove retained MQTT state and PBS Discovery for this instance,")
-    print("then start the agent again.")
+    try:
+        instances = scan_instances(config)
+    except KeyboardInterrupt:
+        print("\nCANCELLED")
+        return 0
+    except Exception as exc:
+        raise CliError("MQTT inventory unavailable; no changes made") from exc
+    current = instance_id(config)
+    approved_offline = {ident for ident, state in instances.items()
+                        if ident != current and state == "offline"}
+    print("Remove retained MQTT state and PBS Discovery, then start this agent again.")
+    if approved_offline:
+        print("Offline instances to remove: " + ", ".join(sorted(approved_offline)))
+        print("Confirm only if ALL listed offline instances are obsolete.")
+    for ident, state in instances.items():
+        if ident != current and ident not in approved_offline:
+            print(f"Preserve instance: {ident} ({state})")
     print("HA should be running. Entity IDs and HA customizations may change.")
     print("Agent settings, local histories and HA Recorder are not deleted.")
     print("PBS datastores and backup data are not deleted.")
@@ -503,7 +518,7 @@ def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR
                            capture_output=True, timeout=90)
             if service_info().get("ActiveState") != "inactive":
                 raise CliError("service did not stop; MQTT cleanup cancelled")
-            cleaned = cleanup_mqtt(config)
+            cleaned = cleanup_mqtt(config, approved_offline)
         except KeyboardInterrupt as exc:
             raise CliError("initialize interrupted; restoring agent") from exc
         finally:
@@ -525,7 +540,7 @@ def print_help() -> None:
     print("Run status/update/restart/initialize/set as root or through sudo. Config: " + str(DEFAULT_CONFIG))
     print("set validates the entire batch, updates atomically, and restarts once only when running.")
     print("auto-update changes the local persistent preference without restarting the agent; default OFF.")
-    print("initialize interactively clears owned retained MQTT/Discovery and restarts the active agent; preserves config and histories.")
+    print("initialize interactively clears current and confirmed obsolete offline PBS MQTT/Discovery; preserves online/unknown instances, config and histories.")
     print("Keys (native INI mapping):")
     for key, (section, field) in KEYS.items():
         print(f"  {key}: [{section}] {field}")
