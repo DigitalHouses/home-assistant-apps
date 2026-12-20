@@ -1,5 +1,5 @@
-# DH-View-Version: 0.1.27.4
-# DH-View-Date: 2026-12-20
+# DH-View-Version: 0.1.27.5
+# DH-View-Date: 2026-12-21
 title: Backup
 path: dh_pbs_agent
 icon: mdi:backup-restore
@@ -1038,7 +1038,7 @@ sections:
         if(!entity||['unavailable','unknown','none',''].includes(entity.state)||a.coverage!=='available')return warn('История недоступна или устарела');
         const total=r=>num(r.z)?`${n(r.z,2)} GiB`:'—';
         const label=r=>r.n||'vzdump';
-        const render=r=>{const gs=list(r.g),success=gs.filter(g=>g.s==='success').length;return branch(html`${dot(r.s)} <b>${date(r.d)} · ${label(r)}</b>${muted([labels[r.s]||r.s,dur(r.m),num(r.z)?`${r.k==='archive'?'архив':'обработано'} ${total(r)}`:''].filter(Boolean).join(' · '))}`,html`${kpis([pill('Успешно / деталей',gs.length?`${success}/${gs.length}`:'—',gs.length&&success===gs.length?'#22c55e':'var(--primary-text-color)'),pill('Время',dur(r.m)),pill(r.k==='archive'?'Архив':'Обработано',total(r))])}${gs.length?table(['Гость','Время','GiB'],gs.map(g=>[html`${dot(g.s)} <b>${g.k||'VM/CT'} ${g.id}</b>${muted(g.n||'')}${g.s!=='success'?muted(labels[g.s]||g.s):''}${g.e?warn(g.e):''}`,dur(g.m),html`${n(g.z,2)}${g.t==='archive'?muted('архив'):''}`])):muted('Детали гостей отсутствуют')}${r.e?warn(r.e):''}`,r.s!=='success')};
+        const render=r=>{const gs=list(r.g),success=gs.filter(g=>g.s==='success').length;return branch(html`${dot(r.s)} <b>${date(r.d)} · ${label(r)}</b>${muted([labels[r.s]||r.s,dur(r.m),num(r.z)?`${r.k==='archive'?'архив':'обработано'} ${total(r)}`:''].filter(Boolean).join(' · '))}`,html`${kpis([pill('Успешно / деталей',gs.length?`${success}/${gs.length}`:'—',gs.length&&success===gs.length?'#22c55e':'var(--primary-text-color)'),pill('Время',dur(r.m)),pill(r.k==='archive'?'Архив':'Обработано',total(r))])}${gs.length?table(['Гость','Время','GiB'],gs.map(g=>[html`${dot(g.s)} <b>${g.k||'VM/CT'} ${g.id}</b>${muted(g.n||'')}${g.s!=='success'?muted(labels[g.s]||g.s):''}${g.e?warn(g.e):''}`,dur(g.m),html`${n(g.z,2)}${g.t==='archive'?muted('архив'):''}`])):muted('Детали гостей отсутствуют')}${r.e?warn(r.e):''}`,false)};
         return html`${runs.length?runs.map(render):muted('Нет подтверждённых запусков vzdump')}${a.details_limited?warn('Часть деталей скрыта из-за лимита атрибутов.'):''}${tzNote}`;
         ]]]
     entity: sensor.dh_pve_agent_backup_history
