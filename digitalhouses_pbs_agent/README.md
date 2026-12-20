@@ -15,6 +15,25 @@ Standalone Linux/systemd monitoring agent (read-only collection, explicit ZFS ma
 Server 4.x. HOME pilot: Debian MediaServer/PBS VM; no dependency on Plex Agent,
 PVE Agent, Cloudflare, Tailscale, Ansible or CORE.
 
+## Rebuild MQTT entities (0.1.29-dev.2)
+
+Run on the PBS server as root, with Home Assistant and MQTT running:
+
+```bash
+dh-pbs-agent initialize
+```
+
+Confirm with `y` after checking the displayed instance and broker. The CLI stops
+only the agent, clears retained MQTT state and device Discovery for that exact
+instance, and starts the agent again. HA recreates entities from fresh Discovery
+as it receives it; entity IDs and HA customizations may change.
+Broker acknowledgements do not prove HA consumed the cleanup. If cleanup fails,
+the CLI still attempts to restart the agent and reports the failure.
+Native PBS jobs/datastores, backup data, settings, local histories, installation
+identity and HA Recorder history remain intact. Other instance IDs (including
+a previous hostname), other products and shared HA timezone are not removed.
+Do not run concurrently with an update.
+
 ## Explicit ZFS maintenance (0.1.27)
 
 The admin Backup view shows the conditional ZFS diagnostic/maintenance block

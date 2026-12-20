@@ -1,5 +1,9 @@
 # DigitalHouses PBS Agent
 
+## 0.1.29-dev.2
+
+- Add interactive `dh-pbs-agent initialize`, following the PVE Agent CLI. Stop only the running PBS Agent, clear its own retained MQTT/HA device Discovery with QoS 1 acknowledgements, and restart even on incomplete cleanup. Preserve local histories, config, PBS data, shared timezone and other MQTT instance namespaces. No HA acknowledgement is implied.
+
 ## 0.1.29-dev.1
 
 - Bundle the exact released DH Lib Storage 0.9.1 (DH Libraries #44). Retire unresolved incidents and comparison baselines only for confirmed absent physical disk/controller identities after a complete verified reconciliation.
