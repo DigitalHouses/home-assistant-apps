@@ -1,5 +1,5 @@
-# DH-View-Version: 0.1.27.2
-# DH-View-Date: 2026-12-17
+# DH-View-Version: 0.1.27.3
+# DH-View-Date: 2026-12-20
 title: Backup
 path: dh_pbs_agent
 icon: mdi:backup-restore
@@ -780,13 +780,29 @@ sections:
       type: history-graph
       title: PBS · Температура дисков
       hours_to_show: 24
+    card_param: entities
     filter:
-      include:
-      - entity_id: sensor.dh_pbs_agent_*_disk_*_temperature
-        attributes:
-          device_class: temperature
-    sort:
-      method: name
+      template: |-
+        {% set device = device_id('sensor.dh_pbs_agent_version') %}
+        {% set ns = namespace(rows=[], result=[]) %}
+        {% if device %}
+          {% set ids = device_entities(device) | sort %}
+          {% set device_name = device_attr(device, 'name_by_user') or device_attr(device, 'name') or '' %}
+          {% for id in ids if id is match('^sensor\.dh_pbs_agent_.*_disk_.*_temperature$') and state_attr(id, 'device_class') == 'temperature' %}
+            {% set peer = id | regex_replace('_temperature$', '_health') %}
+            {% set disk = peer in ids and state_attr(peer, 'pbs_product') == 'digitalhouses_pbs_agent' and state_attr(peer, 'pbs_section') == 'disk' and state_attr(peer, 'pbs_metric') == 'health' %}
+            {% set raw = state_attr(id, 'friendly_name') or id %}
+            {% set raw = raw[(device_name | length + 1):] if device_name and raw.startswith(device_name ~ ' ') else raw %}
+            {% set label = (state_attr(peer, 'model') if disk else none) or (raw | regex_replace('\s*·\s*Температура$', '') | trim) %}
+            {% set ns.rows = ns.rows + [{'entity': id, 'name': label, 'locator': state_attr(peer, 'device_path') if disk else none}] %}
+          {% endfor %}
+          {% for row in ns.rows | sort(attribute='name') %}
+            {% set duplicate = ns.rows | selectattr('name', 'eq', row.name) | list | count > 1 %}
+            {% set suffix = row.locator or (row.entity | regex_replace('^sensor\.dh_pbs_agent_.*_disk_|_temperature$', '')) %}
+            {% set ns.result = ns.result + [{'entity': row.entity, 'name': row.name ~ (' · ' ~ suffix if duplicate else '')}] %}
+          {% endfor %}
+        {% endif %}
+        {{ ns.result }}
     visibility:
     - condition: state
       entity: sensor.dh_pbs_agent_version
