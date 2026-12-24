@@ -652,7 +652,9 @@ def collect(config: Config, pbs: PBSClient | None = None, now: float | None = No
     for kind, endpoint in (("sync_jobs", "admin/sync"), ("verify_jobs", "admin/verify"),
                            ("prune_jobs", "admin/prune")):
         try:
-            rows = pbs.get(endpoint)
+            # PBS 4.x defaults admin/sync to pull jobs. Explicitly request both
+            # directions so the existing Push Sync monitoring sees HOME pushes.
+            rows = pbs.get(endpoint, sync_direction="all") if kind == "sync_jobs" else pbs.get(endpoint)
             if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
                 raise SourceError(f"PBS {kind} response is invalid")
             if kind == "sync_jobs":
