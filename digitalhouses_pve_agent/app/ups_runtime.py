@@ -93,6 +93,10 @@ def _aware_datetime(value: object) -> datetime | None:
     return parsed
 
 
+# Retry only incomplete observations on the existing UPS collection cycle.
+_AUXILIARY_RETRY_SECONDS = 120.0
+
+
 class UpsRuntime:
     """NUT runtime for UPS telemetry, battery tests, and managed policy state."""
 
@@ -234,6 +238,7 @@ class UpsRuntime:
         self.nut_available = False
         self.capabilities: UpsCapabilities | None = None
         self.shutdown_policy: UpsShutdownPolicy | None = None
+        self._last_auxiliary_refresh_at: float | None = None
         self.last_discovery_payload: dict[str, object] | None = None
         self._discovery_fingerprint: str | None = None
 
@@ -359,7 +364,7 @@ class UpsRuntime:
         }
 
     def _capabilities_payload(self) -> dict[str, object]:
-        if self.capabilities is None:
+        if not self.nut_available or self.capabilities is None:
             return {
                 "available": False,
                 "count": 0,
@@ -378,7 +383,7 @@ class UpsRuntime:
         return payload
 
     def _shutdown_policy_payload(self) -> dict[str, object]:
-        if self.shutdown_policy is None:
+        if not self.nut_available or self.shutdown_policy is None:
             return {
                 "state": "Unknown",
                 "role": "unknown",
@@ -531,6 +536,20 @@ class UpsRuntime:
         except Exception as exc:
             self.shutdown_policy = None
             self.log.warning("Не удалось прочитать политику shutdown NUT/PVE: %s", exc)
+        self._last_auxiliary_refresh_at = self.now_monotonic()
+
+    def _refresh_auxiliary_after_sample(self, *, recovered: bool, manual_refresh: bool) -> None:
+        incomplete = (
+            (self.config.nut_role != "secondary" and self.capabilities is None)
+            or self.shutdown_policy is None
+            or self.shutdown_policy.nut_monitor != "active"
+            or not self.shutdown_policy.shutdown_enabled
+        )
+        last = self._last_auxiliary_refresh_at
+        if (manual_refresh or recovered or last is None
+                or (incomplete and self.now_monotonic() - last >= _AUXILIARY_RETRY_SECONDS)):
+            self._refresh_auxiliary()
+            self._refresh_policy_validation()
 
     def _refresh_policy_validation(self) -> None:
         if self.config.nut_role == "secondary":
@@ -721,8 +740,6 @@ class UpsRuntime:
         """Run local decisions on the fresh NUT sample before publication."""
 
     def startup(self) -> bool:
-        self._refresh_auxiliary()
-        self._refresh_policy_validation()
         availability_ok = self.bridge.publish_ups_availability(True)
         collection_ok = self._collect(force=True)
         refresh_publisher = getattr(self.bridge, "publish_ups_refresh_operation", None)
@@ -848,8 +865,6 @@ class UpsRuntime:
             publisher(operation_payload("updating", started_at=started_at))
 
         try:
-            self._refresh_auxiliary()
-            self._refresh_policy_validation()
             ok = self._collect(force=True, manual_refresh=True)
             if callable(publisher):
                 publisher(

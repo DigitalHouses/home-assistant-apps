@@ -123,12 +123,11 @@ def shutdown_policy_issues(
     nut_available: bool,
     ups_start_delay_seconds: float | None = None,
 ) -> list[str]:
-    if policy is None:
-        return ["shutdown_policy_unavailable"]
-
     issues: list[str] = []
     if not nut_available:
         issues.append("nut_unavailable")
+    if policy is None:
+        return [*issues, "shutdown_policy_unavailable"]
     if getattr(policy, "state", None) != "Enabled":
         issues.append("shutdown_policy_not_enabled")
     if getattr(policy, "role", None) not in {"primary", "secondary"}:
@@ -356,6 +355,7 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
         shutdown_history_tracker: ShutdownHistoryTracker,
         reader=read_ups,
         shutdown_budget_reader: Callable[[], ShutdownBudgetResult] | None = None,
+        guest_inventory_reader: Callable[[], frozenset[tuple[str, str]] | None] | None = None,
         software_shutdown_executor: Callable[[str], None] | None = None,
         ups_debug: UpsDebugRecorder | None = None,
         policy_reload_executor: Callable[[], None] | None = None,
@@ -364,6 +364,7 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
     ) -> None:
         self.shutdown_history_tracker = shutdown_history_tracker
         self.shutdown_budget_reader = shutdown_budget_reader
+        self.guest_inventory_reader = guest_inventory_reader
         self.policy_reload_executor = policy_reload_executor
         self.ups_debug = ups_debug
         self._last_software_shutdown_block_reason: str | None = None
@@ -863,6 +864,8 @@ class ShutdownAwareUpsRuntime(AdaptiveUpsRuntime):
             guest_shutdown_budget_seconds=guest_budget,
             previous_shutdown=previous if isinstance(previous, Mapping) else None,
             guest_shutdowns=latest_guests if isinstance(latest_guests, Mapping) else None,
+            current_guest_ids=(self.guest_inventory_reader()
+                               if self.guest_inventory_reader is not None else None),
             additional_issues=shutdown_policy_issues(
                 self.shutdown_policy,
                 nut_available=self.nut_available,

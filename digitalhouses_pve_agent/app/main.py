@@ -222,7 +222,7 @@ def build_runtime(
         fan_source=lambda: collect_fans(production.sys_root / "class" / "hwmon"),
         fan_presence_state_store=fan_presence_store,
     )
-    return bridge, runtime
+    return bridge, runtime, topology
 
 
 def build_ups_runtime(
@@ -232,6 +232,7 @@ def build_ups_runtime(
     selected_name: str | None,
     state_dir: Path = DEFAULT_STATE_DIR,
     shutdown_history_tracker: ShutdownHistoryTracker | None = None,
+    guest_inventory_reader: Callable[[], frozenset[tuple[str, str]] | None] | None = None,
     ups_debug: UpsDebugRecorder | None = None,
 ) -> UpsRuntime | None:
     if not selected_name:
@@ -277,6 +278,7 @@ def build_ups_runtime(
         shutdown_policy_reader=observed_shutdown_policy,
         shutdown_history_tracker=tracker,
         shutdown_budget_reader=current_shutdown_budget,
+        guest_inventory_reader=guest_inventory_reader,
         ups_debug=ups_debug,
         software_shutdown_executor=(None if runtime_config.nut_role == "secondary"
                                     else execute_fixed_ups_shutdown),
@@ -395,7 +397,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         replace(scanner.config, enabled=True, name=selected_ups_name)
         if selected_ups_name else None,
     )
-    bridge, runtime = build_runtime(
+    bridge, runtime, topology = build_runtime(
         config,
         state_dir=state_dir,
         shutdown_history_tracker=shutdown_history_tracker,
@@ -407,6 +409,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
         selected_name=selected_ups_name,
         state_dir=state_dir,
         shutdown_history_tracker=shutdown_history_tracker,
+        guest_inventory_reader=lambda: topology.current_guest_ids,
         ups_debug=ups_debug,
     )
     ups_diagnostics = UpsDiagnostics(bridge, config_path=config_path, state_dir=state_dir)
@@ -834,6 +837,7 @@ def run(config: AppConfig, *, state_dir: Path = DEFAULT_STATE_DIR,
                                     selected_name=outcome.selected_name,
                                     state_dir=state_dir,
                                     shutdown_history_tracker=shutdown_history_tracker,
+                                    guest_inventory_reader=lambda: topology.current_guest_ids,
                                     ups_debug=ups_debug,
                                 )
                                 ups_startup_attempted = False

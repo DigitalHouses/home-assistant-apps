@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.12-dev.5
+
+- Refresh NUT command capabilities and native shutdown-policy observation after the first successful UPS sample and after a NUT recovery (#1025). Retry incomplete/inactive observations at most once per 120 seconds on the existing collection path; explicit refresh remains immediate. Do not report cached capabilities or an Enabled policy while telemetry is unavailable. Preserve local shutdown evaluation, command authorization, native NUT configuration and existing MQTT identities.
+- Scope current UPS shutdown-readiness guest warnings to the complete current local PVE inventory, including stopped guests. When membership is unknown or incomplete, retain historical warnings. Keep all shutdown records intact; no new inventory reads, collectors or polling.
+
 ## 0.7.12-dev.4
 
 - Add explicit interactive CLI `dh-pve-agent initialize` for migration recovery: reuse retained MQTT cleanup for the current instance and known historical product namespaces, remove PVE/UPS Discovery, and restore the service after cleanup or failure. Preserve INI, local histories/settings, native NUT and Recorder. Use the existing update/config locks and UPS restart guard. No automatic initialization, HA button, added entities or periodic work.

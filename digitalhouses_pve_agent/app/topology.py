@@ -128,6 +128,8 @@ class TopologyManager:
         self._passthrough_fallback_reason: str | None = None
         self.node_name = node_name or platform.node()
         self._snapshot: TopologySnapshot | None = None
+        # None means that absence cannot be established; an empty set is valid.
+        self.current_guest_ids: frozenset[tuple[str, str]] | None = None
         self._vm_configs: dict[str, str] = {}
         self._lxc_configs: dict[str, str] = {}
         self._pci_catalog: dict[str, dict[str, str]] = {}
@@ -148,6 +150,7 @@ class TopologyManager:
 
     def _guest_lists(self) -> tuple[dict[str, GuestRecord], dict[str, GuestRecord]]:
         """Read local VM/LXC inventory and current status from pmxcfs caches."""
+        self.current_guest_ids = None
         inventory = read_pve_vmlist(
             self.pve_root / ".vmlist",
             node_name=self.node_name,
@@ -173,6 +176,10 @@ class TopologyManager:
                 vms[guest_id] = record
             else:
                 lxcs[guest_id] = record
+        if inventory.complete:
+            self.current_guest_ids = frozenset(
+                (item.kind, guest_id) for guest_id, item in inventory.guests.items()
+            )
         return vms, lxcs
 
     def _read_config(self, kind: str, guest_id: str) -> str:
