@@ -1,5 +1,5 @@
-# DH-View-Version: 0.1.27.2
-# DH-View-Date: 2026-12-17
+# DH-View-Version: 0.1.27.5
+# DH-View-Date: 2026-12-21
 title: Backup
 path: dh_pbs_agent
 icon: mdi:backup-restore
@@ -777,16 +777,32 @@ sections:
     show_empty: false
     unique: true
     card:
-      type: history-graph
-      title: PBS · Температура дисков
-      hours_to_show: 24
+      type: grid
+      columns: 1
+      square: false
+    card_param: cards
     filter:
-      include:
-      - entity_id: sensor.dh_pbs_agent_*_disk_*_temperature
-        attributes:
-          device_class: temperature
-    sort:
-      method: name
+      template: |-
+        {% set device = device_id('sensor.dh_pbs_agent_version') %}
+        {% set ns = namespace(rows=[], result=[]) %}
+        {% if device %}
+          {% set ids = device_entities(device) | sort %}
+          {% set device_name = device_attr(device, 'name_by_user') or device_attr(device, 'name') or '' %}
+          {% for id in ids if id is match('^sensor\.dh_pbs_agent_.*_disk_.*_temperature$') and state_attr(id, 'device_class') == 'temperature' %}
+            {% set peer = id | regex_replace('_temperature$', '_health') %}
+            {% set disk = peer in ids and state_attr(peer, 'pbs_product') == 'digitalhouses_pbs_agent' and state_attr(peer, 'pbs_section') == 'disk' and state_attr(peer, 'pbs_metric') == 'health' %}
+            {% set raw = state_attr(id, 'friendly_name') or id %}
+            {% set raw = raw[(device_name | length + 1):] if device_name and raw.startswith(device_name ~ ' ') else raw %}
+            {% set label = (state_attr(peer, 'model') if disk else none) or (raw | regex_replace('\s*·\s*Температура$', '') | trim) %}
+            {% set ns.rows = ns.rows + [{'entity': id, 'name': label, 'locator': state_attr(peer, 'device_path') if disk else none}] %}
+          {% endfor %}
+          {% for row in ns.rows | sort(attribute='name') %}
+            {% set duplicate = ns.rows | selectattr('name', 'eq', row.name) | list | count > 1 %}
+            {% set suffix = row.locator or (row.entity | regex_replace('^sensor\.dh_pbs_agent_.*_disk_|_temperature$', '')) %}
+            {% set ns.result = ns.result + [{'entity': row.entity, 'name': row.name ~ (' · ' ~ suffix if duplicate else '')}] %}
+          {% endfor %}
+        {% endif %}
+        {{ [{'type': 'history-graph', 'title': 'PBS · Температура дисков', 'hours_to_show': 24, 'entities': ns.result}] if ns.result else [] }}
     visibility:
     - condition: state
       entity: sensor.dh_pbs_agent_version
@@ -1022,7 +1038,7 @@ sections:
         if(!entity||['unavailable','unknown','none',''].includes(entity.state)||a.coverage!=='available')return warn('История недоступна или устарела');
         const total=r=>num(r.z)?`${n(r.z,2)} GiB`:'—';
         const label=r=>r.n||'vzdump';
-        const render=r=>{const gs=list(r.g),success=gs.filter(g=>g.s==='success').length;return branch(html`${dot(r.s)} <b>${date(r.d)} · ${label(r)}</b>${muted([labels[r.s]||r.s,dur(r.m),num(r.z)?`${r.k==='archive'?'архив':'обработано'} ${total(r)}`:''].filter(Boolean).join(' · '))}`,html`${kpis([pill('Успешно / деталей',gs.length?`${success}/${gs.length}`:'—',gs.length&&success===gs.length?'#22c55e':'var(--primary-text-color)'),pill('Время',dur(r.m)),pill(r.k==='archive'?'Архив':'Обработано',total(r))])}${gs.length?table(['Гость','Время','GiB'],gs.map(g=>[html`${dot(g.s)} <b>${g.k||'VM/CT'} ${g.id}</b>${muted(g.n||'')}${g.s!=='success'?muted(labels[g.s]||g.s):''}${g.e?warn(g.e):''}`,dur(g.m),html`${n(g.z,2)}${g.t==='archive'?muted('архив'):''}`])):muted('Детали гостей отсутствуют')}${r.e?warn(r.e):''}`,r.s!=='success')};
+        const render=r=>{const gs=list(r.g),success=gs.filter(g=>g.s==='success').length;return branch(html`${dot(r.s)} <b>${date(r.d)} · ${label(r)}</b>${muted([labels[r.s]||r.s,dur(r.m),num(r.z)?`${r.k==='archive'?'архив':'обработано'} ${total(r)}`:''].filter(Boolean).join(' · '))}`,html`${kpis([pill('Успешно / деталей',gs.length?`${success}/${gs.length}`:'—',gs.length&&success===gs.length?'#22c55e':'var(--primary-text-color)'),pill('Время',dur(r.m)),pill(r.k==='archive'?'Архив':'Обработано',total(r))])}${gs.length?table(['Гость','Время','GiB'],gs.map(g=>[html`${dot(g.s)} <b>${g.k||'VM/CT'} ${g.id}</b>${muted(g.n||'')}${g.s!=='success'?muted(labels[g.s]||g.s):''}${g.e?warn(g.e):''}`,dur(g.m),html`${n(g.z,2)}${g.t==='archive'?muted('архив'):''}`])):muted('Детали гостей отсутствуют')}${r.e?warn(r.e):''}`,false)};
         return html`${runs.length?runs.map(render):muted('Нет подтверждённых запусков vzdump')}${a.details_limited?warn('Часть деталей скрыта из-за лимита атрибутов.'):''}${tzNote}`;
         ]]]
     entity: sensor.dh_pve_agent_backup_history
