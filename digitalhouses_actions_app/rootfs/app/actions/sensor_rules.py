@@ -25,16 +25,18 @@ def is_presence(state):
 
 def validate_row(row):
     if (not isinstance(row,Mapping) or not is_source(row.get("entity_id"))
-            or set(row)-{"entity_id","enabled","assignments","lux_entity_id","lux_threshold","sensitivity"}
+            or set(row)-{"entity_id","enabled","assignments","lux_entity_id","lux_threshold","lux_enabled","sensitivity"}
             or type(row.get("enabled")) is not bool
             or not isinstance(row.get("assignments"),list) or len(row["assignments"])>16):
         raise CatalogError("Invalid sensor assignment")
     if "sensitivity" in row:validate_saved(row["sensitivity"])
+    if "lux_enabled" in row and type(row["lux_enabled"]) is not bool:
+        raise CatalogError("Lux enabled must be boolean")
     lux,threshold=row.get("lux_entity_id"),row.get("lux_threshold")
     if lux is not None or threshold is not None:
         if not isinstance(lux,str) or not re.fullmatch(r"sensor\.[a-z0-9_]+",lux) or type(threshold) not in (int,float) or not 0<=threshold<=1000000 or not math.isfinite(threshold):
             raise CatalogError("Lux requires a source and a nonnegative threshold")
-    elif "lux_entity_id" in row or "lux_threshold" in row:
+    elif lux_enabled(row) or "lux_entity_id" in row or "lux_threshold" in row:
         raise CatalogError("Omit both Lux fields when unavailable")
     assignments=[]
     for a in row["assignments"]:
@@ -103,8 +105,12 @@ def discover(registries,states):
         row["lux_sources"]=sorted(lux.get(row["device_id"],[]),key=lambda x:x["entity_id"])
     return result
 
+def lux_enabled(row):
+    # Existing profiles with a configured Lux source remain enabled.
+    return row.get("lux_enabled", "lux_entity_id" in row)
+
 def lux_allows(row,states,now=None):
-    if "lux_entity_id" not in row:return True
+    if not lux_enabled(row):return True
     state=states.get(row["lux_entity_id"],{})
     if not is_lux(state):return False
     try:

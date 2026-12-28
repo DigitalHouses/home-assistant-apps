@@ -61,8 +61,10 @@ It is independent of any Home Assistant dashboard.
   motion/occupancy/presence and same-device illuminance in lx. Sensor rows
   use the existing versioned JSON bindings store alongside legacy switch rows.
   Ingress configures explicit light/switch ON, symmetric per-target Day/Night blocks with independent activation, light parameters and optional
-  OFF delay after absence. Lux thresholds are validated; raw/foreign Lux is
-  not accepted. Read-only HA state_changed events feed the existing execution
+  OFF delay after absence. Illuminance control is optional and off by default;
+  when enabled, a verified same-device source and threshold are required.
+  Disabling it retains the last valid pair. Raw/foreign Lux is not accepted.
+  Delete removes the sensor configuration and its timers from Actions, not from HA/Z2M. Read-only HA state_changed events feed the existing execution
   queue. Only observed OFF→ON presence may activate an observed-off target;
   already-on lights remain untouched on entry. With auto_day_night enabled a real transition can turn off an exclusively presence-owned target no longer allowed and apply separate parameters to an already-on owned light while presence is active unless explicit Lights Day/Night is selected (global profile takes precedence). No waking off targets, no takeover of manually lit lights. Unknown mode skips mode-dependent ON; legacy bindings remain readable and are projected into symmetric blocks on editing. Confirmed ownership and absence
   deadlines are persisted and checked on reconnect/restart. Manual commands

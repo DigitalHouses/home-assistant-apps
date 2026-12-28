@@ -93,9 +93,7 @@ class SensorEngine:
         if not row or not row["enabled"] or not cap:
             return None
         lux = {x["entity_id"] for x in cap.get("lux_sources",[])}
-        if lux and row.get("lux_entity_id") not in lux:
-            return None
-        if row.get("lux_entity_id") and row["lux_entity_id"] not in lux:
+        if sensor_rules.lux_enabled(row) and row.get("lux_entity_id") not in lux:
             return None
         return row
 
@@ -188,6 +186,13 @@ class SensorEngine:
         self.pending.pop(eid,None)
         self.queued.discard(eid)
         self.profile_changes.pop(eid,None)
+
+    def delete_source(self,source):
+        self.epoch[source]=self.epoch.get(source,0)+1
+        for eid in set(self.owners)|set(self.pending):
+            if self.owners.get(eid,{}).get("source")==source or self.pending.get(eid,{}).get("source")==source:
+                self.drop(eid)
+        self.save()
 
     def manual_control(self,ids):
         # A direct member and its known Zigbee group share manual priority.
