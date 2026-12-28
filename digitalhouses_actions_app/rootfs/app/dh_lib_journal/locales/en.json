@@ -2,5 +2,16 @@
   "app_started": "APPLICATION START · {product_name} v{version}",
   "app_stopped": "APPLICATION STOP",
   "journal_cleared": "Journal cleared by administrator",
-  "app_failed": "Application terminated with an error"
+  "app_failed": "Application terminated with an error",
+  "app_stopping": "Application stopping",
+  "ha_ws_connected": "HA WebSocket connected",
+  "ha_ws_disconnected": "HA WebSocket disconnected: {reason}",
+  "ha_cache_ready": "HA Cache ready",
+  "ha_cache_unavailable": "HA Cache unavailable",
+  "ha_resource_error": "HA Cache: {resource}: {reason}",
+  "ha_resource_recovered": "HA Cache: {resource} recovered",
+  "ha_subscriptions_active": "HA subscriptions active",
+  "ha_subscriptions_unavailable": "HA subscriptions unavailable",
+  "ha_subscription_error": "HA subscription: {event}: {reason}",
+  "ha_subscription_recovered": "HA subscription: {event} recovered"
 }

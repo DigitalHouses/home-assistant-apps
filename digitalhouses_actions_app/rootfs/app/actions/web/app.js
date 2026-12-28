@@ -1114,7 +1114,7 @@ function sensorModeBlocks(a){
   }]));
 }
 function sensorAssignment(a){
-  return {entity_id:a.entity_id,operation:"on",modes:sensorModeBlocks(a)};
+  return {entity_id:a.entity_id,operation:"on",modes:sensorModeBlocks(a),...(a.off_policy&&a.off_policy!=="owned_only"?{off_policy:a.off_policy}:{})};
 }
 const modeEditors=new WeakMap();
 function sensorModeIcon(mode){
@@ -1162,7 +1162,10 @@ function sensorModeControls(action,a,t,row){
     }
     panel.append(settings,timerBox);grid.append(panel);
   }
-  layout.append(grid);row.append(layout);
+  const policy=selectOptions([["owned_only",pickerText("Только автоматически включённый","Only automatically switched on")],["any_on",pickerText("Независимо от способа включения","Regardless of how switched on")]],a.off_policy||"owned_only",pickerText("Выключать при отсутствии","Switch off on absence"));
+  policy.onchange=()=>{if(policy.value==="owned_only")delete a.off_policy;else a.off_policy=policy.value;update()};
+  const policyLabel=el("label",pickerText("Выключать при отсутствии","Switch off on absence"));policyLabel.append(policy);
+  layout.append(policyLabel,grid);row.append(layout);
 }
 function assignmentRemoveButton(action,a){
   const remove=button("Удалить",()=>{draft.bindings[action]=draft.bindings[action].filter(x=>x.entity_id!==a.entity_id);if(!draft.bindings[action].length){delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action)}update();renderEdit(action)});
@@ -1743,8 +1746,9 @@ async function showJSON(){
 document.querySelector("#view-json").onclick=async()=>{try{await showJSON()}catch(e){notice.textContent=e.message}};
 document.querySelector("#json-close").onclick=()=>jsonDialog.close();
 document.querySelector("#json-copy").onclick=async()=>{
-  try{await navigator.clipboard.writeText(jsonText.value);jsonStatus.textContent="Скопировано"}
-  catch(_){jsonText.focus();jsonText.select();jsonStatus.textContent="Нажмите Ctrl+C / Cmd+C"}
+  const result=await DHLibUI.copyText(jsonText.value,{locale:pickerLocale});
+  if(result.ok)jsonStatus.textContent=pickerText("Скопировано","Copied");
+  else{jsonText.focus();jsonText.select();jsonStatus.textContent=result.message}
 };
 document.querySelector("#export").onclick=async()=>{
   try{const doc=await api("bindings"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
