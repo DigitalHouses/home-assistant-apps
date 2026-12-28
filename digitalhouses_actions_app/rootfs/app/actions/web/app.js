@@ -1367,7 +1367,7 @@ function mountSection(id,{explorer,editor,state,onDispose}){
     editor.content.append(target);
     management=DHLibUI.mountAppManagement({target,product:"digitalhouses_actions_app",locale:pickerLocale,
       state:model?.app_management??{installed_version:model?.version,operation:"idle"},timeZone:model?.ha_timezone,
-      onRestart:async()=>{
+      onRestart:/-dev\.[1-9][0-9]*$/.test(model?.version??"")?undefined:async()=>{
         if(dirty||(intervalDraft!==null||cctStepDraft!==null)||draftProtected())return false;
         return api("restart",{confirmed:true});
       }});

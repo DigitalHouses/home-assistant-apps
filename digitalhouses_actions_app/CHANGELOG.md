@@ -2,6 +2,10 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.19-dev.3
+
+- Fix DEV startup: skip optional stable-only in-app lifecycle for DEV versions; restart through HA Supervisor. Shared libraries remain unchanged.
+
 ## 0.4.19-dev.2
 
 - Configurable per-target absence OFF policy: owned lights only (default) or any switched-on target, independent of Lux.
