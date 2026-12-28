@@ -1,12 +1,13 @@
 {
   "repository": "https://github.com/DigitalHouses/dh-app-libraries",
-  "tag": "dh-lib-runtime-v1.2.0",
-  "commit": "ab7e14da895bd1ed98a38a2eefc28029e2b5a2c5",
-  "version": "1.2.0",
+  "tag": "dh-lib-runtime-v1.3.0",
+  "commit": "85ca32f88c7f92f7bb9d64c18a327ee149fd2517",
+  "version": "1.3.0",
   "files": {
-    "__init__.py": "fad337eecc4ed2f7d0a1e8e47e1108c9e2209929670063d4d2ee15632347cf4e",
+    "__init__.py": "38eceb6e23dc74e1a790fe03f1037eeee29cb63fad88263ef5df60ad973a4ae8",
     "management.py": "8ae2fe7f92fb549b80da6036a6d03bec106c66667e78ca8cfc83fb1dc5fd1dab",
     "operations.py": "794a2637cb65dbffd4333a72d71dd14e12679886085655f312799cd60b6aea86",
+    "resources.py": "be63ecae94af8e8ca9856ccd29bbbb5fc2d788335971990bbf29be5322de03fb",
     "versions.py": "3695e675101ca4c7941741fc69494dffa5d887fc59959e25c1d5d5bf787603d3"
   }
 }

@@ -2,6 +2,11 @@
 
 Historical releases below were published as DigitalHouses Aqara Switch App; their identifiers are retained.
 
+## 0.4.19-dev.2
+
+- Configurable per-target absence OFF policy: owned lights only (default) or any switched-on target, independent of Lux.
+- Adopt stable DH Lib UI 0.12.0, HA 2.2.0, Journal 2.7.0, Runtime 1.3.0; Sync and Telemetry unchanged.
+
 ## 0.4.19-dev.1
 
 - Delete configured presence/motion sensors from Actions, including saved settings and timer ownership, without deleting HA/Z2M devices.
