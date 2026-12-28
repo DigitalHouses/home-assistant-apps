@@ -239,7 +239,12 @@ class Application:
         self._operations = Operations(names=("refresh",))
         self._operation_guard = threading.Lock()
         token = os.environ.get("SUPERVISOR_TOKEN")
-        self.lifecycle = AppLifecycle(PRODUCT_ID, self.version, SupervisorAPI(token, timeout=10)) if token else None
+        # DH Lib Runtime AppLifecycle currently accepts stable X.Y.Z only.
+        # DEV builds keep their real version and use HA Supervisor for restart.
+        is_dev = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev\.[1-9][0-9]*", self.version)
+        self.lifecycle = AppLifecycle(PRODUCT_ID, self.version, SupervisorAPI(token, timeout=10)) if token and not is_dev else None
+        if token and is_dev:
+            LOG.info("DEV version: restart through Home Assistant Supervisor")
         self._refresh_state = {"state":"idle","started_at":None,"finished_at":None,
                                "duration_seconds":None,"error":None}
         if hasattr(mqtt_module, "CallbackAPIVersion"):
