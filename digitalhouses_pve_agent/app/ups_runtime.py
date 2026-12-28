@@ -13,7 +13,7 @@ from .discovery_ups import beeper_switch_discoverable, build_ups_discovery_paylo
 from .identity import HostIdentity
 from .operation_status import operation_payload
 from .scheduler import Scheduler
-from .state_store import StateStore
+from .state_store import StateStore, StateStoreError
 from .ups_control import (
     UpsCapabilities,
     list_ups_commands,
@@ -140,6 +140,7 @@ class UpsRuntime:
             now=now_monotonic(),
         )
         persisted = state_store.load()
+        self.autonomous_output = persisted.get("autonomous_output") is True
         last_refresh = persisted.get("last_refresh")
         self.last_refresh = last_refresh if isinstance(last_refresh, str) else None
 
@@ -291,6 +292,7 @@ class UpsRuntime:
         self.state_store.save(
             {
                 "last_refresh": self.last_refresh,
+                "autonomous_output": self.autonomous_output,
                 "discovery_components": dict(sorted(self._discovery_components.items())),
                 "discovery_cleanup_v1": self._discovery_cleanup_v1,
                 "policy_active": (
@@ -460,6 +462,7 @@ class UpsRuntime:
         ]
         return {
             "capabilities": self._capabilities_payload(),
+            "autonomous_output": self.autonomous_output,
             "shutdown_policy": self._shutdown_policy_payload(),
             "policy": self._policy_payload(),
             "test_schedule": self._test_schedule_payload(),
@@ -1139,6 +1142,25 @@ class UpsRuntime:
                 except queue.Empty:
                     break
                 self._set_beeper(bool(enabled))
+                handled = True
+
+        autonomous_updates = getattr(self.bridge, "ups_autonomous_output_updates", None)
+        if autonomous_updates is not None:
+            requested = self.autonomous_output
+            while True:
+                try:
+                    requested = autonomous_updates.get_nowait()
+                except queue.Empty:
+                    break
+            if requested != self.autonomous_output:
+                previous = self.autonomous_output
+                self.autonomous_output = requested
+                try:
+                    self._persist()
+                except StateStoreError:
+                    self.autonomous_output = previous
+                    self.log.exception("Unable to persist autonomous UPS output setting")
+                # The next regular UPS sample publishes the confirmed setting.
                 handled = True
 
         if self._process_test_schedule_events():
