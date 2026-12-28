@@ -140,7 +140,16 @@ class UpsRuntime:
             now=now_monotonic(),
         )
         persisted = state_store.load()
-        self.autonomous_output = persisted.get("autonomous_output") is True
+        # The exception belongs to the selected NUT endpoint, not every UPS on this host.
+        self._autonomous_output_endpoint = {
+            "name": config.name,
+            "host": config.host,
+            "port": config.port,
+        }
+        self.autonomous_output = (
+            persisted.get("autonomous_output") is True
+            and persisted.get("autonomous_output_endpoint") == self._autonomous_output_endpoint
+        )
         last_refresh = persisted.get("last_refresh")
         self.last_refresh = last_refresh if isinstance(last_refresh, str) else None
 
@@ -293,6 +302,7 @@ class UpsRuntime:
             {
                 "last_refresh": self.last_refresh,
                 "autonomous_output": self.autonomous_output,
+                "autonomous_output_endpoint": self._autonomous_output_endpoint,
                 "discovery_components": dict(sorted(self._discovery_components.items())),
                 "discovery_cleanup_v1": self._discovery_cleanup_v1,
                 "policy_active": (
