@@ -225,6 +225,16 @@
       },
       "repository_directory": "digitalhouses_system_globals_app",
       "haos_slug": "digitalhouses_system_globals_app"
+    },
+    {
+      "id": "digitalhouses_customize_app",
+      "type": "app",
+      "entity_prefix": "dh_customize_app",
+      "display_name": "DigitalHouses Customize App",
+      "telemetry_allowed": true,
+      "release": null,
+      "repository_directory": "digitalhouses_customize_app",
+      "haos_slug": "digitalhouses_customize_app"
     }
   ]
 }
