@@ -163,6 +163,7 @@ sections:
     - sensor.dh_pve_agent_ups_nut_vendorid
     - sensor.dh_pve_agent_ups_setup
     - sensor.dh_pve_agent_ups_shutdown_readiness
+    - switch.dh_pve_agent_ups_autonomous_output
     - switch.dh_pve_agent_ups_beeper
     styles:
       card:
@@ -204,7 +205,7 @@ sections:
         const stop=e=>e.stopPropagation();
         const state=v=>v===true?'OK':v===false?'Blocked':'Unknown';
         const color=s=>['OK','Ready','Automatic','Configured'].includes(s)?green:['Blocked','Not configured'].includes(s)?red:s==='Warning'?amber:gray;
-        const labels={OK:'OK',Ready:'Готов',Blocked:'Не готов',Unknown:'Нет данных',Warning:'Внимание',Automatic:'Автоматически',Configured:'Настроен','Not configured':'Не настроен'};
+        const labels={OK:'OK',Ready:'Готов',Blocked:'Не готов',Unknown:'Нет данных',Warning:'Внимание',Automatic:'Автоматически',Configured:'Настроен','Not configured':'Не настроен','Not required':'Не требуется',Autonomous:'Самим UPS'};
         const mark=s=>html`<span style="color:${color(s)};font-weight:600">${labels[s]||s}</span>`;
         const indicator=s=>html`<ha-icon icon=${['OK','Ready'].includes(s)?'mdi:check-circle-outline':s==='Blocked'?'mdi:close-circle-outline':s==='Warning'?'mdi:alert-circle-outline':'mdi:help-circle-outline'} title=${labels[s]||s} style="color:${color(s)};width:17px;height:17px;min-width:17px;max-width:17px;flex:0 0 17px;--mdc-icon-size:17px"></ha-icon>`;
         const branch=(label,body,status=null)=>html`<details class="dh-ready-group"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><span>${label}</span>${status?indicator(status):''}</summary><div class="dh-ready-detail">${body}</div></details>`;
@@ -221,9 +222,12 @@ sections:
          return branch(label,items.length?items.map(([l,v])=>row(l,v)):row('Проверки не опубликованы','Unknown'),status);
         };
         const pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);
-        const pveStatus=pveValid?(pve.state==='ok'?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';
+        const autonomousId='switch.dh_pve_agent_ups_autonomous_output';
+        const autonomous=!secondary&&val(get(autonomousId))==='on';
         const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];
-        const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not configured':'Unknown';
+        const onlyAutonomousDelay=autonomous&&pveIssues.length>0&&pveIssues.every(code=>code==='power_restore_delay_unreadable');
+        const pveStatus=pveValid?(pve.state==='ok'||(pve.state==='warning'&&onlyAutonomousDelay)?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';
+        const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?(autonomous?'Not required':'Not configured'):'Unknown';
         const configured=val(get('binary_sensor.dh_pve_agent_ups_configured')),online=val(get('binary_sensor.dh_pve_agent_ups_available'));
         const overall=configured==='off'||online==='off'||setup.native_ready===false||(!secondary&&setup.trigger_policy_ready===false)?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&(secondary||setup.trigger_policy_ready===true)&&pveStatus==='OK'?'Ready':'Unknown';
         const title=configured==='off'?'UPS не настроен':online==='off'?'UPS недоступен':online==='on'?'Конфигурация UPS':'UPS · нет данных';
@@ -237,7 +241,7 @@ sections:
          nut_role_not_primary:['nut','primary_role','Главный сервер NUT','Blocked'],
          nut_monitor_not_active:['nut','monitor_active','Служба мониторинга NUT','Blocked'],
          shutdown_disabled:['shutdown','shutdown_enabled','Команда выключения сервера','Blocked'],
-         power_restore_delay_unreadable:['shutdown',null,'Задержка включения UPS не определена','Warning'],
+         power_restore_delay_unreadable:['shutdown',null,autonomous?'Задержка включения UPS (фактический запуск проверяется отдельно)':'Задержка включения UPS не определена',autonomous?'Autonomous':'Warning'],
          shutdown_budget_unavailable:['policy','shutdown_budget_readable','Расчёт времени отключения','Warning'],
          previous_host_shutdown_unclean:['shutdown',null,'Предыдущее выключение PVE было нештатным','Warning'],
          previous_host_shutdown_unknown:['shutdown',null,'Результат предыдущего выключения PVE неизвестен','Warning']
@@ -286,6 +290,7 @@ sections:
          e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:id,tap_action:action},action:'tap'}}));
         };
         const buttons=html`<div class="dh-ups-actions">${controls.map(([id,label,icon,confirmation])=>html`<button type="button" ?disabled=${!can(id)} @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><ha-icon icon=${icon} style="color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px"></ha-icon><b>${label}</b></button>`)}</div>`;
+        const autonomousControl=!secondary&&can(autonomousId)?dataRow('Автономное управление выходом UPS',html`<button type="button" @click=${e=>invoke(e,autonomousId)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} style="border:0;border-radius:7px;padding:5px 10px;background:var(--secondary-background-color);color:${autonomous?green:gray};cursor:pointer;font:inherit" title="Включать только если выходом управляет сам UPS. Не изменяет NUT или Trigger Policy.">${autonomous?'ON':'OFF'}</button>`):'';
         const checklist=groups;
         return html`<style>
         .dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}
@@ -310,6 +315,7 @@ sections:
         .dh-ready-sub{font-size:11px;font-weight:400;color:var(--secondary-text-color);overflow-wrap:anywhere}
         </style><div class="dh-ready"><div class="dh-ready-head"><ha-icon icon=${overall==='Blocked'?'mdi:shield-alert':'mdi:shield-check'} style="color:${color(overall)};width:24px;height:24px;min-width:24px;max-width:24px;flex:0 0 24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b><div class="dh-ready-sub">${role}</div></div>${mark(overall)}</div>
         ${buttons}
+        ${autonomousControl}
         ${overall==='Ready'?branch('Проверки готовности',checklist,overall):checklist}
         ${branch('Оборудование',hw)}
         ${branch('Параметры NUT · '+txt(val(s('nut_mode'))),fields.filter(([l])=>!secondary||['MODE','Role','MONITOR','MINSUPPLIES','FINALDELAY','POLLFREQ','POLLFREQALERT','DEADTIME'].includes(l)).map(([l,id])=>dataRow(l,txt(val(get(id))))))}
@@ -422,6 +428,7 @@ sections:
     - sensor.dh_pve_agent_ups_setup
     - sensor.dh_pve_agent_ups_shutdown_budget
     - sensor.dh_pve_agent_ups_shutdown_readiness
+    - switch.dh_pve_agent_ups_autonomous_output
     - sensor.dh_pve_agent_ups_trigger_policy
     styles:
       card:
@@ -478,9 +485,11 @@ sections:
         const policy=s('trigger_policy'),p=at(policy),setup=at(entity),budget=n(s('shutdown_budget')),guests=n(s('guest_shutdown_budget'));
         const reserve=num(p.active_runtime_reserve_seconds),charge=num(p.active_charge_threshold_percent),required=budget!==null&&reserve!==null?budget+reserve:null;
         const rt=n(s('battery_runtime_minutes')),available=n(s('battery_runtime'))??(rt===null?null:rt*60);
-        const ready=value(s('shutdown_readiness')),status=value(policy),issues=arr(at(s('shutdown_readiness')).issues);
+        const rawReady=value(s('shutdown_readiness')),status=value(policy),issues=arr(at(s('shutdown_readiness')).issues);
         const online=value(b('available'));
         const secondary=[setup.role,value(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
+        const autonomous=!secondary&&value(get('switch.dh_pve_agent_ups_autonomous_output'))==='on';
+        const ready=rawReady==='warning'&&autonomous&&issues.length>0&&issues.every(code=>code==='power_restore_delay_unreadable')?'ok':rawReady;
         if(secondary){
           const c=online==='off'||setup.native_ready===false?red:setup.native_ready===true&&online==='on'?(ready==='warning'?yellow:ready==='ok'?green:grey):grey;
           const label=c===red?'Не готова':c===green?'Готова':c===yellow?'Требует внимания':'Нет данных';

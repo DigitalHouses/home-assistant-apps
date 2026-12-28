@@ -43,6 +43,7 @@ class UpsTopics:
     refresh_operation: str
     beeper_set: str
     debug_set: str
+    autonomous_output_set: str
     debug_state: str
     test_standard: str
     test_quick: str
@@ -142,6 +143,7 @@ def build_ups_topics(mqtt: MqttConfig, identity: HostIdentity) -> UpsTopics:
         refresh_operation=f"{base}/refresh/operation",
         beeper_set=f"{base}/beeper/set",
         debug_set=f"{base}/debug/set",
+        autonomous_output_set=f"{base}/autonomous_output/set",
         debug_state=f"{base}/debug/state",
         test_standard=f"{base}/test/standard",
         test_quick=f"{base}/test/quick",

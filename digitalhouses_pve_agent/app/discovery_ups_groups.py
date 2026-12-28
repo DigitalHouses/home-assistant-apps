@@ -30,6 +30,7 @@ _STATUS = {
 }
 
 _CONFIG = {
+    "autonomous_output",
     "capabilities",
     "standard_test_supported",
     "quick_test_supported",
