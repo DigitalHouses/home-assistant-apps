@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.12-dev.6
+
+- Add opt-in, persistent autonomous UPS output presentation (#1028), bound to the selected NUT name/host/port and OFF by default. Missing output-command access and the unreadable power-on delay become neutral only when enabled; raw NUT readiness, other warnings, Trigger Policy and native FSD are unchanged. SECONDARY remains read-only. RU/EN UPS View 1.0.8 retains canonical 1.0.7 duration formatting and DEV.5 readiness fixes. Real-device acceptance pending.
+
 ## 0.7.12-dev.5
 
 - Refresh NUT command capabilities and native shutdown-policy observation after the first successful UPS sample and after a NUT recovery (#1025). Retry incomplete/inactive observations at most once per 120 seconds on the existing collection path; explicit refresh remains immediate. Do not report cached capabilities or an Enabled policy while telemetry is unavailable. Preserve local shutdown evaluation, command authorization, native NUT configuration and existing MQTT identities.

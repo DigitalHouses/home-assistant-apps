@@ -1,7 +1,7 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.7
-# DH-View-Date: 2026-12-21
-# Role-aware candidate preserving canonical duration formatting.
+# DH-View-Version: 1.0.8
+# DH-View-Date: 2026-12-28
+# Role-aware autonomous output candidate; canonical duration formatting preserved.
 
 title: Электропитание
 path: dh_pve_agent_ups

@@ -152,7 +152,8 @@ class UpsRuntime:
             "port": config.port,
         }
         self.autonomous_output = (
-            persisted.get("autonomous_output") is True
+            config.nut_role != "secondary"
+            and persisted.get("autonomous_output") is True
             and persisted.get("autonomous_output_endpoint") == self._autonomous_output_endpoint
         )
         last_refresh = persisted.get("last_refresh")
@@ -1196,7 +1197,8 @@ class UpsRuntime:
                     requested = autonomous_updates.get_nowait()
                 except queue.Empty:
                     break
-            if requested != self.autonomous_output:
+            # SECONDARY keeps its read-only role, including stale MQTT commands.
+            if requested != self.autonomous_output and not secondary_configured(self.config):
                 previous = self.autonomous_output
                 self.autonomous_output = requested
                 try:
