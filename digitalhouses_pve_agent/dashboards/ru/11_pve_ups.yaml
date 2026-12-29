@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.9
+# DH-View-Version: 1.0.11
 # DH-View-Date: 2026-12-29
 # Based on the owner-accepted RU preview on PVE Agent 0.7.11.
 
@@ -163,6 +163,7 @@ sections:
     - sensor.dh_pve_agent_ups_nut_vendorid
     - sensor.dh_pve_agent_ups_setup
     - sensor.dh_pve_agent_ups_shutdown_readiness
+    - switch.dh_pve_agent_ups_autonomous_output
     - switch.dh_pve_agent_ups_beeper
     styles:
       card:
@@ -198,12 +199,13 @@ sections:
         const txt=v=>v===null||v===undefined||v===''?'—':String(v);
         const fmt=(v,u)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('ru-RU',{maximumFractionDigits:1})+u;
         const pve=states['sensor.dh_pve_agent_ups_shutdown_readiness'];
+        const secondary=[setup.role,val(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
         const checks=setup.checks&&typeof setup.checks==='object'&&!Array.isArray(setup.checks)?setup.checks:{};
         const green='#22c55e',red='#ef4444',amber='#f59e0b',gray='var(--secondary-text-color)';
         const stop=e=>e.stopPropagation();
         const state=v=>v===true?'OK':v===false?'Blocked':'Unknown';
         const color=s=>['OK','Ready','Automatic','Configured'].includes(s)?green:['Blocked','Not configured'].includes(s)?red:s==='Warning'?amber:gray;
-        const labels={OK:'OK',Ready:'Готов',Blocked:'Не готов',Unknown:'Нет данных',Warning:'Внимание',Automatic:'Автоматически',Configured:'Настроен','Not configured':'Не настроен'};
+        const labels={OK:'OK',Ready:'Готов',Blocked:'Не готов',Unknown:'Нет данных',Warning:'Внимание',Automatic:'Автоматически',Configured:'Настроен','Not configured':'Не настроен','Not required':'Не требуется',Autonomous:'Самим UPS'};
         const mark=s=>html`<span style="color:${color(s)};font-weight:600">${labels[s]||s}</span>`;
         const indicator=s=>html`<ha-icon icon=${['OK','Ready'].includes(s)?'mdi:check-circle-outline':s==='Blocked'?'mdi:close-circle-outline':s==='Warning'?'mdi:alert-circle-outline':'mdi:help-circle-outline'} title=${labels[s]||s} style="color:${color(s)};width:17px;height:17px;min-width:17px;max-width:17px;flex:0 0 17px;--mdc-icon-size:17px"></ha-icon>`;
         const branch=(label,body,status=null)=>html`<details class="dh-ready-group"><summary @click=${stop} @touchstart=${stop} @touchend=${stop} @mousedown=${stop} @keydown=${stop}><span>${label}</span>${status?indicator(status):''}</summary><div class="dh-ready-detail">${body}</div></details>`;
@@ -220,9 +222,12 @@ sections:
          return branch(label,items.length?items.map(([l,v])=>row(l,v)):row('Проверки не опубликованы','Unknown'),status);
         };
         const pveValid=!!pve&&!['unknown','unavailable','none','skip'].includes(pve.state);
-        const pveStatus=pveValid?(pve.state==='ok'?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';
+        const autonomousId='switch.dh_pve_agent_ups_autonomous_output';
+        const autonomous=!secondary&&val(get(autonomousId))==='on';
         const pveIssues=pveValid&&Array.isArray(pve.attributes?.issues)?pve.attributes.issues:[];
-        const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?'Not configured':'Unknown';
+        const onlyAutonomousDelay=autonomous&&pveIssues.length>0&&pveIssues.every(code=>code==='power_restore_delay_unreadable');
+        const pveStatus=pveValid?(pve.state==='ok'||(pve.state==='warning'&&onlyAutonomousDelay)?'OK':pve.state==='warning'?'Warning':'Unknown'):'Unknown';
+        const auth=setup.agent_commands_configured===true?(setup.agent_command_auth_source==='local_nut'?'Automatic':'Configured'):setup.agent_commands_configured===false?(autonomous?'Not required':'Not configured'):'Unknown';
         const configured=val(get('binary_sensor.dh_pve_agent_ups_configured')),online=val(get('binary_sensor.dh_pve_agent_ups_available'));
         const overall=configured==='off'||online==='off'||setup.native_ready===false||setup.trigger_policy_ready===false?'Blocked':pveStatus==='Warning'?'Warning':online==='on'&&setup.native_ready===true&&setup.trigger_policy_ready===true&&pveStatus==='OK'?'Ready':'Unknown';
         const title=configured==='off'?'UPS не настроен':online==='off'?'UPS недоступен':online==='on'?'Конфигурация UPS':'UPS · нет данных';
@@ -235,7 +240,7 @@ sections:
          nut_role_not_primary:['nut','primary_role','Главный сервер NUT','Blocked'],
          nut_monitor_not_active:['nut','monitor_active','Служба мониторинга NUT','Blocked'],
          shutdown_disabled:['shutdown','shutdown_enabled','Команда выключения сервера','Blocked'],
-         power_restore_delay_unreadable:['shutdown',null,'Задержка включения UPS не определена','Warning'],
+         power_restore_delay_unreadable:['shutdown',null,autonomous?'Задержка включения UPS (фактический запуск проверяется отдельно)':'Задержка включения UPS не определена',autonomous?'Autonomous':'Warning'],
          shutdown_budget_unavailable:['policy','shutdown_budget_readable','Расчёт времени отключения','Warning'],
          previous_host_shutdown_unclean:['shutdown',null,'Предыдущее выключение PVE было нештатным','Warning'],
          previous_host_shutdown_unknown:['shutdown',null,'Результат предыдущего выключения PVE неизвестен','Warning']
@@ -283,6 +288,8 @@ sections:
          e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:id,tap_action:action},action:'tap'}}));
         };
         const buttons=html`<div class="dh-ups-actions">${controls.map(([id,label,icon,confirmation])=>html`<button type="button" ?disabled=${!can(id)} @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><ha-icon icon=${icon} style="color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px"></ha-icon><b>${label}</b></button>`)}</div>`;
+        const openAutonomous=(e)=>{e.preventDefault();e.stopPropagation();if(!can(autonomousId))return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:autonomousId};e.currentTarget.dispatchEvent(event);};
+        const autonomousControl=!secondary&&can(autonomousId)?html`<button type="button" class="dh-autonomous-control" @click=${openAutonomous} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} title="Открыть настройки в Home Assistant"><span>Автономный выход UPS (WalleCube)</span><span class="dh-autonomous-value" style="color:${autonomous?green:gray}">${autonomous?'ON':'OFF'}<ha-icon icon="mdi:chevron-right"></ha-icon></span></button>`:'';
         const checklist=groups;
         return html`<style>
         .dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}
@@ -301,12 +308,17 @@ sections:
         .dh-ups-actions button{display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;min-width:0;min-height:46px;border:0;border-radius:7px;background:var(--secondary-background-color);color:#5799db;font:inherit;padding:8px 6px;cursor:pointer}
         .dh-ups-actions button>b{min-width:0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
         .dh-ups-actions button:disabled{opacity:.45;cursor:default}
+        .dh-autonomous-control{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--secondary-text-color);font:inherit;font-size:12px;text-align:left;padding:4px 6px;cursor:pointer}
+        .dh-autonomous-control:hover,.dh-autonomous-control:focus-visible{background:var(--secondary-background-color)}
+        .dh-autonomous-value{display:flex;gap:3px;align-items:center;white-space:nowrap}
+        .dh-autonomous-value ha-icon{width:18px;height:18px;--mdc-icon-size:18px;color:var(--secondary-text-color)}
         .dh-ready-head{display:grid;grid-template-columns:24px minmax(0,1fr) auto}
         .dh-ready-head>div{min-width:0}
         .dh-ready-head>span{justify-self:end;white-space:nowrap}
         .dh-ready-sub{font-size:11px;font-weight:400;color:var(--secondary-text-color);overflow-wrap:anywhere}
         </style><div class="dh-ready"><div class="dh-ready-head"><ha-icon icon=${overall==='Blocked'?'mdi:shield-alert':'mdi:shield-check'} style="color:${color(overall)};width:24px;height:24px;min-width:24px;max-width:24px;flex:0 0 24px;--mdc-icon-size:24px"></ha-icon><div><b>${title}</b><div class="dh-ready-sub">${role}</div></div>${mark(overall)}</div>
         ${buttons}
+        ${autonomousControl}
         ${overall==='Ready'?branch('Проверки готовности',checklist,overall):checklist}
         ${branch('Оборудование',hw)}
         ${branch('Параметры NUT · '+txt(val(s('nut_mode'))),fields.map(([l,id])=>dataRow(l,txt(val(get(id))))))}
@@ -419,6 +431,7 @@ sections:
     - sensor.dh_pve_agent_ups_setup
     - sensor.dh_pve_agent_ups_shutdown_budget
     - sensor.dh_pve_agent_ups_shutdown_readiness
+    - switch.dh_pve_agent_ups_autonomous_output
     - sensor.dh_pve_agent_ups_trigger_policy
     styles:
       card:
@@ -475,8 +488,11 @@ sections:
         const p=at(entity),setup=at(s('setup')),budget=n(s('shutdown_budget')),guests=n(s('guest_shutdown_budget'));
         const reserve=num(p.active_runtime_reserve_seconds),charge=num(p.active_charge_threshold_percent),required=budget!==null&&reserve!==null?budget+reserve:null;
         const rt=n(s('battery_runtime_minutes')),available=n(s('battery_runtime'))??(rt===null?null:rt*60);
-        const ready=value(s('shutdown_readiness')),status=value(entity),issues=arr(at(s('shutdown_readiness')).issues);
+        const rawReady=value(s('shutdown_readiness')),status=value(entity),issues=arr(at(s('shutdown_readiness')).issues);
         const online=value(b('available'));
+        const secondary=[setup.role,value(s('nut_role'))].some(v=>['secondary','slave'].includes(String(v||'').toLowerCase()));
+        const autonomous=!secondary&&value(get('switch.dh_pve_agent_ups_autonomous_output'))==='on';
+        const ready=rawReady==='warning'&&autonomous&&issues.length>0&&issues.every(code=>code==='power_restore_delay_unreadable')?'ok':rawReady;
         const settingsLabels={'Active':'Применены','Pending changes':'Есть изменения','Legacy policy':'Устаревшие настройки','Commissioning':'Не настроены','Validation failed':'Ошибка проверки','Apply failed':'Ошибка применения'};
         const settingsColor=status==='Active'?green:status==='Pending changes'||status==='Legacy policy'?yellow:ok(entity)?red:grey;
         const settingsStatus=mark(settingsLabels[status]||'Нет данных',settingsColor);
@@ -619,7 +635,7 @@ sections:
         const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
         const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
         const arr=v=>Array.isArray(v)?v:[];
-        const L={"locale":"ru-RU","title":"Статистика отключений","outages":"Отключения","withoutMains":"Без электричества","outage":"Нет сети","clean":"Штатное выключение","unclean":"Нештатное выключение","unknownDuration":"Время восстановления неизвестно","unknown":"Неизвестно","ongoing":"Продолжается","lost":"Пропало электричество","fsd":"Команда выключения (FSD)","untilFsd":"Работа до FSD","charge":"Заряд при FSD","stopped":"Сервер выключился","stopping":"Время завершения работы","result":"Результат","restoration":"Восстановление сети","status":"Состояние","restored":"Электричество восстановлено","autonomous":"Автономная работа сервера","boot":"Запуск PVE","upsRun":"Работа от UPS","server":"Состояние сервера","continuous":"Работал непрерывно","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Перегрузка"},"estimate":"оценка","start":"Начало","end":"Окончание","duration":"Длительность","noData":"Нет данных","noEvents":"Событий пока нет","otherEvents":"Других событий на PVE: "};
+        const L={"locale":"ru-RU","title":"Статистика отключений","outages":"Отключения","withoutMains":"Без электричества","outage":"Нет сети","clean":"Штатное выключение","unclean":"Нештатное выключение","unknownDuration":"Время восстановления неизвестно","unknown":"Неизвестно","ongoing":"Продолжается","lost":"Пропало электричество","fsd":"Команда выключения (FSD)","untilFsd":"Работа до FSD","charge":"Заряд при FSD","stopped":"Сервер выключился","stopping":"Длительность выключения","result":"Результат","restoration":"Восстановление сети","status":"Состояние","restored":"Электричество восстановлено","autonomous":"Автономная работа сервера","boot":"Запуск PVE","upsRun":"Работа от UPS","server":"Состояние сервера","continuous":"Работал непрерывно","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Перегрузка"},"estimate":"оценка","start":"Начало","end":"Окончание","duration":"Длительность","noData":"Нет данных","noEvents":"Событий пока нет","otherEvents":"Других событий на PVE: "};
         const isOutage = r => r && (!r.event || r.event==='outage');
         const ts = v => typeof v==='string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
         const seconds = v => (typeof v==='number'||typeof v==='string'&&v.trim()) && num(v)!==null && num(v)>=0 ? num(v) : null;
