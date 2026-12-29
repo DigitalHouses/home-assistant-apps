@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.11
+# DH-View-Version: 1.0.12
 # DH-View-Date: 2026-12-29
 # Based on the owner-accepted RU preview on PVE Agent 0.7.11.
 
@@ -635,7 +635,7 @@ sections:
         const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
         const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
         const arr=v=>Array.isArray(v)?v:[];
-        const L={"locale":"en-GB","title":"Outage statistics","outages":"Outages","withoutMains":"Without mains","outage":"Power outage","clean":"Clean shutdown","unclean":"Unclean shutdown","unknownDuration":"Restoration time unknown","unknown":"Unknown","ongoing":"Ongoing","lost":"Mains lost","fsd":"Shutdown command (FSD)","untilFsd":"Runtime until FSD","charge":"Charge at FSD","stopped":"Server shut down","stopping":"Shutdown duration","result":"Result","restoration":"Mains restoration","status":"Status","restored":"Mains restored","autonomous":"Server runtime on UPS","boot":"PVE startup","upsRun":"Runtime on UPS","server":"Server status","continuous":"Ran continuously","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Overload"},"estimate":"estimated","start":"Start","end":"End","duration":"Duration","noData":"No data","noEvents":"No events yet","otherEvents":"Other PVE events: "};
+        const L={"locale":"en-GB","title":"Outage statistics","outages":"Outages","confirmedOnly":"Confirmed intervals only","withoutMains":"Without mains","outage":"Power outage","clean":"Clean shutdown","unclean":"Unclean shutdown","unknownDuration":"Restoration time unknown","unknown":"Unknown","ongoing":"Ongoing","lost":"Mains lost","fsd":"Shutdown command (FSD)","untilFsd":"Runtime until FSD","charge":"Charge at FSD","stopped":"Server shut down","stopping":"Shutdown duration","result":"Result","restoration":"Mains restoration","status":"Status","restored":"Mains restored","autonomous":"Server runtime on UPS","boot":"PVE startup","upsRun":"Runtime on UPS","server":"Server status","continuous":"Ran continuously","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Overload"},"estimate":"estimated","start":"Start","end":"End","duration":"Duration","noData":"No data","noEvents":"No events yet","otherEvents":"Other PVE events: "};
         const isOutage = r => r && (!r.event || r.event==='outage');
         const ts = v => typeof v==='string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
         const seconds = v => (typeof v==='number'||typeof v==='string'&&v.trim()) && num(v)!==null && num(v)>=0 ? num(v) : null;
@@ -695,10 +695,56 @@ sections:
           return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${observed?row(L.restored,detailDate(r.to)):row(has(r.to)?L.restoration:L.status,has(r.to)?L.unknown:L.ongoing)}${duration!==null?row(ambiguous?L.duration:L.upsRun,sec(duration)):''}${observed&&!ambiguous?row(L.server,mark(L.continuous,green)):''}`);
         };
         const renderQuality=r=>branch(html`${dot(r.event==='overload'?red:yellow)} ${L.names[r.event]||txt(r.event)} · ${sec(r.duration_seconds)}${r.estimated?' ('+L.estimate+')':''}${muted(date(r.from))}`,html`${row(L.start,detailDate(r.from))}${row(L.end,r.to?detailDate(r.to):L.ongoing)}${row(L.duration,sec(r.duration_seconds))}${r.estimated?muted(L.estimate):''}`);
-        const count=n(entity),offline=n(s('line_power_offline_month'));
-        const totalKnown=outages.every(r=>r.estimated===false)&&!(num(a.omitted_count)>0)&&count!==null&&count<=outages.length&&(outages.length>0||offline===0);
+        // Keep the agent's monthly total when the visible outage history is complete.
+        const count=n(entity),offline=seconds(value(s('line_power_offline_month')));
+        const totalKnown=offline!==null&&outages.every(r=>r.estimated===false)&&!(num(a.omitted_count)>0)&&count!==null&&count<=outages.length&&(outages.length>0||offline===0);
+        const knownTotal=()=>{
+          if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(a.month||''))return null;
+          // The tracker counts only the current local calendar month, including carry-over outages.
+          const fmtMonth=new Intl.DateTimeFormat('en-CA',{timeZone:hass.config?.time_zone||'UTC',year:'numeric',month:'2-digit'});
+          const monthKey=t=>{const p=fmtMonth.formatToParts(t);return p.find(x=>x.type==='year').value+'-'+p.find(x=>x.type==='month').value;};
+          const boundary=key=>{
+            const utc=Date.parse(key+'-01T00:00:00Z');
+            let lo=utc-86400000,hi=utc+86400000;
+            while(hi-lo>1000){const mid=Math.floor((lo+hi)/2000)*1000;if(monthKey(mid)<key)lo=mid;else hi=mid;}
+            return hi;
+          };
+          const first=new Date(a.month+'-01T00:00:00Z');
+          first.setUTCMonth(first.getUTCMonth()+1);
+          const monthStart=typeof a.history_since==='string'&&a.history_since.startsWith(a.month+'-01T00:00:00')&&ts(a.history_since)!==null?ts(a.history_since):boundary(a.month);
+          const monthEnd=boundary(first.toISOString().slice(0,7));
+          const intervals=[];
+          for(const r of outages){
+            let [start,end]=bounds(r);
+            if(start===null||end===null||end<start)continue;
+            if(r.estimated===false){
+              const duration=seconds(r.duration_seconds);
+              if(duration===null)continue;
+              end=Math.min(end,start+duration*1000);
+            }else{
+              const h=match(r),tokens=String(h?.ups_status_at_fsd||'').toUpperCase().split(/\s+/);
+              if(!h||!tokens.includes('OB')||tokens.includes('OL')||tokens.includes('CAL'))continue;
+              const duration=elapsed(h.outage_started_at,h.fsd_at,h.outage_to_fsd_seconds);
+              if(duration===null)continue;
+              start=Math.max(start,ts(h.outage_started_at));
+              end=Math.min(end,ts(h.fsd_at),ts(h.outage_started_at)+duration*1000);
+            }
+            start=Math.max(start,monthStart);end=Math.min(end,monthEnd);
+            if(end>=start)intervals.push([start,end]);
+          }
+          if(!intervals.length)return null;
+          // Duplicate or overlapping intervals must not inflate the confirmed total.
+          intervals.sort((x,y)=>x[0]-y[0]);
+          let [start,end]=intervals[0],sum=0;
+          for(const [x,y] of intervals.slice(1)){
+            if(x<=end)end=Math.max(end,y);
+            else{sum+=Math.round((end-start)/1000);start=x;end=y;}
+          }
+          return sum+Math.round((end-start)/1000);
+        };
         if(!ok(entity))return header('mdi:transmission-tower',L.title,grey,L.noData);
-        return html`${header('mdi:transmission-tower',L.title,blue,txt(a.month))}${kpis([kpi(L.outages,txt(value(entity))),kpi(L.withoutMains,totalKnown?sec(offline):'—')])}${events.length?events.map(r=>isOutage(r)?renderOutage(r):renderQuality(r)):muted(L.noEvents)}${num(a.events_omitted_count)>0?muted(L.otherEvents+a.events_omitted_count):''}`;
+        const total=totalKnown?offline:knownTotal();
+        return html`${header('mdi:transmission-tower',L.title,blue,txt(a.month))}${kpis([kpi(L.outages,txt(value(entity))),kpi(L.withoutMains,sec(total))])}${!totalKnown?muted(L.confirmedOnly):''}${events.length?events.map(r=>isOutage(r)?renderOutage(r):renderQuality(r)):muted(L.noEvents)}${num(a.events_omitted_count)>0?muted(L.otherEvents+a.events_omitted_count):''}`;
 
         ]]]
     grid_options:
