@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.9
+# DH-View-Version: 1.0.10
 # DH-View-Date: 2026-12-29
 # Role-aware autonomous output candidate; canonical duration formatting preserved.
 
@@ -291,7 +291,7 @@ sections:
         };
         const buttons=html`<div class="dh-ups-actions">${controls.map(([id,label,icon,confirmation])=>html`<button type="button" ?disabled=${!can(id)} @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><ha-icon icon=${icon} style="color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px"></ha-icon><b>${label}</b></button>`)}</div>`;
         const openAutonomous=(e)=>{e.preventDefault();e.stopPropagation();if(!can(autonomousId))return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:autonomousId};e.currentTarget.dispatchEvent(event);};
-        const autonomousControl=!secondary&&can(autonomousId)?html`<button type="button" class="dh-autonomous-control" @click=${openAutonomous} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} title="Открыть настройки в Home Assistant"><span>Автономное управление выходом UPS</span><span class="dh-autonomous-value" style="color:${autonomous?green:gray}">${autonomous?'ON':'OFF'}<ha-icon icon="mdi:chevron-right"></ha-icon></span></button>`:'';
+        const autonomousControl=!secondary&&can(autonomousId)?html`<button type="button" class="dh-autonomous-control" @click=${openAutonomous} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} title="Открыть настройки в Home Assistant"><span>Автономный выход UPS (WalleCube)</span><span class="dh-autonomous-value" style="color:${autonomous?green:gray}">${autonomous?'ON':'OFF'}<ha-icon icon="mdi:chevron-right"></ha-icon></span></button>`:'';
         const checklist=groups;
         return html`<style>
         .dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}
