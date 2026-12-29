@@ -2,7 +2,7 @@
 
 ## 0.7.12-dev.6
 
-- Add opt-in, persistent autonomous UPS output presentation (#1028), bound to the selected NUT name/host/port and OFF by default. Missing output-command access and the unreadable power-on delay become neutral only when enabled; raw NUT readiness, other warnings, Trigger Policy and native FSD are unchanged. SECONDARY remains read-only. RU/EN UPS View 1.0.8 retains canonical 1.0.7 duration formatting and DEV.5 readiness fixes. Real-device acceptance pending.
+- Add opt-in, persistent autonomous UPS output presentation (#1028), bound to the selected NUT name/host/port and OFF by default. Missing output-command access and the unreadable power-on delay become neutral only when enabled; raw NUT readiness, other warnings, Trigger Policy and native FSD are unchanged. SECONDARY remains read-only. RU/EN UPS View 1.0.8 retains canonical 1.0.7 duration formatting and DEV.5 readiness fixes. Real-device acceptance pending. UPS View 1.0.9 opens the native Home Assistant More Info dialog for the autonomous-output switch instead of toggling it inline; agent runtime is unchanged.
 
 ## 0.7.12-dev.5
 

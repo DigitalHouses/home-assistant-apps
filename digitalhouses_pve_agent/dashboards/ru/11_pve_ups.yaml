@@ -1,6 +1,6 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.8
-# DH-View-Date: 2026-12-28
+# DH-View-Version: 1.0.9
+# DH-View-Date: 2026-12-29
 # Role-aware autonomous output candidate; canonical duration formatting preserved.
 
 title: Электропитание
@@ -290,7 +290,8 @@ sections:
          e.currentTarget.dispatchEvent(new CustomEvent('hass-action',{bubbles:true,composed:true,detail:{config:{entity:id,tap_action:action},action:'tap'}}));
         };
         const buttons=html`<div class="dh-ups-actions">${controls.map(([id,label,icon,confirmation])=>html`<button type="button" ?disabled=${!can(id)} @click=${e=>invoke(e,id,confirmation)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop}><ha-icon icon=${icon} style="color:#5799db;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;--mdc-icon-size:16px"></ha-icon><b>${label}</b></button>`)}</div>`;
-        const autonomousControl=!secondary&&can(autonomousId)?dataRow('Автономное управление выходом UPS',html`<button type="button" @click=${e=>invoke(e,autonomousId)} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} style="border:0;border-radius:7px;padding:5px 10px;background:var(--secondary-background-color);color:${autonomous?green:gray};cursor:pointer;font:inherit" title="Включать только если выходом управляет сам UPS. Не изменяет NUT или Trigger Policy.">${autonomous?'ON':'OFF'}</button>`):'';
+        const openAutonomous=(e)=>{e.preventDefault();e.stopPropagation();if(!can(autonomousId))return;const event=new Event('hass-more-info',{bubbles:true,composed:true});event.detail={entityId:autonomousId};e.currentTarget.dispatchEvent(event);};
+        const autonomousControl=!secondary&&can(autonomousId)?html`<button type="button" class="dh-autonomous-control" @click=${openAutonomous} @mousedown=${stop} @touchstart=${stop} @touchend=${stop} title="Открыть настройки в Home Assistant"><span>Автономное управление выходом UPS</span><span class="dh-autonomous-value" style="color:${autonomous?green:gray}">${autonomous?'ON':'OFF'}<ha-icon icon="mdi:chevron-right"></ha-icon></span></button>`:'';
         const checklist=groups;
         return html`<style>
         .dh-ready{min-width:0;text-align:left;display:grid;gap:3px;font-size:13px}
@@ -309,6 +310,10 @@ sections:
         .dh-ups-actions button{display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;min-width:0;min-height:46px;border:0;border-radius:7px;background:var(--secondary-background-color);color:#5799db;font:inherit;padding:8px 6px;cursor:pointer}
         .dh-ups-actions button>b{min-width:0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
         .dh-ups-actions button:disabled{opacity:.45;cursor:default}
+        .dh-autonomous-control{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--secondary-text-color);font:inherit;font-size:12px;text-align:left;padding:4px 6px;cursor:pointer}
+        .dh-autonomous-control:hover,.dh-autonomous-control:focus-visible{background:var(--secondary-background-color)}
+        .dh-autonomous-value{display:flex;gap:3px;align-items:center;white-space:nowrap}
+        .dh-autonomous-value ha-icon{width:18px;height:18px;--mdc-icon-size:18px;color:var(--secondary-text-color)}
         .dh-ready-head{display:grid;grid-template-columns:24px minmax(0,1fr) auto}
         .dh-ready-head>div{min-width:0}
         .dh-ready-head>span{justify-self:end;white-space:nowrap}
