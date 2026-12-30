@@ -27,6 +27,7 @@ class PveGuestInventoryItem:
 class PveGuestInventory:
     version: int | None
     guests: Mapping[str, PveGuestInventoryItem]
+    complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,21 +156,28 @@ def parse_pve_vmlist(raw: Mapping[str, object], *, node_name: str | None = None)
     if ids is not None and not isinstance(ids, dict):
         raise ValueError("PVE .vmlist 'ids' must be an object")
 
+    # A partial/malformed inventory can still support display of known guests,
+    # but must never be evidence of a deletion. Validate before node filtering.
+    version = _optional_int(raw.get("version"))
+    complete = isinstance(ids, dict) and version is not None and version >= 0
     for raw_vmid, raw_item in (ids or {}).items():
         vmid = str(raw_vmid)
         if not vmid.isdigit() or not isinstance(raw_item, dict):
+            complete = False
             continue
         node = raw_item.get("node")
         guest_type = raw_item.get("type")
-        if not isinstance(node, str) or not node:
-            continue
-        if node_name is not None and node != node_name:
+        if not isinstance(node, str) or not node.strip():
+            complete = False
             continue
         if guest_type == "qemu":
             kind = "vm"
         elif guest_type == "lxc":
             kind = "lxc"
         else:
+            complete = False
+            continue
+        if node_name is not None and node != node_name:
             continue
         guests[vmid] = PveGuestInventoryItem(
             vmid=vmid,
@@ -179,8 +187,9 @@ def parse_pve_vmlist(raw: Mapping[str, object], *, node_name: str | None = None)
         )
 
     return PveGuestInventory(
-        version=_optional_int(raw.get("version")),
+        version=version,
         guests=guests,
+        complete=complete,
     )
 
 

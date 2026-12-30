@@ -87,6 +87,10 @@ def _guest_infos(records: Mapping[str, GuestRecord]) -> dict[str, GuestInfo]:
     }
 
 
+def pci_object_id(pci: str) -> str:
+    return "pci_" + re.sub(r"[^a-z0-9]+", "_", pci.lower()).strip("_")
+
+
 def _summary(records: Mapping[str, GuestRecord]) -> dict[str, int]:
     counts = {"total": len(records), "running": 0, "paused": 0, "stopped": 0, "unknown": 0}
     for item in records.values():
@@ -124,6 +128,8 @@ class TopologyManager:
         self._passthrough_fallback_reason: str | None = None
         self.node_name = node_name or platform.node()
         self._snapshot: TopologySnapshot | None = None
+        # None means that absence cannot be established; an empty set is valid.
+        self.current_guest_ids: frozenset[tuple[str, str]] | None = None
         self._vm_configs: dict[str, str] = {}
         self._lxc_configs: dict[str, str] = {}
         self._pci_catalog: dict[str, dict[str, str]] = {}
@@ -144,6 +150,7 @@ class TopologyManager:
 
     def _guest_lists(self) -> tuple[dict[str, GuestRecord], dict[str, GuestRecord]]:
         """Read local VM/LXC inventory and current status from pmxcfs caches."""
+        self.current_guest_ids = None
         inventory = read_pve_vmlist(
             self.pve_root / ".vmlist",
             node_name=self.node_name,
@@ -169,6 +176,10 @@ class TopologyManager:
                 vms[guest_id] = record
             else:
                 lxcs[guest_id] = record
+        if inventory.complete:
+            self.current_guest_ids = frozenset(
+                (item.kind, guest_id) for guest_id, item in inventory.guests.items()
+            )
         return vms, lxcs
 
     def _read_config(self, kind: str, guest_id: str) -> str:
@@ -717,8 +728,20 @@ class TopologyManager:
                 "qemu_agent": "not_applicable",
                 "passthrough_count": passthrough_count,
             }
+        # The existing guest summary identifies the assignments in the current
+        # cached topology, including configured USB devices that are missing.
+        pci_ids = {pci_object_id(address) for address in self._snapshot.pci}
+        full_vm_ids = sorted(pci_ids | set(self._snapshot.usb))
+        lxc_ids = sorted(
+            pci_object_id(address)
+            for address, owner in self._snapshot.gpu_owners.items()
+            if owner.source_type == "lxc" and pci_object_id(address) not in pci_ids
+        )
         return {
             "vms": vms,
             "lxcs": lxcs,
-            "summary": {"vms": _summary(self._snapshot.vms), "lxcs": _summary(self._snapshot.lxcs)},
+            "summary": {
+                "vms": {**_summary(self._snapshot.vms), "passthrough_ids": full_vm_ids},
+                "lxcs": {**_summary(self._snapshot.lxcs), "passthrough_ids": lxc_ids},
+            },
         }

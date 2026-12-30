@@ -381,14 +381,18 @@ class AdaptiveUpsRuntime(UpsRuntime):
                     self._flush_machine_event_outbox()
             return False
 
+        recovered = not self.nut_available
         self.nut_available = True
         self.last_snapshot = snapshot
         self.last_sample_at = collected_at
         self._evaluate_local_sample(manual_refresh=manual_refresh)
+        # Keep local shutdown decisions ahead of auxiliary read-only probes.
+        self._refresh_auxiliary_after_sample(recovered=recovered, manual_refresh=manual_refresh)
         self.local_problem_fields = self._problem_fields(snapshot, nut_available=True)
         self._observe_problem_snapshot(snapshot, nut_available=True, observed_at=collected_at)
         semantic_ok = self._enqueue_semantic_events(snapshot, observed_at=collected_at)
-        history_changed = self._update_open_test_history(snapshot)
+        history_changed = (False if self.config.nut_role == "secondary"
+                           else self._update_open_test_history(snapshot))
         previous_refresh = self.last_refresh
         if manual_refresh:
             self.last_refresh = collected_at

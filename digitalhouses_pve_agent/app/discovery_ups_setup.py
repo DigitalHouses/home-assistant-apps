@@ -35,6 +35,7 @@ def components(topics) -> dict[str, dict[str, object]]:
                 "'checks':value_json.checks | default({}), "
                 "'issues':value_json.issues | default([]), "
                 "'transport':value_json.transport | default('unknown'), "
+                "'role':value_json.role | default('unknown'), "
                 "'configured':value_json.configured | default({}), "
                 "'actual':value_json.actual | default({})} | tojson }}"
             ),

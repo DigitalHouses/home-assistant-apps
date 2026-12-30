@@ -501,6 +501,7 @@ def evaluate_shutdown_readiness(
     guest_shutdown_budget_seconds: int | None,
     previous_shutdown: Mapping[str, Any] | None,
     guest_shutdowns: Mapping[str, Any] | None = None,
+    current_guest_ids: frozenset[tuple[str, str]] | None = None,
     additional_issues: list[str] | tuple[str, ...] = (),
 ) -> dict[str, Any]:
     if not ups_present:
@@ -535,6 +536,8 @@ def evaluate_shutdown_readiness(
             if not isinstance(records, Mapping):
                 continue
             for guest_id, raw in sorted(records.items(), key=lambda item: str(item[0])):
+                if current_guest_ids is not None and (kind, str(guest_id)) not in current_guest_ids:
+                    continue
                 if not isinstance(raw, Mapping):
                     continue
                 result = str(raw.get("result") or "unknown")

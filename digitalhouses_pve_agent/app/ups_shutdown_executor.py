@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import subprocess
+from .config import UpsConfig
+from .ups_nut_identity import secondary_configured
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,6 +22,8 @@ def execute_fixed_ups_shutdown(
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     timeout_seconds: float = 5.0,
 ) -> None:
+    if secondary_configured(UpsConfig()):
+        raise SoftwareShutdownExecutionError("NUT SECONDARY cannot initiate FSD")
     if reason not in _ALLOWED_REASONS:
         raise SoftwareShutdownExecutionError("unsupported software shutdown reason")
     try:

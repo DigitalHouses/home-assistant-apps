@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.7.12-dev.7
+
+- Complete interactive MQTT initialize (#1019): inventory current, known legacy and obsolete PVE instances, confirm offline retirement, re-scan after local stop, protect active/unknown peers and ambiguous Discovery; restart the agent without deleting local histories or Recorder. No automatic cleanup, new telemetry or polling.
+- Emit `battery_fully_charged` only above 99% after observed discharge and return to mains (#1037), once per recharge cycle across restart; charger status is diagnostic only.
+- Reconcile canonical outage history View 1.0.12 (#1033) with DEV.6 role-aware SECONDARY and WalleCube controls; consolidated RU/EN View 1.0.13. Preserve native protection and existing MQTT identities. Owner field acceptance pending.
+
+## 0.7.12-dev.6
+
+- Add opt-in, persistent autonomous UPS output presentation (#1028), bound to the selected NUT name/host/port and OFF by default. Missing output-command access and the unreadable power-on delay become neutral only when enabled; raw NUT readiness, other warnings, Trigger Policy and native FSD are unchanged. SECONDARY remains read-only. RU/EN UPS View 1.0.8 retains canonical 1.0.7 duration formatting and DEV.5 readiness fixes. Real-device acceptance pending. UPS View 1.0.9 opens the native Home Assistant More Info dialog for the autonomous-output switch instead of toggling it inline; agent runtime is unchanged. View 1.0.10 shortens the label and adds WalleCube.
+
+## 0.7.12-dev.5
+
+- Refresh NUT command capabilities and native shutdown-policy observation after the first successful UPS sample and after a NUT recovery (#1025). Retry incomplete/inactive observations at most once per 120 seconds on the existing collection path; explicit refresh remains immediate. Do not report cached capabilities or an Enabled policy while telemetry is unavailable. Preserve local shutdown evaluation, command authorization, native NUT configuration and existing MQTT identities.
+- Scope current UPS shutdown-readiness guest warnings to the complete current local PVE inventory, including stopped guests. When membership is unknown or incomplete, retain historical warnings. Keep all shutdown records intact; no new inventory reads, collectors or polling.
+
+## 0.7.12-dev.4
+
+- Add explicit interactive CLI `dh-pve-agent initialize` for migration recovery: reuse retained MQTT cleanup for the current instance and known historical product namespaces, remove PVE/UPS Discovery, and restore the service after cleanup or failure. Preserve INI, local histories/settings, native NUT and Recorder. Use the existing update/config locks and UPS restart guard. No automatic initialization, HA button, added entities or periodic work.
+
+## 0.7.12-dev.3
+
+- Reconcile Passthrough View rows against current cached guest topology. Ignore retired registry placeholders after a PVE migration while retaining configured disconnected or ambiguous USB devices. Publish the assignment identities in existing VM/LXC summaries and object availability on existing Passthrough sensors; no new collectors, sensors, topics or scans. RU/EN Proxmox View 1.0.11 remains compatible with older agents. Existing MQTT Discovery removal is unchanged.
+
+## 0.7.12-dev.2
+
+- Re-audit native NUT SECONDARY: retain safe local refresh/debug controls while excluding physical UPS commands, prevent stale scans and asynchronous readiness from reverting to invalid state, reject malformed or nonresponsive monitor evidence, and guard restart/update against actual native SECONDARY targets even without a saved selection. Preserve PRIMARY controls. RU/EN UPS View 1.0.6.
+- Bundle DH Lib Storage 0.9.1 exactly (#44): retire absent physical identities only after verified complete local reconciliation; preserve pending/historical deliveries. No new storage probes, collectors or polling.
+- Read-only live check: HOME dev.1 native SECONDARY preflight confirmed, CORE 0.7.11 PRIMARY online. Safe isolated DEV checks passed, owner live dev.2 acceptance and physical FSD/shutdown tests pending.
+
+## 0.7.12-dev.1
+
+- Discover externally configured NUT SECONDARY clients and use their native remote MONITOR endpoint without configuring NUT (#1012). Separate native protection readiness from PRIMARY-only Trigger Policy, FSD, tests and beeper controls; preserve existing collection and diagnostic cadence. Role-aware RU/EN Views. Owner acceptance pending; no physical power tests performed.
+
 ## 0.7.11
 
 - Allow the independent transactional update runner to upgrade a DEV prerelease to the same-base or newer published stable version (#1002). Preserve downgrade rejection, explicit reinstall semantics, UPS guards, locking, backup, rollback and runtime verification. No collector or View changes.

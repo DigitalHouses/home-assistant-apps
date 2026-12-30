@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from .config import UpsConfig
-from .ups_nut_identity import _local_monitor_identity, _directive_values
+from .ups_nut_identity import _local_monitor_identity, _directive_values, secondary_configured
 
 
 _BATTERY_TEST_COMMANDS = {
@@ -37,6 +37,8 @@ def resolve_nut_command_access(
     A partially specified explicit credential is never mixed with local NUT.
     """
     unavailable = NutCommandAccess("unavailable", config, frozenset())
+    if secondary_configured(config, nut_dir / "upsmon.conf"):
+        return unavailable
     if config.command_username or config.command_password:
         if config.command_username and config.command_password:
             return NutCommandAccess("explicit", config)
@@ -250,7 +252,7 @@ def list_ups_commands(
     *,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> UpsCapabilities:
-    command = ["upscmd", "-l", f"{config.name}@{config.host}:{config.port}"]
+    command = ["upscmd", "-l", f"{config.name}@{config.nut_server}"]
     try:
         completed = runner(
             command,

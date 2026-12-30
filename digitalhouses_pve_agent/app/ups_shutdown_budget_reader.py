@@ -248,7 +248,7 @@ def _hostsync_applicable(
     *,
     runner: Callable[..., subprocess.CompletedProcess[str]],
 ) -> bool | None:
-    target = f"{config.name}@{config.host}:{config.port}"
+    target = f"{config.name}@{config.nut_server}"
     try:
         completed = runner(
             ["upsc", "-c", target],
@@ -364,7 +364,8 @@ def read_shutdown_budget(
         hostsync_seconds, finaldelay_seconds = _upsmon_timing(upsmon_path)
     except ValueError:
         return _unavailable("nut_timing_ambiguous")
-    hostsync_applicable = _hostsync_applicable(config, runner=runner)
+    hostsync_applicable = (False if config.nut_role == "secondary"
+                           else _hostsync_applicable(config, runner=runner))
     if hostsync_applicable is None:
         return _unavailable("hostsync_applicability_unavailable")
 

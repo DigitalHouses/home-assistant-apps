@@ -13,7 +13,7 @@ _CHARGER_STATUSES = {
     "idle",
     "unknown",
 }
-_DIRECT_COMPLETED_STATUSES = {"floating", "resting"}
+_FULL_CHARGE_THRESHOLD = 99
 
 
 class UpsBatteryEventTracker:
@@ -24,13 +24,10 @@ class UpsBatteryEventTracker:
         self.last_observed_charge_percent: float | int | None = None
         self.emitted_thresholds: set[int] = set()
 
-        self.charge_cycle_active = False
-        self.charge_cycle_emitted = False
-        self.charge_cycle_started_at: str | None = None
+        self.charge_cycle_pending_since: str | None = None
+        self.charge_cycle_below_full = False
         self.last_charger_status: str | None = None
         self.last_cycle_charge_percent: float | int | None = None
-        self.last_charging_charge_percent: float | int | None = None
-        self.legacy_completion_samples = 0
         self._load()
 
     @staticmethod
@@ -64,33 +61,29 @@ class UpsBatteryEventTracker:
         if any(value not in DISCHARGE_THRESHOLDS for value in emitted):
             raise StateStoreError("invalid UPS battery event state")
 
-        charge_cycle_active = state.get("charge_cycle_active", False)
-        charge_cycle_emitted = state.get("charge_cycle_emitted", False)
-        charge_cycle_started_at = state.get("charge_cycle_started_at")
         last_charger_status = state.get("last_charger_status")
         last_cycle_charge = state.get("last_cycle_charge_percent")
-        last_charging_charge = state.get("last_charging_charge_percent")
-        legacy_completion_samples = state.get("legacy_completion_samples", 0)
-
-        if not isinstance(charge_cycle_active, bool) or not isinstance(
-            charge_cycle_emitted, bool
-        ):
-            raise StateStoreError("invalid UPS battery event state")
-        if charge_cycle_started_at is not None and not isinstance(
-            charge_cycle_started_at, str
-        ):
-            raise StateStoreError("invalid UPS battery event state")
         if last_charger_status is not None and last_charger_status not in _CHARGER_STATUSES:
             raise StateStoreError("invalid UPS battery event state")
-        if not self._valid_charge(last_cycle_charge) or not self._valid_charge(
-            last_charging_charge
-        ):
+        if not self._valid_charge(last_cycle_charge):
             raise StateStoreError("invalid UPS battery event state")
-        if (
-            isinstance(legacy_completion_samples, bool)
-            or not isinstance(legacy_completion_samples, int)
-            or legacy_completion_samples < 0
-        ):
+
+        # Legacy charger-flag cycles are not evidence of a discharge.
+        # An existing discharge session is; retain it on upgrade. Keep the
+        # checkpoint schema additive so older agents can still read milestones.
+        if "charge_cycle_pending_since" in state:
+            pending_since = state["charge_cycle_pending_since"]
+            below_full = state.get("charge_cycle_below_full", False)
+        else:
+            pending_since = session_started_at if session_active else None
+            below_full = (
+                pending_since is not None
+                and last_charge is not None
+                and 0 <= last_charge <= _FULL_CHARGE_THRESHOLD
+            )
+        if pending_since is not None and not isinstance(pending_since, str):
+            raise StateStoreError("invalid UPS battery event state")
+        if not isinstance(below_full, bool):
             raise StateStoreError("invalid UPS battery event state")
 
         self.session_active = session_active
@@ -98,13 +91,14 @@ class UpsBatteryEventTracker:
         self.last_observed_charge_percent = last_charge
         self.emitted_thresholds = set(emitted)
 
-        self.charge_cycle_active = charge_cycle_active
-        self.charge_cycle_emitted = charge_cycle_emitted
-        self.charge_cycle_started_at = charge_cycle_started_at
+        self.charge_cycle_pending_since = pending_since
+        self.charge_cycle_below_full = below_full
         self.last_charger_status = last_charger_status
-        self.last_cycle_charge_percent = last_cycle_charge
-        self.last_charging_charge_percent = last_charging_charge
-        self.legacy_completion_samples = legacy_completion_samples
+        self.last_cycle_charge_percent = (
+            last_cycle_charge
+            if last_cycle_charge is not None and 0 <= last_cycle_charge <= 100
+            else None
+        )
 
     def _persist(self) -> None:
         self.state_store.save(
@@ -118,13 +112,10 @@ class UpsBatteryEventTracker:
                     for threshold in DISCHARGE_THRESHOLDS
                     if threshold in self.emitted_thresholds
                 ],
-                "charge_cycle_active": self.charge_cycle_active,
-                "charge_cycle_emitted": self.charge_cycle_emitted,
-                "charge_cycle_started_at": self.charge_cycle_started_at,
+                "charge_cycle_pending_since": self.charge_cycle_pending_since,
+                "charge_cycle_below_full": self.charge_cycle_below_full,
                 "last_charger_status": self.last_charger_status,
                 "last_cycle_charge_percent": self.last_cycle_charge_percent,
-                "last_charging_charge_percent": self.last_charging_charge_percent,
-                "legacy_completion_samples": self.legacy_completion_samples,
             }
         )
 
@@ -133,25 +124,6 @@ class UpsBatteryEventTracker:
         self.session_started_at = None
         self.last_observed_charge_percent = None
         self.emitted_thresholds.clear()
-
-    def _start_charge_cycle(
-        self,
-        *,
-        charge_percent: float | int | None,
-        observed_at: str,
-    ) -> None:
-        self.charge_cycle_active = True
-        self.charge_cycle_emitted = False
-        self.charge_cycle_started_at = observed_at
-        self.last_charging_charge_percent = charge_percent
-        self.legacy_completion_samples = 0
-
-    def _abort_charge_cycle(self) -> None:
-        self.charge_cycle_active = False
-        self.charge_cycle_emitted = False
-        self.charge_cycle_started_at = None
-        self.last_charging_charge_percent = None
-        self.legacy_completion_samples = 0
 
     def observe_discharge(
         self,
@@ -238,100 +210,56 @@ class UpsBatteryEventTracker:
             raise TypeError("charge_percent must be numeric or None")
 
         raw_tokens = {token.upper() for token in raw_status_tokens}
+        on_battery = "OB" in raw_tokens and not line_power
+        online = line_power and "OB" not in raw_tokens
         previous_status = self.last_charger_status
         previous_charge = self.last_cycle_charge_percent
-        first_observation = previous_status is None
-
-        if charger_status == "charging":
-            if (
-                not self.charge_cycle_active
-                or self.charge_cycle_emitted
-                or previous_status == "discharging"
-            ):
-                self._start_charge_cycle(
-                    charge_percent=charge_percent,
-                    observed_at=observed_at,
-                )
-            elif charge_percent is not None:
-                self.last_charging_charge_percent = charge_percent
-
-            self.last_charger_status = charger_status
-            self.last_cycle_charge_percent = charge_percent
-            self.legacy_completion_samples = 0
-            self._persist()
-            return ()
-
-        if first_observation:
-            self.last_charger_status = charger_status
-            self.last_cycle_charge_percent = charge_percent
-            self.legacy_completion_samples = 0
-            self._persist()
-            return ()
-
-        if (
-            charger_status in _DIRECT_COMPLETED_STATUSES
-            and self.charge_cycle_active
-            and not self.charge_cycle_emitted
-        ):
-            self.charge_cycle_emitted = True
-            self.legacy_completion_samples = 0
-            self.last_charger_status = charger_status
-            self.last_cycle_charge_percent = charge_percent
-            self._persist()
-
-            payload: dict[str, object] = {
-                "schema_version": 2,
-                "event_type": "battery_fully_charged",
-                "observed_at": observed_at,
-                "previous_charge_percent": previous_charge,
-                "current_charge_percent": charge_percent,
-                "previous_charger_status": previous_status,
-                "current_charger_status": charger_status,
-                "detection_source": "charger_status",
-            }
-            cycle_key = self.charge_cycle_started_at or observed_at
-            return ((f"battery_fully_charged:{cycle_key}", payload),)
-
-        legacy_idle = (
-            charger_status == "idle"
-            and line_power
-            and "CHRG" not in raw_tokens
-            and "DISCHRG" not in raw_tokens
+        previous_pending = self.charge_cycle_pending_since
+        previous_below_full = self.charge_cycle_below_full
+        charge = (
+            charge_percent
+            if charge_percent is not None and 0 <= charge_percent <= 100
+            else None
         )
-        if (
-            legacy_idle
-            and self.charge_cycle_active
-            and not self.charge_cycle_emitted
-        ):
-            self.legacy_completion_samples += 1
-            self.last_charger_status = charger_status
-            self.last_cycle_charge_percent = charge_percent
 
-            if self.legacy_completion_samples >= 2:
-                self.charge_cycle_emitted = True
-                self._persist()
-                payload = {
-                    "schema_version": 2,
-                    "event_type": "battery_fully_charged",
-                    "observed_at": observed_at,
-                    "previous_charge_percent": self.last_charging_charge_percent,
-                    "current_charge_percent": charge_percent,
-                    "previous_charger_status": "charging",
-                    "current_charger_status": "idle",
-                    "detection_source": "legacy_status_fallback",
-                }
-                cycle_key = self.charge_cycle_started_at or observed_at
-                return ((f"battery_fully_charged:{cycle_key}", payload),)
+        # Only observed battery operation can arm a new recharge cycle.
+        # Charger status is diagnostic context, not completion evidence.
+        if on_battery and self.charge_cycle_pending_since is None:
+            self.charge_cycle_pending_since = observed_at
+            self.charge_cycle_below_full = False
 
-            self._persist()
-            return ()
-
-        if charger_status == "discharging":
-            self._abort_charge_cycle()
-        else:
-            self.legacy_completion_samples = 0
+        event: tuple[tuple[str, dict[str, object]], ...] = ()
+        if self.charge_cycle_pending_since is not None and charge is not None:
+            if (on_battery or online) and charge <= _FULL_CHARGE_THRESHOLD:
+                self.charge_cycle_below_full = True
+            elif online and charge > _FULL_CHARGE_THRESHOLD:
+                if self.charge_cycle_below_full:
+                    payload: dict[str, object] = {
+                        "schema_version": 2,
+                        "event_type": "battery_fully_charged",
+                        "observed_at": observed_at,
+                        "previous_charge_percent": previous_charge,
+                        "current_charge_percent": charge,
+                        "previous_charger_status": previous_status,
+                        "current_charger_status": charger_status,
+                        "detection_source": "charge_percent",
+                    }
+                    event = ((
+                        f"battery_fully_charged:{self.charge_cycle_pending_since}",
+                        payload,
+                    ),)
+                # A brief outage with no observed charge below the threshold
+                # did not establish a recharge. Close it without notification.
+                self.charge_cycle_pending_since = None
+                self.charge_cycle_below_full = False
 
         self.last_charger_status = charger_status
-        self.last_cycle_charge_percent = charge_percent
-        self._persist()
-        return ()
+        self.last_cycle_charge_percent = charge
+        if (
+            previous_pending != self.charge_cycle_pending_since
+            or previous_below_full != self.charge_cycle_below_full
+            or previous_status != charger_status
+            or previous_charge != charge
+        ):
+            self._persist()
+        return event

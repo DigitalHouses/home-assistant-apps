@@ -121,6 +121,7 @@ _CONFIG_FIELDS = (
     "ups_shutdown_delay_seconds",
     "ups_start_delay_seconds",
     "capabilities",
+    "autonomous_output",
     "shutdown_policy",
     "policy",
 )

@@ -12,6 +12,7 @@ import json
 import runpy
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,32 @@ def read_json(path: Path) -> dict:
     return value
 
 
+def native_secondary_targets(path: Path = Path("/etc/nut/upsmon.conf")) -> tuple[str, ...]:
+    """Read only SECONDARY MONITOR endpoints; never log or reuse credentials."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return ()
+    targets = set()
+    for line in lines:
+        try:
+            parts = shlex.split(line, comments=True)
+        except ValueError:
+            continue
+        if (len(parts) != 6 or parts[0].casefold() != "monitor"
+                or parts[-1].casefold() not in {"secondary", "slave"}):
+            continue
+        match = re.fullmatch(r"([A-Za-z0-9_.-]+)@(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9_.-]+))(?::([0-9]+))?", parts[1])
+        if not match:
+            continue
+        name, ipv6, host, port_text = match.groups()
+        port = int(port_text or "3493")
+        if 1 <= port <= 65535:
+            server = f"[{ipv6}]:{port}" if ipv6 else f"{host}:{port}"
+            targets.add(f"{name}@{server}")
+    return tuple(sorted(targets))
+
+
 def guard_ups() -> None:
     """Block observed unsafe power and committed shutdown, not unavailable NUT."""
     for filename in ('shutdown_history.json', 'ups_shutdown_commit.json'):
@@ -93,29 +120,34 @@ def guard_ups() -> None:
                 boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
                 if not evidence.get('boot_id') or evidence['boot_id'] == boot_id:
                     raise RuntimeError('UPS shutdown committed; update denied')
-    selection = STATE / "ups_selection.json"
-    if not selection.exists():
-        return  # A host that never selected an UPS is unconfigured.
-    selected = read_json(selection).get("selected_name")
-    if not selected:
-        return  # Explicitly no UPS configured.
-    if not isinstance(selected, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]+", selected):
-        raise RuntimeError("Invalid configured UPS name")
-    parser = configparser.ConfigParser(interpolation=None)
-    if not parser.read(CONFIG):
-        raise RuntimeError("PVE agent configuration unavailable")
-    host = parser.get("ups", "host", fallback="127.0.0.1")
-    port = parser.getint("ups", "port", fallback=3493)
-    try:
-        result = run(["upsc", f"{selected}@{host}:{port}"], timeout=7)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError, OSError):
-        print("WARNING: NUT/UPS unavailable; update continues so monitoring can be repaired", file=sys.stderr)
-        return
-    lines = dict(line.split(":", 1) for line in result.stdout.splitlines() if ":" in line)
-    tokens = set(lines.get("ups.status", "").strip().split())
-    charger = lines.get("battery.charger.status", "").strip().lower()
-    if "OL" not in tokens or tokens.intersection({"OB", "LB", "FSD", "DISCHRG"}) or charger == "discharging":
-        raise RuntimeError("UPS power not confirmed safe for update")
+    targets = native_secondary_targets()
+    if not targets:
+        selection = STATE / "ups_selection.json"
+        if not selection.exists():
+            return  # No saved selection or valid native SECONDARY.
+        selected = read_json(selection).get("selected_name")
+        if not selected:
+            return
+        if not isinstance(selected, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]+", selected):
+            raise RuntimeError("Invalid configured UPS name")
+        parser = configparser.ConfigParser(interpolation=None)
+        if not parser.read(CONFIG):
+            raise RuntimeError("PVE agent configuration unavailable")
+        host = parser.get("ups", "host", fallback="127.0.0.1").strip("[]")
+        port = parser.getint("ups", "port", fallback=3493)
+        server = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        targets = (f"{selected}@{server}",)
+    for target in targets:
+        try:
+            result = run(["upsc", target], timeout=7)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError, OSError):
+            print("WARNING: NUT/UPS unavailable; update continues so monitoring can be repaired", file=sys.stderr)
+            continue
+        lines = dict(line.split(":", 1) for line in result.stdout.splitlines() if ":" in line)
+        tokens = set(lines.get("ups.status", "").strip().split())
+        charger = lines.get("battery.charger.status", "").strip().lower()
+        if "OL" not in tokens or tokens.intersection({"OB", "LB", "FSD", "DISCHRG"}) or charger == "discharging":
+            raise RuntimeError("UPS power not confirmed safe for update")
 
 
 def verify_version(tag: str, version: str, *, reinstall: bool = False) -> None:

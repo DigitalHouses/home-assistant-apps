@@ -2,6 +2,28 @@
 set -eu
 
 case "${1:-}" in
-  "dh-pve-ups-shutdown") exec /sbin/upsmon -c fsd ;;
+  "dh-pve-ups-shutdown")
+    # The fixed helper must not accept FSD on a native SECONDARY.
+    python3 - <<'PYGUARD' || exit 65
+import re
+import shlex
+from pathlib import Path
+
+try:
+    config = Path("/etc/nut/nut.conf")
+    if config.exists() and re.search(r"""^\s*MODE\s*=\s*["']?netclient["']?\s*(?:#.*)?$""",
+                                     config.read_text(), re.M | re.I):
+        raise SystemExit(1)
+    monitors = []
+    for line in Path("/etc/nut/upsmon.conf").read_text().splitlines():
+        if re.match(r"^\s*MONITOR(?:\s|$)", line, re.I):
+            monitors.append(shlex.split(line, comments=True))
+    if not monitors or any(len(m) != 6 or m[-1].lower() not in {"primary", "master"} for m in monitors):
+        raise SystemExit(1)
+except (OSError, ValueError):
+    raise SystemExit(1)
+PYGUARD
+    exec /sbin/upsmon -c fsd ;;
+
   *) exit 64 ;;
 esac

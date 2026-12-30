@@ -13,7 +13,7 @@ from .discovery_ups import beeper_switch_discoverable, build_ups_discovery_paylo
 from .identity import HostIdentity
 from .operation_status import operation_payload
 from .scheduler import Scheduler
-from .state_store import StateStore
+from .state_store import StateStore, StateStoreError
 from .ups_control import (
     UpsCapabilities,
     list_ups_commands,
@@ -34,6 +34,7 @@ from .ups_policy import (
     policy_hash,
     validate_policy,
 )
+from .ups_nut_identity import secondary_configured
 from .ups_shutdown_policy import UpsShutdownPolicy, read_shutdown_policy
 from .ups_test_history import (
     append_test_history, new_test_result, normalize_test_result,
@@ -92,6 +93,10 @@ def _aware_datetime(value: object) -> datetime | None:
     return parsed
 
 
+# Retry only incomplete observations on the existing UPS collection cycle.
+_AUXILIARY_RETRY_SECONDS = 120.0
+
+
 class UpsRuntime:
     """NUT runtime for UPS telemetry, battery tests, and managed policy state."""
 
@@ -140,6 +145,17 @@ class UpsRuntime:
             now=now_monotonic(),
         )
         persisted = state_store.load()
+        # The exception belongs to the selected NUT endpoint, not every UPS on this host.
+        self._autonomous_output_endpoint = {
+            "name": config.name,
+            "host": config.host,
+            "port": config.port,
+        }
+        self.autonomous_output = (
+            config.nut_role != "secondary"
+            and persisted.get("autonomous_output") is True
+            and persisted.get("autonomous_output_endpoint") == self._autonomous_output_endpoint
+        )
         last_refresh = persisted.get("last_refresh")
         self.last_refresh = last_refresh if isinstance(last_refresh, str) else None
 
@@ -233,6 +249,7 @@ class UpsRuntime:
         self.nut_available = False
         self.capabilities: UpsCapabilities | None = None
         self.shutdown_policy: UpsShutdownPolicy | None = None
+        self._last_auxiliary_refresh_at: float | None = None
         self.last_discovery_payload: dict[str, object] | None = None
         self._discovery_fingerprint: str | None = None
 
@@ -291,6 +308,8 @@ class UpsRuntime:
         self.state_store.save(
             {
                 "last_refresh": self.last_refresh,
+                "autonomous_output": self.autonomous_output,
+                "autonomous_output_endpoint": self._autonomous_output_endpoint,
                 "discovery_components": dict(sorted(self._discovery_components.items())),
                 "discovery_cleanup_v1": self._discovery_cleanup_v1,
                 "policy_active": (
@@ -358,7 +377,7 @@ class UpsRuntime:
         }
 
     def _capabilities_payload(self) -> dict[str, object]:
-        if self.capabilities is None:
+        if not self.nut_available or self.capabilities is None:
             return {
                 "available": False,
                 "count": 0,
@@ -377,7 +396,7 @@ class UpsRuntime:
         return payload
 
     def _shutdown_policy_payload(self) -> dict[str, object]:
-        if self.shutdown_policy is None:
+        if not self.nut_available or self.shutdown_policy is None:
             return {
                 "state": "Unknown",
                 "role": "unknown",
@@ -460,6 +479,7 @@ class UpsRuntime:
         ]
         return {
             "capabilities": self._capabilities_payload(),
+            "autonomous_output": self.autonomous_output,
             "shutdown_policy": self._shutdown_policy_payload(),
             "policy": self._policy_payload(),
             "test_schedule": self._test_schedule_payload(),
@@ -512,22 +532,43 @@ class UpsRuntime:
             snapshot=self.last_snapshot,
             capabilities=self.capabilities,
             shutdown_policy=self.shutdown_policy,
+            secondary=self.config.nut_role == "secondary",
         )
 
     def _refresh_auxiliary(self) -> None:
-        try:
-            self.capabilities = self.capability_reader(self.config)
-        except Exception as exc:
+        if self.config.nut_role == "secondary":
             self.capabilities = None
-            self.log.warning("Не удалось получить возможности UPS через NUT: %s", exc)
+        else:
+            try:
+                self.capabilities = self.capability_reader(self.config)
+            except Exception as exc:
+                self.capabilities = None
+                self.log.warning("Не удалось получить возможности UPS через NUT: %s", exc)
 
         try:
             self.shutdown_policy = self.shutdown_policy_reader()
         except Exception as exc:
             self.shutdown_policy = None
             self.log.warning("Не удалось прочитать политику shutdown NUT/PVE: %s", exc)
+        self._last_auxiliary_refresh_at = self.now_monotonic()
+
+    def _refresh_auxiliary_after_sample(self, *, recovered: bool, manual_refresh: bool) -> None:
+        incomplete = (
+            (self.config.nut_role != "secondary" and self.capabilities is None)
+            or self.shutdown_policy is None
+            or self.shutdown_policy.nut_monitor != "active"
+            or not self.shutdown_policy.shutdown_enabled
+        )
+        last = self._last_auxiliary_refresh_at
+        if (manual_refresh or recovered or last is None
+                or (incomplete and self.now_monotonic() - last >= _AUXILIARY_RETRY_SECONDS)):
+            self._refresh_auxiliary()
+            self._refresh_policy_validation()
 
     def _refresh_policy_validation(self) -> None:
+        if self.config.nut_role == "secondary":
+            self.policy_validation = None
+            return
         if self.policy_facts_reader is None:
             self.policy_validation = None
             return
@@ -713,8 +754,6 @@ class UpsRuntime:
         """Run local decisions on the fresh NUT sample before publication."""
 
     def startup(self) -> bool:
-        self._refresh_auxiliary()
-        self._refresh_policy_validation()
         availability_ok = self.bridge.publish_ups_availability(True)
         collection_ok = self._collect(force=True)
         refresh_publisher = getattr(self.bridge, "publish_ups_refresh_operation", None)
@@ -772,6 +811,8 @@ class UpsRuntime:
         return not test_active(snapshot)
 
     def _process_scheduled_tests(self) -> bool:
+        if self.config.nut_role == "secondary":
+            return False
         now = self._local_now()
         quick_due, deep_due = self._eligible_schedule_types(now)
         if not quick_due and not deep_due:
@@ -838,8 +879,6 @@ class UpsRuntime:
             publisher(operation_payload("updating", started_at=started_at))
 
         try:
-            self._refresh_auxiliary()
-            self._refresh_policy_validation()
             ok = self._collect(force=True, manual_refresh=True)
             if callable(publisher):
                 publisher(
@@ -898,6 +937,8 @@ class UpsRuntime:
         }
 
     def _run_battery_test(self, action: str, *, source: str = "Manual") -> bool:
+        if secondary_configured(self.config):
+            return False
         if self.capabilities is None or not self.capabilities.supports_test(action):
             self.log.warning("UPS не поддерживает тест батареи: %s", action)
             return False
@@ -949,6 +990,8 @@ class UpsRuntime:
         return True
 
     def _set_beeper(self, enabled: bool) -> bool:
+        if secondary_configured(self.config):
+            return False
         if self.capabilities is None or not self.capabilities.supports_beeper_switch():
             self.log.warning("UPS не поддерживает управляемый переключатель пищалки")
             return False
@@ -972,6 +1015,8 @@ class UpsRuntime:
         self._refresh_policy_validation()
 
     def _apply_policy(self) -> None:
+        if secondary_configured(self.config):
+            return
         draft = UpsPolicyDraft(**self.policy_draft.as_dict())
         try:
             if self.policy_facts_reader is None:
@@ -1036,6 +1081,8 @@ class UpsRuntime:
                     update = updates.get_nowait()
                 except queue.Empty:
                     break
+                if secondary_configured(self.config):
+                    continue
                 current = dataclasses.replace(
                     self.policy_draft,
                     **{update.key: update.value},
@@ -1057,8 +1104,9 @@ class UpsRuntime:
         apply_event = getattr(self.bridge, "ups_policy_apply_requested", None)
         if apply_event is not None and apply_event.is_set():
             apply_event.clear()
-            self._apply_policy()
-            changed = True
+            if not secondary_configured(self.config):
+                self._apply_policy()
+                changed = True
 
         if changed:
             self._collect(force=True)
@@ -1074,7 +1122,7 @@ class UpsRuntime:
                 update = updates.get_nowait()
             except queue.Empty:
                 break
-            if update.test_type not in self.test_schedule:
+            if secondary_configured(self.config) or update.test_type not in self.test_schedule:
                 continue
             current = dict(self.test_schedule[update.test_type])
             current[update.field] = update.value
@@ -1139,6 +1187,26 @@ class UpsRuntime:
                 except queue.Empty:
                     break
                 self._set_beeper(bool(enabled))
+                handled = True
+
+        autonomous_updates = getattr(self.bridge, "ups_autonomous_output_updates", None)
+        if autonomous_updates is not None:
+            requested = self.autonomous_output
+            while True:
+                try:
+                    requested = autonomous_updates.get_nowait()
+                except queue.Empty:
+                    break
+            # SECONDARY keeps its read-only role, including stale MQTT commands.
+            if requested != self.autonomous_output and not secondary_configured(self.config):
+                previous = self.autonomous_output
+                self.autonomous_output = requested
+                try:
+                    self._persist()
+                except StateStoreError:
+                    self.autonomous_output = previous
+                    self.log.exception("Unable to persist autonomous UPS output setting")
+                # The next regular UPS sample publishes the confirmed setting.
                 handled = True
 
         if self._process_test_schedule_events():

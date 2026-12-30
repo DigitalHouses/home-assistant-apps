@@ -49,6 +49,7 @@ def build_ups_discovery_payload(
     snapshot: UpsSnapshot | None,
     capabilities: UpsCapabilities | None = None,
     shutdown_policy: UpsShutdownPolicy | None = None,
+    secondary: bool = False,
 ) -> dict[str, Any]:
     pve_topics = build_topics(config, identity)
     topics = build_ups_topics(config, identity)
@@ -122,6 +123,26 @@ def build_ups_discovery_payload(
             "availability_mode": "all",
             "entity_category": "diagnostic",
             "icon": "mdi:lan-connect",
+        },
+        "autonomous_output": {
+            "platform": "switch",
+            "name": "Autonomous UPS output",
+            "unique_id": uid("autonomous_output"),
+            "default_entity_id": "switch.dh_pve_agent_ups_autonomous_output",
+            "state_topic": topics.state,
+            "command_topic": topics.autonomous_output_set,
+            "value_template": "{{ 'ON' if value_json.autonomous_output | default(false) else 'OFF' }}",
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "state_on": "ON",
+            "state_off": "OFF",
+            "retain": False,
+            "optimistic": False,
+            "qos": 1,
+            "availability": [app_availability],
+            "availability_mode": "all",
+            "entity_category": "config",
+            "icon": "mdi:power-plug-battery",
         },
         "debug_logging": {
             "platform": "switch",
@@ -679,6 +700,11 @@ def build_ups_discovery_payload(
                 "discharging", "Discharging", "binary_sensor.dh_pve_agent_ups_discharging",
                 "discharging", "mdi:battery-minus",
             )
+
+    if secondary or (shutdown_policy is not None and shutdown_policy.role == "secondary"):
+        # Local telemetry refresh and debug logging do not control the UPS.
+        components = {key: component for key, component in components.items()
+                      if key in {"refresh", "debug_logging"} or not component.get("command_topic")}
 
     device: dict[str, Any] = {
         "identifiers": [topics.device_id],

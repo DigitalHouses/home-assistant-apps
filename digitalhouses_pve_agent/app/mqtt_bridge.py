@@ -92,6 +92,7 @@ class MqttEvents:
         self.ups_policy_apply_requested = threading.Event()
         self.ups_beeper_updates: queue.SimpleQueue[bool] = queue.SimpleQueue()
         self.ups_debug_updates: queue.SimpleQueue[bool] = queue.SimpleQueue()
+        self.ups_autonomous_output_updates: queue.SimpleQueue[bool] = queue.SimpleQueue()
         self.setting_updates: queue.SimpleQueue[SettingUpdate] = queue.SimpleQueue()
         self.ups_test_schedule_updates: queue.SimpleQueue[TestScheduleUpdate] = queue.SimpleQueue()
         self.ups_policy_updates: queue.SimpleQueue[PolicyDraftUpdate] = queue.SimpleQueue()
@@ -194,6 +195,11 @@ class MqttEvents:
         if self.ups_topics is not None and topic == self.ups_topics.debug_set:
             if text.upper() in {"ON", "OFF"}:
                 self.ups_debug_updates.put(text.upper() == "ON")
+                return True
+            return False
+        if self.ups_topics is not None and topic == self.ups_topics.autonomous_output_set:
+            if text.upper() in {"ON", "OFF"}:
+                self.ups_autonomous_output_updates.put(text.upper() == "ON")
                 return True
             return False
         if self.ups_topics is not None and topic == self.ups_topics.beeper_set:
@@ -346,6 +352,7 @@ class MqttBridge(MqttEvents):
         client.subscribe(f"{self.topics.base}/ups/refresh", qos=1)
         client.subscribe(f"{self.topics.base}/ups/beeper/set", qos=1)
         client.subscribe(f"{self.topics.base}/ups/debug/set", qos=1)
+        client.subscribe(f"{self.topics.base}/ups/autonomous_output/set", qos=1)
         client.subscribe(f"{self.topics.base}/ups/test/standard", qos=1)
         client.subscribe(f"{self.topics.base}/ups/test/quick", qos=1)
         client.subscribe(f"{self.topics.base}/ups/test/deep", qos=1)
@@ -426,9 +433,9 @@ class MqttBridge(MqttEvents):
             self.log.warning("Rejected retained agent control command")
             return
         if (getattr(self, "ups_topics", None) is not None
-                and message.topic == self.ups_topics.debug_set
+                and message.topic in {self.ups_topics.debug_set, self.ups_topics.autonomous_output_set}
                 and getattr(message, "retain", False)):
-            self.log.warning("Rejected retained UPS debug command")
+            self.log.warning("Rejected retained UPS setting command")
             return
         if (message.topic.startswith(f"{self.topics.fan_max_rpm_prefix}/")
                 and message.topic.endswith("/max_rpm/set")

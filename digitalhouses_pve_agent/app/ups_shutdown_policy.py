@@ -195,7 +195,7 @@ def parse_shutdown_policy(
         for entry in directives.get("MONITOR", [])
         if entry and entry[0].split("@", 1)[0].casefold() == ups_name.casefold()
     ]
-    if len(monitor_entries) == 1:
+    if len(monitor_entries) == 1 and len(monitor_entries[0]) == 5:
         candidate = monitor_entries[0][-1].lower()
         if candidate in {"primary", "master"}:
             role = "primary"
@@ -203,6 +203,9 @@ def parse_shutdown_policy(
             role = "secondary"
     elif len(monitor_entries) > 1:
         configuration_issues.append("duplicate_monitor")
+
+    if role == "secondary":
+        configuration_issues = [issue for issue in configuration_issues if issue != "conflicting_powerdownflag"]
 
     shutdown_entries, shutdown_conflict = _unique_directive(directives, "SHUTDOWNCMD")
     shutdown_command = (
@@ -226,9 +229,9 @@ def parse_shutdown_policy(
 
     shutdown_enabled = bool(
         monitor_active is True
-        and role == "primary"
+        and role in {"primary", "secondary"}
         and shutdown_command == EXPECTED_SHUTDOWN_COMMAND
-        and powerdown_flag == EXPECTED_POWERDOWN_FLAG
+        and (role == "secondary" or powerdown_flag == EXPECTED_POWERDOWN_FLAG)
         and not configuration_issues
     )
     if monitor_active is False or shutdown_command == "/bin/true":

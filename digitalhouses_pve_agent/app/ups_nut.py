@@ -215,7 +215,7 @@ def list_ups(
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> tuple[str, ...]:
     """List UPS names exposed by the configured NUT server, read-only."""
-    command = ["upsc", "-l", f"{config.host}:{config.port}"]
+    command = ["upsc", "-l", config.nut_server]
     try:
         completed = runner(
             command,
@@ -235,7 +235,7 @@ def read_ups(
     *,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> UpsSnapshot:
-    command = ["upsc", f"{config.name}@{config.host}:{config.port}"]
+    command = ["upsc", f"{config.name}@{config.nut_server}"]
     try:
         completed = runner(
             command,
