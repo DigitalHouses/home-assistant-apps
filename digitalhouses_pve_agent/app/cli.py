@@ -711,7 +711,7 @@ def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR
     from .identity import resolve_identity
     from .state_store import StateStore
     from .topics import build_topics
-    from .uninstall_cleanup import cleanup_mqtt
+    from .uninstall_cleanup import cleanup_mqtt, scan_instances
     from .update_manager import BUSY_PHASES
 
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -738,8 +738,24 @@ def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR
         topics = build_topics(config.mqtt, identity)
         print(f'Host: {identity.hostname} | MQTT: {config.mqtt.host}:{config.mqtt.port}')
         print(f'Instance: {identity.instance_id} | Namespace: {topics.base}')
-        print('Remove retained MQTT state and PVE/UPS Discovery for this instance,')
-        print('including its known legacy namespaces, then start the agent again.')
+        try:
+            instances = scan_instances(config, identity)
+        except KeyboardInterrupt:
+            print('\nCANCELLED')
+            return
+        except Exception as exc:
+            raise CliError('MQTT inventory unavailable; no changes made') from exc
+        approved_offline = {
+            ident for ident, state in instances.items()
+            if ident != identity.instance_id and state == 'offline'
+        }
+        print('Remove retained MQTT state and PVE/UPS Discovery, then start this agent again.')
+        if approved_offline:
+            print('Offline instances to remove: ' + ', '.join(sorted(approved_offline)))
+            print('Confirm only if ALL listed offline instances are obsolete.')
+        for ident, state in instances.items():
+            if ident != identity.instance_id and ident not in approved_offline:
+                print(f'Preserve instance: {ident} ({state})')
         print('HA should be running. Entity IDs and HA customizations may change.')
         print('Agent settings, local histories and HA Recorder are not deleted.')
         try:
@@ -761,7 +777,8 @@ def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR
                            capture_output=True, timeout=120)
             if service_info().get('ActiveState') != 'inactive':
                 raise CliError('service did not stop; MQTT cleanup cancelled')
-            cleaned = cleanup_mqtt(config, identity, include_legacy_namespaces=True)
+            cleaned = cleanup_mqtt(config, identity, include_legacy_namespaces=True,
+                                   approved_offline=approved_offline)
         except KeyboardInterrupt as exc:
             raise CliError('initialize interrupted; restoring agent') from exc
         finally:
@@ -823,7 +840,7 @@ def print_help() -> None:
     print('Usage: /usr/local/bin/dh-pve-agent status | update | auto-update on|off|status | restart | initialize | set key=value [key=value ...]')
     print('Run status/update/restart/initialize/set as root or through sudo. Config: ' + str(DEFAULT_CONFIG))
     print('set validates the entire batch, updates atomically, and restarts once only when running.')
-    print('initialize interactively clears owned retained MQTT/Discovery and restarts the active agent; preserves config and histories.')
+    print('initialize clears this instance and confirmed obsolete offline instances; preserves other agents, config and histories.')
     print('auto-update changes the local persistent preference without restarting the agent; default ON.')
     print('Telemetry: activation requires Policy 3 acceptance through interactive status or the installer; set telemetry_enabled=false withdraws consent and stops the agent when safe.')
     print('Keys (native INI mapping):')
