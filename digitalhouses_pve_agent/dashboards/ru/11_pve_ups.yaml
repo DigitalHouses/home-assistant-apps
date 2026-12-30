@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.14
+# DH-View-Version: 1.0.16
 # DH-View-Date: 2026-12-30
 # Based on the owner-accepted RU preview on PVE Agent 0.7.11.
 
@@ -635,7 +635,7 @@ sections:
         const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
         const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
         const arr=v=>Array.isArray(v)?v:[];
-        const L={"locale":"ru-RU","title":"Статистика отключений","outages":"Отключения","confirmedOnly":"Учтены только подтверждённые интервалы","withoutMains":"Без электричества","outage":"Нет питания","clean":"Штатное выключение","unclean":"Нештатное выключение","unknownDuration":"Время восстановления неизвестно","unknown":"Неизвестно","ongoing":"Продолжается","lost":"Пропало электричество","fsd":"Команда выключения (FSD)","untilFsd":"Работа до FSD","charge":"Заряд при FSD","stopped":"Сервер выключился","stopping":"Длительность выключения","result":"Результат","restoration":"Восстановление сети","status":"Состояние","restored":"Электричество восстановлено","autonomous":"Автономная работа сервера","boot":"Запуск PVE","upsRun":"Работа от UPS","server":"Состояние сервера","continuous":"Работал непрерывно","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Перегрузка"},"estimate":"оценка","start":"Начало","end":"Окончание","duration":"Длительность","noData":"Нет данных","noEvents":"Событий пока нет","otherEvents":"Других событий на PVE: ","durationUnknown":"Длительность неизвестна","confirmedDuration":"Подтверждённая длительность отсутствия питания","outageDuration":"Длительность отсутствия питания","confirmedToFsd":"Учтён только подтверждённый интервал до FSD","partialDuration":"Полная длительность неизвестна"};
+        const L={"locale":"ru-RU","title":"Статистика отключений","outages":"Отключения","withoutMains":"Без электричества","outage":"Нет питания","clean":"Штатное выключение","unclean":"Нештатное выключение","unknown":"Неизвестно","ongoing":"Продолжается","lost":"Пропало электричество","fsd":"Команда выключения (FSD)","untilFsd":"Работа до FSD","charge":"Заряд при FSD","stopped":"Сервер выключился","stopping":"Длительность выключения","result":"Результат","restoration":"Восстановление питания","status":"Состояние","restored":"Электричество восстановлено","autonomous":"Автономная работа сервера","boot":"Запуск PVE","upsRun":"Работа от UPS","server":"Состояние сервера","continuous":"Работал непрерывно","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Перегрузка"},"estimate":"оценка","start":"Начало","end":"Окончание","duration":"Длительность","noData":"Нет данных","noEvents":"Событий пока нет","otherEvents":"Других событий на PVE: ","durationUnknown":"Длительность неизвестна","confirmedDuration":"Подтверждённая длительность отключения","outageDuration":"Длительность отсутствия питания","downtime":"Время простоя сервера"};
         const isOutage = r => r && (!r.event || r.event==='outage');
         const ts = v => typeof v==='string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
         const seconds = v => (typeof v==='number'||typeof v==='string'&&v.trim()) && num(v)!==null && num(v)>=0 ? num(v) : null;
@@ -701,7 +701,7 @@ sections:
           const interval=confirmedInterval(r,h),known=interval?Math.round((interval[1]-interval[0])/1000):null;
           const shutdown=h?.shutdown_clean===true?L.clean:h?.shutdown_clean===false?L.unclean:null;
           const label=[known!==null?sec(known):L.durationUnknown,shutdown,!has(r.to)?L.ongoing:null].filter(Boolean).join(' · ');
-          const durationDetail=html`${row(r.estimated===false?L.outageDuration:L.confirmedDuration,known!==null?sec(known):L.unknown)}${r.estimated!==false?muted(known!==null?L.confirmedToFsd:L.partialDuration):''}`;
+          const durationDetail=html`${row(r.estimated===false?L.outageDuration:L.confirmedDuration,known!==null?sec(known):L.unknown)}`;
           const base=html`${row(L.lost,detailDate(r.from))}${durationDetail}`;
           if(h){
             const fsdTime=ts(h.fsd_at)!==null,stopped=ts(h.shutdown_at)!==null;
@@ -709,8 +709,10 @@ sections:
             const untilStop=elapsed(h.outage_started_at,h.shutdown_at,h.outage_to_shutdown_seconds);
             const stopping=elapsed(h.fsd_at,h.shutdown_at,h.fsd_to_shutdown_seconds);
             const charge=seconds(h.battery_charge_at_fsd),boot=nextBoot(h,r);
+            // Downtime measures only the server, never the mains outage.
+            const downtime=h.shutdown_clean===true&&boot?elapsed(h.shutdown_at,boot,h.downtime_seconds):null;
             const autonomous=untilStop!==null?html`<div style="margin:6px 0">${kpi(L.autonomous,sec(untilStop),h.shutdown_clean===true?green:'var(--primary-text-color)')}</div>`:'';
-            return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${fsdTime?row(L.fsd,detailDate(h.fsd_at)):''}${fsdTime&&untilFsd!==null?row(L.untilFsd,sec(untilFsd)):''}${fsdTime&&charge!==null&&charge<=100?row(L.charge,fmt(charge,'%')):''}${row(L.stopped,stopped?detailDate(h.shutdown_at):'—')}${stopping!==null?row(L.stopping,sec(stopping)):''}${h.shutdown_clean===true?row(L.result,mark(L.clean,green)):h.shutdown_clean===false?row(L.result,mark(L.unclean,red)):''}${observed?row(L.restored,detailDate(r.to)):row(has(r.to)?L.restoration:L.status,has(r.to)?L.unknown:L.ongoing)}${autonomous}${boot?html`<div style="border-top:1px solid var(--divider-color);margin-top:6px;padding-top:5px">${row(L.boot,detailDate(boot))}</div>`:''}`);
+            return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${fsdTime?row(L.fsd,detailDate(h.fsd_at)):''}${fsdTime&&untilFsd!==null&&untilFsd!==known?row(L.untilFsd,sec(untilFsd)):''}${fsdTime&&charge!==null&&charge<=100?row(L.charge,fmt(charge,'%')):''}${row(L.stopped,stopped?detailDate(h.shutdown_at):'—')}${stopping!==null?row(L.stopping,sec(stopping)):''}${h.shutdown_clean===true?row(L.result,mark(L.clean,green)):h.shutdown_clean===false?row(L.result,mark(L.unclean,red)):''}${observed?row(L.restored,detailDate(r.to)):row(has(r.to)?L.restoration:L.status,has(r.to)?L.unknown:L.ongoing)}${autonomous}${boot?html`<div style="border-top:1px solid var(--divider-color);margin-top:6px;padding-top:5px">${row(L.boot,detailDate(boot))}${downtime!==null?html`<div style="margin:6px 0">${kpi(L.downtime,sec(downtime))}</div>`:''}</div>`:''}`);
           }
           const ambiguous=records.some(x=>plausible(r,x)||inside(ts(x.shutdown_at),start,end)||inside(ts(x.fsd_at),start,end));
           return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${observed?row(L.restored,detailDate(r.to)):row(has(r.to)?L.restoration:L.status,has(r.to)?L.unknown:L.ongoing)}${duration!==null?row(ambiguous?L.duration:L.upsRun,sec(duration)):''}${observed&&!ambiguous?row(L.server,mark(L.continuous,green)):''}`);
@@ -754,7 +756,7 @@ sections:
         };
         if(!ok(entity))return header('mdi:transmission-tower',L.title,grey,L.noData);
         const total=totalKnown?offline:knownTotal();
-        return html`${header('mdi:transmission-tower',L.title,blue,txt(a.month))}${kpis([kpi(L.outages,txt(value(entity))),kpi(L.withoutMains,sec(total))])}${!totalKnown?muted(L.confirmedOnly):''}${events.length?events.map(r=>isOutage(r)?renderOutage(r):renderQuality(r)):muted(L.noEvents)}${num(a.events_omitted_count)>0?muted(L.otherEvents+a.events_omitted_count):''}`;
+        return html`${header('mdi:transmission-tower',L.title,blue,txt(a.month))}${kpis([kpi(L.outages,txt(value(entity))),kpi(L.withoutMains,sec(total))])}${events.length?events.map(r=>isOutage(r)?renderOutage(r):renderQuality(r)):muted(L.noEvents)}${num(a.events_omitted_count)>0?muted(L.otherEvents+a.events_omitted_count):''}`;
 
         ]]]
     grid_options:
