@@ -452,12 +452,95 @@ def _auto_update(value: str) -> int:
     return 0
 
 
+def initialize_agent(path: Path = DEFAULT_CONFIG, *, state_dir: Path = STATE_DIR) -> int:
+    """Rebuild current and operator-confirmed offline PBS MQTT instances."""
+    import socket
+    from .mqtt import instance_id
+    from .mqtt_cleanup import cleanup_mqtt, namespace, scan_instances
+
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise CliError("initialize requires interactive confirmation in a terminal")
+    config = load_config(path)
+    if not config.telemetry_enabled:
+        raise CliError("telemetry not accepted; run the installer")
+    if _service_state() != "active":
+        raise CliError("service is not running; initialize requires an active agent")
+    base, _ = namespace(config)
+    print(f"Host: {socket.gethostname()} | MQTT: {config.mqtt_host}:{config.mqtt_port}")
+    print(f"Instance: {instance_id(config)} | Namespace: {base}")
+    try:
+        instances = scan_instances(config)
+    except KeyboardInterrupt:
+        print("\nCANCELLED")
+        return 0
+    except Exception as exc:
+        raise CliError("MQTT inventory unavailable; no changes made") from exc
+    current = instance_id(config)
+    approved_offline = {ident for ident, state in instances.items()
+                        if ident != current and state == "offline"}
+    print("Remove retained MQTT state and PBS Discovery, then start this agent again.")
+    if approved_offline:
+        print("Offline instances to remove: " + ", ".join(sorted(approved_offline)))
+        print("Confirm only if ALL listed offline instances are obsolete.")
+    for ident, state in instances.items():
+        if ident != current and ident not in approved_offline:
+            print(f"Preserve instance: {ident} ({state})")
+    print("HA should be running. Entity IDs and HA customizations may change.")
+    print("Agent settings, local histories and HA Recorder are not deleted.")
+    print("PBS datastores and backup data are not deleted.")
+    try:
+        answer = input("Initialize this agent? [y/N]: ")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        answer = ""
+    if answer.strip().lower() != "y":
+        print("CANCELLED")
+        return 0
+
+    # Reuse the existing configuration and control-worker locks.
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+    with os.fdopen(os.open(state_dir / "control.lock", flags, 0o600), "r+") as control_lock, \
+         os.fdopen(os.open(path.with_suffix(path.suffix + ".lock"), flags, 0o600), "r+") as config_lock:
+        try:
+            fcntl.flock(control_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(config_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise CliError("update or configuration operation already running") from exc
+        if config != load_config(path):
+            raise CliError("configuration changed; initialize cancelled")
+        if StateStore(state_dir / "control_worker.json").load().get("state") in ("queued", "running"):
+            raise CliError("pending update or restart; initialize denied")
+        if _service_state() != "active":
+            raise CliError("service is no longer running; initialize cancelled")
+        print("Stopping agent and cleaning MQTT...", flush=True)
+        try:
+            subprocess.run(["systemctl", "stop", SERVICE], check=True,
+                           capture_output=True, timeout=90)
+            if service_info().get("ActiveState") != "inactive":
+                raise CliError("service did not stop; MQTT cleanup cancelled")
+            cleaned = cleanup_mqtt(config, approved_offline)
+        except KeyboardInterrupt as exc:
+            raise CliError("initialize interrupted; restoring agent") from exc
+        finally:
+            print("Starting agent...", flush=True)
+            result = subprocess.run(["systemctl", "start", SERVICE],
+                                    capture_output=True, timeout=90)
+            if result.returncode or _service_state() != "active":
+                raise CliError("agent start failed; check systemctl status " + SERVICE)
+        if not cleaned:
+            raise CliError("MQTT cleanup incomplete; agent started again; retry when MQTT is available")
+        print("MQTT cleanup acknowledged; agent restarted. Discovery and telemetry republish at startup.")
+        print("Check dh-pbs-agent status and the HA entities.")
+    return 0
+
+
 def print_help() -> None:
     """Same structure and command descriptions as the current PVE CLI."""
-    print("Usage: /usr/local/bin/dh-pbs-agent status | update | auto-update on|off|status | restart | help | set key=value [key=value ...]")
-    print("Run status/update/restart/set as root or through sudo. Config: " + str(DEFAULT_CONFIG))
+    print("Usage: /usr/local/bin/dh-pbs-agent status | update | auto-update on|off|status | restart | initialize | help | set key=value [key=value ...]")
+    print("Run status/update/restart/initialize/set as root or through sudo. Config: " + str(DEFAULT_CONFIG))
     print("set validates the entire batch, updates atomically, and restarts once only when running.")
     print("auto-update changes the local persistent preference without restarting the agent; default OFF.")
+    print("initialize interactively clears current and confirmed obsolete offline PBS MQTT/Discovery; preserves online/unknown instances, config and histories.")
     print("Keys (native INI mapping):")
     for key, (section, field) in KEYS.items():
         print(f"  {key}: [{section}] {field}")
@@ -490,6 +573,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _release_update()
         if len(args) == 2 and args[0] == "auto-update":
             return _auto_update(args[1])
+        if args == ["initialize"]:
+            return initialize_agent()
         if args == ["restart"]:
             if _service_state() != "active":
                 raise CliError("service is not running; restart never starts an inactive service")

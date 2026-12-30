@@ -4,6 +4,7 @@ DIGITALHOUSES PBS AGENT
 /usr/local/bin/dh-pbs-agent auto-update status
 /usr/local/bin/dh-pbs-agent update
 /usr/local/bin/dh-pbs-agent restart
+/usr/local/bin/dh-pbs-agent initialize
 /usr/local/bin/dh-pbs-agent help
 WARNING: config may contain MQTT secrets. Keep private.
 cat /etc/digitalhouses_pbs_agent/digitalhouses_pbs_agent.conf

@@ -1,5 +1,18 @@
 # DigitalHouses PBS Agent
 
+## 0.1.29-dev.3
+
+- Extend `initialize` to inventory retained PBS MQTT and device Discovery on the configured broker and display current, offline removal candidates and protected online/unknown instances before confirmation. On confirmation remove the current and explicitly approved obsolete offline instances; re-scan after stopping and protect instances that become active/unknown. Preserve other product topics, shared HA timezone, native PBS data, local histories and HA Recorder. Broker acknowledgement is not HA acknowledgement.
+
+## 0.1.29-dev.2
+
+- Add interactive `dh-pbs-agent initialize`, following the PVE Agent CLI. Stop only the running PBS Agent, clear its own retained MQTT/HA device Discovery with QoS 1 acknowledgements, and restart even on incomplete cleanup. Preserve local histories, config, PBS data, shared timezone and other MQTT instance namespaces. No HA acknowledgement is implied.
+
+## 0.1.29-dev.1
+
+- Bundle the exact released DH Lib Storage 0.9.1 (DH Libraries #44). Retire unresolved incidents and comparison baselines only for confirmed absent physical disk/controller identities after a complete verified reconciliation.
+- Preserve incidents on present devices, existing event history and pending event deliveries, incomplete-inventory behavior, native PBS data, MQTT identities and canonical Backup View. No PBS-specific reclassification or state reset.
+
 ## 0.1.28
 
 - Eight actionable MQTT problem diagnostics: backup, sync, maintenance, capacity, datastore, physical disks, ZFS and monitoring. The compatibility aggregate is retained.

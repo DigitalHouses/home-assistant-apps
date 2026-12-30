@@ -2,6 +2,6 @@
 
 | Library | Release tag | Exact upstream commit |
 | --- | --- | --- |
-| DH Lib Storage 0.9.0 | [dh-lib-storage-v0.9.0](https://github.com/DigitalHouses/dh-app-libraries/tree/dh-lib-storage-v0.9.0) | `c4bc890b938cbbfe1f6a22c7285bd4064c6fbe29` |
+| DH Lib Storage 0.9.1 | [dh-lib-storage-v0.9.1](https://github.com/DigitalHouses/dh-app-libraries/tree/dh-lib-storage-v0.9.1) | `f8d2259dd50040149ba5800acff2f0184e3cb39f` |
 
 The Python package is bundled byte-for-byte; no runtime downloads or local modifications.
