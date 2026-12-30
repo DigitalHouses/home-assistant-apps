@@ -1,5 +1,5 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.13
+# DH-View-Version: 1.0.15
 # DH-View-Date: 2026-12-30
 # SECONDARY and autonomous output; canonical outage history 1.0.12 preserved.
 
@@ -648,7 +648,7 @@ sections:
         const mark=(v,color)=>html`<span style="color:${color}">${v}</span>`;
         const boolStatus=v=>v===true?mark('Ready',green):v===false?mark('Not ready',red):mark('—',grey);
         const arr=v=>Array.isArray(v)?v:[];
-        const L={"locale":"en-GB","title":"Outage statistics","outages":"Outages","confirmedOnly":"Confirmed intervals only","withoutMains":"Without mains","outage":"Power outage","clean":"Clean shutdown","unclean":"Unclean shutdown","unknownDuration":"Restoration time unknown","unknown":"Unknown","ongoing":"Ongoing","lost":"Mains lost","fsd":"Shutdown command (FSD)","untilFsd":"Runtime until FSD","charge":"Charge at FSD","stopped":"Server shut down","stopping":"Shutdown duration","result":"Result","restoration":"Mains restoration","status":"Status","restored":"Mains restored","autonomous":"Server runtime on UPS","boot":"PVE startup","upsRun":"Runtime on UPS","server":"Server status","continuous":"Ran continuously","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Overload"},"estimate":"estimated","start":"Start","end":"End","duration":"Duration","noData":"No data","noEvents":"No events yet","otherEvents":"Other PVE events: "};
+        const L={"locale":"en-GB","title":"Outage statistics","outages":"Outages","confirmedOnly":"Confirmed intervals only","withoutMains":"Without mains","outage":"Power outage","clean":"Clean shutdown","unclean":"Unclean shutdown","unknownDuration":"Restoration time unknown","unknown":"Unknown","ongoing":"Ongoing","lost":"Mains lost","fsd":"Shutdown command (FSD)","untilFsd":"Runtime until FSD","charge":"Charge at FSD","stopped":"Server shut down","stopping":"Shutdown duration","result":"Result","restoration":"Mains restoration","status":"Status","restored":"Mains restored","autonomous":"Server runtime on UPS","boot":"PVE startup","upsRun":"Runtime on UPS","server":"Server status","continuous":"Ran continuously","names":{"boost":"Boost","trim":"Trim","bypass":"Bypass","overload":"Overload"},"estimate":"estimated","start":"Start","end":"End","duration":"Duration","noData":"No data","noEvents":"No events yet","otherEvents":"Other PVE events: ","durationUnknown":"Duration unknown","confirmedDuration":"Confirmed outage duration","outageDuration":"Power outage duration","confirmedToFsd":"Only the confirmed interval until FSD is counted","partialDuration":"Full duration unknown"};
         const isOutage = r => r && (!r.event || r.event==='outage');
         const ts = v => typeof v==='string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
         const seconds = v => (typeof v==='number'||typeof v==='string'&&v.trim()) && num(v)!==null && num(v)>=0 ? num(v) : null;
@@ -690,11 +690,32 @@ sections:
           if(stop!==null&&downtime!==null&&Math.abs((boot-stop)/1000-downtime)>1)return null;
           return next.boot_at;
         };
+        // Same confirmed interval as the monthly total, before month clipping.
+        const confirmedInterval=(r,h=match(r))=>{
+          let [start,end]=bounds(r);
+          if(start===null||end===null||end<start)return null;
+          if(r.estimated===false){
+            const duration=seconds(r.duration_seconds);
+            if(duration===null)return null;
+            end=Math.min(end,start+duration*1000);
+          }else{
+            const tokens=String(h?.ups_status_at_fsd||'').toUpperCase().split(/\s+/);
+            if(!h||!tokens.includes('OB')||tokens.includes('OL')||tokens.includes('CAL'))return null;
+            const duration=elapsed(h.outage_started_at,h.fsd_at,h.outage_to_fsd_seconds);
+            if(duration===null)return null;
+            start=Math.max(start,ts(h.outage_started_at));
+            end=Math.min(end,ts(h.fsd_at),ts(h.outage_started_at)+duration*1000);
+          }
+          return end>=start?[start,end]:null;
+        };
         const renderOutage=r=>{
           const h=match(r),observed=r.estimated===false&&ts(r.to)!==null;
           const [start,end]=bounds(r),duration=observed||r.estimated===false&&!has(r.to)?seconds(r.duration_seconds):null;
-          const label=h?.shutdown_clean===true?L.clean:h?.shutdown_clean===false?L.unclean:duration!==null?sec(duration):has(r.to)?L.unknownDuration:L.ongoing;
-          const base=html`${row(L.lost,detailDate(r.from))}`;
+          const interval=confirmedInterval(r,h),known=interval?Math.round((interval[1]-interval[0])/1000):null;
+          const shutdown=h?.shutdown_clean===true?L.clean:h?.shutdown_clean===false?L.unclean:null;
+          const label=[known!==null?sec(known):L.durationUnknown,shutdown,!has(r.to)?L.ongoing:null].filter(Boolean).join(' · ');
+          const durationDetail=html`${row(r.estimated===false?L.outageDuration:L.confirmedDuration,known!==null?sec(known):L.unknown)}${r.estimated!==false?muted(known!==null?L.confirmedToFsd:L.partialDuration):''}`;
+          const base=html`${row(L.lost,detailDate(r.from))}${durationDetail}`;
           if(h){
             const fsdTime=ts(h.fsd_at)!==null,stopped=ts(h.shutdown_at)!==null;
             const untilFsd=elapsed(h.outage_started_at,h.fsd_at,h.outage_to_fsd_seconds);
@@ -702,7 +723,7 @@ sections:
             const stopping=elapsed(h.fsd_at,h.shutdown_at,h.fsd_to_shutdown_seconds);
             const charge=seconds(h.battery_charge_at_fsd),boot=nextBoot(h,r);
             const autonomous=untilStop!==null?html`<div style="margin:6px 0">${kpi(L.autonomous,sec(untilStop),h.shutdown_clean===true?green:'var(--primary-text-color)')}</div>`:'';
-            return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${fsdTime?row(L.fsd,detailDate(h.fsd_at)):''}${fsdTime&&untilFsd!==null?row(L.untilFsd,sec(untilFsd)):''}${fsdTime&&charge!==null&&charge<=100?row(L.charge,fmt(charge,'%')):''}${row(L.stopped,stopped?detailDate(h.shutdown_at):'—')}${stopping!==null?row(L.stopping,sec(stopping)):''}${h.shutdown_clean===true?row(L.result,mark(L.clean,green)):h.shutdown_clean===false?row(L.result,mark(L.unclean,red)):''}${observed?row(L.restored,detailDate(r.to)):''}${autonomous}${boot?html`<div style="border-top:1px solid var(--divider-color);margin-top:6px;padding-top:5px">${row(L.boot,detailDate(boot))}</div>`:''}`);
+            return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${fsdTime?row(L.fsd,detailDate(h.fsd_at)):''}${fsdTime&&untilFsd!==null?row(L.untilFsd,sec(untilFsd)):''}${fsdTime&&charge!==null&&charge<=100?row(L.charge,fmt(charge,'%')):''}${row(L.stopped,stopped?detailDate(h.shutdown_at):'—')}${stopping!==null?row(L.stopping,sec(stopping)):''}${h.shutdown_clean===true?row(L.result,mark(L.clean,green)):h.shutdown_clean===false?row(L.result,mark(L.unclean,red)):''}${observed?row(L.restored,detailDate(r.to)):row(has(r.to)?L.restoration:L.status,has(r.to)?L.unknown:L.ongoing)}${autonomous}${boot?html`<div style="border-top:1px solid var(--divider-color);margin-top:6px;padding-top:5px">${row(L.boot,detailDate(boot))}</div>`:''}`);
           }
           const ambiguous=records.some(x=>plausible(r,x)||inside(ts(x.shutdown_at),start,end)||inside(ts(x.fsd_at),start,end));
           return branch(html`${dot(red)} ${L.outage} · ${label}${muted(date(r.from))}`,html`${base}${observed?row(L.restored,detailDate(r.to)):row(has(r.to)?L.restoration:L.status,has(r.to)?L.unknown:L.ongoing)}${duration!==null?row(ambiguous?L.duration:L.upsRun,sec(duration)):''}${observed&&!ambiguous?row(L.server,mark(L.continuous,green)):''}`);
@@ -728,20 +749,9 @@ sections:
           const monthEnd=boundary(first.toISOString().slice(0,7));
           const intervals=[];
           for(const r of outages){
-            let [start,end]=bounds(r);
-            if(start===null||end===null||end<start)continue;
-            if(r.estimated===false){
-              const duration=seconds(r.duration_seconds);
-              if(duration===null)continue;
-              end=Math.min(end,start+duration*1000);
-            }else{
-              const h=match(r),tokens=String(h?.ups_status_at_fsd||'').toUpperCase().split(/\s+/);
-              if(!h||!tokens.includes('OB')||tokens.includes('OL')||tokens.includes('CAL'))continue;
-              const duration=elapsed(h.outage_started_at,h.fsd_at,h.outage_to_fsd_seconds);
-              if(duration===null)continue;
-              start=Math.max(start,ts(h.outage_started_at));
-              end=Math.min(end,ts(h.fsd_at),ts(h.outage_started_at)+duration*1000);
-            }
+            const interval=confirmedInterval(r);
+            if(!interval)continue;
+            let [start,end]=interval;
             start=Math.max(start,monthStart);end=Math.min(end,monthEnd);
             if(end>=start)intervals.push([start,end]);
           }
