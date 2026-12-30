@@ -1,7 +1,7 @@
 # DH-View: dh_pve_agent
-# DH-View-Version: 1.0.18
+# DH-View-Version: 1.0.19
 # DH-View-Date: 2026-12-30
-# SECONDARY readiness and UPS device identity; canonical outage history preserved.
+# Hide Battery Tests section when no supported battery test is reported.
 
 title: Электропитание
 path: dh_pve_agent_ups
@@ -799,6 +799,17 @@ sections:
   - condition: state
     entity: sensor.dh_pve_agent_ups_nut_role
     state_not: SLAVE
+  - condition: or
+    conditions:
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_quick_test_supported
+      state: 'on'
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_deep_test_supported
+      state: 'on'
+    - condition: state
+      entity: binary_sensor.dh_pve_agent_ups_standard_test_supported
+      state: 'on'
   cards:
   - type: heading
     heading: Battery Tests
