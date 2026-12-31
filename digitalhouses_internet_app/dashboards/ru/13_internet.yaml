@@ -783,130 +783,116 @@ sections:
         grid_options:
           columns: 12
       - type: heading
-        heading: Monthly Statistics
+        heading: Статистика за месяц
         heading_style: subtitle
         icon: mdi:chart-donut
-      - type: custom:mushroom-template-card
-        entity: sensor.dh_internet_app_availability_month
-        primary: Availability
-        secondary: '{{ states(''sensor.dh_internet_app_availability_month'') }} %'
-        icon: mdi:percent-circle-outline
-        icon_color: >-
-          {% set v = states('sensor.dh_internet_app_availability_month') |
-          float(0) %} {% if v >= 99.9 %}
-            green
-          {% elif v >= 99 %}
-            amber
-          {% else %}
-            red
-          {% endif %}
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 6
-      - type: custom:mushroom-template-card
+      - type: custom:button-card
         entity: sensor.dh_internet_app_outages_month
-        primary: Outages
-        secondary: >-
-          {{ states('sensor.dh_internet_app_outages_month') }} · {{
-          state_attr('sensor.dh_internet_app_outages_month','total_duration') or
-          '00:00:00' }}
-        icon: mdi:network-off-outline
-        icon_color: |-
-          {% if states('sensor.dh_internet_app_outages_month') | int(0) > 0 %}
-            red
-          {% else %}
-            green
-          {% endif %}
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 6
-      - type: markdown
-        content: >
-          {% set outages = state_attr('sensor.dh_internet_app_outages_month',
-          'outages') or [] %}
-
-          {% set month = state_attr('sensor.dh_internet_app_outages_month',
-          'month') or '' %}
-
-          {% set months = {
-            '01': 'January',
-            '02': 'February',
-            '03': 'March',
-            '04': 'April',
-            '05': 'May',
-            '06': 'June',
-            '07': 'July',
-            '08': 'August',
-            '09': 'September',
-            '10': 'October',
-            '11': 'November',
-            '12': 'December'
-          } %}
-
-          ## Internet outages in {{ months.get(month[5:7], month) }}
-
-
-          | № | From | To | Outage duration |
-
-          | :---: | :--- | :--- | :---: |
-
-          {%- for r in outages[-10:] | reverse %}
-
-          | {{ loop.index }} | {{
-          as_local(as_datetime(r['from'])).strftime('%d.%m %H:%M:%S') if
-          r['from'] else '—' }} | {{
-          as_local(as_datetime(r['to'])).strftime('%d.%m %H:%M:%S') if r['to']
-          else 'now' }} | **{{ r['duration'] }}** |
-
-          {%- endfor %}
-
-
-          ---
-
-          **Total:** {{ states('sensor.dh_internet_app_outages_month') }}
-          outages · **{{ state_attr('sensor.dh_internet_app_outages_month',
-          'total_duration') or '00:00:00' }}**
+        triggers_update:
+          - sensor.dh_internet_app_availability_month
+        show_icon: false
+        show_name: false
+        show_state: false
+        tap_action: {action: none}
+        hold_action: {action: more-info}
+        styles:
+          card:
+            - padding: 12px
+          grid:
+            - grid-template-areas: '"history"'
+            - grid-template-columns: minmax(0,1fr)
+          custom_fields:
+            history:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+              - pointer-events: auto
+        custom_fields:
+          history: |
+            [[[
+            const ok=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+            const num=v=>v!==null&&v!==undefined&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v))&&Number(v)>=0;
+            const val=v=>v===null||v===undefined||v===''?'—':String(v);
+            const colors={ok:'var(--success-color,#32954e)',bad:'var(--error-color,#ef4444)',warn:'var(--warning-color,#f59e0b)',muted:'var(--secondary-text-color)',normal:'var(--primary-text-color)'};
+            const tz=hass.config?.time_zone;
+            const format=(v,opts)=>Number.isFinite(Date.parse(v||''))?new Intl.DateTimeFormat("ru-RU",{...opts,timeZone:tz}).format(new Date(v)):'—';
+            const day=v=>format(v,{day:'2-digit',month:'2-digit',year:'numeric'});
+            const time=(v,seconds=false)=>format(v,{hour:'2-digit',minute:'2-digit',...(seconds?{second:'2-digit'}:{}),hourCycle:'h23'});
+            const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+            const branch=(label,body)=>html`<details style="padding:4px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.5">${label}</summary><div style="padding:4px 0 0 12px">${body}</div></details>`;
+            const groupByDay=(rows,key)=>{const groups=new Map();for(const r of rows){const d=day(r?.[key]);if(!groups.has(d))groups.set(d,[]);groups.get(d).push(r);}return [...groups.entries()];};
+            const separate=items=>items.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);padding-top:4px;margin-top:4px':''}">${item}</div>`);
+            const a=ok(entity)?(entity.attributes||{}):{};
+            const availability=states['sensor.dh_internet_app_availability_month'];
+            const percent=ok(availability)&&num(availability.state)&&Number(availability.state)<=100?Number(availability.state):null;
+            const count=ok(entity)&&num(entity.state)?Number(entity.state):null;
+            const rows=Array.isArray(a.outages)?[...a.outages].reverse():null;
+            const month=/^\d{4}-(0[1-9]|1[0-2])$/.test(a.month||'')?new Intl.DateTimeFormat("ru-RU",{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(a.month+'-01T00:00:00Z')):'—';
+            const tile=(label,value,c=colors.normal)=>html`<div style="background:var(--secondary-background-color);border-radius:7px;padding:7px;min-width:0">${muted(label)}<b style="font-size:16px;color:${c};overflow-wrap:anywhere;font-variant-numeric:tabular-nums">${value}</b>`;
+            const dateTime=v=>day(v)+' '+time(v,true);
+            const outageRow=r=>{const active=r?.to===null;const end=active?"Продолжается":r?.to?dateTime(r.to):'—';return html`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start"><div><b>${time(r?.from,true)}</b>${muted("До"+' '+end)}</div><b style="font-variant-numeric:tabular-nums;color:${active?colors.bad:colors.normal}">${val(r?.duration)}</b></div>`;};
+            const days=rows?groupByDay(rows,'from').map(([d,items])=>branch(html`<b>${d}</b> · ${items.length} ${"откл."}${items.some(r=>r?.to===null)?html` <span style="color:${colors.bad}">· Продолжается</span>`:''}`,separate(items.map(outageRow)))):null;
+            return html`<b>${month}</b><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0">${tile("Доступность",percent===null?'—':percent.toFixed(2)+' %',percent===null?colors.muted:percent>=99.9?colors.ok:percent>=99?colors.warn:colors.bad)}${tile("Отключения",count===null?'—':count,count===null?colors.muted:count>0?colors.bad:colors.ok)}${tile("Простой",val(a.total_duration))}</div>${days===null?muted("История недоступна"):days.length?separate(days):muted(count===0?"В этом месяце отключений нет":"История недоступна")}`;
+            ]]]
+        grid_options: {columns: full, rows: auto}
   - type: grid
     cards:
       - type: heading
-        heading: Recent Speedtests
+        heading: История Speedtest
         heading_style: title
         icon: mdi:history
-      - type: custom:mushroom-template-card
+      - type: custom:button-card
         entity: sensor.dh_internet_app_recent_results
-        primary: Recent Results
-        secondary: >-
-          {% set results =
-          state_attr('sensor.dh_internet_app_recent_results','results') or [] %}
-          {{ results | count }} tests stored
-        icon: mdi:speedometer-medium
-        icon_color: blue
-        tap_action:
-          action: more-info
-        grid_options:
-          columns: 12
-      - type: markdown
-        title: Recent Speedtests
-        content: >
-          {% set results = state_attr('sensor.dh_internet_app_recent_results',
-          'results') or [] %}
-
-          | Date | ⬇️ Mbps | ⬆️ Mbps | 📶 ms | Server | Status |
-
-          | :--- | :---: | :---: | :---: | :--- | :--- |
-
-          {%- for r in results[:10] %}
-
-          | {{ as_local(as_datetime(r['tested_at'])).strftime('%d.%m %H:%M') }}
-          | {{ r['download_mbps'] | round(0) }} | {{ r['upload_mbps'] | round(0)
-          }} | {{ r['ping_ms'] | round(1) }} | {{ r['server'] | replace('|',
-          '&#124;') }} | {% if r['performance_problem'] %}❌{% if
-          r['low_download'] %} DL{% endif %}{% if r['low_upload'] %} UL{% endif
-          %}{% if r['high_ping'] %} Ping{% endif %}{% else %}✅ OK{% endif %} |
-
-          {%- endfor %}
+        show_icon: false
+        show_name: false
+        show_state: false
+        tap_action: {action: none}
+        hold_action: {action: more-info}
+        styles:
+          card:
+            - padding: 12px
+          grid:
+            - grid-template-areas: '"history"'
+            - grid-template-columns: minmax(0,1fr)
+          custom_fields:
+            history:
+              - text-align: left
+              - white-space: normal
+              - overflow: visible
+              - font-size: 13px
+              - pointer-events: auto
+        custom_fields:
+          history: |
+            [[[
+            const ok=s=>!!s&&!['unknown','unavailable','none',''].includes(String(s.state).toLowerCase());
+            const num=v=>v!==null&&v!==undefined&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v))&&Number(v)>=0;
+            const val=v=>v===null||v===undefined||v===''?'—':String(v);
+            const colors={ok:'var(--success-color,#32954e)',bad:'var(--error-color,#ef4444)',warn:'var(--warning-color,#f59e0b)',muted:'var(--secondary-text-color)',normal:'var(--primary-text-color)'};
+            const tz=hass.config?.time_zone;
+            const format=(v,opts)=>Number.isFinite(Date.parse(v||''))?new Intl.DateTimeFormat("ru-RU",{...opts,timeZone:tz}).format(new Date(v)):'—';
+            const day=v=>format(v,{day:'2-digit',month:'2-digit',year:'numeric'});
+            const time=(v,seconds=false)=>format(v,{hour:'2-digit',minute:'2-digit',...(seconds?{second:'2-digit'}:{}),hourCycle:'h23'});
+            const muted=v=>html`<div style="font-size:11px;color:var(--secondary-text-color);line-height:1.4;overflow-wrap:anywhere">${v}</div>`;
+            const row=(k,v,c=colors.normal)=>html`<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:baseline;padding:3px 0"><span style="color:var(--secondary-text-color)">${k}</span><b style="text-align:right;color:${c};overflow-wrap:anywhere;font-variant-numeric:tabular-nums">${v}</b></div>`;
+            const branch=(label,body)=>html`<details style="padding:4px 0"><summary @click=${e=>e.stopPropagation()} @touchstart=${e=>e.stopPropagation()} @touchend=${e=>e.stopPropagation()} @touchcancel=${e=>e.stopPropagation()} @mousedown=${e=>e.stopPropagation()} @keydown=${e=>e.stopPropagation()} style="cursor:pointer;white-space:normal;overflow-wrap:anywhere;line-height:1.5">${label}</summary><div style="padding:4px 0 0 12px">${body}</div></details>`;
+            const groupByDay=(rows,key)=>{const groups=new Map();for(const r of rows){const d=day(r?.[key]);if(!groups.has(d))groups.set(d,[]);groups.get(d).push(r);}return [...groups.entries()];};
+            const separate=items=>items.map((item,i)=>html`<div style="${i?'border-top:1px solid var(--divider-color);padding-top:4px;margin-top:4px':''}">${item}</div>`);
+            const a=ok(entity)?(entity.attributes||{}):{};
+            const rows=Array.isArray(a.results)?a.results:null;
+            const metric=(v,dp)=>num(v)?Number(v).toFixed(dp):'—';
+            const flagColor=(v,flag)=>!num(v)?colors.muted:flag===true?colors.bad:flag===false?colors.ok:colors.normal;
+            const issues=r=>[r?.low_download===true?'DL':null,r?.low_upload===true?'UL':null,r?.high_ping===true?'Ping':null].filter(Boolean).join(', ');
+            const status=r=>r?.performance_problem===true?"Нарушение порогов"+(issues(r)?": "+issues(r):""):r?.performance_problem===false?"OK":"Неизвестно";
+            const statusColor=r=>r?.performance_problem===true?colors.bad:r?.performance_problem===false?colors.ok:colors.muted;
+            const line=(items,header=false)=>html`<span style="display:inline-grid;width:${header?'100%':'calc(100% - 18px)'};grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;vertical-align:top;align-items:baseline;font-variant-numeric:tabular-nums">${items}</span>`;
+            const cell=(v,c=colors.normal)=>html`<b style="text-align:right;color:${c};overflow-wrap:anywhere">${v}</b>`;
+            const header=html`<div style="padding:0 0 3px 16px;color:var(--secondary-text-color);font-size:11px">${line(["Время",cell('↓ Mbps',colors.muted),cell('↑ Mbps',colors.muted),cell('Ping ms',colors.muted)],true)}</div>`;
+            const result=r=>branch(line([html`<span style="color:${statusColor(r)}">${time(r?.tested_at)}</span>`,cell(metric(r?.download_mbps,0),flagColor(r?.download_mbps,r?.low_download)),cell(metric(r?.upload_mbps,0),flagColor(r?.upload_mbps,r?.low_upload)),cell(metric(r?.ping_ms,1),flagColor(r?.ping_ms,r?.high_ping))]),html`${row("Статус",status(r),statusColor(r))}${row("Сервер",val(r?.server))}${row("Провайдер",val(r?.provider))}${row('Jitter, ms',metric(r?.jitter_ms,1))}${row("Потери, %",metric(r?.packet_loss_pct,1))}${row("Мин. DL, Мбит/с",metric(r?.minimum_download_mbps,0))}${row("Мин. UL, Мбит/с",metric(r?.minimum_upload_mbps,0))}${row("Макс. Ping, мс",metric(r?.maximum_ping_ms,1))}`);
+            const days=rows?groupByDay(rows,'tested_at').map(([d,items])=>{const problems=items.filter(r=>r?.performance_problem===true).length;return branch(html`<b>${d}</b> · ${items.length} ${"зам."}${problems?html` <span style="color:${colors.bad}">· ${problems} ${"с нарушениями"}</span>`:''}`,html`${header}${separate(items.map(result))}`);}):null;
+            return html`${days===null?muted("История недоступна"):html`<div style="margin-bottom:6px"><b>${rows.length} ${"замеров сохранено"}</b></div>${days.length?separate(days):muted("Нет сохранённых замеров")}`}`;
+            ]]]
+        grid_options: {columns: full, rows: auto}
       - type: markdown
         title: Available Speedtest Servers
         content: >
