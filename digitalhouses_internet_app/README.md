@@ -61,7 +61,7 @@ ISP and public IP information reflects the last successful test, not continuous 
 
 Automatic server selection can choose a server that is unsuitable for your connection. You can specify several preferred servers in priority order to make tests more comparable.
 
-Use the Dashboard's **Refresh servers** control (or `button.dh_internet_app_refresh_servers`) to retrieve the available servers on demand. The supplied Dashboard lists their provider, ID and location.
+The App refreshes the available server list on startup when its cache is empty or stale, then every 24 hours. This works even when periodic Speedtest is disabled. Use the Dashboard’s **Refresh servers** control (or `button.dh_internet_app_refresh_servers`) for manual refresh. The Dashboard lists provider, ID and location, retains the last successful list on failure, and displays the protective rate-limit deadline. If an Ookla request fails, automatic discovery is retried after 24 hours; offline/busy preflight skips are retried after five minutes without starting Ookla.
 
 **Available Speedtest Servers** — illustrative data; use the IDs actually returned for your connection.
 

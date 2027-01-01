@@ -899,6 +899,23 @@ sections:
           {% set servers =
           state_attr('sensor.dh_internet_app_available_servers', 'servers') %}
 
+          {% set pause = state_attr('sensor.dh_internet_app_speedtest_status',
+          'rate_limit_until') | float(0) %}
+
+          {% set error = state_attr('sensor.dh_internet_app_available_servers',
+          'error') %}
+
+          {% if pause > as_timestamp(now()) %}
+
+          **Лимит запросов Ookla.** Обновление доступно после {{ pause | timestamp_custom('%d.%m.%Y %H:%M', true) }}.
+
+          {% elif error %}
+
+          Ошибка последнего обновления: {{ error }}
+
+          {% endif %}
+
+
 
           {% if servers %}
 
@@ -927,7 +944,7 @@ sections:
 
           {% else %}
 
-          No servers available.
+          Список серверов пока не получен.
 
           {% endif %}
   - type: grid

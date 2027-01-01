@@ -8,7 +8,8 @@ import os
 import re
 import signal
 import threading
-from datetime import timedelta
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +95,8 @@ TRAFFIC_FILE = Path("/data/runtime/traffic.json")
 TRAFFIC_POLL_SECONDS = 60
 RECENT_RESULTS_FILE = Path("/data/runtime/recent_results.json")
 SERVERS_FILE = Path("/data/runtime/servers.json")
+SERVER_REFRESH_SECONDS = 24 * 60 * 60
+SERVER_REFRESH_RETRY_SECONDS = 5 * 60
 RECOVERY_STATE_FILE = Path("/data/runtime/recovery.json")
 DISCOVERY_STATE_FILE = Path("/data/runtime/discovery.json")
 
@@ -778,13 +781,28 @@ class InternetApp:
                 save_last_result(SPEEDTEST_FILE, self.speedtest)
         self._publish_state()
 
-    def _refresh_servers(self) -> None:
+    def _server_refresh_due_at(self) -> float:
+        updated_at = self.servers.get("updated_at")
+        if not self.servers.get("servers") or not updated_at:
+            return 0.0
+        try:
+            updated = datetime.fromisoformat(updated_at)
+            if updated.tzinfo is not None:
+                return updated.timestamp() + SERVER_REFRESH_SECONDS
+        except ValueError:
+            pass
+        return 0.0
+
+    def _refresh_servers(self, *, automatic: bool = False) -> bool:
+        """Return whether a refresh was attempted or the cache is already fresh."""
         if not self.speedtest_lock.acquire(blocking=False):
             self.log.info("Speedtest operation is already running")
-            return
+            return False
         try:
             if self._speedtest_paused():
-                return
+                return False
+            if automatic and self._server_refresh_due_at() > now_local().timestamp():
+                return True
             try:
                 latest = sample(
                     self.config.router_ip,
@@ -794,11 +812,11 @@ class InternetApp:
                 self.servers["error"] = f"Connectivity probe failed: {exc}"
                 self._publish_servers()
                 self.log.error("Server refresh connectivity probe failed: %s", exc)
-                return
+                return False
             if not latest.internet_up:
                 self.servers["error"] = "Internet unavailable"
                 self._publish_servers()
-                return
+                return False
             try:
                 servers = list_servers()
             except RuntimeError as exc:
@@ -808,7 +826,7 @@ class InternetApp:
                 save_servers_state(SERVERS_FILE, self.servers)
                 self._publish_servers()
                 self.log.error("Ookla server refresh failed: %s", exc)
-                return
+                return True
             self.servers = {
                 "count": len(servers),
                 "updated_at": iso(now_local()),
@@ -818,6 +836,7 @@ class InternetApp:
             save_servers_state(SERVERS_FILE, self.servers)
             self._publish_servers()
             self.log.info("Ookla server list refreshed: %s servers", len(servers))
+            return True
         finally:
             self.speedtest_lock.release()
 
@@ -951,13 +970,36 @@ class InternetApp:
             self.speedtest_lock.release()
 
     def _periodic_speedtest_loop(self) -> None:
-        if not self.config.speedtest.periodic_enabled:
-            self.log.info("Periodic Speedtest is disabled")
-            return
+        # The same worker schedules both Ookla operations. Server discovery is
+        # independent of whether automatic bandwidth measurements are enabled.
         interval = self.config.speedtest.interval_seconds
-        self.log.info("Periodic Speedtest interval: %s minutes", interval // 60)
-        while not self.stop_app.wait(interval):
-            self._run_speedtest(source="automatic")
+        if self.config.speedtest.periodic_enabled:
+            self.log.info("Periodic Speedtest interval: %s minutes", interval // 60)
+            next_test = time.monotonic() + interval
+        else:
+            self.log.info("Periodic Speedtest is disabled")
+            next_test = float("inf")
+
+        next_server_attempt = 0.0
+        while not self.stop_app.is_set():
+            now = now_local().timestamp()
+            server_due = max(
+                self._server_refresh_due_at(),
+                next_server_attempt,
+                self.speedtest.get("rate_limit_until") or 0.0,
+            )
+            if server_due <= now:
+                attempted = self._refresh_servers(automatic=True)
+                next_server_attempt = now_local().timestamp() + (
+                    SERVER_REFRESH_SECONDS if attempted else SERVER_REFRESH_RETRY_SECONDS
+                )
+                continue
+            test_delay = next_test - time.monotonic()
+            if test_delay <= 0:
+                self._run_speedtest(source="automatic")
+                next_test = time.monotonic() + interval
+                continue
+            self.stop_app.wait(min(server_due - now, test_delay))
 
     def _recovery_worker(self) -> None:
         cfg = self.config.recovery

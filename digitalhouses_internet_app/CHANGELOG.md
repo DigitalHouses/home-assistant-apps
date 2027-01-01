@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.30
+
+- Refresh the cached Ookla server list automatically on startup when empty or stale, and every 24 hours thereafter, independently of periodic Speedtest. Preserve the last successful list, keep manual refresh and honor the persisted rate-limit pause.
+- Display the rate-limit deadline and refresh errors in the server list.
+- Update DH Lib Sync and DH Lib Telemetry to 1.1.0.
+
 ## 0.1.29
 
 - Internal library maintenance: telemetry identity migration (Protocol 2 / Policy 3) and DH Sync.
