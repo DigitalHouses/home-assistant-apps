@@ -762,7 +762,7 @@ function motionIcon(state){
 function sensorTree(){
   return groupByRoom("sensors",(model.sensors||[]).filter(configuredSensor),sensor=>haRoom(sensor.area_id,sensor.area),sensor=>{
     const path=["sensors",sensor.entity_id],id=treeId(...path);
-    treeObjects.set(id,()=>openSensor(sensor));treeActions.set(id,[editMenu(id)]);
+    treeObjects.set(id,()=>openSensor(sensor));treeActions.set(id,[editMenu(id),{id:"delete",label:treeText("Удалить","Delete"),destructive:true,run:()=>deleteSensor(sensor)}]);
     const state=model.sensor_runtime_ready?sensor.state:"unavailable";
     return {id,label:sensor.name||sensor.entity_id,icon:"sensor-motion",sensorState:state,tooltip:[sensor.entity_id,sensor.area,sensor.device_class].filter(Boolean).join(" · "),
       cells:{state:!sensor.config.enabled?treeText("Откл.","Disabled"):knownState(state)?treeText("Активно","Enabled"):treeText("Недоступно","Unavailable"),actual:knownState(state)?state:null,...sensorScheduleCells(),sensitivity:sensitivityCell(sensor)},
@@ -1114,7 +1114,7 @@ function sensorModeBlocks(a){
   }]));
 }
 function sensorAssignment(a){
-  return {entity_id:a.entity_id,operation:"on",modes:sensorModeBlocks(a)};
+  return {entity_id:a.entity_id,operation:"on",modes:sensorModeBlocks(a),...(a.off_policy&&a.off_policy!=="owned_only"?{off_policy:a.off_policy}:{})};
 }
 const modeEditors=new WeakMap();
 function sensorModeIcon(mode){
@@ -1162,7 +1162,10 @@ function sensorModeControls(action,a,t,row){
     }
     panel.append(settings,timerBox);grid.append(panel);
   }
-  layout.append(grid);row.append(layout);
+  const policy=selectOptions([["owned_only",pickerText("Только автоматически включённый","Only automatically switched on")],["any_on",pickerText("Независимо от способа включения","Regardless of how switched on")]],a.off_policy||"owned_only",pickerText("Выключать при отсутствии","Switch off on absence"));
+  policy.onchange=()=>{if(policy.value==="owned_only")delete a.off_policy;else a.off_policy=policy.value;update()};
+  const policyLabel=el("label",pickerText("Выключать при отсутствии","Switch off on absence"));policyLabel.append(policy);
+  layout.append(policyLabel,grid);row.append(layout);
 }
 function assignmentRemoveButton(action,a){
   const remove=button("Удалить",()=>{draft.bindings[action]=draft.bindings[action].filter(x=>x.entity_id!==a.entity_id);if(!draft.bindings[action].length){delete draft.bindings[action];draft.disabled_actions=draft.disabled_actions.filter(x=>x!==action)}update();renderEdit(action)});
@@ -1330,7 +1333,15 @@ async function save(){if(saving)return;const previous=activeTree?.getState().sel
   }
   if(editing?.sensor){
     const config={entity_id:draft.id,enabled:draft.enabled,assignments:draft.bindings.presence||[]};
-    if(draft.lux_entity_id){config.lux_entity_id=draft.lux_entity_id;config.lux_threshold=draft.lux_threshold??null}
+    config.lux_enabled=draft.lux_enabled;
+    if(draft.lux_enabled){
+      const source=main.querySelector(".lux-source"),threshold=main.querySelector(".lux-threshold");
+      if(!source?.value){source?.reportValidity();return}
+      if(!threshold?.checkValidity()){threshold?.reportValidity();return}
+    }
+    if(draft.lux_entity_id&&Number.isFinite(draft.lux_threshold)&&draft.lux_threshold>=0&&draft.lux_threshold<=1000000){
+      config.lux_entity_id=draft.lux_entity_id;config.lux_threshold=draft.lux_threshold;
+    }
     await api("save-sensor",{revision:draft.revision,config});
     const revealId=treeId("sensors",config.entity_id);
     editing=null;draft=null;dirty=false;notice.textContent="Сохранено";await load();restoreSavedEditor([previous,revealId],scroll);return;
@@ -1356,7 +1367,7 @@ function mountSection(id,{explorer,editor,state,onDispose}){
     editor.content.append(target);
     management=DHLibUI.mountAppManagement({target,product:"digitalhouses_actions_app",locale:pickerLocale,
       state:model?.app_management??{installed_version:model?.version,operation:"idle"},timeZone:model?.ha_timezone,
-      onRestart:async()=>{
+      onRestart:/-dev\.[1-9][0-9]*$/.test(model?.version??"")?undefined:async()=>{
         if(dirty||(intervalDraft!==null||cctStepDraft!==null)||draftProtected())return false;
         return api("restart",{confirmed:true});
       }});
@@ -1446,13 +1457,23 @@ function renderScheduleEdit(){
   }));
 }
 
+async function deleteSensor(sensor){
+  if(!allowDiscard()||!confirm(pickerText("Удалить настройки датчика из DH Actions? ","Remove sensor settings from DH Actions? ")+(sensor.name||sensor.entity_id)))return;
+  const revision=editing?.sensor&&editing.entity_id===sensor.entity_id?draft.revision:model.revision;
+  saving=true;
+  try{
+    await api("delete-sensor",{revision,entity_id:sensor.entity_id});
+    clearDraft();clearEditorChrome();activeTree?.update({selectedId:null});treeMemory.set(section,{...treeMemory.get(section),selectedId:null});
+    await load();
+  }catch(e){notice.textContent=e.message}finally{saving=false}
+}
 function openSensor(sensor,target=null){
   sensorEditorTarget=target;
   editing={...sensor,sensor:true};
   const c=structuredClone(sensor.config);
   draft={id:sensor.entity_id,room:sensor.area,area_id:sensor.area_id,enabled:c.enabled,
          bindings:{presence:c.assignments.map(sensorAssignment)},revision:model.revision,
-         disabled_actions:[],lux_entity_id:c.lux_entity_id||(sensor.lux_sources?.length===1?sensor.lux_sources[0].entity_id:undefined),lux_threshold:c.lux_threshold};
+         disabled_actions:[],lux_enabled:c.lux_enabled??!!c.lux_entity_id,lux_entity_id:c.lux_entity_id||(sensor.lux_sources?.length===1?sensor.lux_sources[0].entity_id:undefined),lux_threshold:c.lux_threshold};
   dirty=false;renderSensorEdit();
 }
 function appendTargetLinks(container,eid){
@@ -1552,7 +1573,7 @@ function renderSensorEdit(){
     appendTargetLinks(main,eid);
     return;
   }
-  editorChrome(targetLabel(editing.entity_id,editing),[],[],sourceId);
+  editorChrome(targetLabel(editing.entity_id,editing),configuredSensor(editing)?[{id:"delete",label:()=>pickerText("Удалить","Delete"),destructive:true,onClick:()=>deleteSensor(editing)}]:[],[],sourceId);
   main.append(sensorSensitivityPanel(model.sensors.find(s=>s.entity_id===editing.entity_id)||editing));
   refreshSensitivityPanel();
   main.append(el("p","Автоматическое включение при обнаружении. Таймер запускается после отсутствия.","muted"));
@@ -1560,16 +1581,21 @@ function renderSensorEdit(){
   const l=el("label");l.append(enable,document.createTextNode("Включено"));main.append(l);
   const lux=editing.lux_sources||[];
   if(lux.length||draft.lux_entity_id){
+    const toggle=el("input");toggle.type="checkbox";toggle.checked=draft.lux_enabled;
+    toggle.onchange=()=>{draft.lux_enabled=toggle.checked;update();renderSensorEdit()};
+    const label=el("label");label.append(toggle,document.createTextNode(pickerText("Учитывать освещённость","Consider illuminance")));main.append(label);
+  }
+  if(draft.lux_enabled){
     const p=el("div",undefined,"params");
     const choices=lux.map(x=>[x.entity_id,targetLabel(x.entity_id,x)]);
     if(draft.lux_entity_id&&!choices.some(x=>x[0]===draft.lux_entity_id))choices.push([draft.lux_entity_id,"⚠ "+draft.lux_entity_id]);
     const select=selectOptions([["","Выбрать Lux"],...choices],draft.lux_entity_id||"","Источник Lux");
-    // Same-device Lux has no separate enable flag. Choosing a single known source is explicit.
+    select.classList.add("lux-source");select.required=true;
     select.onchange=()=>{draft.lux_entity_id=select.value;update();renderSensorEdit()};
     p.append(select);
     if(draft.lux_entity_id){
-      const threshold=el("input");threshold.type="number";threshold.min=0;threshold.max=1000000;threshold.step="any";threshold.value=draft.lux_threshold??"";
-      threshold.onchange=()=>{draft.lux_threshold=threshold.value===""?null:Number(threshold.value);update()};
+      const threshold=el("input");threshold.type="number";threshold.min=0;threshold.max=1000000;threshold.step="any";threshold.required=true;threshold.classList.add("lux-threshold");threshold.value=draft.lux_threshold??"";
+      threshold.oninput=()=>{draft.lux_threshold=threshold.value===""?null:Number(threshold.value);update()};
       const label=el("label","Включать при Lux ниже, lx");label.append(threshold);p.append(label);
     }
     main.append(p);
@@ -1720,8 +1746,9 @@ async function showJSON(){
 document.querySelector("#view-json").onclick=async()=>{try{await showJSON()}catch(e){notice.textContent=e.message}};
 document.querySelector("#json-close").onclick=()=>jsonDialog.close();
 document.querySelector("#json-copy").onclick=async()=>{
-  try{await navigator.clipboard.writeText(jsonText.value);jsonStatus.textContent="Скопировано"}
-  catch(_){jsonText.focus();jsonText.select();jsonStatus.textContent="Нажмите Ctrl+C / Cmd+C"}
+  const result=await DHLibUI.copyText(jsonText.value,{locale:pickerLocale});
+  if(result.ok)jsonStatus.textContent=pickerText("Скопировано","Copied");
+  else{jsonText.focus();jsonText.select();jsonStatus.textContent=result.message}
 };
 document.querySelector("#export").onclick=async()=>{
   try{const doc=await api("bindings"),blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});

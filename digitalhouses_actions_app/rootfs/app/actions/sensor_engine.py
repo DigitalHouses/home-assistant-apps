@@ -92,12 +92,11 @@ class SensorEngine:
         cap = self.app.sensor_catalog.get(source)
         if not row or not row["enabled"] or not cap:
             return None
-        lux = {x["entity_id"] for x in cap.get("lux_sources",[])}
-        if lux and row.get("lux_entity_id") not in lux:
-            return None
-        if row.get("lux_entity_id") and row["lux_entity_id"] not in lux:
-            return None
         return row
+
+    def lux_verified(self,source,row):
+        lux={x["entity_id"] for x in self.app.sensor_catalog.get(source,{}).get("lux_sources",[])}
+        return not sensor_rules.lux_enabled(row) or row.get("lux_entity_id") in lux
 
     def group_members(self,eid):
         """One existing individual HA entity per verified Z2M member."""
@@ -189,6 +188,13 @@ class SensorEngine:
         self.queued.discard(eid)
         self.profile_changes.pop(eid,None)
 
+    def delete_source(self,source):
+        self.epoch[source]=self.epoch.get(source,0)+1
+        for eid in set(self.owners)|set(self.pending):
+            if self.owners.get(eid,{}).get("source")==source or self.pending.get(eid,{}).get("source")==source:
+                self.drop(eid)
+        self.save()
+
     def manual_control(self,ids):
         # A direct member and its known Zigbee group share manual priority.
         routes = self.app.config.get("light_routes",{})
@@ -224,7 +230,7 @@ class SensorEngine:
         # Retain a deadline only when the confirmed ON and source configuration
         # still match. Restart never synthesizes a motion event.
         for eid,r in list(self.owners.items()):
-            if r["row"] != self.row(r["source"]) or self.state(eid)!="on" or not r["signature"].get("last_changed") or self.target_signature(eid)!=r["signature"]:
+            if r.get("absence_only") or r["row"] != self.row(r["source"]) or self.state(eid)!="on" or not r["signature"].get("last_changed") or self.target_signature(eid)!=r["signature"]:
                 self.drop(eid)
             elif not r["source"].startswith("key:") and (not self.absent(eid) or r.get("absence")!=self.absence_signature(eid)):
                 r["deadline"]=None
@@ -262,7 +268,7 @@ class SensorEngine:
 
     def mode_owner(self,eid):
         record=self.owners.get(eid)
-        if not record or record["source"].startswith("key:"):return None
+        if not record or record.get("absence_only") or record["source"].startswith("key:"):return None
         source=record["source"]
         row=self.row(source)
         if (not self.ready or not row or record["row"]!=row or self.presence(source)!="on"
@@ -324,7 +330,7 @@ class SensorEngine:
 
     def dynamic_owner(self,eid):
         record=self.owners.get(eid)
-        if not record or self.row(record["source"])!=record["row"] or (not record["source"].startswith("key:") and self.group_overlap(eid)):return False
+        if not record or record.get("absence_only") or self.row(record["source"])!=record["row"] or (not record["source"].startswith("key:") and self.group_overlap(eid)):return False
         return any(a["entity_id"]==eid and "night_data" not in a and not ("modes" in a and sensor_rules.conditional(a))
                    and sensor_rules.mode_allows(a,self.home_mode())
                    and sensor_rules.mode_data(a,self.home_mode()).get("profile")=="current"
@@ -403,12 +409,43 @@ class SensorEngine:
                          and not self.group_overlap(a["entity_id"])
                          and self.group_ready(a["entity_id"],"off")
                          and not self.app.event_log.active_target(a["entity_id"])]
-                    if sensor_rules.lux_allows(row,self.states):
+                    if self.lux_verified(eid,row) and sensor_rules.lux_allows(row,self.states):
                         self.enqueue(eid,"on",ids)
                     elif ids:
                         rid=self.app.event_log.press("ha",eid,"Присутствие",ids)
                         self.app.event_log.finish(rid,"Lux выше порога или недоступен",ids)
+                if self.ready and row and before=="on" and after=="off" and not self.app.globals["maintenance_mode"]:
+                    for a in row["assignments"]:
+                        self.start_absence(a["entity_id"],now)
         self.reconcile(now)
+
+    def start_absence(self,eid,now):
+        # Only a real presence-to-absence transition can arm any_on.
+        if not (self.absent(eid) and self.state(eid)=="on" and self.target_ok(eid)
+                and not self.group_overlap(eid) and self.group_ready(eid,"on")):
+            return
+        mode=self.home_mode()
+        candidates=[]
+        for source in self.related(eid):
+            row=self.row(source)
+            a=self.assignment(row,eid)
+            if a.get("off_policy","owned_only")!="any_on" or not sensor_rules.mode_allows(a,mode):continue
+            delay=sensor_rules.mode_delay(a,mode)
+            if delay is not None:candidates.append((delay,source,row))
+        if not candidates:return
+        # If several policies apply, honor the longest configured delay.
+        delay,source,row=max(candidates,key=lambda c:(c[0],c[1]))
+        observed=self.target_signature(eid)
+        if not observed.get("last_changed"):return
+        r=self.owners.get(eid)
+        if r and not r.get("absence_only") and r["source"]==source and r["row"]==row and r["signature"]==observed:
+            # Preserve actual automatic ownership when it already exists.
+            r.update(mode=mode,deadline=now+delay,absence=self.absence_signature(eid))
+        else:
+            self.drop(eid)
+            self.owners[eid]={"source":source,"row":deepcopy(row),"signature":observed,
+                              "mode":mode,"deadline":now+delay,"absence":self.absence_signature(eid),
+                              "absence_only":True}
 
     def reconcile(self,now):
         for eid,r in list(self.owners.items()):
@@ -422,6 +459,12 @@ class SensorEngine:
                 delay=a.get("off_delay_seconds")
                 if delay is None:self.drop(eid)
                 elif r["deadline"] is None:r["deadline"]=now+delay
+                continue
+            if r.get("absence_only"):
+                if (self.app.globals["maintenance_mode"] or not self.absent(eid)
+                        or r.get("absence")!=self.absence_signature(eid)
+                        or a.get("off_policy")!="any_on" or delay is None):
+                    self.drop(eid)
                 continue
             if delay is None:
                 r["deadline"]=None
@@ -458,7 +501,7 @@ class SensorEngine:
             if rid is not None and self.app.event_log.active_target(eid,exclude=rid):return False
             a=self.assignment(token["row"],eid)
             if not sensor_rules.mode_allows(a,self.home_mode()) or (sensor_rules.conditional(a) and token.get("mode")!=self.home_mode()):return False
-            return self.presence(source)=="on" and token["epoch"]==self.epoch.get(source,0) and self.state(eid)=="off" and eid not in self.pending and self.group_ready(eid,"off")
+            return self.lux_verified(source,token["row"]) and self.presence(source)=="on" and token["epoch"]==self.epoch.get(source,0) and self.state(eid)=="off" and eid not in self.pending and self.group_ready(eid,"off")
         if "mode_snapshot" in token:
             return (not self.app.event_log.active_target(eid,exclude=rid)
                     and self.mode_off_allowed(eid,source,token["mode_snapshot"]))

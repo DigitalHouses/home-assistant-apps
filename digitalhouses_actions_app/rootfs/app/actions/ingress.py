@@ -336,10 +336,8 @@ def validate_sensor_assignment(row,sources,targets,previous=None):
         if row.get("enabled"):raise CatalogError("Датчик не подтверждён каталогом")
         return
     lux_ids={x["entity_id"] for x in source.get("lux_sources",[])}
-    if "lux_entity_id" in row and row["lux_entity_id"] not in lux_ids:
+    if sensor_rules.lux_enabled(row) and row.get("lux_entity_id") not in lux_ids:
         raise CatalogError("Lux не подтверждён для этого датчика")
-    if row["enabled"] and row["assignments"] and lux_ids and "lux_entity_id" not in row:
-        raise CatalogError("Задайте порог освещённости для датчика с Lux")
     previous=previous or {}
     for a in row["assignments"]:
         if a not in previous.get("assignments",[]):
@@ -367,6 +365,24 @@ def save_sensor(app,payload):
             projected=project(app.config,options)
             app.options.write(options)
             app.config=projected
+    finally:app._scan_lock.release()
+
+def delete_sensor(app,payload):
+    if not isinstance(payload,dict) or set(payload)!={"revision","entity_id"} or not sensor_rules.is_source(payload["entity_id"]):
+        raise CatalogError("Некорректный датчик")
+    if not app._scan_lock.acquire(blocking=False):raise CatalogError("Идёт сканирование")
+    try:
+        options=app.options.read()
+        rows=parse_rows(options)
+        if payload["revision"]!=revision(rows):raise CatalogError("Настройки изменились — обновите страницу")
+        eid=payload["entity_id"]
+        rows=[r for r in rows if r["entity_id"]!=eid]
+        with app._mutex:
+            options["switches"]=render_rows(rows)
+            projected=project(app.config,options)
+            app.options.write(options)
+            app.config=projected
+            app.sensor_engine.delete_source(eid)
     finally:app._scan_lock.release()
 
 def apply_sensitivity(app,payload):
@@ -505,7 +521,7 @@ def import_bindings(app, payload):
                         for a in row["assignments"]:
                             if a["entity_id"] in app.target_catalog:
                                 for check in sensor_rules.variants(a):validate_assignment(check,app.target_catalog)
-                        if "lux_entity_id" in row and row["lux_entity_id"] not in {x["entity_id"] for x in app.sensor_catalog[row["entity_id"]]["lux_sources"]}:
+                        if sensor_rules.lux_enabled(row) and row.get("lux_entity_id") not in {x["entity_id"] for x in app.sensor_catalog[row["entity_id"]]["lux_sources"]}:
                             raise CatalogError("Lux source does not belong to sensor")
                     continue
                 for rule in row["actions"].values():
@@ -675,6 +691,8 @@ def start_ingress(app, port=8099):
                     return
                 elif path == "/api/save-sensor":
                     save_sensor(app,payload)
+                elif path == "/api/delete-sensor":
+                    delete_sensor(app,payload)
                 elif path == "/api/save":
                     save_device(app,payload)
                 elif path == "/api/import":

@@ -1,9 +1,9 @@
 "use strict";
 (() => {
-  const VERSION = "0.8.5";
+  const VERSION = "0.12.0";
   const themes = new Set(["auto", "light", "dark"]);
   // BEGIN GENERATED LOCALES
-  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)"},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)"}};
+  const words = {"en":{"settings":"Settings","refresh":"Refresh data","available":"Available","statuses":"Service status","ok":"OK","error":"Error","warning":"Warning","unknown":"Unknown","disabled":"Disabled","app":"Application","interface":"Interface","config":"Configuration","diagnostics":"Diagnostics","version":"Installed version","latest":"Available version","timezone":"HA timezone","check":"Check version","update":"Install update","restart":"Restart","language":"Language","theme":"Theme","toast":"Notifications","import":"Import JSON","export":"Export JSON","telemetry":"Telemetry","debug":"DEBUG","name":"English","nav":"App sections","home":"Home","overview":"Overview","status":"Status","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Overall status","noServices":"No service data","system":"System","light":"Light","dark":"Dark","pickerTitle":"Select entities","pickerClose":"Close","pickerSearch":"Search name, entity_id or device","pickerArea":"Area","pickerDomain":"Domain","pickerIntegration":"Integration","pickerAvailability":"Availability","pickerAllAreas":"All areas","pickerNoArea":"No area","pickerAllDomains":"All domains","pickerAllIntegrations":"All integrations","pickerNoIntegration":"No integration","pickerAllStates":"All states","pickerAvailable":"Available","pickerUnavailable":"Unavailable","pickerMissing":"Not found","pickerOutside":"Outside filters","pickerUsed":"Assigned to","pickerFound":"Found","pickerNarrow":"Refine filters","pickerEmpty":"No matching entities","pickerSelected":"Selected","pickerCancel":"Cancel","pickerApply":"Apply selection","pickerDeviceTitle":"Select devices","pickerAreaTitle":"Select areas","pickerDeviceSearch":"Search name, device ID, manufacturer or model","pickerAreaSearch":"Search area name or ID","pickerDeviceEmpty":"No matching devices","pickerAreaEmpty":"No matching areas","pickerShowOther":"Show other entities","pickerInvalidSelection":"Invalid selection","treeLabel":"Tree","treeExpand":"Expand","treeExpandAll":"Expand all","treeCollapseAll":"Collapse all","treeCollapse":"Collapse","treeActions":"Actions","confirm":"Confirm","treeTableLabel":"Tree table","tableLabel":"Table","treeObject":"Object","resizeColumn":"Resize column","resizeExplorer":"Resize Explorer","toolbar":"Toolbar","actions":"Actions","breadcrumbs":"Object path","codeSearch":"Search source","codePrevious":"Previous match","codeNext":"Next match","codeCopy":"Copy","codeDownload":"Download","codeOpenSource":"GitHub","codeSource":"Source file","codeNotFound":"No match","codeLine":"Line","codeCopied":"Copied","codeCopyFailed":"Clipboard unavailable; select and copy the source manually","dialogFailed":"Operation failed. Review the application and try again.","managementNativeVersion":"Available in Supervisor","managementCheckedAt":"Last checked","managementUnchecked":"Not checked","managementChecking":"Checking versions…","managementRestarting":"Requesting restart…","managementRestartRequested":"Restart requested; reopen the app after it returns","managementRestartUnconfirmed":"Restart not confirmed; verify the app before retrying","managementAvailable":"Update available","managementWaiting":"Published on GitHub; awaiting Supervisor","managementCurrent":"Up to date","managementNativeCurrent":"No native update available; GitHub version unknown","managementNativeUnknown":"New release published; native availability unknown","managementCheckFailed":"Version check failed","managementInconsistent":"Supervisor version state is inconsistent","managementSupervisorFailed":"Supervisor check failed","managementReleaseFailed":"GitHub release check failed","managementNativeHint":"Installation is confirmed in Home Assistant.","managementInstallInHA":"Update in HA","managementOpenInHA":"Open app in Home Assistant","managementRestartConfirm":"Restart this application? Unsaved changes may be lost. Home Assistant Core will not restart.","managementUtcFallback":"UTC (fallback)","haReady":"Ready","haNotReady":"Not ready","haConnected":"Connected","haDisconnected":"Disconnected","haConnecting":"Connecting","haWebSocket":"HA WebSocket","haCache":"HA Cache","haSubscriptions":"HA Event Subscriptions","haConnectedSince":"Connected since","haLastResponse":"Last response","haReconnects":"Reconnects","haRetryInterval":"Retry interval","haNextRetry":"Next retry","haLastError":"Last error","haReconnect":"Reconnect","haStates":"States","haConfiguration":"Configuration","haEntities":"Entities","haDevices":"Devices","haAreas":"Areas","haStale":"Stale","haLoading":"Loading","haActive":"Active","haInactive":"Inactive","haFieldDisconnected":"Home Assistant disconnected.","haFieldCacheUnavailable":"Home Assistant cache unavailable.","haFieldLastKnown":"Last known value.","haFieldNoData":"No data available.","haFieldReady":"Home Assistant data available","haLastLoaded":"Last loaded","haLoadDuration":"Load duration","haCount":"Count","haSeconds":"sec","haStateStream":"subscribe_entities (state stream)","haResource":"Resource","haMilliseconds":"ms","runtime":"Runtime","runtimeCPU":"CPU","runtimeMemory":"Memory","runtimeAverage":"Avg","runtimePeak":"Peak","runtimeLastHour":"Last 60 min","runtimeCollecting":"Collecting…","runtimeUnavailable":"Unavailable","runtimeCpuHint":"CPU usage; 100% equals one logical CPU. Multi-core use may exceed 100%."},"ru":{"settings":"Настройки","refresh":"Обновить данные","available":"Доступна","statuses":"Состояние сервисов","ok":"OK","error":"Ошибка","warning":"Внимание","unknown":"Неизвестно","disabled":"Отключено","app":"Приложение","interface":"Интерфейс","config":"Конфигурация","diagnostics":"Диагностика","version":"Установленная версия","latest":"Доступная версия","timezone":"Часовой пояс HA","check":"Проверить версию","update":"Установить обновление","restart":"Перезапустить","language":"Язык","theme":"Тема","toast":"Уведомления","import":"Импорт JSON","export":"Экспорт JSON","telemetry":"Telemetry","debug":"DEBUG","name":"Русский","nav":"Разделы приложения","home":"Главная","overview":"Обзор","status":"Статус","log":"LOG","ha":"Home Assistant","mqtt":"MQTT","sync":"DH Sync","overall":"Общее состояние","noServices":"Нет данных о сервисах","system":"Системная","light":"Светлая","dark":"Тёмная","pickerTitle":"Выбор сущностей","pickerClose":"Закрыть","pickerSearch":"Имя, entity_id или устройство","pickerArea":"Помещение","pickerDomain":"Домен","pickerIntegration":"Интеграция","pickerAvailability":"Доступность","pickerAllAreas":"Все помещения","pickerNoArea":"Без помещения","pickerAllDomains":"Все домены","pickerAllIntegrations":"Все интеграции","pickerNoIntegration":"Без интеграции","pickerAllStates":"Все состояния","pickerAvailable":"Доступные","pickerUnavailable":"Недоступно","pickerMissing":"Не найдено","pickerOutside":"Вне фильтра","pickerUsed":"Назначено","pickerFound":"Найдено","pickerNarrow":"Уточните фильтры","pickerEmpty":"Нет подходящих сущностей","pickerSelected":"Выбрано","pickerCancel":"Отмена","pickerApply":"Применить выбор","pickerDeviceTitle":"Выбор устройств","pickerAreaTitle":"Выбор помещений","pickerDeviceSearch":"Имя, ID устройства, производитель или модель","pickerAreaSearch":"Название или ID помещения","pickerDeviceEmpty":"Нет подходящих устройств","pickerAreaEmpty":"Нет подходящих помещений","pickerShowOther":"Показать другие сущности","pickerInvalidSelection":"Недопустимый выбор","treeLabel":"Дерево","treeExpand":"Раскрыть","treeExpandAll":"Развернуть всё","treeCollapseAll":"Свернуть всё","treeCollapse":"Свернуть","treeActions":"Действия","confirm":"Подтвердить","treeTableLabel":"Древовидная таблица","tableLabel":"Таблица","treeObject":"Объект","resizeColumn":"Ширина колонки","resizeExplorer":"Ширина проводника","toolbar":"Панель инструментов","actions":"Действия","breadcrumbs":"Путь к объекту","codeSearch":"Поиск по файлу","codePrevious":"Предыдущее совпадение","codeNext":"Следующее совпадение","codeCopy":"Копировать","codeDownload":"Скачать","codeOpenSource":"GitHub","codeSource":"Исходный файл","codeNotFound":"Нет совпадений","codeLine":"Строка","codeCopied":"Скопировано","codeCopyFailed":"Буфер обмена недоступен; выделите и скопируйте текст вручную","dialogFailed":"Операция не выполнена. Проверьте приложение и повторите.","managementNativeVersion":"Доступна в Supervisor","managementCheckedAt":"Последняя проверка","managementUnchecked":"Не проверено","managementChecking":"Проверка версий…","managementRestarting":"Запрос перезапуска…","managementRestartRequested":"Перезапуск запрошен; откройте приложение после запуска","managementRestartUnconfirmed":"Перезапуск не подтверждён; проверьте приложение перед повтором","managementAvailable":"Доступно обновление","managementWaiting":"Опубликовано на GitHub; ожидается Supervisor","managementCurrent":"Актуальная версия","managementNativeCurrent":"В Supervisor обновлений нет; версия GitHub неизвестна","managementNativeUnknown":"Новый релиз опубликован; доступность установки неизвестна","managementCheckFailed":"Ошибка проверки версии","managementInconsistent":"Версии Supervisor не согласованы","managementSupervisorFailed":"Ошибка проверки Supervisor","managementReleaseFailed":"Ошибка проверки GitHub","managementNativeHint":"Установка подтверждается в Home Assistant.","managementInstallInHA":"Обновить в HA","managementOpenInHA":"Открыть приложение в Home Assistant","managementRestartConfirm":"Перезапустить это приложение? Несохранённые изменения могут быть потеряны. Home Assistant Core не перезапускается.","managementUtcFallback":"UTC (временно)","haReady":"Готово","haNotReady":"Не готово","haConnected":"Подключён","haDisconnected":"Отключён","haConnecting":"Подключение","haWebSocket":"HA WebSocket","haCache":"Кеш HA","haSubscriptions":"Подписки на события HA","haConnectedSince":"Подключён с","haLastResponse":"Последний ответ","haReconnects":"Переподключения","haRetryInterval":"Период повтора","haNextRetry":"Следующая попытка","haLastError":"Последняя ошибка","haReconnect":"Подключить","haStates":"Состояния","haConfiguration":"Конфигурация","haEntities":"Сущности","haDevices":"Устройства","haAreas":"Помещения","haStale":"Устарел","haLoading":"Загрузка","haActive":"Активно","haInactive":"Неактивно","haFieldDisconnected":"Home Assistant отключён.","haFieldCacheUnavailable":"Кеш Home Assistant недоступен.","haFieldLastKnown":"Последнее известное значение.","haFieldNoData":"Нет данных.","haFieldReady":"Данные Home Assistant доступны","haLastLoaded":"Последняя загрузка","haLoadDuration":"Время загрузки","haCount":"Количество","haSeconds":"сек","haStateStream":"subscribe_entities (поток состояний)","haResource":"Ресурс","haMilliseconds":"мс","runtime":"Ресурсы","runtimeCPU":"CPU","runtimeMemory":"Память","runtimeAverage":"Среднее","runtimePeak":"Пик","runtimeLastHour":"Последние 60 мин","runtimeCollecting":"Сбор данных…","runtimeUnavailable":"Недоступно","runtimeCpuHint":"Загрузка CPU; 100% равно одному логическому ядру. На нескольких ядрах значение может превышать 100%."}};
   // END GENERATED LOCALES
   const states = new Set(["ok","error","warning","unknown","disabled"]);
   const services = {ha:"HA",mqtt:"MQTT",sync:"DH Sync",telemetry:"Telemetry"};
@@ -94,12 +94,14 @@
       subscribe(callback){listeners.add(callback);return ()=>listeners.delete(callback)}
     });
   }
-  function mount({target, title, version, availableVersion, iconHref, items, active, language = "en", locale, theme, onNavigate, statuses = {}, statusTarget, onRefresh, layout}) {
+  function mount({target, title, version, availableVersion, iconHref, items, active, language = "en", locale, theme, onNavigate, statuses = {}, statusTarget, onRefresh, layout, haStatus, onHAReconnect, haTimeZone, statusSummary, runtimeMetrics}) {
+    if(runtimeMetrics!=null&&(typeof runtimeMetrics!=="object"||Array.isArray(runtimeMetrics)))throw new TypeError("Invalid runtime metrics");
     if (!target || typeof target.replaceChildren !== "function" || !Array.isArray(items) ||
         typeof title !== "string" || !title.trim()) throw new TypeError("Invalid shell options");
     const doc = target.ownerDocument;
     const t = translator(locale,language);
     if (onRefresh !== undefined && typeof onRefresh !== "function") throw new TypeError("Invalid refresh callback");
+    if (onHAReconnect !== undefined && typeof onHAReconnect !== "function") throw new TypeError("Invalid HA reconnect callback");
     function validateStatuses(values) {
       if (!values || typeof values !== "object" || Array.isArray(values)) throw new TypeError("Invalid statuses");
       for (const [id,state] of Object.entries(values)) {
@@ -205,7 +207,9 @@
     const panel=create("section","dh-lib-ui-status-panel");
     const statusList=create("div","dh-lib-ui-settings");
     const empty=create("p","dh-lib-ui-status-empty");
-    panel.append(statusList,empty);
+    const summary=create("div","dh-lib-ui-status-summary");
+    panel.append(statusList,empty,summary);
+    summary.hidden=true;
     if(!statusTarget){panel.hidden=true;statusEntry.setAttribute("aria-expanded","false");header.append(panel)}
     const statusNodes=new Map();
     for(const id of serviceOrder){
@@ -217,26 +221,190 @@
       const details=create("div","dh-lib-ui-status-details");
       node.append(line,details);statusList.append(node);statusNodes.set(id,{node,name,state,details});
     }
+    const runtimePanel=create("section","dh-lib-ui-runtime");
+    runtimePanel.hidden=runtimeMetrics==null;
+    const runtimeHeading=create("div","dh-lib-ui-runtime-heading");
+    runtimeHeading.append(create("strong","",t("runtime")));
+    const runtimeWindow=create("span","dh-lib-ui-runtime-window",t("runtimeLastHour"));
+    const runtimeBody=create("div","dh-lib-ui-runtime-body");
+    function makeRuntimeMetric(id,label){
+      const root=create("div","dh-lib-ui-runtime-metric dh-lib-ui-runtime-"+id);
+      const meta=create("div","dh-lib-ui-runtime-meta");
+      const name=create("span","dh-lib-ui-runtime-name",t(label));
+      const current=create("strong","dh-lib-ui-runtime-current","—");
+      const stats=create("span","dh-lib-ui-runtime-stats",t("runtimeCollecting"));
+      meta.append(name,current,stats);
+      const svg=doc.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("viewBox","0 0 240 32");svg.setAttribute("preserveAspectRatio","none");svg.setAttribute("role","img");
+      const area=doc.createElementNS("http://www.w3.org/2000/svg","path");area.setAttribute("class","dh-lib-ui-runtime-area");
+      const line=doc.createElementNS("http://www.w3.org/2000/svg","path");line.setAttribute("class","dh-lib-ui-runtime-line");
+      const point=doc.createElementNS("http://www.w3.org/2000/svg","circle");point.setAttribute("class","dh-lib-ui-runtime-point");point.setAttribute("r","2.5");point.hidden=true;
+      svg.append(area,line,point);root.append(meta,svg);
+      return {root,name,current,stats,svg,area,line,point};
+    }
+    const runtimeCpu=makeRuntimeMetric("cpu","runtimeCPU"),runtimeMemory=makeRuntimeMetric("memory","runtimeMemory");
+    runtimeBody.append(runtimeCpu.root,runtimeMemory.root);
+    runtimePanel.append(runtimeHeading,runtimeBody,runtimeWindow);
+    statusList.insertBefore(runtimePanel,statusNodes.get("mqtt").node);
+    let runtimeSnapshot=runtimeMetrics;
+    function formatRuntime(value){
+      if(typeof value!=="number"||!Number.isFinite(value)||value<0)return "—";
+      return String(Number(value.toFixed(1)));
+    }
+    function drawRuntime(metric,node,now,windowSeconds){
+      const points=(Array.isArray(metric?.history)?metric.history:[]).filter(p=>
+        p&&typeof p.timestamp==="number"&&Number.isFinite(p.timestamp)&&
+        typeof p.value==="number"&&Number.isFinite(p.value)&&p.value>=0&&
+        p.timestamp>=now-windowSeconds
+      ).slice(-360);
+      const {area,line,point,svg}=node;
+      if(!points.length){area.setAttribute("d","");line.setAttribute("d","");point.hidden=true;return}
+      const values=points.map(p=>p.value),min=Math.min(...values),max=Math.max(...values),range=max-min;
+      const start=now-windowSeconds;
+      const coords=points.map(p=>({
+        x:Math.max(0,Math.min(240,(p.timestamp-start)/windowSeconds*240)),
+        y:range===0?16:27-(p.value-min)/range*22
+      }));
+      const path=coords.map((p,i)=>(i?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" ");
+      line.setAttribute("d",path);
+      area.setAttribute("d",path+" L"+coords[coords.length-1].x.toFixed(2)+" 30 L"+coords[0].x.toFixed(2)+" 30 Z");
+      point.setAttribute("cx",coords[coords.length-1].x.toFixed(2));point.setAttribute("cy",coords[coords.length-1].y.toFixed(2));point.hidden=false;
+    }
+    function renderRuntimeMetrics(){
+      const value=runtimeSnapshot;
+      runtimePanel.hidden=value==null;
+      runtimeWindow.textContent=t("runtimeLastHour");
+      runtimeHeading.firstChild.textContent=t("runtime");
+      const now=typeof value?.timestamp==="number"&&Number.isFinite(value.timestamp)?value.timestamp:Date.now()/1000;
+      const windowSeconds=typeof value?.window_seconds==="number"&&value.window_seconds>0?value.window_seconds:3600;
+      for(const [id,node] of [["cpu",runtimeCpu],["memory",runtimeMemory]]){
+        const metric=value?.[id],isCpu=id==="cpu";
+        const current=metric?.[isCpu?"current_percent":"current_bytes"];
+        const average=metric?.[isCpu?"average_percent":"average_bytes"];
+        const peak=metric?.[isCpu?"peak_percent":"peak_bytes"];
+        const available=metric?.available===true&&typeof current==="number"&&Number.isFinite(current)&&current>=0;
+        const format=n=>isCpu?formatRuntime(n)+"%":formatRuntime(n/1_000_000)+" MB";
+        node.name.textContent=t(isCpu?"runtimeCPU":"runtimeMemory");
+        node.svg.setAttribute("aria-label",t(isCpu?"runtimeCpuHint":"runtimeMemory"));
+        node.svg.setAttribute("title",t(isCpu?"runtimeCpuHint":"runtimeMemory"));
+        node.current.textContent=available?format(current):"—";
+        node.stats.textContent=available&&typeof average==="number"&&typeof peak==="number"
+          ?t("runtimeAverage")+" "+format(average)+" · "+t("runtimePeak")+" "+format(peak)
+          :metric?.collecting===true?t("runtimeCollecting"):t("runtimeUnavailable");
+        drawRuntime(metric,node,now,windowSeconds);
+      }
+    }
+    renderRuntimeMetrics();
     const refresh=onRefresh && create("button","dh-lib-ui-nav-item dh-lib-ui-refresh","⟳");
     if(refresh){refresh.type="button";refresh.addEventListener("click",onRefresh);nav.append(refresh)}
-    let snapshot={};
+    let summarySnapshot=statusSummary, snapshot={}, haSnapshot=haStatus, reconnectBusy=false, reconnectFailed=false, haZone=haTimeZone;
+    const reconnect=create("button","dh-lib-ui-button");
+    reconnect.type="button";
+    const haTop=create("div","dh-lib-ui-ha-top"),haSocket=create("div","dh-lib-ui-ha-socket"),haConnection=create("div"),haActions=create("div","dh-lib-ui-actions"),haResources=create("div"),haEvents=create("div");
+    haSocket.append(haConnection,haActions);
+    haTop.append(haSocket,haEvents);
+    const haActionError=create("p","dh-lib-ui-field-error");
+    haActionError.setAttribute("role","alert");
+    haSocket.append(haActionError);
+    if(onHAReconnect)haActions.append(reconnect);
+    reconnect.addEventListener("click",async()=>{
+      if(reconnect.disabled || reconnectBusy || !onHAReconnect)return;
+      reconnectBusy=true;reconnectFailed=false;reconnect.disabled=true;
+      try{await onHAReconnect()}catch{reconnectFailed=true}
+      finally{reconnectBusy=false;setStatuses(snapshot)}
+    });
+    function haDetails(details,ha){
+      // Keep the action mounted across heartbeat/timestamp updates.
+      if(haTop.parentNode!==details || haResources.parentNode!==details)
+        details.replaceChildren(haTop,runtimePanel,haResources);
+      else if(runtimePanel.parentNode!==details)
+        details.insertBefore(runtimePanel,haResources);
+      haConnection.replaceChildren();haResources.replaceChildren();haEvents.replaceChildren();
+      let content=haConnection;
+      const row=(label,value,tone)=>{
+        const r=create("div","dh-lib-ui-settings-row"),v=create("span","dh-lib-ui-settings-value",value??"—");
+        if(tone){v.setAttribute("data-tone",tone);v.className+=" dh-lib-ui-ha-state"}
+        r.append(create("span","dh-lib-ui-settings-label",label),v);content.append(r);
+      };
+      const group=(label,ready,status)=>{const h=create("h3","dh-lib-ui-ha-group");h.append(create("span","",label));
+        if(ready!==undefined){const v=create("span","dh-lib-ui-ha-state",status??t(ready?"haReady":"haNotReady"));v.setAttribute("data-tone",ready?"success":"error");h.append(v)}content.append(h)};
+      const date=value=>{if(typeof value!=="number"||!Number.isFinite(value))return "—";
+        const d=new Date(value*1000);
+        if(!Number.isFinite(d.getTime()))return "—";
+        let zone=haZone,parts;
+        const format=z=>Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:z,day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d).map(p=>[p.type,p.value]));
+        try{parts=format(zone||"UTC")}catch{zone=null;parts=format("UTC")}
+        return parts.day+"/"+parts.month+"/"+parts.year+" "+parts.hour+":"+parts.minute+":"+parts.second+(zone?"":" · "+t("managementUtcFallback"))};
+      const seconds=value=>typeof value==="number"&&Number.isFinite(value)?Number(value.toFixed(2))+" "+t("haSeconds"):"—";
+      const phase=ha?.phase;
+      group(t("haWebSocket"),ha?.connected===true,ha?.connected===true?t("haConnected"):phase==="CONNECTING"?t("haConnecting"):t("haDisconnected"));
+      row(t("haConnectedSince"),date(ha?.connected_since));row(t("haLastResponse"),date(ha?.last_response));
+      row(t("haReconnects"),ha?.reconnect_count);row(t("haRetryInterval"),seconds(ha?.retry_interval));
+      if(ha?.retry_at!=null)row(t("haNextRetry"),date(ha.retry_at));
+      if(ha?.last_error)row(t("haLastError"),ha.last_error,ha?.ha_ready===true?undefined:"error");
+      haActions.hidden=!onHAReconnect;
+      if(onHAReconnect){reconnect.textContent=t("haReconnect");reconnect.disabled=reconnectBusy||ha?.retry_in==null}
+      haActionError.hidden=!reconnectFailed;haActionError.textContent=reconnectFailed?t("dialogFailed"):"";
+      content=haResources;
+      group(t("haCache"),ha?.cache_ready===true);
+      const names={states:"haStates",config:"haConfiguration",entities:"haEntities",devices:"haDevices",areas:"haAreas"};
+      const resources={states:ha?.state_cache,...ha?.resources};
+      const scroll=create("div","dh-lib-ui-ha-table-scroll"),table=create("table","dh-lib-ui-ha-table"),thead=create("thead"),tbody=create("tbody"),head=create("tr");
+      for(const key of ["haResource","haCount","haLastLoaded","haLoadDuration","status"]){const th=create("th","",t(key));th.setAttribute("scope","col");head.append(th)}
+      thead.append(head);table.append(thead,tbody);scroll.append(table);haResources.append(scroll);
+      for(const [key,res] of Object.entries(resources)){
+        if(!res)continue;
+        const value=res.fresh===true?t("haReady"):res.error||(!ha?.connected&&res.available?t("haStale"):t("haLoading"));
+        const tr=create("tr"),name=create("th","",t(names[key]??key));name.setAttribute("scope","row");tr.append(name);
+        for(const cell of [res.count??"—",date(res.last_loaded),typeof res.load_duration==="number"&&Number.isFinite(res.load_duration)?Math.round(res.load_duration*1000)+" "+t("haMilliseconds"):"—"]){tr.append(create("td","",cell))}
+        const state=create("td","dh-lib-ui-ha-state",value);state.setAttribute("data-tone",res.fresh===true?"success":"error");tr.append(state);tbody.append(tr);
+      }
+      content=haEvents;
+      const systemOrder=["core_config_updated","area_registry_updated","device_registry_updated","entity_registry_updated"];
+      const rank=key=>systemOrder.includes(key)?systemOrder.indexOf(key):systemOrder.length;
+      const events=[[t("haStateStream"),ha?.state_subscription],...Object.entries(ha?.events??{}).sort(([a],[b])=>rank(a)-rank(b)||(a<b?-1:a>b?1:0))].filter(([,entry])=>entry);
+      const activeCount=events.filter(([,entry])=>entry.state==="active").length;
+      const subscriptionsReady=ha?.subscriptions_ready===true;
+      group(t("haSubscriptions"),subscriptionsReady,events.length?activeCount+"/"+events.length+" "+t("haActive"):t(subscriptionsReady?"haReady":"haNotReady"));
+      for(const [key,entry] of events){
+        if(!entry)continue;
+        const active=entry.state==="active";
+        row(key,active?t("haActive"):entry.error||t("haInactive"),active?"success":"error");
+      }
+    }
     function setStatuses(values){
       validateStatuses(values);snapshot={...values};
+      summary.hidden=summarySnapshot==null;
+      summary.replaceChildren();
+      if(summarySnapshot!=null){
+        const cells=[[t("version"),summarySnapshot.installed_version??"—"],[t("timezone"),summarySnapshot.timezone??t("managementUtcFallback")]];
+        if(values.telemetry!==undefined)cells.push([t("telemetry"),t(statusState(values.telemetry))]);
+        for(const [label,value] of cells){const item=create("div","dh-lib-ui-status-summary-item");item.append(create("span","dh-lib-ui-settings-label",label),create("strong","",value));summary.append(item)}
+      }
+      if(haSnapshot!==undefined)values={...values,ha:{state:haSnapshot==null?"unknown":haSnapshot.ha_ready===true?"ok":"error"}};
       for(const id of serviceOrder){
         const {node,name,state,details}=statusNodes.get(id),value=values[id],kind=statusState(value);
-        node.hidden=value===undefined;name.textContent=t(id);
+        node.hidden=value===undefined||(id==="telemetry"&&summarySnapshot!=null&&!(value?.details?.length));name.textContent=t(id);
+        node.setAttribute("data-dh-lib-ui-service",id);
+        node.setAttribute("data-dh-lib-ui-compact-ha",String(id==="ha"&&haSnapshot!=null));
         if(value===undefined)continue;
         node.setAttribute("data-dh-lib-ui-state",kind);state.textContent=t(kind);
-        details.replaceChildren(...(value.details??[]).map(detail=>{
+        if(id==="ha"&&haSnapshot!==undefined&&haSnapshot!==null){
+          state.textContent=t(haSnapshot.ha_ready===true?"haReady":"haNotReady");
+          haDetails(details,haSnapshot);
+        }else details.replaceChildren(...(value.details??[]).map(detail=>{
           const row=create("div","dh-lib-ui-settings-row");
           row.append(create("span","dh-lib-ui-settings-label",detail.label),create("span","dh-lib-ui-settings-value",detail.value));return row;
         }));
+        if(id==="ha"&&runtimeSnapshot!=null&&runtimePanel.parentNode!==details)
+          details.insertBefore(runtimePanel,details.firstChild);
       }
       const kind=overall(values);
       dot.setAttribute("data-dh-lib-ui-state",kind);
       statusEntry.setAttribute("aria-label",t("status")+" · "+t(kind));statusEntry.title=t("overall")+": "+t(kind);
-      statusEntry.hidden=!statusTarget && Object.keys(values).length===0;
-      empty.hidden=Object.keys(values).length!==0;empty.textContent=t("noServices");
+      const hasContent=summarySnapshot!=null||Object.keys(values).length!==0||runtimeSnapshot!=null;
+      statusEntry.hidden=!statusTarget&&!hasContent;
+      empty.hidden=hasContent;empty.textContent=t("noServices");
       if(statusEntry.hidden&&!statusTarget){panel.hidden=true;statusEntry.setAttribute("aria-expanded","false")}
     }
     function updateLogLinks(){
@@ -277,7 +445,7 @@
         languageSelect.title=entry?.label ?? t("language");
       }
       if(refresh){refresh.setAttribute("aria-label",t("refresh"));refresh.title=t("refresh")}
-      setVersion(installed,availableValue);setStatuses(snapshot);
+      setVersion(installed,availableValue);setStatuses(snapshot);renderRuntimeMetrics();
     }
     setStatuses(statuses);localize();
     if(statusTarget)statusTarget.replaceChildren(panel);
@@ -296,9 +464,44 @@
     return Object.freeze({
       setActive,
       setVersion, setStatuses,
+      setStatusSummary(value) {summarySnapshot=value;setStatuses(snapshot)},
+      setRuntimeMetrics(value) {
+        if(value!=null&&(typeof value!=="object"||Array.isArray(value)))throw new TypeError("Invalid runtime metrics");
+        runtimeSnapshot=value;renderRuntimeMetrics();
+        const haDetailsNode=statusNodes.get("ha").details;
+        if(haTop.parentNode===haDetailsNode&&haResources.parentNode===haDetailsNode)haDetailsNode.insertBefore(runtimePanel,haResources);
+        else if(haSnapshot!==undefined)haDetailsNode.insertBefore(runtimePanel,haDetailsNode.firstChild);
+        else statusList.insertBefore(runtimePanel,statusNodes.get("mqtt").node);
+        const hasContent=summarySnapshot!=null||Object.keys(snapshot).length!==0||runtimeSnapshot!=null;
+        statusEntry.hidden=!statusTarget&&!hasContent;empty.hidden=hasContent;
+        if(statusEntry.hidden&&!statusTarget){panel.hidden=true;statusEntry.setAttribute("aria-expanded","false")}
+      },
+      setHAStatus(value, timeZone=haZone) {
+        haSnapshot=value;haZone=timeZone;reconnectFailed=false;setStatuses(snapshot);
+      },
       setRefreshDisabled(value) { if (refresh) refresh.disabled = Boolean(value); },
       destroy() { unsubscribe?.();unsubscribeTheme?.();panel.remove();header.remove(); }
     });
+  }
+  // Optional slots beside a HA-dependent field and below it; never replace the field itself.
+  function mountHAFieldStatus({indicatorTarget,messageTarget,locale,language="en",resources=["states"],status=null,hasLastValue=false}={}){
+    const doc=layoutTarget(indicatorTarget),t=translator(locale,language);
+    if(layoutTarget(messageTarget)!==doc||indicatorTarget===messageTarget||!Array.isArray(resources)||
+       resources.some(key=>!["states","config","entities","devices","areas"].includes(key)))throw new TypeError("Invalid HA field status options");
+    const dot=layoutNode(doc,"span","ha-field-dot"),message=layoutNode(doc,"span","ha-field-message");
+    dot.setAttribute("role","img");message.setAttribute("role","status");message.setAttribute("aria-live","polite");
+    indicatorTarget.append(dot);messageTarget.append(message);
+    let current=status,known=hasLastValue,closed=false;
+    const render=()=>{
+      const connected=current?.connected===true;
+      const fresh=connected&&resources.every(key=>key==="states"?current.state_cache?.fresh===true:current.resources?.[key]?.fresh===true);
+      dot.hidden=!fresh;dot.setAttribute("aria-label",t("haFieldReady"));dot.title=t("haFieldReady");
+      message.hidden=fresh;
+      message.textContent=fresh?"":"● "+t(connected?"haFieldCacheUnavailable":"haFieldDisconnected")+" "+t(known?"haFieldLastKnown":"haFieldNoData");
+    };
+    const unsub=locale?.subscribe(render);render();
+    return Object.freeze({update(value,lastValue=known){if(closed)return;current=value;known=lastValue;render()},
+      destroy(){closed=true;unsub?.();dot.remove();message.remove()}});
   }
   // Build common settings sections once. The App owns all supplied controls,
   // callbacks, pending state, validation, and persisted preferences.
@@ -556,7 +759,7 @@
   }
   // Presentation only. Stable occurrence IDs, not product object identity.
   const treeMenuOwners=new WeakMap();
-  function mountTree({target,nodes,locale,language="en",selectedId=null,expandedIds=[],
+  function mountTree({target,nodes,locale,language="en",selectedId=null,expandedIds=[],preserveExpandedRootIds=[],
       onSelect,getActions,getRootActions,renderIcon, onStateChange,scrollTop=0,scrollLeft=0}={}, grid=null) {
     if(!target||typeof target.replaceChildren!=="function"||
        [onSelect,getActions,getRootActions,renderIcon,onStateChange].some(fn=>fn!==undefined&&typeof fn!=="function"))
@@ -569,6 +772,7 @@
       if(!Array.isArray(ids)||ids.some(id=>!idValid(id)))throw new TypeError("Invalid Tree IDs");
       return new Set(ids);
     }
+    const preservedRoots=idsOf(preserveExpandedRootIds);
     const tones=new Set(["ok","success","warning","error","unknown","disabled","info","changed"]);
     const inputColumns=grid?.columns??[],columnIds=new Set();
     if(!Array.isArray(inputColumns))throw new TypeError("Invalid table columns");
@@ -943,9 +1147,12 @@
       root.tabIndex=visible.length?-1:0;
       if(focusId!==null)records.get(focusId).row.tabIndex=0;
       setActiveGuide(focusId??selected,true);
-      if((hadFocus||(menuHadFocus&&!menu))&&(!root.contains(doc.activeElement)||!shown.has(oldFocus))){if(focusId!==null)focus(focusId);else root.focus({preventScroll:true})}
+      if((hadFocus||(menuHadFocus&&!menu))&&(!root.contains(doc.activeElement)||before===root&&focusId!==null)){
+        if(focusId!==null)focus(focusId);else root.focus({preventScroll:true});
+      }
     }
     function ensureLive(){if(destroyed)throw new Error("Tree is destroyed")}
+    function setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render();notify()}
     relabel();applyWidths();applySort();render();target.replaceChildren(root);
     (grid?root:target).scrollTop=Math.max(0,Number(scrollTop)||0);(grid?root:target).scrollLeft=Math.max(0,Number(scrollLeft)||0);
     const unsubscribe=locale?.subscribe(()=>{closeMenu();relabel();applySort();if(grid&&sort)model=readNodes(source);render()});
@@ -959,7 +1166,11 @@
       },
       openActions(id=null,anchor){ensureLive();if(id!==null&&!visibleSet.has(id))return false;if(anchor!==undefined&&(!anchor?.isConnected||anchor.ownerDocument!==doc||typeof anchor.getBoundingClientRect!=="function"))throw new TypeError("Invalid menu anchor");return openMenu(id,null,anchor)},
       getExpandedIds(){ensureLive();return [...expanded]},
-      setExpandedIds(ids){ensureLive();expanded=idsOf(ids);render();notify()},
+      setExpandedIds,
+      ...(!grid?.flat?{
+        expandAll(){setExpandedIds(model.order.filter(id=>model.map.get(id).children.length))},
+        collapseAll(){setExpandedIds([...preservedRoots].filter(id=>model.map.get(id)?.parent===null))}
+      }:{}),
       getState(){ensureLive();return getState()},
       ...(grid?{setSort,setColumnWidth:setWidth}:{}),
       reveal(id){
@@ -1023,7 +1234,7 @@
     github:"M12 2a10 10 0 0 0-3 19.5v-3c-2 .4-3-.7-3-1.6-.5-1-1.5-1.3-1.5-1.3m7.5 6v-3a3 3 0 0 0-.8-2c4-.5 5-2.4 5-5a4 4 0 0 0-1-2.8l.1-3s-2 .2-3 1a10 10 0 0 0-5 0c-1-.8-3-1-3-1l.1 3a4 4 0 0 0-1 2.8c0 2.6 1 4.5 5 5",
     refresh:"M20 8a8 8 0 0 0-14-2L3 9m0-5v5h5M4 16a8 8 0 0 0 14 2l3-3m0 5v-5h-5",
     plus:"M12 5v14M5 12h14",search:"M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6",
-    collapse:"M4 4h16v16H4ZM8 12h8",close:"M6 6l12 12M18 6 6 18",
+    collapse:"M4 4h16v16H4ZM8 12h8",expand:"M4 4h16v16H4ZM8 12h8m-4-4v8",close:"M6 6l12 12M18 6 6 18",
     copy:"M8 8h12v12H8ZM16 8V4H4v12h4",download:"M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
     newFile:"M5 3h10l4 4v14H5ZM14 3v5h5M8 14h8m-4-4v8",newFolder:"M3 6h7l2 2h9v13H3ZM8 14h8m-4-4v8",more:"M5 12h1m5 0h2m5 0h1",chevronRight:"M9 5l7 7-7 7",chevronDown:"M5 9l7 7 7-7"
   });
@@ -1136,6 +1347,13 @@
     return Object.freeze({setDisabled(id,v){if(!buttons.has(id))throw new TypeError("Unknown toolbar action");buttons.get(id).b.disabled=!!v},destroy(){unsub?.();root.remove();root.replaceChildren();buttons.clear()}});
   }
   function mountActionBar(options={}){return mountToolbar({...options,kind:"action"})}
+  function createTreeExpansionActions(tree,{locale,language="en"}={}){
+    const t=translator(locale,language);
+    return [
+      {id:"expand-all",iconName:"expand",iconOnly:true,label:()=>t("treeExpandAll"),onClick:()=>tree.expandAll()},
+      {id:"collapse-all",iconName:"collapse",iconOnly:true,label:()=>t("treeCollapseAll"),onClick:()=>tree.collapseAll()}
+    ];
+  }
   function mountBreadcrumbs({target,items=[],locale,language="en",onSelect}={}){
     const doc=layoutTarget(target),t=translator(locale,language),root=layoutNode(doc,"nav","breadcrumbs");
     const list=layoutNode(doc,"ol","breadcrumb-list");root.append(list);target.replaceChildren(root);
@@ -1244,6 +1462,65 @@
 
 
   // Code Viewer: lexical highlighting only, never interprets source as markup or executes it.
+  function copyWithSelection(text,doc){
+    if(!doc?.body||typeof doc.execCommand!=="function")return false;
+    const selection=doc.getSelection?.();
+    const ranges=Array.from({length:selection?.rangeCount??0},(_,i)=>selection.getRangeAt(i).cloneRange());
+    const direction=selection&&[selection.anchorNode,selection.anchorOffset,selection.focusNode,selection.focusOffset];
+    const active=doc.activeElement;
+    let focused=active;
+    while(focused?.shadowRoot?.activeElement)focused=focused.shadowRoot.activeElement;
+    const inputSelection=typeof focused?.selectionStart==="number"?
+      [focused.selectionStart,focused.selectionEnd,focused.selectionDirection]:null;
+    const scratch=doc.createElement("textarea");
+    scratch.readOnly=true;
+    scratch.tabIndex=-1;
+    scratch.value=text||" ";
+    Object.assign(scratch.style,{position:"fixed",top:"0",left:"0",width:"1px",height:"1px",opacity:"0",pointerEvents:"none"});
+    let supplied=false;
+    function onCopy(event){
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // Textarea selections normalize line endings. Supply the original string.
+      if(event.clipboardData){
+        event.clipboardData.setData("text/plain",text);
+        supplied=true;
+      }
+    }
+    try{
+      (active?.closest?.("dialog[open]")??doc.body).append(scratch);
+      doc.addEventListener("copy",onCopy,true);
+      scratch.focus({preventScroll:true});
+      scratch.select();
+      return doc.execCommand("copy")===true&&supplied;
+    }catch{return false}
+    finally{
+      doc.removeEventListener("copy",onCopy,true);
+      scratch.remove();
+      if(focused?.isConnected)focused.focus({preventScroll:true});
+      if(selection){
+        selection.removeAllRanges();
+        if(ranges.length===1&&selection.setBaseAndExtent)selection.setBaseAndExtent(...direction);
+        else for(const range of ranges)selection.addRange(range);
+      }
+      if(focused?.isConnected&&inputSelection)focused.setSelectionRange(...inputSelection);
+    }
+  }
+  async function copyText(text,{document:doc=globalThis.document,locale,language="en"}={}){
+    if(typeof text!=="string")throw new TypeError("Clipboard text must be a string");
+    const win=doc?.defaultView;
+    try{
+      const clipboard=win?.isSecureContext!==false?win?.navigator?.clipboard:null;
+      if(typeof clipboard?.writeText==="function"){
+        await clipboard.writeText(text);
+        return {ok:true,method:"clipboard"};
+      }
+    }catch{
+      // Activation may have expired by the time the browser rejects the write.
+    }
+    if(copyWithSelection(text,doc))return {ok:true,method:"legacy"};
+    return {ok:false,method:null,message:translator(locale,language)("codeCopyFailed")};
+  }
   function mountCodeViewer({target,text="",syntax="text",filename="source.txt",bytes,sourcePath="",commit="",sourceUrl,
       locale,language="en",search="",scrollTop=0,scrollLeft=0}={}){
     const doc=layoutTarget(target),win=doc.defaultView,t=translator(locale,language);
@@ -1256,7 +1533,7 @@
     result.setAttribute("aria-live","polite");feedback.setAttribute("role","status");gutter.setAttribute("aria-hidden","true");
     code.setAttribute("tabindex","0");link.target="_blank";link.rel="noopener noreferrer";
     head.append(name,meta);bar.append(searchInput,prev,next,result,copy,download,link);scroll.append(gutter,code);root.append(head,bar,feedback,scroll);
-    let current=null,lines=[],lineNodes=[],match=-1,destroyed=false;
+    let current=null,lines=[],lineNodes=[],match=-1,destroyed=false,copyRequest=0,copyFeedback=null;
     const urls=new Map();
     function validate(v){
       if(typeof v.text!=="string"||typeof v.filename!=="string"||!v.filename.trim()||/[\\/\u0000-\u001f]/.test(v.filename))throw new TypeError("Invalid code file");
@@ -1273,6 +1550,7 @@
       searchInput.placeholder=t("codeSearch");searchInput.setAttribute("aria-label",t("codeSearch"));
       prev.title=t("codePrevious");prev.setAttribute("aria-label",prev.title);next.title=t("codeNext");next.setAttribute("aria-label",next.title);
       copy.textContent=t("codeCopy");download.textContent=t("codeDownload");link.textContent=t("codeOpenSource");
+      feedback.textContent=copyFeedback?t(copyFeedback):"";
       code.setAttribute("aria-label",t("codeSource"));showResult();
     }
     function token(parent,value,kind){const span=make("span","code-token-"+kind,value);parent.append(span)}
@@ -1303,7 +1581,7 @@
         // Avoid a DOM node per line/token for large files. Still display all source text.
         code.textContent=lines.join("\n");
       }
-      match=-1;find(1,false);feedback.textContent="";
+      match=-1;find(1,false);copyRequest++;copyFeedback=null;feedback.textContent="";
     }
     function showResult(){
       const query=searchInput.value;prev.disabled=next.disabled=!query||match<0;
@@ -1330,9 +1608,12 @@
     searchInput.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();find(e.shiftKey?-1:1)}});
     prev.addEventListener("click",()=>find(-1));next.addEventListener("click",()=>find(1));
     copy.addEventListener("click",async()=>{
-      const value=current.text;
-      try{await win.navigator.clipboard.writeText(value);if(!destroyed)feedback.textContent=t("codeCopied")}
-      catch{if(!destroyed)feedback.textContent=t("codeCopyFailed")}
+      const request=++copyRequest;
+      copyFeedback=null;feedback.textContent="";
+      const result=await copyText(current.text,{document:doc,locale,language});
+      if(destroyed||request!==copyRequest)return;
+      copyFeedback=result.ok?"codeCopied":"codeCopyFailed";
+      feedback.textContent=t(copyFeedback);
     });
     download.addEventListener("click",()=>{
       const blob=current.bytes instanceof win.Blob?current.bytes:new win.Blob([current.bytes??current.text],{type:"application/octet-stream"});
@@ -1386,12 +1667,18 @@
     function validZone(value){if(typeof value!=="string"||!value)return null;try{return new Intl.DateTimeFormat("en",{timeZone:value}).resolvedOptions().timeZone}catch{return null}}
     zone=validZone(timeZone);
     const version=v=>typeof v==="string"&&/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(v)&&v.length<=128?v:null;
+    const displayVersion=v=>{
+      if(version(v))return v;
+      if(typeof v!=="string"||v.length>128)return null;
+      const m=/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(v);
+      return m&&m[4].split(".").every(x=>!/^0[0-9]+$/.test(x))?v:null;
+    };
     const tri=v=>typeof v==="boolean"?v:null;
     const operations=new Set(["idle","checking","restarting","restart_requested","restart_unconfirmed"]);
     const errorKeys={supervisor_state_inconsistent:"managementInconsistent",supervisor_check_failed:"managementSupervisorFailed",release_check_failed:"managementReleaseFailed",restart_unconfirmed:"managementRestartUnconfirmed"};
     function read(snapshot){
       if(!snapshot||typeof snapshot!=="object"||Array.isArray(snapshot))throw new TypeError("Invalid App Management snapshot");
-      if(!legacy)return {installed_version:version(snapshot.installed_version),operation:operations.has(snapshot.operation)?snapshot.operation:"idle"};
+      if(!legacy)return {installed_version:displayVersion(snapshot.installed_version),operation:operations.has(snapshot.operation)?snapshot.operation:"idle"};
       const slug=snapshot.app_slug;
       return {installed_version:version(snapshot.installed_version),latest_version:version(snapshot.latest_version),
         supervisor_latest_version:version(snapshot.supervisor_latest_version),update_available:tri(snapshot.update_available),install_available:tri(snapshot.install_available),
@@ -1479,5 +1766,5 @@
     return Object.freeze({update,setTimeZone(value){if(closed)throw new Error("App Management is destroyed");zone=validZone(value);render()},destroy(){if(closed)return;closed=true;dialog?.close();dialog=null;unsub?.();root.remove();root.replaceChildren()}});
   }
 
-  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, mountActionBar, mountBreadcrumbs, mountWorkbench, mountCodeViewer, createIcon, mountAppManagement});
+  globalThis.DHLibUI = Object.freeze({VERSION, mount, mountSettings, setTheme, createLocale, createTheme, openEntityPicker, openDevicePicker, openAreaPicker, mountTree, mountTreeTable, mountTable, openDialog, mountActivityBar, mountSplitView, mountExplorer, mountEditorArea, mountToolbar, createTreeExpansionActions, mountActionBar, mountBreadcrumbs, mountWorkbench, copyText, mountCodeViewer, createIcon, mountAppManagement, mountHAFieldStatus});
 })();

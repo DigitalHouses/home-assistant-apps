@@ -25,23 +25,27 @@ def is_presence(state):
 
 def validate_row(row):
     if (not isinstance(row,Mapping) or not is_source(row.get("entity_id"))
-            or set(row)-{"entity_id","enabled","assignments","lux_entity_id","lux_threshold","sensitivity"}
+            or set(row)-{"entity_id","enabled","assignments","lux_entity_id","lux_threshold","lux_enabled","sensitivity"}
             or type(row.get("enabled")) is not bool
             or not isinstance(row.get("assignments"),list) or len(row["assignments"])>16):
         raise CatalogError("Invalid sensor assignment")
     if "sensitivity" in row:validate_saved(row["sensitivity"])
+    if "lux_enabled" in row and type(row["lux_enabled"]) is not bool:
+        raise CatalogError("Lux enabled must be boolean")
     lux,threshold=row.get("lux_entity_id"),row.get("lux_threshold")
     if lux is not None or threshold is not None:
         if not isinstance(lux,str) or not re.fullmatch(r"sensor\.[a-z0-9_]+",lux) or type(threshold) not in (int,float) or not 0<=threshold<=1000000 or not math.isfinite(threshold):
             raise CatalogError("Lux requires a source and a nonnegative threshold")
-    elif "lux_entity_id" in row or "lux_threshold" in row:
+    elif lux_enabled(row) or "lux_entity_id" in row or "lux_threshold" in row:
         raise CatalogError("Omit both Lux fields when unavailable")
     assignments=[]
     for a in row["assignments"]:
-        if not isinstance(a,Mapping) or set(a)-{"entity_id","operation","data","off_delay_seconds","when","night_data","modes"} or a.get("operation")!="on" or not isinstance(a.get("entity_id"),str) or not a["entity_id"].startswith(("light.","switch.")):
+        if not isinstance(a,Mapping) or set(a)-{"entity_id","operation","data","off_delay_seconds","when","night_data","modes","off_policy"} or a.get("operation")!="on" or not isinstance(a.get("entity_id"),str) or not a["entity_id"].startswith(("light.","switch.")):
             raise CatalogError("Motion/Presence supports explicit ON for lights and switches")
+        if a.get("off_policy","owned_only") not in ("owned_only","any_on"):
+            raise CatalogError("Invalid absence OFF policy")
         if "modes" in a:
-            if set(a)!={"entity_id","operation","modes"}:
+            if set(a)-{"off_policy"}!={"entity_id","operation","modes"}:
                 raise CatalogError("Do not mix mode blocks with legacy fields")
             modes=a["modes"]
             if not isinstance(modes,Mapping) or set(modes)!={"day","night"}:
@@ -63,7 +67,7 @@ def validate_row(row):
         when=a.get("when","always")
         if when not in ("always","day","night"):
             raise CatalogError("Invalid Day/Night condition")
-        primary={k:v for k,v in a.items() if k not in ("off_delay_seconds","when","night_data")}
+        primary={k:v for k,v in a.items() if k not in ("off_delay_seconds","when","night_data","off_policy")}
         if "night_data" in a:
             if when!="always" or not a["entity_id"].startswith("light."):
                 raise CatalogError("Separate night parameters require an always-enabled light")
@@ -103,8 +107,12 @@ def discover(registries,states):
         row["lux_sources"]=sorted(lux.get(row["device_id"],[]),key=lambda x:x["entity_id"])
     return result
 
+def lux_enabled(row):
+    # Existing profiles with a configured Lux source remain enabled.
+    return row.get("lux_enabled", "lux_entity_id" in row)
+
 def lux_allows(row,states,now=None):
-    if "lux_entity_id" not in row:return True
+    if not lux_enabled(row):return True
     state=states.get(row["lux_entity_id"],{})
     if not is_lux(state):return False
     try:
